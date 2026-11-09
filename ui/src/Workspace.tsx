@@ -74,7 +74,7 @@ import { GraphTypeCardPicker } from './GraphTypeCardPicker.js';
 import { AgentStrip, type AgentRoundsControls } from './agent/AgentStrip.js';
 import { AgentRounds } from './agent/agentRounds.js';
 import { useAgentBridge, useAgentStatus, type AgentHost } from './agent/useAgentBridge.js';
-import { AgentStepLog, recordCount } from './agent/agentDoing.js';
+import { AgentStepLog, recordCount, wholeShapes } from './agent/agentDoing.js';
 import { NOT_CALIBRATED } from './agent/agentTools.js';
 import {
   AppShell,
@@ -662,6 +662,9 @@ const MASK_SHADE = 'rgba(107, 107, 107, 0.35)';
 /** The legend's: the app's teal (v2.7). */
 const LEGEND_COLOR = '#167782';
 const LEGEND_SHADE = 'rgba(22, 119, 130, 0.22)';
+/** Why [Automatic axis detection] is greyed, on the button and to an agent (A11). */
+const AUTO_AXES_GREYED = 'Reads the axes of an XY, contour, histogram or bar-family figure; this graph type is calibrated by hand.';
+
 /** The data area's outline and grips (v2.7): a green of its own, unshaded, because nothing in it is left out. */
 const DATA_AREA_COLOR = '#2e7d32';
 
@@ -7755,7 +7758,10 @@ export function Workspace() {
             colorTraceWith(hex, step.tool === 'points' ? 'scatter' : 'curve', barsDetected);
             const points = pointsIn([into]);
             if (points > 0) {
-              saidBy[step.entry] = autoExtractLine(step.name, { points });
+              // a bar is two corners in the record: said as bars, as get_state counts them
+              const shape = s.getExportShape();
+              const shapes = shape === 'tuples' || shape === 'bins' ? { count: wholeShapes(s, into), noun: s.getConfig().tupleNoun ?? 'box' } : undefined;
+              saidBy[step.entry] = autoExtractLine(step.name, { points, ...(shapes ? { shapes } : {}) });
               readAny = true;
             } else notRead(step.entry, `${step.name}: ${colorTraceSaidRef.current}`);
           }
@@ -9730,6 +9736,8 @@ export function Workspace() {
           return { text: `The data area is ${rect(action.region)}. The automatic tools search only inside it.` };
         }
         case 'detect-axes': {
+          // A11: where the button is greyed, its reason, and nothing placed
+          if (!autoAxesApplies) return { text: `${AUTO_AXES_GREYED} Ask the user to calibrate it.`, error: true };
           setMode('calibrate');
           setCalibExpanded(true);
           await detectAxes();
@@ -9743,13 +9751,17 @@ export function Workspace() {
           });
           const area = now.getDataArea();
           if (lastTipRef.current && !points.length) return tipOr('No calibration points could be fixed on this figure.');
+          // the points it could not place, as their chips stay empty on the card: said, so no agent assumes them
+          const missing = now.getSteps().filter((st) => !placed[st.key]).map((st) => st.label);
           agentHostRef.current?.waitingForCalibration();
           return {
             text:
               `Automatic axis detection ${did ? 'placed' : 'left'}: ${points.length ? points.join('; ') : 'no points'}.` +
               `${area ? ` The data area is ${rect(area)}.` : ''}` +
               `${lastTipRef.current ? ` The card says: "${lastTipRef.current}"` : ''}` +
-              ' The user now checks these points and presses Calibrate; until then the tools that change data are refused. Call get_state to see when it is calibrated.',
+              (missing.length
+                ? ` Not placed: ${missing.join(', ')}. Detection could not fix ${missing.length === 1 ? 'it' : 'them'}, and no tool places a calibration point: ask the user to place ${missing.length === 1 ? 'it' : 'them'} and press Calibrate. Call get_state to see when it is calibrated.`
+                : ' The user now checks these points and presses Calibrate; until then the tools that change data are refused. Call get_state to see when it is calibrated.'),
           };
         }
         case 'calibrate': {
@@ -10413,7 +10425,7 @@ export function Workspace() {
               kind of figure, drawn or picture. It reads X and Y axes, so it is greyed in its place on graph types
               calibrated otherwise. */}
           {figureCaptured && cardModel.showsWalk && (
-            <span title={autoAxesApplies ? undefined : 'Reads the axes of an XY, contour, histogram or bar-family figure; this graph type is calibrated by hand.'} style={{ display: 'flex' }}>
+            <span title={autoAxesApplies ? undefined : AUTO_AXES_GREYED} style={{ display: 'flex' }}>
               <button
                 type="button"
                 data-testid="auto-axis-detect"

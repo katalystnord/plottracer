@@ -14,6 +14,7 @@
  */
 import type { CalibrationSession, CalibratedAxes } from '../../../engine/calibrationSession.js';
 import { autoExtractModesFor } from '../../../engine/toolMode.js';
+import { shapesCounted } from '../../../engine/autoExtract.js';
 import { CHALLENGE_REFUSAL, describeSeries, graphTypesList, NOT_CALIBRATED, planView, SEEING_TOOLS, type AgentSeries, type AgentStateInput, type AgentTool, type ViewPlan } from './agentTools.js';
 
 type Session = CalibrationSession<CalibratedAxes>;
@@ -458,12 +459,15 @@ export function recordCount(session: CalibrationSession<CalibratedAxes>, index: 
   const shape = session.getExportShape();
   if (shape !== 'tuples' && shape !== 'bins') return null;
   const noun = session.getConfig().tupleNoun ?? 'box';
-  const plural = (n: number) => (n === 1 ? noun : noun.endsWith('x') ? `${noun}es` : `${noun}s`);
-  const rows = session.getTupleRows(index);
-  const whole = rows.filter((r) => r.points.every((p) => p !== null)).length;
-  const half = rows.length - whole;
+  const whole = wholeShapes(session, index);
+  const half = session.getTupleRows(index).length - whole;
   const clicks = session.getDatasets()[index]?.getCount() ?? 0;
-  return `${whole} ${plural(whole)}${half ? `, and ${half} more half placed` : ''} (${clicks} ${clicks === 1 ? 'click' : 'clicks'})`;
+  return `${shapesCounted(whole, noun)}${half ? `, and ${half} more half placed` : ''} (${clicks} ${clicks === 1 ? 'click' : 'clicks'})`;
+}
+
+/** How many of a series' shapes (bars, bins, boxes) have every corner placed. */
+export function wholeShapes(session: CalibrationSession<CalibratedAxes>, index: number): number {
+  return session.getTupleRows(index).filter((r) => r.points.every((p) => p !== null)).length;
 }
 
 export async function doAgentTool(name: string, rawArgs: unknown, host: AgentDoingHost): Promise<ToolResult | null> {

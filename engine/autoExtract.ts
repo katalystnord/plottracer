@@ -118,12 +118,18 @@ export function planAutoExtract(
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** A count of a type's record shapes, in the type's own noun (`tupleNoun`: bar, bin, box, ...). */
+export function shapesCounted(n: number, noun: string): string {
+  return counted(n, noun, noun.endsWith('x') ? `${noun}es` : `${noun}s`);
+}
+
 /** One series' line in the Auto-extract report (David, 2026-11-02): its name and what was read, a count of nothing
- * left out. ⚑ No places: a problem is said once, in Places to check (David, 2026-11-04). */
-export function autoExtractLine(name: string, read: { points: number; lines?: number; gaps?: number }): string {
+ * left out. ⚑ No places: a problem is said once, in Places to check (David, 2026-11-04). A type whose record is shapes
+ * (a bar is two corners) counts the shapes, as get_state counts them, not their corners. */
+export function autoExtractLine(name: string, read: { points: number; lines?: number; gaps?: number; shapes?: { count: number; noun: string } }): string {
   const parts = [
     ...(read.lines !== undefined ? [counted(read.lines, 'line', 'lines')] : []),
-    counted(read.points, 'point', 'points'),
+    read.shapes ? shapesCounted(read.shapes.count, read.shapes.noun) : counted(read.points, 'point', 'points'),
     ...(read.gaps ? [`${counted(read.gaps, 'gap', 'gaps')} bridged`] : []),
   ];
   return `${name}: ${parts.join(', ')}`;
