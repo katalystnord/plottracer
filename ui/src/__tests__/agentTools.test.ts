@@ -60,7 +60,7 @@ describe('what the agent sees (M4, M5)', () => {
     });
     expect(text).toMatch(/Calibration: not done/);
     expect(text).toMatch(/step 2 of 4: "X axis, second point"/);
-    expect(text).toMatch(/ask the user to pick its graph type and calibrate it in PlotTracer/i);
+    expect(text).toMatch(/the user then checks the points and presses Calibrate in PlotTracer. Or ask the user to calibrate it/i);
   });
 
   it('with no figure open, get_state says so', () => {

@@ -4,7 +4,7 @@ import { BAR_AXES_CONFIG, CONTOUR_AXES_CONFIG, XY_AXES_CONFIG } from '../../../e
 import { walkCategoryAxis } from '../../../engine/__tests__/helpers/categoryWalk.js';
 import { History } from '../../../engine/history.js';
 import type { LinePoint } from '../../../engine/lineEdits.js';
-import { NOT_CALIBRATED, type AgentStateInput } from '../agent/agentTools.js';
+import { NOT_CALIBRATED, describeState, type AgentStateInput } from '../agent/agentTools.js';
 import {
   AGENT_TOOLS,
   AgentStepLog,
@@ -15,6 +15,7 @@ import {
   resolveSeries,
   seriesList,
   type AgentDoingHost,
+  type CardAction,
   type ToolResult,
 } from '../agent/agentDoing.js';
 
@@ -37,10 +38,10 @@ function calibrate(config: unknown): Session {
 const line = (pts: [number, number][]): LinePoint[] => pts.map(([x, y]) => ({ x, y, role: null }));
 
 /** A host over a real session, its undo history kept the way Workspace keeps it. */
-function host(session: Session, opts: { calibrated?: boolean } = {}) {
+function host(session: Session, opts: { calibrated?: boolean; challenge?: boolean; captured?: boolean } = {}) {
   const history = new History<string>(JSON.stringify(session.captureState()));
   const log = new AgentStepLog<string>();
-  const seen = { commits: 0, waiting: 0, selection: null as null | { series: number; points: readonly number[] }, rendered: 0, scope: '' };
+  const seen = { commits: 0, waiting: 0, selection: null as null | { series: number; points: readonly number[] }, rendered: 0, scope: '', cards: [] as CardAction[] };
   const userEdit = () => {
     history.commit(JSON.stringify(session.captureState()) + '#user');
   };
@@ -56,6 +57,9 @@ function host(session: Session, opts: { calibrated?: boolean } = {}) {
         labelRead: session.getLabelRead(d.index),
       })),
       places: [],
+      captured: opts.captured ?? true,
+      challenge: opts.challenge ?? false,
+      graphTypes: [{ id: 'xy', label: 'XY', suggested: true }, { id: 'bar', label: 'Bar', suggested: false }],
     }),
     renderRegion: () => { seen.rendered++; return 'data:image/png;base64,AAAA'; },
     session: () => session,
@@ -83,6 +87,7 @@ function host(session: Session, opts: { calibrated?: boolean } = {}) {
     exportText: (format, scope) => { seen.scope = scope; return { content: format === 'json' ? '{}' : 'x,y\n1,2' }; },
     saveFile: async () => ({ error: 'Saving is off in Settings.' }),
     settings: () => ({ decimalComma: false, fullPrecision: false }),
+    card: async (action) => { seen.cards.push(action); return { text: `the card did ${action.kind}` }; },
   };
   return { h, seen, history, userEdit };
 }
@@ -139,7 +144,7 @@ describe('M9a: the right series, always named', () => {
 
   it('M9a: after a step that adds or removes series, the result lists the new ids', async () => {
     const { h } = host(two());
-    const r = await doAgentTool('cut_line', { series: 1, point: 2 }, h);
+    const r = await doAgentTool('split_line', { series: 1, point: 2 }, h);
     expect(r?.isError).toBeFalsy();
     expect(textOf(r)).toMatch(/The series ids have changed/);
     expect(textOf(r)).toMatch(/\[3\]/);
@@ -182,7 +187,7 @@ describe('M9a: the right series, always named', () => {
   });
 
   it('M9a: every tool that reads or changes points requires its series', () => {
-    for (const name of ['rename_series', 'remove_series', 'list_points', 'place_points', 'move_point', 'select_points', 'delete_points', 'cut_line', 'join_lines', 'move_to_line', 'set_level']) {
+    for (const name of ['rename_series', 'remove_series', 'list_points', 'place_points', 'move_point', 'select_points', 'delete_points', 'split_line', 'join_lines', 'move_to_line', 'set_level']) {
       const tool = AGENT_TOOLS.find((t) => t.name === name);
       expect(tool, name).toBeDefined();
       expect(tool!.inputSchema.required, name).toContain('series');
@@ -202,9 +207,12 @@ describe('M7: the person calibrates', () => {
     expect(seen.waiting).toBe(NEEDS_CALIBRATION.size);
   });
 
-  it('M7 / Q5: no tool can calibrate, recalibrate or pick the graph type', () => {
+  // ⚑ David, 2026-11-09, reopening Q4 and Q5 now that 2.7 detects: an agent may run Automatic axis detection and pick
+  // the graph type, and the user approves by pressing Calibrate. What stays: no tool places a calibration point by hand
+  // or presses Calibrate, so the calibration is never the agent's alone (A17, A18).
+  it('M7 / A17, A18: no tool places a calibration point by hand or presses Calibrate; detect_axes and set_graph_type are the only ways in', () => {
     const names = AGENT_TOOLS.map((t) => t.name);
-    expect(names.some((n) => /calibrat|graph_type|axes/i.test(n))).toBe(false);
+    expect(names.filter((n) => /calibrat|graph_type|axes/i.test(n)).sort()).toEqual(['detect_axes', 'set_graph_type']);
   });
 });
 
@@ -463,5 +471,128 @@ describe('role-play 2026-10-12: Find this line, offered to an agent', () => {
     const r = await doAgentTool('find_lines', { colour: '#112233', this_line_only: true }, h);
     expect(r?.isError).toBe(true);
     expect(textOf(r)).toMatch(/this_line_only needs at/);
+  });
+});
+
+// ── v2.8: the server follows the 2.7 workflow (docs/v2.8-mcp-cases.md, A1 to A19) ──
+
+describe('v2.8: an agent does what a card does, in the card\'s words', () => {
+  it('A1: no tool description names a control 2.7 removed or renamed', () => {
+    const retired = [/plot box/i, /Auto-extract ▸/, /Image ▸ Mask/, /painted out/i, /\bCut\b/];
+    for (const t of AGENT_TOOLS) for (const r of retired) expect(t.description, `${t.name}: ${r}`).not.toMatch(r);
+    const names = AGENT_TOOLS.map((t) => t.name);
+    expect(names).toContain('split_line');
+    expect(names).not.toContain('cut_line');
+    expect(AGENT_TOOLS.find((t) => t.name === 'place_guide_points')!.description).toMatch(/Data extraction ▸ Follow guide points/);
+    expect(AGENT_TOOLS.find((t) => t.name === 'mask_area')!.description).toMatch(/Legend ▸ Mask an area/);
+  });
+
+  it('A2: a masked area is said to be laid over the figure and left out by every reader', () => {
+    expect(AGENT_TOOLS.find((t) => t.name === 'mask_area')!.description).toMatch(/laid over the figure.*every reader leaves it out/);
+  });
+
+  it('A3: before the calibration, a data tool is refused, and told it may run detect_axes for the user to check and Calibrate', async () => {
+    const { h } = host(new CalibrationSession<CalibratedAxes>(XY_AXES_CONFIG as never));
+    for (const name of ['auto_extract', 'colour_trace', 'erase', 'place_points', 'find_lines']) {
+      const r = await doAgentTool(name, { series: 1, colour: '#112233', shape: 'curve', region: { x: 1, y: 1, width: 5, height: 5 }, points: [{ x: 1, y: 1 }] }, h);
+      expect(r?.isError, name).toBe(true);
+      expect(textOf(r), name).toBe(NOT_CALIBRATED);
+    }
+    expect(NOT_CALIBRATED).toMatch(/detect_axes/);
+    expect(NOT_CALIBRATED).toMatch(/presses Calibrate/);
+  });
+
+  it('A3: get_state says the walk in order: capture, the graph type with the suggested one, then the calibration', async () => {
+    const { h } = host(new CalibrationSession<CalibratedAxes>(XY_AXES_CONFIG as never), { captured: false });
+    const said = describeState(h.getState());
+    expect(said).toMatch(/not captured yet.*capture_figure/s);
+    expect(said).toMatch(/Graph types:.*xy \(XY, suggested\).*bar \(Bar\)/s);
+  });
+
+  it('A13: during a Trace Challenge round every tool that changes data is refused, and get_state says a round is played', async () => {
+    const { h, seen } = host(calibrate(XY_AXES_CONFIG), { challenge: true });
+    for (const name of ['place_points', 'find_lines', 'auto_extract', 'colour_trace', 'erase', 'detect_legend', 'add_series']) {
+      const r = await doAgentTool(name, { series: 1, name: 'x', colour: '#112233', shape: 'curve', region: { x: 1, y: 1, width: 5, height: 5 }, points: [{ x: 1, y: 1 }] }, h);
+      expect(r?.isError, name).toBe(true);
+      expect(textOf(r), name).toBe('The Trace Challenge is traced by hand.');
+    }
+    expect(seen.cards).toEqual([]);
+    expect(describeState(h.getState())).toMatch(/Trace Challenge round is being played/);
+  });
+});
+
+describe('v2.8: the walk, by the agent, the calibration approved by the user', () => {
+  const fresh = () => new CalibrationSession<CalibratedAxes>(XY_AXES_CONFIG as never);
+  const R = { x: 10, y: 20, width: 300, height: 200 };
+
+  it('A15: capture_figure and mark_data_area are the card\'s Capture figure and data area, one call each', async () => {
+    const { h, seen } = host(fresh(), { captured: false });
+    expect((await doAgentTool('capture_figure', {}, h))?.isError).toBeFalsy();
+    expect((await doAgentTool('capture_figure', { region: R }, h))?.isError).toBeFalsy();
+    expect((await doAgentTool('mark_data_area', { region: R }, h))?.isError).toBeFalsy();
+    expect(seen.cards).toEqual([{ kind: 'capture', region: null }, { kind: 'capture', region: R }, { kind: 'data-area', region: R }]);
+  });
+
+  it('A16: set_graph_type takes a type by id, and an unknown one is refused with the list and the suggestion', async () => {
+    const { h, seen } = host(fresh());
+    expect((await doAgentTool('set_graph_type', { type: 'bar' }, h))?.isError).toBeFalsy();
+    const r = await doAgentTool('set_graph_type', { type: 'radar' }, h);
+    expect(r?.isError).toBe(true);
+    expect(textOf(r)).toMatch(/xy \(XY, suggested\).*bar \(Bar\)/s);
+    expect(seen.cards).toEqual([{ kind: 'graph-type', id: 'bar' }]);
+  });
+
+  it('A17: detect_axes is Automatic axis detection, and once the user has pressed Calibrate, the calibration is not the agent\'s to change', async () => {
+    const { h, seen } = host(fresh());
+    expect((await doAgentTool('detect_axes', {}, h))?.isError).toBeFalsy();
+    expect(seen.cards).toEqual([{ kind: 'detect-axes' }]);
+    const done = host(calibrate(XY_AXES_CONFIG));
+    for (const [name, args] of [['detect_axes', {}], ['set_graph_type', { type: 'bar' }], ['capture_figure', {}]] as const) {
+      const r = await doAgentTool(name, args, done.h);
+      expect(r?.isError, name).toBe(true);
+      expect(textOf(r), name).toMatch(/calibrated.*the user's/);
+    }
+    expect(done.seen.cards).toEqual([]);
+  });
+
+  it('A17: detect_axes is described as leaving the points for the user to check and Calibrate', () => {
+    expect(AGENT_TOOLS.find((t) => t.name === 'detect_axes')!.description).toMatch(/presses Calibrate/);
+  });
+});
+
+describe('v2.8: the Legend and Data extraction cards', () => {
+  const R = { x: 10, y: 20, width: 100, height: 50 };
+
+  it('A5, A6: detect_legend and mark_legend are the Legend card\'s Auto detect legend and Mark legend', async () => {
+    const { h, seen } = host(new CalibrationSession<CalibratedAxes>(XY_AXES_CONFIG as never));
+    expect((await doAgentTool('detect_legend', {}, h))?.isError).toBeFalsy();
+    expect((await doAgentTool('mark_legend', { region: R }, h))?.isError).toBeFalsy();
+    expect(seen.cards).toEqual([{ kind: 'detect-legend' }, { kind: 'mark-legend', region: R }]);
+  });
+
+  it('A7, A8, A10: auto_extract, colour_trace and erase are the Data extraction card\'s, and say what the card says', async () => {
+    const { h, seen } = host(calibrate(XY_AXES_CONFIG));
+    expect(textOf(await doAgentTool('auto_extract', {}, h))).toBe('the card did auto-extract');
+    expect((await doAgentTool('colour_trace', { colour: '#112233', shape: 'scatter' }, h))?.isError).toBeFalsy();
+    expect((await doAgentTool('colour_trace', { at: { x: 5, y: 6 } }, h))?.isError).toBeFalsy();
+    expect((await doAgentTool('erase', { region: R }, h))?.isError).toBeFalsy();
+    expect(seen.cards).toEqual([
+      { kind: 'auto-extract' },
+      { kind: 'colour-trace', colour: '#112233', shape: 'scatter' },
+      { kind: 'colour-trace', colour: '#112233', shape: 'curve' },
+      { kind: 'erase', region: R },
+    ]);
+  });
+
+  it('A10: erase without a rectangle is refused, and nothing is erased', async () => {
+    const { h, seen } = host(calibrate(XY_AXES_CONFIG));
+    expect((await doAgentTool('erase', {}, h))?.isError).toBe(true);
+    expect(seen.cards).toEqual([]);
+  });
+
+  it('A19: use_category_names is the card\'s Use them', async () => {
+    const { h, seen } = host(calibrate(XY_AXES_CONFIG));
+    expect((await doAgentTool('use_category_names', {}, h))?.isError).toBeFalsy();
+    expect(seen.cards).toEqual([{ kind: 'use-category-names' }]);
   });
 });

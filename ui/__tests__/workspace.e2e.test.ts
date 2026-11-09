@@ -14526,6 +14526,90 @@ describe('Workspace: Settings (v2.7)', () => {
     await page.getByTestId('agent-strip').waitFor({ state: 'detached', timeout: 5000 });
   }, 90000);
 
+  // ⚑ v2.8 (docs/v2.8-mcp-cases.md A3, A5, A7, A15 to A17; David 2026-11-09): an agent extracts a figure end to end through
+  // the server, and the person's only part is to check the points it placed and press Calibrate, when the screen says so
+  it('A15-A17, A5, A7: an agent captures, picks the type and detects the axes; the person checks and presses Calibrate; the agent finds the legend and auto-extracts every blend onto its own curve', async () => {
+    const t = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'samples', 'xy-multiseries-modulus.truth.json'), 'utf8')) as {
+      series: { name: string; points: { x: number; y: number }[] }[];
+    };
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'plottracer-agent-walk-'));
+    fs.copyFileSync(path.join(REPO_ROOT, 'samples', 'xy-multiseries-modulus.png'), path.join(folder, 'modulus.png'));
+    await resetWorkspace('xy');
+    await openSettings();
+    await page.getByTestId('setting-agentsEnabled').check();
+    await page.getByTestId('setting-agents-address').waitFor({ state: 'visible', timeout: 10000 });
+    const url = (await textOf('setting-agents-address')).trim();
+    const token = /Bearer ([0-9a-f]+)/.exec(await textOf('setting-agents-config'))![1]!;
+    try {
+      await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, folder);
+      await page.getByTestId('setting-agentFolder-choose').click();
+      await expect.poll(() => textOf('setting-agentFolder')).toBe(folder);
+    } finally {
+      await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, SAMPLE_IMAGE);
+    }
+    await closeSettings();
+    const init = await rpc(url, token, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e-agent', version: '1' } } });
+    const mcp = init.headers.get('mcp-session-id')!;
+    let id = 10;
+    const call = async (name: string, args: unknown = {}) => {
+      const j = await (await rpc(url, token, { jsonrpc: '2.0', id: id++, method: 'tools/call', params: { name, arguments: args } }, mcp)).json();
+      const r = j.result as { isError?: boolean; content: { type: string; text?: string }[] };
+      return { isError: !!r.isError, text: r.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n') };
+    };
+    expect((await call('open_figure', { path: 'modulus.png' })).isError).toBe(false);
+    await waitForImageFitted();
+    // A3: the walk, as get_state says it
+    expect((await call('get_state')).text).toMatch(/not captured yet.*capture_figure/s);
+    // A15: Capture figure, the whole figure
+    const cap = await call('capture_figure');
+    expect(cap.isError, cap.text).toBe(false);
+    expect(cap.text).toMatch(/Captured the figure \(900 × 700 pixels\)/);
+    // A16: the type, by id
+    expect((await call('set_graph_type', { type: 'xy' })).text).toMatch(/The graph type is XY/);
+    // A3: before the calibration, a data tool is refused
+    const early = await call('auto_extract');
+    expect(early.isError).toBe(true);
+    expect(early.text).toMatch(/not calibrated yet. Run detect_axes/);
+    // A17: Automatic axis detection places the points and the data area, and leaves them for the person
+    const det = await call('detect_axes');
+    expect(det.isError, det.text).toBe(false);
+    expect(det.text).toMatch(/X1 at pixel/);
+    expect(det.text).toMatch(/Y2 at pixel/);
+    expect(det.text).toMatch(/presses Calibrate/);
+    expect((await call('auto_extract')).isError).toBe(true);
+    // gate 4: the person presses Calibrate only once the screen tells them to
+    await expect.poll(() => textOf('agent-strip-waiting'), { timeout: 10000 }).toMatch(/Check them, and press Calibrate/);
+    await page.getByTestId('run-calibration').click();
+    await expect.poll(() => textOf('calibrated-status'), { timeout: 5000 }).toMatch(/Calibrated/);
+    // the calibration is the person's now
+    const again = await call('detect_axes');
+    expect(again.isError).toBe(true);
+    expect(again.text).toMatch(/calibration is the user's/);
+    // A5: the legend
+    const leg = await call('detect_legend');
+    expect(leg.isError, leg.text).toBe(false);
+    expect(leg.text).toMatch(/The legend is x \d+ to \d+/);
+    // A7: one step, one report line per blend
+    const ext = await call('auto_extract');
+    expect(ext.isError, ext.text).toBe(false);
+    const reported = ext.text.split('\n');
+    for (const s of t.series) expect(reported.some((l) => l.startsWith(`${s.name}: 1 line, `) && / \d+ points$/.test(l)), ext.text).toBe(true);
+    // every blend lies on its own curve: each truth marker within 1% of the Y span of the series' own line
+    for (const s of t.series) {
+      const listed = await call('list_points', { series: s.name, count: 5000 });
+      expect(listed.isError, listed.text).toBe(false);
+      const pts = [...listed.text.matchAll(/→ \(([-\d.e]+), ([-\d.e]+)\)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+      expect(pts.length, s.name).toBeGreaterThan(50);
+      for (const q of s.points) {
+        const near = pts.reduce((b, p) => (Math.abs(p[0] - q.x) < Math.abs(b[0] - q.x) ? p : b));
+        expect(Math.abs(near[0] - q.x), `${s.name} x ${q.x}`).toBeLessThan(1);
+        expect(Math.abs(near[1] - q.y), `${s.name} at x ${q.x}: ${near[1]} vs ${q.y}`).toBeLessThan(35);
+      }
+    }
+    // M11: the agent's last step was the auto-extract, and its own undo takes it all back
+    expect((await call('undo')).text).toMatch(/Undid your last step: Auto-extracted all series/);
+  }, 300000);
+
   it('V21: an agent hears what the figure is, in the card\'s words, and its find_lines reads the drawing as the user\'s does', async () => {
     const VF = path.join(REPO_ROOT, 'engine', '__tests__', 'fixtures', 'vector');
     const vt = JSON.parse(fs.readFileSync(path.join(VF, 'lines-cross.truth.json'), 'utf8')) as { box: number[]; lines: { points: [number, number][] }[] };
@@ -14571,6 +14655,9 @@ describe('Workspace: Settings (v2.7)', () => {
     await page.waitForTimeout(150);
     const [bx0, by0, bx1, by1] = vt.box as [number, number, number, number];
     const o = img([bx0, by0]), xr = img([bx1, by0]), yt = img([bx0, by1]);
+    // the walk starts with the data area, as its prompt says (v2.7)
+    await expect.poll(() => textOf('tips-bar')).toMatch(/Mark the data area/);
+    await markDataAreaImage(o[0], yt[1], xr[0], o[1]);
     await clickImagePixel(o[0], o[1]);
     await confirmValue('0');
     await clickImagePixel(xr[0], xr[1]);
@@ -14652,31 +14739,35 @@ describe('Workspace: Settings (v2.7)', () => {
     // M7: refused until the person has calibrated, and the screen says an agent waits
     const early = await call('place_points', { series: 1, points: [{ x: 232, y: 105 }] });
     expect(early.isError).toBe(true);
-    expect(early.text).toMatch(/not calibrated yet. Ask the user to pick its graph type and calibrate it/);
-    expect(await textOf('agent-strip-waiting')).toMatch(/waiting for you to pick the graph type and calibrate/);
+    expect(early.text).toMatch(/not calibrated yet. Run detect_axes/);
+    expect(await textOf('agent-strip-waiting')).toMatch(/waiting for you to calibrate this figure/);
 
     // the person calibrates where the prompts say (gate 4)
     expect(await textOf('tips-bar')).toMatch(/then press Capture/);
     await page.getByTestId('capture-figure').click();
     await page.waitForTimeout(150);
     const a = truth.calibration.anchors;
-    expect(await textOf('tips-bar')).toMatch(/X1: Click the pixel position of a known X value/);
+    // the walk starts with the data area, as its prompt says (v2.7)
+    expect(await textOf('tips-bar')).toMatch(/Mark the data area/);
+    await markDataAreaImage(a.x1.px, a.y2.py, a.x2.px, a.x1.py);
+    expect(await textOf('tips-bar')).toMatch(/X1: Click a labelled tick mark on the X axis/);
     await clickImagePixel(a.x1.px, a.x1.py);
     await confirmValue(String(a.x1.value));
-    expect(await textOf('tips-bar')).toMatch(/X2: Click a second pixel position of a known, different X value/);
+    expect(await textOf('tips-bar')).toMatch(/X2: Click a second labelled tick mark on the X axis/);
     await clickImagePixel(a.x2.px, a.x2.py);
     await confirmValue(String(a.x2.value));
     expect(await textOf('tips-bar')).toMatch(/Y1: the X1 corner again, reused for you/);
     await confirmValue(String(a.y1.value));
-    expect(await textOf('tips-bar')).toMatch(/Y2: Click a second pixel position of a known, different Y value/);
+    expect(await textOf('tips-bar')).toMatch(/Y2: Click a second labelled tick mark on the Y axis/);
     await clickImagePixel(a.y2.px, a.y2.py);
     await confirmValue(String(a.y2.value));
     await page.getByTestId('run-calibration').click();
     await expect.poll(() => textOf('calibrated-status'), { timeout: 5000 }).toMatch(/Calibrated/);
     await page.getByTestId('agent-strip-waiting').waitFor({ state: 'detached' });
     // the agent can point the person to the tools the screen offers (role-play 2026-10-12)
-    expect((await call('get_state')).text).toContain("The user's tools on screen (the left rail, top to bottom): Pan; Calibrate; ");
-    expect((await call('get_state')).text).toContain('Auto-extract (find lines / flood-fill / by colour / guide points), whose card offers Find lines, Flood-fill, By colour, Guide points;');
+    expect((await call('get_state')).text).toContain("The user's tools on screen (the left rail, top to bottom): Pan; Edit image (rotate / flip); Calibrate; Legend: mark it, detect it, or mask an area; ");
+    // v2.7: the automatic tools live in the Data extraction card, named as the card names them
+    expect((await call('get_state')).text).toContain('Data extraction, whose card offers Find lines, Colour trace, Fill a region, Follow guide points, Place points, Split a line;');
     // the agent can read back what the person typed, to catch a typo (role-play 2026-10-12)
     expect((await call('get_state')).text).toMatch(/Calibration: done \(by the user\)\. The points they placed: X1 at pixel \([\d.]+, [\d.]+\), X = 0; X2 at pixel \([\d.]+, [\d.]+\), X = 110; .*Y2 at pixel \([\d.]+, [\d.]+\), Y = 3600\./);
 

@@ -27,7 +27,8 @@ export interface AgentRoundsControls {
 export function AgentStrip({ status, waiting = false, rounds, onDisconnect, onAllowReconnect }: {
   status: AgentStatus | null;
   /** M7: the agent asked for a step this figure is not calibrated for. */
-  waiting?: boolean;
+  /** v2.8 A17: what the agent waits for - the calibration, or the user's check of the points it placed. */
+  waiting?: false | 'calibrate' | 'check';
   rounds?: AgentRoundsControls | null;
   onDisconnect: () => void;
   onAllowReconnect: () => void;
@@ -72,7 +73,9 @@ export function AgentStrip({ status, waiting = false, rounds, onDisconnect, onAl
             Agent connected: <b>{status.client.name}</b>, since {since}. Every step it takes shows here.
             {waiting && (
               <span data-testid="agent-strip-waiting">
-                {' '}<b>It is waiting for you</b> to pick the graph type and calibrate this figure.
+                {' '}<b>It is waiting for you</b>{waiting === 'check'
+                  ? ': its calibration points are placed. Check them, and press Calibrate.'
+                  : ' to calibrate this figure.'}
               </span>
             )}
           </span>

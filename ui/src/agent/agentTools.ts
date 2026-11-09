@@ -83,6 +83,18 @@ export interface AgentStateInput {
   /** v2.7 V21: the calibration card's line on what the figure is (drawn, a
    * picture, partly each), in its own words; absent for a plain picture. */
   figureKind?: string | null;
+  /** v2.8 A3: whether the figure has been captured (Capture figure, the walk's first step). */
+  captured?: boolean;
+  /** v2.8 A3, A16: the graph types, by id, with the one PlotTracer suggests for this figure. */
+  graphTypes?: readonly { id: string; label: string; suggested: boolean }[];
+  /** v2.8 A4: the data area, in figure pixels, once marked. */
+  dataArea?: { x: number; y: number; width: number; height: number } | null;
+  /** v2.8 A6: the legend's rectangle, once marked or detected. */
+  legend?: { x: number; y: number; width: number; height: number } | null;
+  /** v2.8 A13: a Trace Challenge round is being played. */
+  challenge?: boolean;
+  /** v2.8 A19: the category names read from the labels, offered as the card's Use them offers them. */
+  categoryNamesOffered?: readonly string[] | null;
 }
 
 export interface AgentCalibPoint {
@@ -100,7 +112,18 @@ function describeCalibPoints(points: readonly AgentCalibPoint[]): string {
 }
 
 export const NOT_CALIBRATED =
-  'This figure is not calibrated yet. Ask the user to pick its graph type and calibrate it in PlotTracer, then call get_state.';
+  'This figure is not calibrated yet. Run detect_axes to place its calibration points (capture_figure and set_graph_type first, if get_state says they are not done); the user then checks the points and presses Calibrate in PlotTracer. Or ask the user to calibrate it. Then call get_state.';
+
+/** v2.8 A13: the reason the card's greyed tools give during a Trace Challenge round (engine/toolMode.ts BY_HAND_REASON). */
+export const CHALLENGE_REFUSAL = 'The Trace Challenge is traced by hand.';
+
+const box = (r: { x: number; y: number; width: number; height: number }) =>
+  `x ${Math.round(r.x)} to ${Math.round(r.x + r.width)}, y ${Math.round(r.y)} to ${Math.round(r.y + r.height)}`;
+
+/** The graph types as set_graph_type takes them: id, the picker's name, and PlotTracer's suggestion. */
+export function graphTypesList(types: readonly { id: string; label: string; suggested: boolean }[]): string {
+  return types.map((t) => `${t.id} (${t.label}${t.suggested ? ', suggested' : ''})`).join(', ');
+}
 
 const hex = ([r, g, b]: readonly [number, number, number]) =>
   `#${[r, g, b].map((c) => Math.round(c).toString(16).padStart(2, '0')).join('')}`;
@@ -127,7 +150,21 @@ export function describeState(st: AgentStateInput): string {
   const page = st.figure.page ? `, page ${st.figure.page.page} of ${st.figure.page.count}` : '';
   lines.push(`Figure: ${st.figure.fileName ?? 'unnamed'}${page}, ${st.figure.width} × ${st.figure.height} pixels.`);
   if (st.figureKind) lines.push(`The calibration card says: "${st.figureKind}"`);
+  if (st.challenge) lines.push(`A Trace Challenge round is being played. ${CHALLENGE_REFUSAL} Your tools that change data are refused until it ends.`);
+  if (st.captured === false) {
+    lines.push('The figure is not captured yet: capture_figure makes it (or a region of it) the figure to calibrate and trace on, as Capture figure does.');
+  }
   lines.push(`Graph type: ${st.graphType}.`);
+  if (!st.calibrated && st.graphTypes?.length) lines.push(`Graph types: ${graphTypesList(st.graphTypes)}. set_graph_type picks one.`);
+  if (st.dataArea !== undefined) {
+    lines.push(st.dataArea ? `Data area: ${box(st.dataArea)}. The automatic tools search only inside it.` : 'Data area: not marked (mark_data_area, or detect_axes finds it).');
+  }
+  if (st.legend !== undefined) {
+    lines.push(st.legend ? `Legend: marked, ${box(st.legend)}; every reader leaves it out, and auto_extract reads its entries.` : 'Legend: not marked (detect_legend, or mark_legend).');
+  }
+  if (st.categoryNamesOffered?.length) {
+    lines.push(`Category names offered (read from the labels): ${st.categoryNamesOffered.map((n) => `"${n}"`).join(', ')}. use_category_names takes them.`);
+  }
   const placed = st.calibration ?? [];
   if (st.calibrated) {
     lines.push(`Calibration: done (by the user).${placed.length ? ` The points they placed: ${describeCalibPoints(placed)}.` : ''}`);

@@ -1683,10 +1683,15 @@ export function Workspace() {
   /** A refusal raised since the last render: the next change of tool or figure (below) keeps it when it came in the
    * same gesture, and clears it otherwise. */
   const ocrErrorFreshRef = useRef(false);
+  /** The tips bar's last warning, read by an agent's step right after the button it pressed (v2.8). */
+  const lastTipRef = useRef<string | null>(null);
   const setOcrError = useCallback((text: string | null) => {
     if (text !== null) ocrErrorFreshRef.current = true;
+    lastTipRef.current = text;
     setOcrErrorState(text);
   }, []);
+  /** Auto-extract's report, as the card shows it, for an agent's auto_extract to answer with (v2.8). */
+  const autoExtractSaidRef = useRef<string[] | null>(null);
   /** Auto-extract all series is running; and what each series' tool said, once it has run. */
   const [autoExtractBusy, setAutoExtractBusy] = useState(false);
   const [autoExtractReport, setAutoExtractReport] = useState<{ on: CalibrationSession<CalibratedAxes>; lines: string[] } | null>(null);
@@ -2346,25 +2351,13 @@ export function Workspace() {
   // no CV, no calibration-geometry guessing. Reuses the crop machinery + the
   // ckpt-95 provenance path, so autosave (when it lands) persists the captured
   // figure as ordinary session state, no special case.
-  const captureFigure = useCallback(() => {
+  /** The capture itself, of `rect` in figure pixels: the user's framing after the dialog, or an agent's region (v2.8
+   * A15). Returns the refusal, or null once captured. */
+  const captureFigureRect = useCallback((rect: { x: number; y: number; width: number; height: number }): string | null => {
     const img = imageCanvasRef.current?.getImageData();
-    const rect = imageCanvasRef.current?.getViewImageRect();
-    if (!img || !rect) {
-      setProjectError('Load an image before capturing the figure.');
-      return;
-    }
-    if (
-      !window.confirm(
-        'Capture the figure to work from.\n\n' +
-          'Is the ENTIRE figure - plot, axes, tick labels and title - clearly visible in the view? ' +
-          'Zoom or pan first if any of it is off-screen or too small.\n\n' +
-          'The captured figure becomes the image you calibrate and trace on.'
-      )
-    ) {
-      return;
-    }
+    if (!img) return 'Load an image before capturing the figure.';
     const clamped = clampCropRect(rect, img.width, img.height);
-    if (!clamped) return;
+    if (!clamped) return 'That rectangle holds none of the figure.';
     // If the framed view IS the whole image (the loaded image already is the
     // figure), the capture is a no-op crop: just establish the figure-of-record,
     // don't re-crop or record a provenance entry (nothing was actually cropped).
@@ -2373,7 +2366,7 @@ export function Workspace() {
     let captured: { data: Uint8ClampedArray; width: number; height: number } = img;
     if (!isWholeImage) {
       const result = cropImage(img.data, img.width, img.height, rect);
-      if (!result) return;
+      if (!result) return 'That rectangle holds none of the figure.';
       captured = result;
       // Provenance before the transform (see applyCrop), so capture's history-
       // reset baseline records where the figure was cropped from. Capture is the
@@ -2399,7 +2392,27 @@ export function Workspace() {
     // Calibrate mirrors how a finished calibration auto-advances to Place Point.
     setMode('calibrate');
     setProjectError(null);
+    return null;
   }, [applyPixelTransform, recordEdit]);
+  const captureFigure = useCallback(() => {
+    const img = imageCanvasRef.current?.getImageData();
+    const rect = imageCanvasRef.current?.getViewImageRect();
+    if (!img || !rect) {
+      setProjectError('Load an image before capturing the figure.');
+      return;
+    }
+    if (
+      !window.confirm(
+        'Capture the figure to work from.\n\n' +
+          'Is the ENTIRE figure - plot, axes, tick labels and title - clearly visible in the view? ' +
+          'Zoom or pan first if any of it is off-screen or too small.\n\n' +
+          'The captured figure becomes the image you calibrate and trace on.'
+      )
+    ) {
+      return;
+    }
+    captureFigureRect(rect);
+  }, [captureFigureRect]);
 
   // Deskew (checkpoint 64): the fine-angle slider previews live via previewAngle;
   // Apply bakes an arbitrary-angle rotation (grows the canvas to the rotated
@@ -7754,7 +7767,8 @@ export function Workspace() {
       commit();
       if (extraPlaces.length) setLinePlaces((prev) => appendPlaces(prev, extraPlaces));
       const said = saidBy.filter((t): t is string => t !== undefined);
-      setAutoExtractReport({ on: s, lines: [...said, autoExtractFooter(anyPlaces || extraPlaces.length > 0)] });
+      autoExtractSaidRef.current = [...said, autoExtractFooter(anyPlaces || extraPlaces.length > 0)];
+      setAutoExtractReport({ on: s, lines: autoExtractSaidRef.current });
       if (!readAny) setOcrError('No series could be read: none of the legend’s colours was found inside the data area.');
     } finally {
       setAutoExtractBusy(false);
@@ -9527,6 +9541,16 @@ export function Workspace() {
     tupleNoun,
     captureProgressText: captureProgress.text,
   });
+  /** The tips bar's sentence, the one source for the bar and for an agent's get_state (M5: the same words the user reads). */
+  const tipShown =
+    ocrError ??
+    (dataAreaStep
+      ? 'Mark the data area: drag a box from one corner of the plot to the opposite corner. The automatic tools search inside it.'
+      : legendMarking && cropIntent === 'legend'
+        ? 'Mark the legend: drag a box from one corner of it to the opposite corner.'
+        : legendMarking && cropIntent === 'mask'
+          ? 'Mask an area: drag a box from one corner of it to the opposite corner. Every tool leaves it out.'
+          : guidanceTip);
 
   const noPointsHint = buildNoPointsHint({ mode, config, heatmapHasGrid: heatmapShownGrid !== null });
 
@@ -9565,7 +9589,7 @@ export function Workspace() {
         });
       })(),
       step: axes === null && currentStep ? { index: session.getStepIndex(), count: steps.length, label: currentStep.label } : null,
-      tip: ocrError ?? guidanceTip,
+      tip: tipShown,
       // ⚑ LIVE, from the session: a result written right after a step must
       // count what the step made, not what the screen last drew.
       series: sessionRef.current.getDatasetInfos().map((d) => {
@@ -9589,6 +9613,13 @@ export function Workspace() {
       }),
       places: placesShown(),
       working: agentRounds()?.describe() ?? null,
+      // v2.8 (docs/v2.8-mcp-cases.md A3, A4, A6, A13, A16, A19): the 2.7 walk, as the screen shows it
+      captured: figureCaptured,
+      challenge: gamePhase === 'playing',
+      graphTypes: ALL_AXES_TYPE_CONFIGS.map((c) => ({ id: c.id, label: c.label, suggested: c.id === graphTypeSuggestion })),
+      dataArea: sessionRef.current.getDataArea() ?? null,
+      legend: sessionRef.current.getLegendRegion() ?? null,
+      categoryNamesOffered: nameOffer?.map((p) => p.text) ?? null,
     }),
     renderRegion: (r) => imageCanvasRef.current?.getRegionPngDataURL(r) ?? null,
     session: () => sessionRef.current,
@@ -9648,6 +9679,127 @@ export function Workspace() {
       window.electronAPI?.agentSaveFile ? window.electronAPI.agentSaveFile(name, content) : { error: 'Saving needs the PlotTracer app.' },
     settings: () => ({ decimalComma: settingsRef.current.decimalComma, fullPrecision: exportFullPrecision }),
     rounds: agentRounds,
+    // v2.8: the 2.7 cards' actions, each through the handler its button calls, answered with what the card or the
+    // tips bar then says (docs/v2.8-mcp-cases.md A5 to A19). A change is one entry on the shared history, as a press is.
+    card: async (action) => {
+      const s = sessionRef.current;
+      const before = history.getPresent();
+      lastTipRef.current = null;
+      const settle = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      const changed = (label: string) => {
+        const did = history.getPresent() !== before;
+        if (did) recordAgentStep(label);
+        return did;
+      };
+      const r1 = (v: number) => Math.round(v * 10) / 10;
+      const rect = (r: { x: number; y: number; width: number; height: number }) =>
+        `x ${Math.round(r.x)} to ${Math.round(r.x + r.width)}, y ${Math.round(r.y)} to ${Math.round(r.y + r.height)}`;
+      const tipOr = (fallback: string) => ({ text: lastTipRef.current ?? fallback, error: true });
+      switch (action.kind) {
+        case 'capture': {
+          const img = imageCanvasRef.current?.getImageData();
+          if (!img) return { text: 'No figure is open in PlotTracer.', error: true };
+          const refusal = captureFigureRect(action.region ?? { x: 0, y: 0, width: img.width, height: img.height });
+          if (refusal) return { text: refusal, error: true };
+          await settle();
+          const now = imageCanvasRef.current?.getImageData();
+          return { text: `Captured the figure${now ? ` (${now.width} × ${now.height} pixels)` : ''}, as Capture figure does. PlotTracer suggests a graph type in a moment (get_state). Next: set_graph_type, then detect_axes.` };
+        }
+        case 'graph-type': {
+          const c = ALL_AXES_TYPE_CONFIGS.find((t) => t.id === action.id);
+          if (!c) return { text: `There is no graph type "${action.id}".`, error: true };
+          if (c.id !== axesTypeId) changeAxesType(c.id);
+          await settle();
+          changed(`Picked the graph type ${c.label}`);
+          return { text: `The graph type is ${c.label}${graphTypeSuggestion && graphTypeSuggestion !== c.id ? ` (PlotTracer suggested ${ALL_AXES_TYPE_CONFIGS.find((t) => t.id === graphTypeSuggestion)?.label ?? graphTypeSuggestion})` : ''}. Next: detect_axes.` };
+        }
+        case 'data-area': {
+          if (!s.setDataArea(action.region)) return { text: 'PlotTracer did not take that rectangle as the data area.', error: true };
+          setDataAreaChosen(false);
+          commit();
+          changed('Marked the data area');
+          return { text: `The data area is ${rect(action.region)}. The automatic tools search only inside it.` };
+        }
+        case 'detect-axes': {
+          setMode('calibrate');
+          setCalibExpanded(true);
+          await detectAxes();
+          await settle();
+          const did = changed('Ran Automatic axis detection');
+          const now = sessionRef.current;
+          const placed = now.getPlacedPoints();
+          const points = now.getSteps().flatMap((st) => {
+            const p = placed[st.key];
+            return p ? [`${st.label} at pixel (${r1(p.px)}, ${r1(p.py)})${p.values.length ? ` = ${p.values.filter((v) => v !== '').join(', ')}` : ''}`] : [];
+          });
+          const area = now.getDataArea();
+          if (lastTipRef.current && !points.length) return tipOr('No calibration points could be fixed on this figure.');
+          agentHostRef.current?.waitingForCalibration();
+          return {
+            text:
+              `Automatic axis detection ${did ? 'placed' : 'left'}: ${points.length ? points.join('; ') : 'no points'}.` +
+              `${area ? ` The data area is ${rect(area)}.` : ''}` +
+              `${lastTipRef.current ? ` The card says: "${lastTipRef.current}"` : ''}` +
+              ' The user now checks these points and presses Calibrate; until then the tools that change data are refused. Call get_state to see when it is calibrated.',
+          };
+        }
+        case 'detect-legend': {
+          setMode('legend');
+          await autoDetectLegend();
+          await settle();
+          const legend = sessionRef.current.getLegendRegion();
+          if (!changed('Detected the legend') && !legend) return tipOr('No legend could be found on this figure.');
+          return { text: `The legend is ${legend ? rect(legend) : 'marked'}, laid over the figure; every reader leaves it out, and auto_extract reads its entries.` };
+        }
+        case 'mark-legend': {
+          setMode('legend');
+          s.setLegendRegion(action.region);
+          commit();
+          changed('Marked the legend');
+          return { text: `The legend is ${rect(action.region)}, laid over the figure; every reader leaves it out, and auto_extract reads its entries.` };
+        }
+        case 'auto-extract': {
+          setMode('extract');
+          autoExtractSaidRef.current = null;
+          await autoExtractAll();
+          await settle();
+          changed('Auto-extracted all series');
+          const said = autoExtractSaidRef.current as string[] | null;
+          if (!said) return tipOr('Auto-extract read nothing.');
+          const places = placesShown();
+          return { text: `${said.join('\n')}${places.length ? `\nPlaces to check (${places.length}): get_state lists them.` : ''}` };
+        }
+        case 'colour-trace': {
+          setMode('color-trace');
+          setColorTraceColor(action.colour);
+          colorTraceSaidRef.current = '';
+          const detected = s.getConfig().autoExtractKind === 'bounding-box' ? await barsOnFigure() : undefined;
+          colorTraceWith(action.colour, action.shape, detected);
+          await settle();
+          const did = changed(`Colour-traced ${action.colour}`);
+          const said = colorTraceSaidRef.current || lastTipRef.current || '';
+          return did ? { text: said || `Traced ${action.colour}.` } : { text: said || `Nothing of ${action.colour} was found inside the data area.`, error: true };
+        }
+        case 'erase': {
+          let erased = 0;
+          withSelectionKept(() => {
+            erased = s.eraseInRect(action.region);
+          });
+          if (erased === 0) return { text: 'Nothing was inside that rectangle, so nothing was erased.', error: true };
+          commit();
+          changed('Erased a rectangle');
+          return { text: `Erased ${erased} ${erased === 1 ? 'point' : 'points'} inside ${rect(action.region)}, in every series.` };
+        }
+        case 'use-category-names': {
+          if (!nameOffer?.length) return { text: 'No category names are offered. They are read from the labels after detect_axes, once the user has pressed Calibrate.', error: true };
+          const names = nameOffer.map((p) => p.text);
+          applyOcrNames(nameOffer);
+          await settle();
+          changed('Used the category names');
+          return { text: `The categories are named ${names.map((n) => `"${n}"`).join(', ')}, as Use them names them.` };
+        }
+      }
+    },
     openFigure: async ({ name, dataURL, page }) => {
       // ⚑ An agent never discards the user's work: where a person would be asked,
       // the agent is refused and told why.
@@ -9993,7 +10145,11 @@ export function Workspace() {
         <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 6 }}>
           <AgentStrip
             status={agentStatus}
-            waiting={agentWaitingOn !== null && agentWaitingOn.client === agentClient && agentWaitingOn.session === session && axes === null}
+            waiting={
+              agentWaitingOn !== null && agentWaitingOn.client === agentClient && agentWaitingOn.session === session && axes === null
+                ? session.getSteps().every((st) => session.getPlacedPoints()[st.key]) ? 'check' : 'calibrate'
+                : false
+            }
             rounds={agentRoundsControls}
             onDisconnect={() => { void window.electronAPI?.disconnectAgent?.(); }}
             onAllowReconnect={() => { void window.electronAPI?.allowAgentReconnect?.(); }}
@@ -12480,14 +12636,7 @@ export function Workspace() {
                 tells it to click, so arming the band read has to say what to
                 drag and where. A refusal replaces it in the same place, because
                 a refusal is about the gesture just made. */}
-            {ocrError ??
-              (dataAreaStep
-                ? 'Mark the data area: drag a box from one corner of the plot to the opposite corner. The automatic tools search inside it.'
-                : legendMarking && cropIntent === 'legend'
-                ? 'Mark the legend: drag a box from one corner of it to the opposite corner.'
-                : legendMarking && cropIntent === 'mask'
-                  ? 'Mask an area: drag a box from one corner of it to the opposite corner. Every tool leaves it out.'
-                  : guidanceTip)}
+            {tipShown}
           </span>
         </span>
         {/* ⚑ THE KEY-TIPS' OWN AFFORDANCE (v1.6). Badges that appear on Alt are only

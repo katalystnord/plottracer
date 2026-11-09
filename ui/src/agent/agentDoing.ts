@@ -14,7 +14,7 @@
  */
 import type { CalibrationSession, CalibratedAxes } from '../../../engine/calibrationSession.js';
 import { autoExtractModesFor } from '../../../engine/toolMode.js';
-import { describeSeries, NOT_CALIBRATED, planView, SEEING_TOOLS, type AgentSeries, type AgentStateInput, type AgentTool, type ViewPlan } from './agentTools.js';
+import { CHALLENGE_REFUSAL, describeSeries, graphTypesList, NOT_CALIBRATED, planView, SEEING_TOOLS, type AgentSeries, type AgentStateInput, type AgentTool, type ViewPlan } from './agentTools.js';
 
 type Session = CalibrationSession<CalibratedAxes>;
 
@@ -54,7 +54,24 @@ export interface AgentDoingHost {
   /** Writes into the chosen folder, if saving is allowed (checked by the main process). */
   saveFile: (name: string, content: string) => Promise<{ path: string } | { error: string }>;
   settings: () => { decimalComma: boolean; fullPrecision: boolean };
+  /** v2.8: one of the 2.7 cards' actions, done as its button does it; answered with what the card or the tips bar says. */
+  card: (action: CardAction) => Promise<{ text: string; error?: boolean }>;
 }
+
+type Region = { x: number; y: number; width: number; height: number };
+
+/** The 2.7 cards' actions an agent may take (docs/v2.8-mcp-cases.md A5 to A19), each one button. */
+export type CardAction =
+  | { kind: 'capture'; region: Region | null }
+  | { kind: 'graph-type'; id: string }
+  | { kind: 'data-area'; region: Region }
+  | { kind: 'detect-axes' }
+  | { kind: 'detect-legend' }
+  | { kind: 'mark-legend'; region: Region }
+  | { kind: 'auto-extract' }
+  | { kind: 'colour-trace'; colour: string; shape: 'curve' | 'scatter' }
+  | { kind: 'erase'; region: Region }
+  | { kind: 'use-category-names' };
 
 export const AGENT_EXPORT_FORMATS = ['csv', 'tsv', 'json'] as const;
 export type AgentExportFormat = (typeof AGENT_EXPORT_FORMATS)[number];
@@ -88,8 +105,62 @@ export const DOING_TOOLS: readonly AgentTool[] = [
   },
   {
     name: 'open_figure',
-    description: 'Open a figure from the folder the user chose for agents (a name from list_folder); for a PDF or a multi-page TIFF, the page to open (1 when left out). It replaces what is open, so it is refused while the user has unsaved work. The user then picks the graph type and calibrates it; until they have, the tools that change data are refused.',
+    description: 'Open a figure from the folder the user chose for agents (a name from list_folder); for a PDF or a multi-page TIFF, the page to open (1 when left out). It replaces what is open, so it is refused while the user has unsaved work. Then the walk: capture_figure, set_graph_type, detect_axes, and the user checks the points and presses Calibrate; until then the tools that change data are refused.',
     inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'A file name from list_folder.' }, page: { type: 'integer', minimum: 1 } }, required: ['path'], additionalProperties: false },
+  },
+  {
+    name: 'capture_figure',
+    description: 'Capture figure, the walk\'s first step: makes the whole figure, or the region you give, the figure to calibrate and trace on. A region crops to it (one figure out of a page with several). PlotTracer then suggests a graph type (get_state). Refused once the user has calibrated.',
+    inputSchema: { type: 'object', properties: { region: REGION }, additionalProperties: false },
+  },
+  {
+    name: 'set_graph_type',
+    description: 'Pick the graph type, as the graph type picker does, by id (get_state lists them, with the one PlotTracer suggests). The user checks it with the calibration. Refused once the user has calibrated.',
+    inputSchema: { type: 'object', properties: { type: { type: 'string' } }, required: ['type'], additionalProperties: false },
+  },
+  {
+    name: 'mark_data_area',
+    description: 'Mark the data area, as the calibration card\'s drag does: the rectangle inside the axes where the data is drawn. The automatic tools search only inside it. detect_axes marks it too.',
+    inputSchema: { type: 'object', properties: { region: REGION }, required: ['region'], additionalProperties: false },
+  },
+  {
+    name: 'detect_axes',
+    description: 'Automatic axis detection, as the calibration card\'s button does: PlotTracer finds the axes, places the calibration points on the labelled ticks with the values read from their labels, and marks the data area. You never place calibration points yourself. The points are left for the user to check, and the figure is calibrated only when the user presses Calibrate; until then the tools that change data are refused. On a bar chart the category names read from the labels are offered after Calibrate (use_category_names). Refused once the user has calibrated.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'detect_legend',
+    description: 'Legend ▸ Auto detect legend: PlotTracer finds the legend and lays it over the figure; every reader leaves it out, and auto_extract reads its entries to name the series.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'mark_legend',
+    description: 'Legend ▸ Mark legend: the rectangle round the figure\'s legend, in figure pixels. Every reader leaves it out, and auto_extract reads its entries to name the series.',
+    inputSchema: { type: 'object', properties: { region: REGION }, required: ['region'], additionalProperties: false },
+  },
+  {
+    name: 'auto_extract',
+    description: 'Data extraction ▸ Auto-extract all series: every series the legend names is read with the tool that suits it, into a series of that name (series in one ink are told apart by line style or marker); with no legend, the series are the inks in the data area (the bar colours on a bar chart). Returns the card\'s report, one line per series, and the places to check. One step: undo takes it all back, and running it again replaces what it found.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'colour_trace',
+    description: 'Data extraction ▸ Colour trace: everything of one colour inside the data area, as a curve or as scattered points (touching markers are taken apart into one point each); on a bar chart, the whole bars of that colour. Give the colour as #rrggbb, or a figure pixel to take it from.',
+    inputSchema: {
+      type: 'object',
+      properties: { colour: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }, at: POINT_XY, shape: { enum: ['curve', 'scatter'] } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'erase',
+    description: 'The Eraser: everything inside the rectangle goes, in every series, as the Eraser\'s drag does; a bar, a box or an error bar goes whole. delete_points takes one series only.',
+    inputSchema: { type: 'object', properties: { region: REGION }, required: ['region'], additionalProperties: false },
+  },
+  {
+    name: 'use_category_names',
+    description: 'Bar charts: take the category names PlotTracer read from the labels, as the calibration card\'s Use them does. get_state shows them when they are offered.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: 'add_series',
@@ -123,7 +194,7 @@ export const DOING_TOOLS: readonly AgentTool[] = [
   },
   {
     name: 'place_guide_points',
-    description: 'Lay guide points along ONE curve, as Auto-extract ▸ Guide points does: each is recorded as the user clicking that figure pixel with Guide points on, and PlotTracer draws a smooth curve through them, filling in the points between. Use it for a curve Find lines breaks up (dotted, dashed, crossed). The guide points are measured; the points between them come from the drawn curve, not from the ink, so put a guide point wherever the curve bends. Give them in order along the curve; one call is one step. Returns the guide points and a close-up.',
+    description: 'Lay guide points along ONE curve, as Data extraction ▸ Follow guide points does: each is recorded as the user clicking that figure pixel with Follow guide points on, and PlotTracer draws a smooth curve through them, filling in the points between. Use it for a curve Find lines breaks up (dotted, dashed, crossed). The guide points are measured; the points between them come from the drawn curve, not from the ink, so put a guide point wherever the curve bends. Give them in order along the curve; one call is one step. Returns the guide points and a close-up.',
     inputSchema: { type: 'object', properties: { series: SERIES_PROP, points: { type: 'array', items: POINT_XY, minItems: 1 } }, required: ['series', 'points'], additionalProperties: false },
   },
   {
@@ -142,8 +213,8 @@ export const DOING_TOOLS: readonly AgentTool[] = [
     inputSchema: { type: 'object', properties: { series: SERIES_PROP, points: INDICES, region: REGION }, required: ['series'], additionalProperties: false },
   },
   {
-    name: 'cut_line',
-    description: 'Cut a line in two at one of its points (a closed line opens there). The second part becomes a new series.',
+    name: 'split_line',
+    description: 'Split a line in two at one of its points, as Data extraction ▸ Split a line does (a closed line opens there). The second part becomes a new series.',
     inputSchema: { type: 'object', properties: { series: SERIES_PROP, point: { type: 'integer', minimum: 1 } }, required: ['series', 'point'], additionalProperties: false },
   },
   {
@@ -168,7 +239,7 @@ export const DOING_TOOLS: readonly AgentTool[] = [
   },
   {
     name: 'find_lines',
-    description: 'XY and contour plots: find every line of one colour inside the plot box, as Auto-extract ▸ Find lines does. Give the colour as #rrggbb, or a figure pixel ON a line to take the colour from. A second run replaces the lines the last one found (not ones the user worked on). With this_line_only and at, it is Find this line: only the line through that pixel is found and added, and the lines already there stay. Returns what the card says: lines found, gaps bridged, places to check.',
+    description: 'XY and contour plots: find every line of one colour inside the data area, as Data extraction ▸ Find lines does. Give the colour as #rrggbb, or a figure pixel ON a line to take the colour from. A second run replaces the lines the last one found (not ones the user worked on). With this_line_only and at, it is Find this line: only the line through that pixel is found and added, and the lines already there stay. Returns what the card says: lines found, gaps bridged, places to check.',
     inputSchema: {
       type: 'object',
       properties: { colour: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }, at: POINT_XY, this_line_only: { type: 'boolean' } },
@@ -177,7 +248,7 @@ export const DOING_TOOLS: readonly AgentTool[] = [
   },
   {
     name: 'mask_area',
-    description: 'Mark a rectangle as holding no data (a legend, a printed label), as Image ▸ Mask an area does: it is painted out and Find lines bridges a line across it.',
+    description: 'Mark a rectangle as holding no data (a printed label, an arrow, an inset), as Legend ▸ Mask an area does: it is laid over the figure and every reader leaves it out, and Find lines bridges a line across it. Mark the legend itself with detect_legend or mark_legend.',
     inputSchema: { type: 'object', properties: { region: REGION }, required: ['region'], additionalProperties: false },
   },
   {
@@ -206,9 +277,17 @@ export const AGENT_TOOLS: readonly AgentTool[] = [...SEEING_TOOLS, ...DOING_TOOL
 
 /** The tools that add or change data, refused before the figure is calibrated (M7). */
 export const NEEDS_CALIBRATION: ReadonlySet<string> = new Set([
-  'add_series', 'rename_series', 'remove_series', 'place_points', 'move_point', 'select_points', 'delete_points', 'cut_line', 'join_lines', 'move_to_line',
-  'set_level', 'use_label_read', 'find_lines', 'mask_area', 'export',
+  'add_series', 'rename_series', 'remove_series', 'place_points', 'move_point', 'select_points', 'delete_points', 'split_line', 'join_lines', 'move_to_line',
+  'set_level', 'use_label_read', 'find_lines', 'mask_area', 'export', 'auto_extract', 'colour_trace', 'erase', 'use_category_names',
 ]);
+
+/** v2.8 A17: the steps before Calibrate, which are the user's once they have pressed it (M7, M13). */
+export const BEFORE_CALIBRATE: ReadonlySet<string> = new Set(['capture_figure', 'set_graph_type', 'detect_axes']);
+export const CALIBRATION_IS_THE_USERS =
+  "The figure is calibrated, and the calibration is the user's now: ask the user if it needs changing.";
+
+/** v2.8 A13: what an agent may still do while a Trace Challenge round is played (looking, and its own undo). */
+const DURING_CHALLENGE: ReadonlySet<string> = new Set(['list_folder', 'list_points', 'select_points', 'export', 'undo']);
 
 // ── M9a: which series ────────────────────────────────────────────────────────
 
@@ -388,7 +467,9 @@ export async function doAgentTool(name: string, rawArgs: unknown, host: AgentDoi
     if (r === 'none') return refuse('You have no step left to undo.');
     return text(`Undid your last step: ${r.undone}.`);
   }
+  if (state.challenge && !DURING_CHALLENGE.has(name)) return refuse(CHALLENGE_REFUSAL);
   if (!state.figure) return refuse('No figure is open in PlotTracer. Ask the user to open one.');
+  if (BEFORE_CALIBRATE.has(name) && state.calibrated) return refuse(CALIBRATION_IS_THE_USERS);
   if (NEEDS_CALIBRATION.has(name) && !state.calibrated) {
     host.waitingForCalibration();
     return refuse(NOT_CALIBRATED);
@@ -396,7 +477,49 @@ export async function doAgentTool(name: string, rawArgs: unknown, host: AgentDoi
   const session = host.session();
   const which = (key = 'series', what = 'series') => resolveSeries(args[key], state.series, what);
 
+  // v2.8: the 2.7 cards' actions, each as its button does it (docs/v2.8-mcp-cases.md A5 to A19)
+  const card = async (action: CardAction): Promise<ToolResult> => {
+    const r = await host.card(action);
+    return r.error ? refuse(r.text) : text(r.text);
+  };
+  const regionArg = (): Region | null => readRegion(args['region']);
+  const NEEDS_REGION = 'Give the rectangle as region: { x, y, width, height } in figure pixels (x right, y down from the top-left corner).';
   switch (name) {
+    case 'capture_figure': {
+      if (args['region'] !== undefined && !regionArg()) return refuse(NEEDS_REGION);
+      return card({ kind: 'capture', region: regionArg() });
+    }
+    case 'set_graph_type': {
+      const types = state.graphTypes ?? [];
+      const id = typeof args['type'] === 'string' ? args['type'].trim().toLowerCase() : '';
+      const t = types.find((g) => g.id === id || g.label.toLowerCase() === id);
+      if (!t) return refuse(`There is no graph type "${String(args['type'] ?? '')}". The types are: ${graphTypesList(types)}.`);
+      return card({ kind: 'graph-type', id: t.id });
+    }
+    case 'mark_data_area':
+    case 'mark_legend':
+    case 'erase': {
+      const r = regionArg();
+      if (!r) return refuse(NEEDS_REGION);
+      if (!inFigure(host, { x: r.x, y: r.y }) || !inFigure(host, { x: r.x + r.width, y: r.y + r.height })) {
+        return refuse(`That rectangle is not inside the figure, which is ${state.figure.width} × ${state.figure.height} pixels.`);
+      }
+      return card(name === 'mark_data_area' ? { kind: 'data-area', region: r } : name === 'mark_legend' ? { kind: 'mark-legend', region: r } : { kind: 'erase', region: r });
+    }
+    case 'detect_axes':
+      return card({ kind: 'detect-axes' });
+    case 'detect_legend':
+      return card({ kind: 'detect-legend' });
+    case 'auto_extract':
+      return card({ kind: 'auto-extract' });
+    case 'use_category_names':
+      return card({ kind: 'use-category-names' });
+    case 'colour_trace': {
+      const at = readXY(args['at']);
+      const colour = typeof args['colour'] === 'string' && /^#[0-9a-f]{6}$/i.test(args['colour']) ? args['colour'].toLowerCase() : at ? host.inkAt(at.x, at.y) : null;
+      if (!colour) return refuse('Give the colour as #rrggbb, or at: a figure pixel on the ink to take it from.');
+      return card({ kind: 'colour-trace', colour, shape: args['shape'] === 'scatter' ? 'scatter' : 'curve' });
+    }
     case 'add_series': {
       const name = typeof args.name === 'string' ? args.name.trim() : '';
       if (!name) return refuse('name has to be the series\' name.');
@@ -590,7 +713,7 @@ export async function doAgentTool(name: string, rawArgs: unknown, host: AgentDoi
       return text(`Deleted ${picked.indices.length} ${picked.indices.length === 1 ? 'point' : 'points'} from ${name0.replace(/ \(now .*\)$/, '')}.${idsChanged(host, seriesBefore)}`);
     }
 
-    case 'cut_line': {
+    case 'split_line': {
       const s = which();
       if ('error' in s) return refuse(s.error);
       const k = readPoint(args.point);
