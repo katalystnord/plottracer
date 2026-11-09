@@ -10,10 +10,15 @@
 //   npm run ui:build
 //   DISPLAY=:99 node tools/agent-drive/drive.mjs --figure samples/xy-multiseries-modulus.png \
 //     [--truth samples/xy-multiseries-modulus.truth.json] [--base http://localhost:8080/v1] [--model saluki] \
-//     [--turns 40] [--out <dir>] [--no-think] [--autonomous]
+//     [--turns 40] [--out <dir>] [--no-think] [--autonomous] [--may-save] [--serve]
 //
 // --autonomous (A24): Settings ▸ Agents ▸ Agents may calibrate without me is switched on, and nothing on screen is
 // clicked after Settings; the agent is told no one is at the machine.
+// --may-save: Settings ▸ Agents ▸ Agents may save into the folder is switched on, so export's save_as writes (A25).
+// --serve: no agent is run. The app is set up the same way, the configuration a client needs is written to
+// <out>/mcp.json (the mcpServers block Settings shows, which Claude Code and Pi read) and <out>/crush.json (Crush
+// reads the same entry under "mcp"), and the app stays up until this script is stopped, so a real client can be
+// pointed at it.
 //
 // Writes <out>/transcript.jsonl (every message and tool call), <out>/result.json (the score) and prints a summary.
 import { _electron as electron } from 'playwright-core';
@@ -39,6 +44,8 @@ const maxTurns = Number(arg('turns', '40'));
 const think = !flag('no-think');
 // v2.8 A24: Agents may calibrate without me on, and no person at all
 const autonomous = flag('autonomous');
+const maySave = flag('may-save');
+const serve = flag('serve');
 const out = path.resolve(arg('out', fs.mkdtempSync(path.join(os.tmpdir(), 'plottracer-agent-drive-'))));
 fs.mkdirSync(out, { recursive: true });
 const figName = path.basename(figure);
@@ -63,9 +70,15 @@ await page.getByTestId('settings-trigger').click();
 await page.getByTestId('settings-panel').waitFor({ state: 'visible' });
 await page.getByTestId('setting-agentsEnabled').check();
 await page.getByTestId('setting-agents-address').waitFor({ state: 'visible', timeout: 10000 });
-if (autonomous) await page.getByTestId('setting-agentMayCalibrate').check();
+// a pipeline has no one to approve rounds either: it starts Automatic
+if (autonomous) {
+  await page.getByTestId('setting-agentMayCalibrate').check();
+  await page.getByTestId('setting-agentStartMode-automatic').check();
+}
+if (maySave) await page.getByTestId('setting-agentMaySave').check();
 const url = (await page.getByTestId('setting-agents-address').innerText()).trim();
-const token = /Bearer ([0-9a-f]+)/.exec(await page.getByTestId('setting-agents-config').innerText())[1];
+const configText = await page.getByTestId('setting-agents-config').innerText();
+const token = /Bearer ([0-9a-f]+)/.exec(configText)[1];
 await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, folder);
 await page.getByTestId('setting-agentFolder-choose').click();
 await page.waitForTimeout(300);
@@ -79,8 +92,24 @@ await page.waitForTimeout(300);
 await page.getByTestId('settings-panel').waitFor({ state: 'detached', timeout: 10000 });
 say(`PlotTracer is up; agents on at ${url}, folder ${folder}`);
 
+if (serve) {
+  // exactly what Settings shows the user to copy
+  const config = JSON.parse(configText);
+  fs.writeFileSync(path.join(out, 'mcp.json'), JSON.stringify(config, null, 2));
+  fs.writeFileSync(path.join(out, 'crush.json'), JSON.stringify({ mcp: config.mcpServers }, null, 2));
+  say(`serving; client configuration in ${out}/mcp.json and ${out}/crush.json. Stop this script to close the app.`);
+  const stop = async () => {
+    await Promise.race([app.close(), new Promise((r) => setTimeout(r, 10000))]);
+    process.exit(0);
+  };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  await new Promise(() => {});
+}
+
 // ── the person: presses Calibrate when the strip asks, and only then ───────────────────────────────────────────
 let approvals = 0;
+let rounds = 0;
 let stopPerson = false;
 const person = (async () => {
   while (!stopPerson && !autonomous) {
@@ -90,6 +119,12 @@ const person = (async () => {
       approvals++;
       say('the person checked nothing and pressed Calibrate, as the strip asked');
       log({ person: 'pressed Calibrate', strip: w });
+    }
+    // a round of steps done (M14, In rounds): the person lets it go on, as they approve the calibration
+    if (await page.getByTestId('agent-approve').isVisible().catch(() => false)) {
+      await page.getByTestId('agent-approve').click().catch(() => undefined);
+      rounds++;
+      log({ person: 'pressed Approve and continue' });
     }
     await page.waitForTimeout(500);
   }
@@ -132,6 +167,8 @@ log({ task, model, base, tools: tools.map((t) => t.name) });
 const fnTools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
 
 let turns = 0;
+let replies = 0;
+let approvalsTold = 0;
 let calls = 0;
 let finalAnswer = null;
 const started = Date.now();
@@ -152,10 +189,24 @@ while (turns < maxTurns) {
   log({ turn: turns, assistant: msg, usage: j.usage });
   messages.push({ role: 'assistant', content: msg.content ?? '', ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}) });
   if (!msg.tool_calls?.length) {
+    // the person answers what they can: that they pressed Calibrate, when they did since the agent last heard from
+    // them (an agent that asks in words and stops would otherwise end the drive with the figure calibrated)
+    if (!autonomous && approvals > approvalsTold && replies < 2) {
+      approvalsTold = approvals;
+      replies++;
+      messages.push({ role: 'user', content: 'I have pressed Calibrate. Please go on.' });
+      log({ person: 'replied', text: 'I have pressed Calibrate. Please go on.' });
+      say('the person replied that they pressed Calibrate');
+      continue;
+    }
     finalAnswer = msg.content ?? '';
     break;
   }
   const pictures = [];
+  // a call made after the press answers from the calibrated figure, so the agent has heard of it (a picture does not
+  // say whether the figure is calibrated)
+  const pressedBefore = approvals;
+  if (msg.tool_calls.some((tc) => tc.function.name !== 'view_figure')) approvalsTold = pressedBefore;
   for (const tc of msg.tool_calls) {
     calls++;
     let args;
@@ -174,32 +225,61 @@ const minutes = (Date.now() - started) / 60000;
 stopPerson = true;
 await person;
 
-// ── the score: each truth point against the agent's series of the same name, read through the server ───────────
-const result = { model, figure: figName, autonomous, turns, calls, approvals, minutes: +minutes.toFixed(1), finished: finalAnswer !== null, series: [] };
+// ── the score: each truth series against the agent's series of the same name (or, when the names differ, the one in
+// the same place), read through the server as any client would ──────────────────────────────────────────────────
+const result = { model, figure: figName, autonomous, turns, calls, approvals, rounds, minutes: +minutes.toFixed(1), finished: finalAnswer !== null, series: [] };
+const textOf = (r) => r.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n');
 if (fs.existsSync(truthPath)) {
   const truth = JSON.parse(fs.readFileSync(truthPath, 'utf8'));
-  const ys = truth.series.flatMap((s) => s.points.map((p) => p.y));
-  const span = (truth.axes?.y?.max ?? Math.max(...ys)) - (truth.axes?.y?.min ?? Math.min(0, ...ys)) || 1;
-  for (const s of truth.series) {
-    const listed = await callTool('list_points', { series: s.name, count: 100000 });
-    const t = listed.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n');
-    if (listed.isError) {
-      result.series.push({ name: s.name, found: false });
-      continue;
+  const names = [...textOf(await callTool('get_state', {})).matchAll(/^\s*\[(\d+)\] "([^"]*)"/gm)].map((m) => m[2]);
+  const pick = (name, k) => (names.includes(name) ? name : names.length === truth.series.length ? names[k] : null);
+  const kinds = new Set((truth.series ?? []).flatMap((x) => x.points.flatMap((q) => Object.keys(q))));
+  if (kinds.has('x') && kinds.has('y')) {
+    // a curve or scattered points: the nearest point in x
+    const ys = truth.series.flatMap((x) => x.points.map((q) => q.y));
+    const span = (truth.axes?.y?.max ?? Math.max(...ys)) - (truth.axes?.y?.min ?? Math.min(0, ...ys)) || 1;
+    for (const [k, x] of truth.series.entries()) {
+      const as = pick(x.name, k);
+      const listed = as === null ? null : await callTool('list_points', { series: as, count: 100000 });
+      if (!listed || listed.isError) { result.series.push({ name: x.name, found: false }); continue; }
+      const pts = [...textOf(listed).matchAll(/→ \(([-\d.e]+), ([-\d.e]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+      const errs = x.points.map((q) => {
+        if (!pts.length) return Infinity;
+        const near = pts.reduce((b, p) => (Math.abs(p[0] - q.x) < Math.abs(b[0] - q.x) ? p : b));
+        return Math.abs(near[1] - q.y) / span;
+      });
+      result.series.push({ name: x.name, as, found: true, points: pts.length, maxErrorPctOfSpan: +(100 * Math.max(...errs)).toFixed(2), meanErrorPctOfSpan: +((100 * errs.reduce((a, b) => a + b, 0)) / errs.length).toFixed(2) });
     }
-    const pts = [...t.matchAll(/→ \(([-\d.e]+), ([-\d.e]+)\)/g)].map((m) => [Number(m[1]), Number(m[2])]);
-    const errs = s.points.map((q) => {
-      if (!pts.length) return Infinity;
-      const near = pts.reduce((b, p) => (Math.abs(p[0] - q.x) < Math.abs(b[0] - q.x) ? p : b));
-      return Math.abs(near[1] - q.y) / span;
-    });
-    result.series.push({ name: s.name, found: true, points: pts.length, maxErrorPctOfSpan: +(100 * Math.max(...errs)).toFixed(2), meanErrorPctOfSpan: +((100 * errs.reduce((a, b) => a + b, 0)) / errs.length).toFixed(2) });
+  } else if (kinds.has('value') && !kinds.has('axis') && !kinds.has('time')) {
+    // one value per category or bin (bar, stacked bar, histogram, Line), in order along the axis: the record's Value
+    // column, as the CSV export writes it
+    const csv = (await callTool('export', { format: 'csv' })).content.filter((c) => c.type === 'text').map((c) => c.text)[1] ?? '';
+    const sections = new Map();
+    for (const block of csv.trim().split(/\n\s*\n/)) {
+      const lines = block.split('\n');
+      const head = lines.findIndex((l) => /(^|,)value(,|$)/i.test(l));
+      if (head < 0) continue;
+      const col = lines[head].split(',').findIndex((h) => /^value$/i.test(h.trim()));
+      sections.set(head > 0 ? lines[0].trim() : names[sections.size] ?? '', lines.slice(head + 1).map((l) => Number(l.split(',')[col])));
+    }
+    const ys = truth.series.flatMap((x) => x.points.map((q) => q.value));
+    const span = (truth.axes?.y?.max ?? Math.max(...ys)) - (truth.axes?.y?.min ?? Math.min(0, ...ys)) || 1;
+    for (const [k, x] of truth.series.entries()) {
+      const as = sections.has(x.name) ? x.name : sections.size === truth.series.length ? [...sections.keys()][k] : null;
+      const got = as === null ? null : sections.get(as);
+      if (!got) { result.series.push({ name: x.name, found: false }); continue; }
+      const errs = x.points.map((q, i) => (Number.isFinite(got[i]) ? Math.abs(got[i] - q.value) / span : Infinity));
+      result.series.push({ name: x.name, as, found: true, points: got.length, expected: x.points.length, maxErrorPctOfSpan: +(100 * Math.max(...errs)).toFixed(2), meanErrorPctOfSpan: +((100 * errs.reduce((a, b) => a + b, 0)) / errs.length).toFixed(2) });
+    }
+  } else {
+    result.notScored = `this script scores x/y and one-value-per-category records; ${truth.graphType ?? 'this'} is read from the transcript`;
   }
 }
 result.finalAnswer = finalAnswer;
 fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify(result, null, 2));
-say(`done in ${result.minutes} min, ${turns} turns, ${calls} tool calls, Calibrate pressed ${approvals} time(s), finished: ${result.finished}`);
-for (const s of result.series) say(s.found ? `${s.name}: ${s.points} points, max error ${s.maxErrorPctOfSpan}% of the Y span, mean ${s.meanErrorPctOfSpan}%` : `${s.name}: no series of that name`);
+say(`done in ${result.minutes} min, ${turns} turns, ${calls} tool calls, Calibrate pressed ${approvals} time(s), rounds approved ${rounds}, finished: ${result.finished}`);
+if (result.notScored) say(`not scored: ${result.notScored}`);
+for (const s of result.series) say(s.found ? `${s.name}${s.as && s.as !== s.name ? ` (as "${s.as}")` : ''}: ${s.points}${s.expected ? ` of ${s.expected}` : ''} points, max error ${s.maxErrorPctOfSpan}% of the Y span, mean ${s.meanErrorPctOfSpan}%` : `${s.name}: no series of that name`);
 say(`transcript and result in ${out}`);
 transcript.end();
 // ⚑ bounded: on the first drive app.close() never came back and the script sat for half an hour after its result
