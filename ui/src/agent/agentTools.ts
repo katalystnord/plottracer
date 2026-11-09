@@ -93,6 +93,8 @@ export interface AgentStateInput {
   legend?: { x: number; y: number; width: number; height: number } | null;
   /** v2.8 A13: a Trace Challenge round is being played. */
   challenge?: boolean;
+  /** v2.8 A22: who pressed Calibrate - the user, or an agent (with Agents may calibrate without me). */
+  calibratedBy?: 'user' | 'agent';
   /** v2.8 A19: the category names read from the labels, offered as the card's Use them offers them. */
   categoryNamesOffered?: readonly string[] | null;
 }
@@ -166,7 +168,9 @@ export function describeState(st: AgentStateInput): string {
     lines.push(`Category names offered (read from the labels): ${st.categoryNamesOffered.map((n) => `"${n}"`).join(', ')}. use_category_names takes them.`);
   }
   const placed = st.calibration ?? [];
-  if (st.calibrated) {
+  if (st.calibrated && st.calibratedBy === 'agent') {
+    lines.push(`Calibration: done by the agent, not checked by a person.${placed.length ? ` The points Automatic axis detection placed: ${describeCalibPoints(placed)}.` : ''}`);
+  } else if (st.calibrated) {
     lines.push(`Calibration: done (by the user).${placed.length ? ` The points they placed: ${describeCalibPoints(placed)}.` : ''}`);
   } else {
     const step = st.step ? ` The walk is on step ${st.step.index + 1} of ${st.step.count}: "${st.step.label}".` : '';

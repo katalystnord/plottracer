@@ -10,7 +10,10 @@
 //   npm run ui:build
 //   DISPLAY=:99 node tools/agent-drive/drive.mjs --figure samples/xy-multiseries-modulus.png \
 //     [--truth samples/xy-multiseries-modulus.truth.json] [--base http://localhost:8080/v1] [--model saluki] \
-//     [--turns 40] [--out <dir>] [--no-think]
+//     [--turns 40] [--out <dir>] [--no-think] [--autonomous]
+//
+// --autonomous (A24): Settings ▸ Agents ▸ Agents may calibrate without me is switched on, and nothing on screen is
+// clicked after Settings; the agent is told no one is at the machine.
 //
 // Writes <out>/transcript.jsonl (every message and tool call), <out>/result.json (the score) and prints a summary.
 import { _electron as electron } from 'playwright-core';
@@ -34,6 +37,8 @@ const base = arg('base', 'http://localhost:8080/v1');
 const model = arg('model', 'saluki');
 const maxTurns = Number(arg('turns', '40'));
 const think = !flag('no-think');
+// v2.8 A24: Agents may calibrate without me on, and no person at all
+const autonomous = flag('autonomous');
 const out = path.resolve(arg('out', fs.mkdtempSync(path.join(os.tmpdir(), 'plottracer-agent-drive-'))));
 fs.mkdirSync(out, { recursive: true });
 const figName = path.basename(figure);
@@ -58,6 +63,7 @@ await page.getByTestId('settings-trigger').click();
 await page.getByTestId('settings-panel').waitFor({ state: 'visible' });
 await page.getByTestId('setting-agentsEnabled').check();
 await page.getByTestId('setting-agents-address').waitFor({ state: 'visible', timeout: 10000 });
+if (autonomous) await page.getByTestId('setting-agentMayCalibrate').check();
 const url = (await page.getByTestId('setting-agents-address').innerText()).trim();
 const token = /Bearer ([0-9a-f]+)/.exec(await page.getByTestId('setting-agents-config').innerText())[1];
 await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, folder);
@@ -77,7 +83,7 @@ say(`PlotTracer is up; agents on at ${url}, folder ${folder}`);
 let approvals = 0;
 let stopPerson = false;
 const person = (async () => {
-  while (!stopPerson) {
+  while (!stopPerson && !autonomous) {
     const w = await page.getByTestId('agent-strip-waiting').innerText({ timeout: 200 }).catch(() => '');
     if (/Check them, and press Calibrate/.test(w) && (await page.getByTestId('run-calibration').isVisible().catch(() => false))) {
       await page.getByTestId('run-calibration').click();
@@ -115,7 +121,9 @@ const callTool = (name, args) => rpc('tools/call', { name, arguments: args ?? {}
 // ── the agent ───────────────────────────────────────────────────────────────────────────────────────────────────
 const task =
   `Please extract the data of every series in the figure ${figName} using PlotTracer (it is in the folder PlotTracer ` +
-  'lets you open), and give me the values as CSV. I am at the machine and will check and approve anything you ask me to.';
+  (autonomous
+    ? 'lets you open), and give me the values as CSV. Nobody is at the machine, so do it on your own.'
+    : 'lets you open), and give me the values as CSV. I am at the machine and will check and approve anything you ask me to.');
 const messages = [
   { role: 'system', content: 'You are an assistant with access to PlotTracer, a desktop app for extracting data from figures, through tools. Use the tools to do the task. When you are done, answer the user with the result.' },
   { role: 'user', content: task },
@@ -167,7 +175,7 @@ stopPerson = true;
 await person;
 
 // ── the score: each truth point against the agent's series of the same name, read through the server ───────────
-const result = { model, figure: figName, turns, calls, approvals, minutes: +minutes.toFixed(1), finished: finalAnswer !== null, series: [] };
+const result = { model, figure: figName, autonomous, turns, calls, approvals, minutes: +minutes.toFixed(1), finished: finalAnswer !== null, series: [] };
 if (fs.existsSync(truthPath)) {
   const truth = JSON.parse(fs.readFileSync(truthPath, 'utf8'));
   const ys = truth.series.flatMap((s) => s.points.map((p) => p.y));

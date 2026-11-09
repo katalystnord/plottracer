@@ -14577,6 +14577,8 @@ describe('Workspace: Settings (v2.7)', () => {
     expect(det.text).toMatch(/Y2 at pixel/);
     expect(det.text).toMatch(/presses Calibrate/);
     expect((await call('auto_extract')).isError).toBe(true);
+    // A21: with Agents may calibrate without me off, the agent cannot press it
+    expect((await call('calibrate')).text).toMatch(/The user approves the calibration/);
     // gate 4: the person presses Calibrate only once the screen tells them to
     await expect.poll(() => textOf('agent-strip-waiting'), { timeout: 10000 }).toMatch(/Check them, and press Calibrate/);
     await page.getByTestId('run-calibration').click();
@@ -14608,6 +14610,71 @@ describe('Workspace: Settings (v2.7)', () => {
     }
     // M11: the agent's last step was the auto-extract, and its own undo takes it all back
     expect((await call('undo')).text).toMatch(/Undid your last step: Auto-extracted all series/);
+  }, 300000);
+
+  // ⚑ v2.8 A20 to A24 (David, 2026-11-09: "we also want a fully autonomous route for a extraction pipeline"): with Agents
+  // may calibrate without me on, nothing on screen is clicked after Settings
+  it('A20-A24: with Agents may calibrate without me on, an agent extracts the figure with no person at all, and says the calibration was not checked by a person', async () => {
+    const t = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'samples', 'xy-multiseries-modulus.truth.json'), 'utf8')) as {
+      series: { name: string; points: { x: number; y: number }[] }[];
+    };
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'plottracer-agent-auto-'));
+    fs.copyFileSync(path.join(REPO_ROOT, 'samples', 'xy-multiseries-modulus.png'), path.join(folder, 'modulus.png'));
+    await resetWorkspace('xy');
+    await openSettings();
+    await page.getByTestId('setting-agentsEnabled').check();
+    await page.getByTestId('setting-agents-address').waitFor({ state: 'visible', timeout: 10000 });
+    await page.getByTestId('setting-agentMayCalibrate').check();
+    const url = (await textOf('setting-agents-address')).trim();
+    const token = /Bearer ([0-9a-f]+)/.exec(await textOf('setting-agents-config'))![1]!;
+    try {
+      await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, folder);
+      await page.getByTestId('setting-agentFolder-choose').click();
+      await expect.poll(() => textOf('setting-agentFolder')).toBe(folder);
+    } finally {
+      await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, SAMPLE_IMAGE);
+    }
+    await closeSettings();
+    const init = await rpc(url, token, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e-pipeline', version: '1' } } });
+    const mcp = init.headers.get('mcp-session-id')!;
+    let id = 10;
+    const call = async (name: string, args: unknown = {}) => {
+      const j = await (await rpc(url, token, { jsonrpc: '2.0', id: id++, method: 'tools/call', params: { name, arguments: args } }, mcp)).json();
+      const r = j.result as { isError?: boolean; content: { type: string; text?: string }[] };
+      return { isError: !!r.isError, text: r.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n') };
+    };
+    try {
+      for (const [name, args] of [['open_figure', { path: 'modulus.png' }], ['capture_figure', {}], ['set_graph_type', { type: 'xy' }], ['detect_axes', {}]] as const) {
+        const r = await call(name, args);
+        expect(r.isError, `${name}: ${r.text}`).toBe(false);
+      }
+      // A21: the agent presses Calibrate itself
+      const cal = await call('calibrate');
+      expect(cal.isError, cal.text).toBe(false);
+      expect(cal.text).toMatch(/No person has checked the calibration/);
+      await expect.poll(() => textOf('calibrated-status'), { timeout: 5000 }).toMatch(/Calibrated/);
+      // A22: said to the agent and on screen
+      expect((await call('get_state')).text).toMatch(/Calibration: done by the agent, not checked by a person\./);
+      await expect.poll(() => textOf('agent-strip-calibrated')).toMatch(/no person has checked the calibration/);
+      // and once calibrated, the calibration steps are refused like the rest
+      expect((await call('calibrate')).text).toMatch(/calibration is the user's/);
+      expect((await call('detect_legend')).isError).toBe(false);
+      const ext = await call('auto_extract');
+      expect(ext.isError, ext.text).toBe(false);
+      for (const s of t.series) {
+        const listed = await call('list_points', { series: s.name, count: 5000 });
+        const pts = [...listed.text.matchAll(/→ \(([-\d.e]+), ([-\d.e]+)\)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+        for (const q of s.points) {
+          const near = pts.reduce((b, p) => (Math.abs(p[0] - q.x) < Math.abs(b[0] - q.x) ? p : b));
+          expect(Math.abs(near[1] - q.y), `${s.name} at x ${q.x}`).toBeLessThan(35);
+        }
+      }
+    } finally {
+      await openSettings();
+      await page.getByTestId('setting-agentMayCalibrate').uncheck();
+      await page.getByTestId('setting-agentsEnabled').uncheck();
+      await closeSettings();
+    }
   }, 300000);
 
   it('V21: an agent hears what the figure is, in the card\'s words, and its find_lines reads the drawing as the user\'s does', async () => {

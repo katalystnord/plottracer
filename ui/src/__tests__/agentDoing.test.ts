@@ -14,6 +14,7 @@ import {
   doAgentTool,
   resolveSeries,
   seriesList,
+  AGENT_MAY_NOT_CALIBRATE,
   type AgentDoingHost,
   type CardAction,
   type ToolResult,
@@ -38,7 +39,7 @@ function calibrate(config: unknown): Session {
 const line = (pts: [number, number][]): LinePoint[] => pts.map(([x, y]) => ({ x, y, role: null }));
 
 /** A host over a real session, its undo history kept the way Workspace keeps it. */
-function host(session: Session, opts: { calibrated?: boolean; challenge?: boolean; captured?: boolean } = {}) {
+function host(session: Session, opts: { calibrated?: boolean; challenge?: boolean; captured?: boolean; mayCalibrate?: boolean } = {}) {
   const history = new History<string>(JSON.stringify(session.captureState()));
   const log = new AgentStepLog<string>();
   const seen = { commits: 0, waiting: 0, selection: null as null | { series: number; points: readonly number[] }, rendered: 0, scope: '', cards: [] as CardAction[] };
@@ -86,7 +87,7 @@ function host(session: Session, opts: { calibrated?: boolean; challenge?: boolea
     maskArea: () => null,
     exportText: (format, scope) => { seen.scope = scope; return { content: format === 'json' ? '{}' : 'x,y\n1,2' }; },
     saveFile: async () => ({ error: 'Saving is off in Settings.' }),
-    settings: () => ({ decimalComma: false, fullPrecision: false }),
+    settings: () => ({ decimalComma: false, fullPrecision: false, agentMayCalibrate: opts.mayCalibrate ?? false }),
     card: async (action) => { seen.cards.push(action); return { text: `the card did ${action.kind}` }; },
   };
   return { h, seen, history, userEdit };
@@ -208,11 +209,12 @@ describe('M7: the person calibrates', () => {
   });
 
   // ⚑ David, 2026-11-09, reopening Q4 and Q5 now that 2.7 detects: an agent may run Automatic axis detection and pick
-  // the graph type, and the user approves by pressing Calibrate. What stays: no tool places a calibration point by hand
-  // or presses Calibrate, so the calibration is never the agent's alone (A17, A18).
-  it('M7 / A17, A18: no tool places a calibration point by hand or presses Calibrate; detect_axes and set_graph_type are the only ways in', () => {
+  // the graph type; the user approves by pressing Calibrate, or, with Agents may calibrate without me, the agent presses
+  // it (A21). What stays: no tool places a calibration point by hand, so a calibration rests on PlotTracer's own
+  // detection, never on an agent's guess (A18, A23).
+  it('M7 / A17, A18, A21: no tool places a calibration point by hand; set_graph_type, detect_axes and calibrate are the only ways in', () => {
     const names = AGENT_TOOLS.map((t) => t.name);
-    expect(names.filter((n) => /calibrat|graph_type|axes/i.test(n)).sort()).toEqual(['detect_axes', 'set_graph_type']);
+    expect(names.filter((n) => /calibrat|graph_type|axes/i.test(n)).sort()).toEqual(['calibrate', 'detect_axes', 'set_graph_type']);
   });
 });
 
@@ -594,5 +596,44 @@ describe('v2.8: the Legend and Data extraction cards', () => {
     const { h, seen } = host(calibrate(XY_AXES_CONFIG));
     expect((await doAgentTool('use_category_names', {}, h))?.isError).toBeFalsy();
     expect(seen.cards).toEqual([{ kind: 'use-category-names' }]);
+  });
+});
+
+describe('v2.8: the fully autonomous route (David, 2026-11-09)', () => {
+  const fresh = () => new CalibrationSession<CalibratedAxes>(XY_AXES_CONFIG as never);
+
+  it('A21: with the switch off, calibrate is refused and says how the user approves, and where the switch is', async () => {
+    const { h, seen } = host(fresh());
+    const r = await doAgentTool('calibrate', {}, h);
+    expect(r?.isError).toBe(true);
+    expect(textOf(r)).toBe(AGENT_MAY_NOT_CALIBRATE);
+    expect(AGENT_MAY_NOT_CALIBRATE).toMatch(/check the points and press Calibrate.*Settings ▸ Agents ▸ Agents may calibrate without me/s);
+    expect(seen.cards).toEqual([]);
+  });
+
+  it('A21: with the switch on, calibrate is the card\'s Calibrate button', async () => {
+    const { h, seen } = host(fresh(), { mayCalibrate: true });
+    expect((await doAgentTool('calibrate', {}, h))?.isError).toBeFalsy();
+    expect(seen.cards).toEqual([{ kind: 'calibrate' }]);
+  });
+
+  it('A21: once the figure is calibrated, calibrate is refused like the other calibration steps', async () => {
+    const { h, seen } = host(calibrate(XY_AXES_CONFIG), { mayCalibrate: true });
+    const r = await doAgentTool('calibrate', {}, h);
+    expect(r?.isError).toBe(true);
+    expect(textOf(r)).toMatch(/calibration is the user's/);
+    expect(seen.cards).toEqual([]);
+  });
+
+  it('A22: get_state says an agent\'s calibration was not checked by a person', () => {
+    const { h } = host(calibrate(XY_AXES_CONFIG));
+    expect(describeState({ ...h.getState(), calibratedBy: 'agent' })).toMatch(/Calibration: done by the agent, not checked by a person\./);
+    expect(describeState({ ...h.getState(), calibratedBy: 'user' })).toMatch(/Calibration: done \(by the user\)/);
+  });
+
+  it('A23: still no tool places a calibration point by hand', () => {
+    const names = AGENT_TOOLS.map((t) => t.name);
+    expect(names.filter((n) => /calibrat|graph_type|axes/i.test(n)).sort()).toEqual(['calibrate', 'detect_axes', 'set_graph_type']);
+    expect(AGENT_TOOLS.find((t) => t.name === 'calibrate')!.inputSchema.properties).toEqual({});
   });
 });

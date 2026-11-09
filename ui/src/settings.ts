@@ -26,6 +26,8 @@ export interface Settings {
   /** The folder an agent may open figures from and save into (M6, M10); '' = none. */
   agentFolder: string;
   agentMaySave: boolean;
+  /** v2.8 A20: an agent may press Calibrate itself after Automatic axis detection, for a pipeline with no one at the machine. */
+  agentMayCalibrate: boolean;
   /** M14: how an agent works when it connects - in rounds the user approves, or on its own. */
   agentStartMode: 'rounds' | 'automatic';
   agentRoundSize: number;
@@ -44,6 +46,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   agentsEnabled: false,
   agentFolder: '',
   agentMaySave: false,
+  agentMayCalibrate: false,
   agentStartMode: 'rounds',
   agentRoundSize: 5,
 });
@@ -106,7 +109,7 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
   {
     key: 'agentsEnabled', group: 'Agents', kind: 'boolean',
     label: 'Let agents use PlotTracer',
-    explains: 'An AI agent on this computer can connect over MCP, look at the figure and work in this window; every step it takes shows here. You pick the graph type and calibrate - the agent cannot.',
+    explains: 'An AI agent on this computer can connect over MCP, look at the figure and work in this window; every step it takes shows here. It can capture the figure, pick its graph type and run Automatic axis detection, but it never places a calibration point by hand.',
   },
   {
     key: 'agentFolder', group: 'Agents', kind: 'folder', under: 'agentsEnabled',
@@ -117,6 +120,11 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
     key: 'agentMaySave', group: 'Agents', kind: 'boolean', under: 'agentsEnabled',
     label: 'Agents may save into the folder',
     explains: 'Lets an agent write its exports into that folder. It never writes over an existing file. Off, an export is only handed back to the agent.',
+  },
+  {
+    key: 'agentMayCalibrate', group: 'Agents', kind: 'boolean', under: 'agentsEnabled',
+    label: 'Agents may calibrate without me',
+    explains: 'Off, after an agent runs Automatic axis detection you check the points and press Calibrate. On, the agent presses Calibrate itself, so a pipeline can run with no one at the machine; the agent and the strip then say no person has checked the calibration.',
   },
   {
     key: 'agentStartMode', group: 'Agents', kind: 'choice', under: 'agentsEnabled',

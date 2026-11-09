@@ -23,7 +23,7 @@ const STEPS: ReadonlySet<string> = new Set([
   'add_series', 'rename_series', 'remove_series', 'place_points', 'place_guide_points', 'move_point', 'delete_points', 'split_line',
   'join_lines', 'move_to_line', 'set_level', 'use_label_read', 'find_lines', 'mask_area',
   // v2.8: the 2.7 cards' actions (docs/v2.8-mcp-cases.md A5 to A19)
-  'capture_figure', 'set_graph_type', 'mark_data_area', 'detect_axes', 'detect_legend', 'mark_legend', 'auto_extract', 'colour_trace',
+  'capture_figure', 'set_graph_type', 'mark_data_area', 'detect_axes', 'calibrate', 'detect_legend', 'mark_legend', 'auto_extract', 'colour_trace',
   'erase', 'use_category_names',
 ]);
 export const isStep = (name: string): boolean => STEPS.has(name);

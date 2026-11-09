@@ -53,7 +53,7 @@ export interface AgentDoingHost {
   exportText: (format: AgentExportFormat, scope: 'active' | 'all') => { content: string } | { error: string };
   /** Writes into the chosen folder, if saving is allowed (checked by the main process). */
   saveFile: (name: string, content: string) => Promise<{ path: string } | { error: string }>;
-  settings: () => { decimalComma: boolean; fullPrecision: boolean };
+  settings: () => { decimalComma: boolean; fullPrecision: boolean; agentMayCalibrate?: boolean };
   /** v2.8: one of the 2.7 cards' actions, done as its button does it; answered with what the card or the tips bar says. */
   card: (action: CardAction) => Promise<{ text: string; error?: boolean }>;
 }
@@ -66,6 +66,7 @@ export type CardAction =
   | { kind: 'graph-type'; id: string }
   | { kind: 'data-area'; region: Region }
   | { kind: 'detect-axes' }
+  | { kind: 'calibrate' }
   | { kind: 'detect-legend' }
   | { kind: 'mark-legend'; region: Region }
   | { kind: 'auto-extract' }
@@ -126,6 +127,11 @@ export const DOING_TOOLS: readonly AgentTool[] = [
   {
     name: 'detect_axes',
     description: 'Automatic axis detection, as the calibration card\'s button does: PlotTracer finds the axes, places the calibration points on the labelled ticks with the values read from their labels, and marks the data area. You never place calibration points yourself. The points are left for the user to check, and the figure is calibrated only when the user presses Calibrate; until then the tools that change data are refused. On a bar chart the category names read from the labels are offered after Calibrate (use_category_names). Refused once the user has calibrated.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'calibrate',
+    description: 'The calibration card\'s Calibrate button, after detect_axes: calibrates the figure from the points Automatic axis detection placed. Only when the user has switched on Agents may calibrate without me (Settings ▸ Agents); otherwise the user checks the points and presses Calibrate. A calibration you press is reported as not checked by a person, so look at the points first (view_figure on the axes). Refused once the figure is calibrated.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -282,7 +288,10 @@ export const NEEDS_CALIBRATION: ReadonlySet<string> = new Set([
 ]);
 
 /** v2.8 A17: the steps before Calibrate, which are the user's once they have pressed it (M7, M13). */
-export const BEFORE_CALIBRATE: ReadonlySet<string> = new Set(['capture_figure', 'set_graph_type', 'detect_axes']);
+export const BEFORE_CALIBRATE: ReadonlySet<string> = new Set(['capture_figure', 'set_graph_type', 'detect_axes', 'calibrate']);
+/** v2.8 A21: calibrate, refused while the user approves the calibration. */
+export const AGENT_MAY_NOT_CALIBRATE =
+  'The user approves the calibration: they check the points and press Calibrate. (Settings ▸ Agents ▸ Agents may calibrate without me lets you press it.)';
 export const CALIBRATION_IS_THE_USERS =
   "The figure is calibrated, and the calibration is the user's now: ask the user if it needs changing.";
 
@@ -508,6 +517,9 @@ export async function doAgentTool(name: string, rawArgs: unknown, host: AgentDoi
     }
     case 'detect_axes':
       return card({ kind: 'detect-axes' });
+    case 'calibrate':
+      if (!host.settings().agentMayCalibrate) return refuse(AGENT_MAY_NOT_CALIBRATE);
+      return card({ kind: 'calibrate' });
     case 'detect_legend':
       return card({ kind: 'detect-legend' });
     case 'auto_extract':

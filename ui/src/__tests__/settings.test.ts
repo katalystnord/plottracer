@@ -63,6 +63,7 @@ describe('Settings (v2.7)', () => {
       agentsEnabled: false,
       agentFolder: '',
       agentMaySave: false,
+      agentMayCalibrate: false,
       agentStartMode: 'rounds',
       agentRoundSize: 5,
     });
@@ -77,7 +78,7 @@ describe('Settings (v2.7)', () => {
 
   it('S13: the folder and may-save rows sit under the agent switch, shown only while it is on', () => {
     const under = SETTING_SPECS.filter((s) => s.under === 'agentsEnabled').map((s) => s.key);
-    expect(under).toEqual(['agentFolder', 'agentMaySave', 'agentStartMode', 'agentRoundSize']);
+    expect(under).toEqual(['agentFolder', 'agentMaySave', 'agentMayCalibrate', 'agentStartMode', 'agentRoundSize']);
   });
 
   it('R10: an agent starts in rounds of 5 unless the user chose otherwise', () => {
@@ -94,5 +95,16 @@ describe('Settings (v2.7)', () => {
 
   it('every default passes its own limits', () => {
     expect(parseSettings(DEFAULT_SETTINGS)).toEqual(DEFAULT_SETTINGS);
+  });
+});
+
+describe('v2.8 A20: Agents may calibrate without me', () => {
+  it('A20: the switch is under Let agents use PlotTracer, off by default, and no explanation says the agent cannot calibrate', () => {
+    expect(DEFAULT_SETTINGS.agentMayCalibrate).toBe(false);
+    const spec = SETTING_SPECS.find((x) => x.key === 'agentMayCalibrate')!;
+    expect(spec.label).toBe('Agents may calibrate without me');
+    expect(spec.under).toBe('agentsEnabled');
+    expect(spec.explains).toMatch(/press Calibrate/);
+    for (const x of SETTING_SPECS) expect(x.explains, x.key).not.toMatch(/the agent cannot/);
   });
 });

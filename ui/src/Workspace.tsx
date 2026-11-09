@@ -4979,7 +4979,10 @@ export function Workspace() {
     return { set, offKey };
   }, []);
 
+  /** v2.8 A22: the session whose Calibrate an agent pressed (Agents may calibrate without me); the user's own press clears it. */
+  const calibratedByAgentRef = useRef<object | null>(null);
   const runCalibration = useCallback(() => {
+    calibratedByAgentRef.current = null;
     if (session.runCalibration()) {
       // ⚑⚑ A SECOND STAGE STILL TO DO: the card opens straight into it (David, 2026-11-07, approving the three-state
       // layout), and the Calibrate tool stays picked, since the card is that tool's fold-out.
@@ -9613,8 +9616,9 @@ export function Workspace() {
       }),
       places: placesShown(),
       working: agentRounds()?.describe() ?? null,
-      // v2.8 (docs/v2.8-mcp-cases.md A3, A4, A6, A13, A16, A19): the 2.7 walk, as the screen shows it
+      // v2.8 (docs/v2.8-mcp-cases.md A3, A4, A6, A13, A16, A19, A22): the 2.7 walk, as the screen shows it
       captured: figureCaptured,
+      calibratedBy: calibratedByAgentRef.current !== null && calibratedByAgentRef.current === sessionRef.current ? 'agent' : 'user',
       challenge: gamePhase === 'playing',
       graphTypes: ALL_AXES_TYPE_CONFIGS.map((c) => ({ id: c.id, label: c.label, suggested: c.id === graphTypeSuggestion })),
       dataArea: sessionRef.current.getDataArea() ?? null,
@@ -9677,7 +9681,7 @@ export function Workspace() {
     },
     saveFile: async (name, content) =>
       window.electronAPI?.agentSaveFile ? window.electronAPI.agentSaveFile(name, content) : { error: 'Saving needs the PlotTracer app.' },
-    settings: () => ({ decimalComma: settingsRef.current.decimalComma, fullPrecision: exportFullPrecision }),
+    settings: () => ({ decimalComma: settingsRef.current.decimalComma, fullPrecision: exportFullPrecision, agentMayCalibrate: settingsRef.current.agentMayCalibrate }),
     rounds: agentRounds,
     // v2.8: the 2.7 cards' actions, each through the handler its button calls, answered with what the card or the
     // tips bar then says (docs/v2.8-mcp-cases.md A5 to A19). A change is one entry on the shared history, as a press is.
@@ -9742,6 +9746,16 @@ export function Workspace() {
               `${lastTipRef.current ? ` The card says: "${lastTipRef.current}"` : ''}` +
               ' The user now checks these points and presses Calibrate; until then the tools that change data are refused. Call get_state to see when it is calibrated.',
           };
+        }
+        case 'calibrate': {
+          // the card's own Calibrate, exactly as the button calls it
+          setMode('calibrate');
+          runCalibration();
+          await settle();
+          if (!sessionRef.current.isCalibrated()) return tipOr('PlotTracer could not calibrate from these points; get_state shows them and what the card says.');
+          calibratedByAgentRef.current = sessionRef.current;
+          changed('Pressed Calibrate');
+          return { text: 'Calibrated, as the Calibrate button calibrates. No person has checked the calibration: get_state and the strip say so. Next: the legend (detect_legend), then auto_extract.' };
         }
         case 'detect-legend': {
           setMode('legend');
@@ -10150,6 +10164,7 @@ export function Workspace() {
                 ? session.getSteps().every((st) => session.getPlacedPoints()[st.key]) ? 'check' : 'calibrate'
                 : false
             }
+            agentCalibrated={axes !== null && calibratedByAgentRef.current !== null && calibratedByAgentRef.current === session}
             rounds={agentRoundsControls}
             onDisconnect={() => { void window.electronAPI?.disconnectAgent?.(); }}
             onAllowReconnect={() => { void window.electronAPI?.allowAgentReconnect?.(); }}
