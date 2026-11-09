@@ -9679,8 +9679,13 @@ export function Workspace() {
       if (format === 'json') return { content: buildExportJson(assembly) };
       return { content: renderTable(buildExportSections(assembly), format, { decimalComma: settingsRef.current.decimalComma }) };
     },
-    saveFile: async (name, content) =>
-      window.electronAPI?.agentSaveFile ? window.electronAPI.agentSaveFile(name, content) : { error: 'Saving needs the PlotTracer app.' },
+    saveFile: async (name, content) => {
+      if (!window.electronAPI?.agentSaveFile) return { error: 'Saving needs the PlotTracer app.' };
+      const r = await window.electronAPI.agentSaveFile(name, content);
+      // A25: as the Export menu's, only a real write clears the unsaved flag
+      if ('path' in r) markClean();
+      return r;
+    },
     settings: () => ({ decimalComma: settingsRef.current.decimalComma, fullPrecision: exportFullPrecision, agentMayCalibrate: settingsRef.current.agentMayCalibrate }),
     rounds: agentRounds,
     // v2.8: the 2.7 cards' actions, each through the handler its button calls, answered with what the card or the
@@ -9818,7 +9823,7 @@ export function Workspace() {
       // ⚑ An agent never discards the user's work: where a person would be asked,
       // the agent is refused and told why.
       if (dirtyRef.current) {
-        return { isError: true, content: [{ type: 'text', text: 'The user has work in PlotTracer that is not saved or exported, so opening another figure would discard it. Ask the user to save or export it first.' }] };
+        return { isError: true, content: [{ type: 'text', text: 'This figure\'s work is not saved or exported yet, and opening another figure would discard it. Export it with save_as (Settings ▸ Agents ▸ Agents may save into the folder), or ask the user to save or export it.' }] };
       }
       const canvas = imageCanvasRef.current;
       if (!canvas) return { isError: true, content: [{ type: 'text', text: 'PlotTracer is still starting. Try again in a moment.' }] };

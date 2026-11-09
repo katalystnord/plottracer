@@ -14620,11 +14620,13 @@ describe('Workspace: Settings (v2.7)', () => {
     };
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'plottracer-agent-auto-'));
     fs.copyFileSync(path.join(REPO_ROOT, 'samples', 'xy-multiseries-modulus.png'), path.join(folder, 'modulus.png'));
+    fs.copyFileSync(path.join(REPO_ROOT, 'samples', 'xy-multiseries-modulus.png'), path.join(folder, 'modulus-2.png'));
     await resetWorkspace('xy');
     await openSettings();
     await page.getByTestId('setting-agentsEnabled').check();
     await page.getByTestId('setting-agents-address').waitFor({ state: 'visible', timeout: 10000 });
     await page.getByTestId('setting-agentMayCalibrate').check();
+    await page.getByTestId('setting-agentMaySave').check();
     const url = (await textOf('setting-agents-address')).trim();
     const token = /Bearer ([0-9a-f]+)/.exec(await textOf('setting-agents-config'))![1]!;
     try {
@@ -14669,8 +14671,19 @@ describe('Workspace: Settings (v2.7)', () => {
           expect(Math.abs(near[1] - q.y), `${s.name} at x ${q.x}`).toBeLessThan(35);
         }
       }
+      // A25, a pipeline goes on: the next figure waits until this one's data is written, as a person's would
+      const early = await call('open_figure', { path: 'modulus-2.png' });
+      expect(early.isError).toBe(true);
+      expect(early.text).toMatch(/Export it with save_as/);
+      const out = await call('export', { format: 'csv', save_as: 'modulus.csv' });
+      expect(out.isError, out.text).toBe(false);
+      expect(fs.existsSync(path.join(folder, 'modulus.csv'))).toBe(true);
+      const next = await call('open_figure', { path: 'modulus-2.png' });
+      expect(next.isError, next.text).toBe(false);
+      expect(next.text).toMatch(/Opened modulus-2\.png/);
     } finally {
       await openSettings();
+      await page.getByTestId('setting-agentMaySave').uncheck();
       await page.getByTestId('setting-agentMayCalibrate').uncheck();
       await page.getByTestId('setting-agentsEnabled').uncheck();
       await closeSettings();
