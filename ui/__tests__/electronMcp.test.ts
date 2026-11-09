@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 
-// electron-mcp.cjs is the main-process MCP server (v2.7, docs/v2.7-mcp-cases.md).
+// electron-mcp.cjs is the main-process MCP server (v2.7, docs/v2.8-mcp-cases.md).
 // It is plain node `http`, handed its token and its tool handler, so the
 // connecting cases run here without launching Electron.
 const require = createRequire(import.meta.url);
@@ -104,7 +104,7 @@ async function connect(port: number): Promise<string> {
   return session!;
 }
 
-describe('PlotTracer as an MCP server - connecting (v2.7, docs/v2.7-mcp-cases.md)', () => {
+describe('PlotTracer as an MCP server - connecting (v2.7, docs/v2.8-mcp-cases.md)', () => {
   it('M1: with agents off, nothing listens', async () => {
     const port = await startServer();
     await server!.stop();

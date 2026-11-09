@@ -673,7 +673,7 @@ export function Workspace() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  // Agents (v2.7, docs/v2.7-mcp-cases.md): the server's state, and the host a
+  // Agents (v2.7, docs/v2.8-mcp-cases.md): the server's state, and the host a
   // tool call is answered from - refreshed every render below, after the facts
   // it reads exist.
   const agentStatus = useAgentStatus();

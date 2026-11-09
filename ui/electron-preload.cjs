@@ -49,7 +49,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getSettings: () => ipcRenderer.sendSync('settings:get'),
   setSettings: (value) => ipcRenderer.invoke('settings:set', value),
 
-  // Agents (v2.7, docs/v2.7-mcp-cases.md). The main process runs the MCP server
+  // Agents (v2.7, docs/v2.8-mcp-cases.md). The main process runs the MCP server
   // and hands each tool call to the window; the window answers through
   // answerAgent. The status says whether it listens, where, and who is connected.
   getAgentStatus: () => ipcRenderer.invoke('agent:get-status'),

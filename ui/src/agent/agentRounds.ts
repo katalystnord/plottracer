@@ -1,5 +1,5 @@
 /**
- * Rounds of steps the person approves (v2.7 M14, docs/v2.7-mcp-cases.md
+ * Rounds of steps the person approves (v2.7 M14, docs/v2.8-mcp-cases.md
  * R1-R11). David: *"It can be more than one step, but say perhaps 5 steps, and
  * then give the user a chance to approve, before it goes on."*
  *

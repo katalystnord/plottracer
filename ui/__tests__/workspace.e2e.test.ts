@@ -14437,7 +14437,7 @@ describe('Workspace: Settings (v2.7)', () => {
     }
   }, 150000);
 
-  // ── Agents over MCP (v2.7, docs/v2.7-mcp-cases.md) ─────────────────────────
+  // ── Agents over MCP (v2.7, docs/v2.8-mcp-cases.md) ─────────────────────────
   // Gate 4 for a person AND an agent: the person turns agents on from the gear,
   // and the agent connects with exactly the command the card shows - the test
   // takes the address and the token from the screen, never from a file.

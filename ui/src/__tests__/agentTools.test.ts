@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SEEING_TOOLS, describeState, planView, type AgentStateInput } from '../agent/agentTools.js';
 
-// The agent's two ways of SEEING (v2.7, docs/v2.7-mcp-cases.md, M4-M5). The
+// The agent's two ways of SEEING (v2.7, docs/v2.8-mcp-cases.md, M4-M5). The
 // window gathers the facts; these pure halves decide what the agent is told.
 
 const base: AgentStateInput = {

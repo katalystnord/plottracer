@@ -1,5 +1,5 @@
 /**
- * What an agent may DO in PlotTracer (v2.7 phase 2, docs/v2.7-mcp-cases.md
+ * What an agent may DO in PlotTracer (v2.7 phase 2, docs/v2.8-mcp-cases.md
  * M6-M13). Each tool goes through the same model a click goes through - the
  * session, and the Workspace's own handlers for the things only it holds (Find
  * lines, the mask, the export) - so an agent meets the same guards and refusals

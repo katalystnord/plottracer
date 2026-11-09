@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AgentRounds, HOLD_LIMIT_MS, STILL_WAITING, isStep } from '../agent/agentRounds.js';
 
-// M14, phase 3 (docs/v2.7-mcp-cases.md R1-R11): rounds of steps the person
+// M14, phase 3 (docs/v2.8-mcp-cases.md R1-R11): rounds of steps the person
 // approves. The gate is pure, so its cases run without a window; a fake clock
 // stands in for the 60-second bound.
 

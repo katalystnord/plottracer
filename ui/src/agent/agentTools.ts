@@ -1,5 +1,5 @@
 /**
- * What an agent is told (v2.7, docs/v2.7-mcp-cases.md). The window gathers the
+ * What an agent is told (v2.7, docs/v2.8-mcp-cases.md). The window gathers the
  * facts (useAgentBridge); the pure functions here decide the words and the
  * picture, so they can be tested without one.
  *

@@ -5,7 +5,7 @@ import { AGENT_TOOLS, doAgentTool, type AgentDoingHost, type ToolResult } from '
 import { isStep, type AgentRounds } from './agentRounds.js';
 
 /**
- * The window's half of the agent server (v2.7, docs/v2.7-mcp-cases.md): the
+ * The window's half of the agent server (v2.7, docs/v2.8-mcp-cases.md): the
  * main process hands each tool call over, and this answers it from the
  * Workspace through `hostRef`, which Workspace refreshes every render so a call
  * always reads the figure as it is NOW.

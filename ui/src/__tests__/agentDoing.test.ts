@@ -18,7 +18,7 @@ import {
   type ToolResult,
 } from '../agent/agentDoing.js';
 
-// What an agent may DO (v2.7 phase 2, docs/v2.7-mcp-cases.md M6-M13), driven
+// What an agent may DO (v2.7 phase 2, docs/v2.8-mcp-cases.md M6-M13), driven
 // through the tool dispatcher over a REAL session, so a place or a cut is the
 // model's own, not a stand-in's.
 

@@ -1,4 +1,4 @@
-// PlotTracer as an MCP server (v2.7, docs/v2.7-mcp-cases.md), in the main
+// PlotTracer as an MCP server (v2.7, docs/v2.8-mcp-cases.md), in the main
 // process, so an agent drives the window the user is looking at.
 //
 // ⚑ Written on node's own `http` rather than the MCP SDK: the server needs
