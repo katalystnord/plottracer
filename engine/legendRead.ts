@@ -11,8 +11,11 @@
  *     colour in a strip just left of each line of text, the background left
  *     out. The kind of sample is not claimed there: pixels alone do not say it.
  *
- * Nothing is applied here: the card shows the entries, the user edits them,
- * and "Accept legend read" is what uses them.
+ * Nothing is applied here. ⚠️ This said "the card shows the entries, the user
+ * edits them, and 'Accept legend read' is what uses them": no such card or
+ * button exists in 2.7 (checked 2026-11-27). The one caller is Auto-extract
+ * all series, which reads the entries when it is pressed and names the series
+ * from them; the Legend card shows only the marked rectangle.
  */
 import type { PlacedDrawing } from '../algorithms/findLines/fromDrawing.js';
 import type { PlacedText } from './drawingPlacement.js';

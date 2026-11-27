@@ -72,6 +72,7 @@ export type CardAction =
   | { kind: 'mark-legend'; region: Region }
   | { kind: 'auto-extract' }
   | { kind: 'colour-trace'; colour: string; shape: 'curve' | 'scatter' }
+  | { kind: 'fill-region'; at: { x: number; y: number } }
   | { kind: 'erase'; region: Region }
   | { kind: 'use-category-names' };
 
@@ -156,6 +157,16 @@ export const DOING_TOOLS: readonly AgentTool[] = [
     inputSchema: {
       type: 'object',
       properties: { colour: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }, at: POINT_XY, shape: { enum: ['curve', 'scatter'] } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'fill_region',
+    description: 'Data extraction ▸ Fill a region: everything connected to the pixel at, in its colour, inside the data area, read as a curve into the series named, as a click with the tool picked does. One step. On a type where the card greys it, the refusal says why.',
+    inputSchema: {
+      type: 'object',
+      properties: { series: SERIES_PROP, at: POINT_XY },
+      required: ['series', 'at'],
       additionalProperties: false,
     },
   },
@@ -285,7 +296,7 @@ export const AGENT_TOOLS: readonly AgentTool[] = [...SEEING_TOOLS, ...DOING_TOOL
 /** The tools that add or change data, refused before the figure is calibrated (M7). */
 export const NEEDS_CALIBRATION: ReadonlySet<string> = new Set([
   'add_series', 'rename_series', 'remove_series', 'place_points', 'move_point', 'select_points', 'delete_points', 'split_line', 'join_lines', 'move_to_line',
-  'set_level', 'use_label_read', 'find_lines', 'mask_area', 'export', 'auto_extract', 'colour_trace', 'erase', 'use_category_names',
+  'set_level', 'use_label_read', 'find_lines', 'mask_area', 'export', 'auto_extract', 'colour_trace', 'fill_region', 'erase', 'use_category_names',
 ]);
 
 /** v2.8 A17: the steps before Calibrate, which are the user's once they have pressed it (M7, M13). */
@@ -300,6 +311,7 @@ export const CALIBRATION_IS_THE_USERS =
 const CARD_TOOL: Readonly<Record<string, ToolMode>> = {
   find_lines: 'find-lines',
   colour_trace: 'color-trace',
+  fill_region: 'segment-fill',
   place_guide_points: 'interpolate',
   place_points: 'place-point',
   split_line: 'cut',
@@ -550,6 +562,20 @@ export async function doAgentTool(name: string, rawArgs: unknown, host: AgentDoi
       const colour = typeof args['colour'] === 'string' && /^#[0-9a-f]{6}$/i.test(args['colour']) ? args['colour'].toLowerCase() : at ? host.inkAt(at.x, at.y) : null;
       if (!colour) return refuse('Give the colour as #rrggbb, or at: a figure pixel on the ink to take it from.');
       return card({ kind: 'colour-trace', colour, shape: args['shape'] === 'scatter' ? 'scatter' : 'curve' });
+    }
+    case 'fill_region': {
+      const s = which();
+      if ('error' in s) return refuse(s.error);
+      const at = readXY(args['at']);
+      if (!at || !inFigure(host, at)) return refuse('at has to be a figure pixel {x, y} inside the figure, on the region to fill.');
+      session.setActiveDataset(s.index);
+      const before = new Set(pointsOf(session, s.index).map((p) => `${p.x},${p.y}`));
+      const r = await host.card({ kind: 'fill-region', at });
+      if (r.error) return refuse(r.text);
+      const all = pointsOf(session, s.index);
+      const added = all.flatMap((p, k) => (before.has(`${p.x},${p.y}`) ? [] : [k]));
+      host.showSelection(s.index, added);
+      return withCloseUp(host, `${r.text}\nInto ${named(host, s.index)}.`, added.map((k) => all[k]!));
     }
     case 'add_series': {
       const name = typeof args.name === 'string' ? args.name.trim() : '';

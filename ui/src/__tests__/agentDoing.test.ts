@@ -709,3 +709,36 @@ describe('v2.8 A11: a tool the card greys is refused in the card\'s words', () =
     expect(text).toContain(`Data extraction, whose card offers Place points, and greys Find lines ("${LINES_ONLY}")`);
   });
 });
+
+// v2.8 A9: fill_region is Data extraction ▸ Fill a region, with a pixel inside the region; one step, the card's result.
+describe('v2.8 A9: fill_region is the card\'s Fill a region', () => {
+  it('A9: fill_region presses Fill a region at the pixel, into the series named, as a click with the tool picked does', async () => {
+    const s = calibrate(XY_AXES_CONFIG);
+    s.addDataset();
+    const { h, seen } = host(s);
+    const r = await doAgentTool('fill_region', { series: 2, at: { x: 120, y: 200 } }, h);
+    expect(r?.isError).toBeFalsy();
+    expect(seen.cards).toEqual([{ kind: 'fill-region', at: { x: 120, y: 200 } }]);
+    expect(s.getActiveDatasetIndex()).toBe(1);
+  });
+
+  it('A9: it needs the series and a pixel inside the figure, and the card is not pressed without them', async () => {
+    const { h, seen } = host(calibrate(XY_AXES_CONFIG));
+    expect((await doAgentTool('fill_region', { at: { x: 120, y: 200 } }, h))?.isError).toBe(true);
+    expect((await doAgentTool('fill_region', { series: 1 }, h))?.isError).toBe(true);
+    expect((await doAgentTool('fill_region', { series: 1, at: { x: 9000, y: 200 } }, h))?.isError).toBe(true);
+    expect(seen.cards).toEqual([]);
+  });
+
+  it('A9: before the calibration it is refused like every data tool, and on a bar chart in the greyed tool\'s words', async () => {
+    expect(NEEDS_CALIBRATION.has('fill_region')).toBe(true);
+    const s = new CalibrationSession<CalibratedAxes>(BAR_AXES_CONFIG as never);
+    const { h } = host(s, { calibrated: true });
+    const r = await doAgentTool('fill_region', { series: 1, at: { x: 120, y: 200 } }, h);
+    expect(textOf(r)).toMatch(/^A bar is recorded by its ends/);
+  });
+
+  it('A9: its description names the card and the button', () => {
+    expect(AGENT_TOOLS.find((t) => t.name === 'fill_region')?.description).toMatch(/^Data extraction ▸ Fill a region/);
+  });
+});

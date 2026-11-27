@@ -4375,6 +4375,28 @@ export function Workspace() {
     [session, mode, readingImage]
   );
 
+  /**
+   * Fill a region at one pixel, into the active series: the card's click and an agent's fill_region (v2.8 A9) are this
+   * one path. What it could not do is said on the card (segmentFillError) and returned; the caller commits the step.
+   */
+  const fillRegionAt = useCallback((px: number, py: number): { added: number } | { error: string } => {
+    const s = sessionRef.current;
+    const imageData = readingImage();
+    if (!imageData) {
+      setSegmentFillError('No image loaded.');
+      return { error: 'No image loaded.' };
+    }
+    const result = runSegmentFill(imageData.data, imageData.width, imageData.height, px, py, segmentFillThreshold, settingsRef.current.pointsPerTrace,
+      // the data area, as every automatic tool (defaultTraceRegion, written further down)
+      searchArea(s.getDataArea(), s.getConfig().axesKind === 'spider' ? spiderBoxRegion(s.getAxes() as unknown as SpiderAxes | null) : null) ?? undefined);
+    if ('error' in result) {
+      setSegmentFillError(result.error);
+      return { error: result.error };
+    }
+    setSegmentFillError(null);
+    return { added: s.addSegmentFillPoints(result.points) };
+  }, [readingImage, segmentFillThreshold]);
+
   const handleImageClick = useCallback(
     (px: number, py: number) => {
       // ⚑⚑ THE CANVAS HAS NO CATEGORY-MARKING MODE ANY MORE (v2.3). A branch
@@ -4492,20 +4514,7 @@ export function Workspace() {
           return;
         }
         case 'segment-fill': {
-          const imageData = readingImage();
-          if (!imageData) {
-            setSegmentFillError('No image loaded.');
-            return;
-          }
-          const result = runSegmentFill(imageData.data, imageData.width, imageData.height, px, py, segmentFillThreshold, settingsRef.current.pointsPerTrace,
-            // the data area, as every automatic tool (defaultTraceRegion, written further down)
-            searchArea(session.getDataArea(), session.getConfig().axesKind === 'spider' ? spiderBoxRegion(session.getAxes() as unknown as SpiderAxes | null) : null) ?? undefined);
-          if ('error' in result) {
-            setSegmentFillError(result.error);
-            return;
-          }
-          setSegmentFillError(null);
-          session.addSegmentFillPoints(result.points);
+          if ('error' in fillRegionAt(px, py)) return;
           commit();
           return;
         }
@@ -4546,7 +4555,7 @@ export function Workspace() {
         }
       }
     },
-    [session, mode, bump, commit, segmentFillThreshold, eyedropper, handleMeasureClick, figureCaptured, heatmapActive, heatmapShownGrid, canvasHasImage, placePointAt, selectSubMode, readingImage]
+    [session, mode, bump, commit, fillRegionAt, eyedropper, handleMeasureClick, figureCaptured, heatmapActive, heatmapShownGrid, canvasHasImage, placePointAt, selectSubMode, readingImage]
   );
 
   // Bar capture (v2.0): a drag's two opposite corners become a bar's two
@@ -9823,6 +9832,15 @@ export function Workspace() {
           const did = changed(`Colour-traced ${action.colour}`);
           const said = colorTraceSaidRef.current || lastTipRef.current || '';
           return did ? { text: said || `Traced ${action.colour}.` } : { text: said || `Nothing of ${action.colour} was found inside the data area.`, error: true };
+        }
+        case 'fill-region': {
+          setMode('segment-fill');
+          const r = fillRegionAt(action.at.x, action.at.y);
+          if ('error' in r) return { text: r.error, error: true };
+          if (r.added === 0) return { text: 'Fill a region added nothing to this series.', error: true };
+          commit();
+          changed('Filled a region');
+          return { text: `Filled the region at pixel (${action.at.x}, ${action.at.y}): ${r.added} ${r.added === 1 ? 'point' : 'points'}, read as a curve.` };
         }
         case 'erase': {
           let erased = 0;

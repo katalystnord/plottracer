@@ -14777,6 +14777,45 @@ describe('Workspace: Settings (v2.7)', () => {
     }
   }, 180000);
 
+  // v2.8 A9: fill_region is Data extraction ▸ Fill a region, at a pixel on the curve, one step
+  it('A9: fill_region fills the curve under a pixel into the series named, read as the card reads it, and one undo takes it back', async () => {
+    const truth = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'samples', 'xy-stress-strain.truth.json'), 'utf8')) as { calibration: { anchors: Record<'x1' | 'x2' | 'y2', { px: number; py: number; value: number }> }; series: { points: { x: number; y: number }[] }[] };
+    const { x1, x2, y2 } = truth.calibration.anchors;
+    const curve = truth.series[0]!.points;
+    // a point on the curve, as a figure pixel through the truth's own anchors
+    const on = curve[Math.floor(curve.length / 3)]!;
+    const at = { x: Math.round(x1.px + ((on.x - x1.value) / (x2.value - x1.value)) * (x2.px - x1.px)), y: Math.round(x1.py + (on.y / y2.value) * (y2.py - x1.py)) };
+    const a = await connectAgent([['samples/xy-stress-strain.png', 'stress.png']]);
+    try {
+      await a.steps([['open_figure', { path: 'stress.png' }], ['capture_figure', {}], ['set_graph_type', { type: 'xy' }], ['detect_axes', {}]]);
+      await expect.poll(() => textOf('agent-strip')).toMatch(/press Calibrate/);
+      await page.getByTestId('run-calibration').click();
+      await expect.poll(async () => (await a.call('get_state')).text).toMatch(/Calibration: done/);
+      const filled = await a.call('fill_region', { series: 1, at });
+      expect(filled.isError, filled.text).toBe(false);
+      expect(filled.text).toMatch(/^Filled the region at pixel \(\d+, \d+\): \d+ points, read as a curve\.\nInto series \[1\]/);
+      const listed = await a.call('list_points', { series: 1, count: 5000 });
+      const pts = [...listed.text.matchAll(/→ \(([-\d.e]+), ([-\d.e]+)\)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+      expect(pts.length).toBeGreaterThan(20);
+      // each filled point lies on the curve: within 2% of the Y span of the truth between its neighbours
+      const truthAt = (x: number) => {
+        const k = Math.max(1, curve.findIndex((q) => q.x >= x));
+        const p0 = curve[k - 1]!, p1 = curve[Math.min(k, curve.length - 1)]!;
+        return p1.x === p0.x ? p0.y : p0.y + ((x - p0.x) / (p1.x - p0.x)) * (p1.y - p0.y);
+      };
+      // ⚠️ Except where this figure's curve runs into the plot's right-hand frame line at x = 15: the fill follows the
+      // frame there, as the card's Fill a region does for a person (the same path), so that column is left out
+      const offCurve = pts.filter(([x, y]) => Math.abs(y - truthAt(x)) >= 0.02 * y2.value);
+      expect(offCurve.every(([x]) => x > 14.95), JSON.stringify(offCurve.slice(0, 5))).toBe(true);
+      expect(pts.length - offCurve.length).toBeGreaterThan(400);
+      const undone = await a.call('undo');
+      expect(undone.text).toMatch(/Undid your last step: Filled a region/);
+      expect((await a.call('list_points', { series: 1 })).text).toMatch(/no points/);
+    } finally {
+      await a.disconnect();
+    }
+  }, 180000);
+
   // ⚑ v2.8 A17, found by Saluki's drives (2026-11-09): on the stacked sample the value axis is not read, the agent was told
   // only what was placed, and it said the axis ran 0 to 350
   it('A17: where detection fixes only some points, detect_axes names the ones it did not place', async () => {
