@@ -14626,6 +14626,8 @@ describe('Workspace: Settings (v2.7)', () => {
     await page.getByTestId('setting-agentsEnabled').check();
     await page.getByTestId('setting-agents-address').waitFor({ state: 'visible', timeout: 10000 });
     await page.getByTestId('setting-agentMayCalibrate').check();
+    // David, 2026-11-27: turning it on starts agents Automatic, so a pipeline is not stopped after one round
+    expect(await page.getByTestId('setting-agentStartMode-automatic').isChecked()).toBe(true);
     await page.getByTestId('setting-agentMaySave').check();
     const url = (await textOf('setting-agents-address')).trim();
     const token = /Bearer ([0-9a-f]+)/.exec(await textOf('setting-agents-config'))![1]!;
@@ -14685,6 +14687,7 @@ describe('Workspace: Settings (v2.7)', () => {
       await openSettings();
       await page.getByTestId('setting-agentMaySave').uncheck();
       await page.getByTestId('setting-agentMayCalibrate').uncheck();
+      await page.getByTestId('setting-agentStartMode-rounds').check();
       await page.getByTestId('setting-agentsEnabled').uncheck();
       await closeSettings();
     }

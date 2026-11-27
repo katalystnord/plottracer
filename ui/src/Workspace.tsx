@@ -129,7 +129,7 @@ import { GeometryFlyout } from './panels/GeometryFlyout.js';
 import { CurveFitFlyout } from './panels/CurveFitFlyout.js';
 import { HelpMenu } from './panels/HelpMenu.js';
 import { SettingsMenu } from './panels/SettingsMenu.js';
-import { loadSettings, saveSettings, type Settings } from './settings.js';
+import { applySettingsPatch, loadSettings, saveSettings, type Settings } from './settings.js';
 import { ExportMenu } from './panels/ExportMenu.js';
 import { EditableValue, EditableName } from './panels/EditableCell.js';
 import { valueText, valueTitle, suppliedBySource, SuppliedLegend } from './panels/ValueMark.js';
@@ -1531,7 +1531,7 @@ export function Workspace() {
    * looking at shows the new number now rather than on the next launch (S5).
    */
   const updateSettings = useCallback((patch: Partial<Settings>) => {
-    const next = { ...settingsRef.current, ...patch };
+    const next = applySettingsPatch(settingsRef.current, patch);
     settingsRef.current = next;
     setSettings(next);
     saveSettings(next);

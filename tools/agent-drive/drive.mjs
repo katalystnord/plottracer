@@ -70,11 +70,8 @@ await page.getByTestId('settings-trigger').click();
 await page.getByTestId('settings-panel').waitFor({ state: 'visible' });
 await page.getByTestId('setting-agentsEnabled').check();
 await page.getByTestId('setting-agents-address').waitFor({ state: 'visible', timeout: 10000 });
-// a pipeline has no one to approve rounds either: it starts Automatic
-if (autonomous) {
-  await page.getByTestId('setting-agentMayCalibrate').check();
-  await page.getByTestId('setting-agentStartMode-automatic').check();
-}
+// a pipeline has no one to approve rounds either: turning the switch on starts agents Automatic (David, 2026-11-27)
+if (autonomous) await page.getByTestId('setting-agentMayCalibrate').check();
 if (maySave) await page.getByTestId('setting-agentMaySave').check();
 const url = (await page.getByTestId('setting-agents-address').innerText()).trim();
 const configText = await page.getByTestId('setting-agents-config').innerText();

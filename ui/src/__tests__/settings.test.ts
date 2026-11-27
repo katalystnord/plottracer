@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, SETTING_SPECS, parseSettings, type Settings } from '../settings.js';
+import { DEFAULT_SETTINGS, SETTING_SPECS, applySettingsPatch, parseSettings, type Settings } from '../settings.js';
 
 /**
  * docs/v2.7-settings-cases.md. The parser is the store's only gate: the file is
@@ -106,5 +106,26 @@ describe('v2.8 A20: Agents may calibrate without me', () => {
     expect(spec.under).toBe('agentsEnabled');
     expect(spec.explains).toMatch(/press Calibrate/);
     for (const x of SETTING_SPECS) expect(x.explains, x.key).not.toMatch(/the agent cannot/);
+  });
+});
+
+// ⚑ David, 2026-11-27: "Agents may calibrate without me" is for a pipeline with no one at the machine, and a pipeline
+// left In rounds stopped after its first round with no one to approve it. Turning the switch on starts agents
+// Automatic too.
+describe('Agents may calibrate without me starts agents Automatic', () => {
+  it('turning it on makes An agent starts Automatic', () => {
+    const was = { ...DEFAULT_SETTINGS, agentsEnabled: true, agentStartMode: 'rounds' as const };
+    expect(applySettingsPatch(was, { agentMayCalibrate: true })).toMatchObject({ agentMayCalibrate: true, agentStartMode: 'automatic' });
+  });
+  it('turning it off leaves An agent starts as it is', () => {
+    const was = { ...DEFAULT_SETTINGS, agentMayCalibrate: true, agentStartMode: 'automatic' as const };
+    expect(applySettingsPatch(was, { agentMayCalibrate: false })).toMatchObject({ agentMayCalibrate: false, agentStartMode: 'automatic' });
+  });
+  it('with it on, the user can still choose In rounds', () => {
+    const was = { ...DEFAULT_SETTINGS, agentMayCalibrate: true, agentStartMode: 'automatic' as const };
+    expect(applySettingsPatch(was, { agentStartMode: 'rounds' })).toMatchObject({ agentMayCalibrate: true, agentStartMode: 'rounds' });
+  });
+  it('its explanation says so', () => {
+    expect(SETTING_SPECS.find((s) => s.key === 'agentMayCalibrate')!.explains).toMatch(/Turning it on also sets An agent starts to Automatic/);
   });
 });

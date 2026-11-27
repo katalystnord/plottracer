@@ -124,7 +124,7 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
   {
     key: 'agentMayCalibrate', group: 'Agents', kind: 'boolean', under: 'agentsEnabled',
     label: 'Agents may calibrate without me',
-    explains: 'Off, after an agent runs Automatic axis detection you check the points and press Calibrate. On, the agent presses Calibrate itself, so a pipeline can run with no one at the machine; the agent and the strip then say no person has checked the calibration.',
+    explains: 'Off, after an agent runs Automatic axis detection you check the points and press Calibrate. On, the agent presses Calibrate itself, so a pipeline can run with no one at the machine; the agent and the strip then say no person has checked the calibration. Turning it on also sets An agent starts to Automatic, since no one is there to approve a round.',
   },
   {
     key: 'agentStartMode', group: 'Agents', kind: 'choice', under: 'agentsEnabled',
@@ -140,6 +140,17 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
 ];
 
 /** Each key's value if it passes its spec's limits, else the default (S3). */
+/**
+ * One change to Settings, as the card makes it. ⚑ Turning on Agents may calibrate without me also sets An agent starts
+ * to Automatic (David, 2026-11-27): the switch is for a pipeline with no one at the machine, and In rounds stopped it
+ * after one round, waiting for an approval no one was there to give. Turning it off changes nothing else, and the
+ * start mode stays the user's to choose afterwards.
+ */
+export function applySettingsPatch(current: Settings, patch: Partial<Settings>): Settings {
+  const turnedOn = patch.agentMayCalibrate === true && !current.agentMayCalibrate && patch.agentStartMode === undefined;
+  return { ...current, ...patch, ...(turnedOn ? { agentStartMode: 'automatic' as const } : {}) };
+}
+
 export function parseSettings(raw: unknown): Settings {
   const out: Settings = { ...DEFAULT_SETTINGS };
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return out;
