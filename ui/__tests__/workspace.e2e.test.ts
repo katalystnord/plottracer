@@ -14777,6 +14777,49 @@ describe('Workspace: Settings (v2.7)', () => {
     }
   }, 180000);
 
+  // v2.8 A12: on a PDF page with a drawn figure, the agent's Colour trace and Auto-extract read the drawing, exactly as
+  // the user's do (V21 covers Find lines and what get_state says the figure is)
+  const VFIX_REL = path.join('engine', '__tests__', 'fixtures', 'vector');
+  async function agentOnDrawn(file: string) {
+    const a = await connectAgent([[path.join(VFIX_REL, file), file]]);
+    await a.steps([['open_figure', { path: file }], ['capture_figure', {}], ['set_graph_type', { type: 'xy' }], ['detect_axes', {}]]);
+    // the person does what the strip asks
+    await expect.poll(() => textOf('agent-strip')).toMatch(/press Calibrate/);
+    await page.getByTestId('run-calibration').click();
+    await expect.poll(async () => (await a.call('get_state')).text).toMatch(/Calibration: done/);
+    return a;
+  }
+
+  it('A12: on a drawn scatter, the agent\'s colour_trace reads the markers from the drawing, as the card\'s does (V15)', async () => {
+    const a = await agentOnDrawn('markers-scatter.pdf');
+    try {
+      expect((await a.call('get_state')).text).toContain('The calibration card says: "Drawn as vectors in the PDF');
+      const traced = await a.call('colour_trace', { colour: '#d62728', shape: 'scatter' });
+      // the words and the count the card gives the person in V15: 25 red markers and the legend's sample
+      expect(traced).toEqual({ isError: false, text: 'Read from the figure’s drawing: placed 26 points (one per marker).' });
+    } finally {
+      await a.disconnect();
+    }
+  }, 180000);
+
+  it('A12: on a drawn line chart with a legend, the agent\'s auto_extract reads the drawing, as the card\'s does', async () => {
+    const a = await agentOnDrawn('lines-legend-colour.pdf');
+    try {
+      expect((await a.call('detect_legend')).isError).toBe(false);
+      const ext = await a.call('auto_extract');
+      expect(ext.isError, ext.text).toBe(false);
+      // the series named from the drawn legend, each with its line's 80 drawn vertices (the truth file's count), which a
+      // read of the pixels would not give
+      expect(ext.text).toBe('Control: 1 line, 80 points\nTreated: 1 line, 80 points\nUndo takes the whole read back.');
+      // and the agent was told what the card tells the person, line for line
+      const said = await page.getByTestId('auto-extract-said').locator('span').allInnerTexts();
+      expect(ext.text.split('\n')).toEqual(said);
+      expect((await a.call('get_state')).text).toMatch(/\[1\] "Control" - 80 points[\s\S]*\[2\] "Treated" - 80 points/);
+    } finally {
+      await a.disconnect();
+    }
+  }, 180000);
+
   // v2.8 A18: detection that fixes no point - the card's sentence, nothing placed, and the user calibrates by hand
   it('A18: where detection fixes no calibration point, detect_axes gives the card\'s sentence, places nothing, and says the user calibrates by hand', async () => {
     const a = await connectAgent([['samples/xy-multiseries-modulus.png', 'modulus.png']]);
