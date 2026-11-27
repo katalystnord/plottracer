@@ -14747,6 +14747,33 @@ describe('Workspace: Settings (v2.7)', () => {
     }
   }, 180000);
 
+  // ⚑ v2.8 A11, found by Saluki's drives (2026-11-09): on a calibrated Line chart find_lines said "Calibrate the axes
+  // first" and colour_trace gave the Box Plot refusal, while the card greyed both and said why on hover
+  it('A11: on a Line chart, the tools the card greys are refused in the hover\'s words, and get_state lists them with their reasons', async () => {
+    const a = await connectAgent([['samples/categorical-fibre-modulus.png', 'line.png']]);
+    try {
+      await a.steps([['open_figure', { path: 'line.png' }], ['capture_figure', {}], ['set_graph_type', { type: 'categorical' }], ['detect_axes', {}]]);
+      // the person does what the strip asks: check the points and press Calibrate
+      await expect.poll(() => textOf('agent-strip')).toMatch(/press Calibrate/);
+      await page.getByTestId('run-calibration').click();
+      await expect.poll(async () => (await a.call('get_state')).text).toMatch(/Calibration: done/);
+      const LINES_ONLY = 'Only where lines are the record (XY, Contour).';
+      const LINE_REASON = 'Auto-extract has nothing to trace here - each category is one click, not a curve or a blob. Place points by hand.';
+      expect(await a.call('find_lines', { colour: '#000000' })).toEqual({ isError: true, text: LINES_ONLY });
+      expect(await a.call('colour_trace', { colour: '#000000' })).toEqual({ isError: true, text: LINE_REASON });
+      expect(await a.call('auto_extract')).toEqual({ isError: true, text: 'No tool on this card reads a series of this graph type by its colour.' });
+      // the same words the card gives on hover
+      await page.getByTestId('mode-data-extraction').click();
+      const hover = (m: string) => page.getByTestId(`extract-tool-${m}`).locator('xpath=..').getAttribute('title');
+      expect(await hover('find-lines')).toBe(LINES_ONLY);
+      expect(await hover('color-trace')).toBe(LINE_REASON);
+      const state = (await a.call('get_state')).text;
+      expect(state).toContain(`whose card offers Place points, and greys Auto-extract all series ("No tool on this card reads a series of this graph type by its colour."), Find lines ("${LINES_ONLY}"), Colour trace ("${LINE_REASON}")`);
+    } finally {
+      await a.disconnect();
+    }
+  }, 180000);
+
   // ⚑ v2.8 A17, found by Saluki's drives (2026-11-09): on the stacked sample the value axis is not read, the agent was told
   // only what was placed, and it said the axis ran 0 to 350
   it('A17: where detection fixes only some points, detect_axes names the ones it did not place', async () => {
@@ -14919,8 +14946,8 @@ describe('Workspace: Settings (v2.7)', () => {
     await page.getByTestId('agent-strip-waiting').waitFor({ state: 'detached' });
     // the agent can point the person to the tools the screen offers (role-play 2026-10-12)
     expect((await call('get_state')).text).toContain("The user's tools on screen (the left rail, top to bottom): Pan; Edit image (rotate / flip); Calibrate; Legend: mark it, detect it, or mask an area; ");
-    // v2.7: the automatic tools live in the Data extraction card, named as the card names them
-    expect((await call('get_state')).text).toContain('Data extraction, whose card offers Find lines, Colour trace, Fill a region, Follow guide points, Place points, Split a line;');
+    // v2.7: the automatic tools live in the Data extraction card, named as the card names them, in its order (v2.8 A11: Auto-extract all series too)
+    expect((await call('get_state')).text).toContain('Data extraction, whose card offers Auto-extract all series, Find lines, Colour trace, Fill a region, Follow guide points, Place points, Split a line;');
     // the agent can read back what the person typed, to catch a typo (role-play 2026-10-12)
     expect((await call('get_state')).text).toMatch(/Calibration: done \(by the user\)\. The points they placed: X1 at pixel \([\d.]+, [\d.]+\), X = 0; X2 at pixel \([\d.]+, [\d.]+\), X = 110; .*Y2 at pixel \([\d.]+, [\d.]+\), Y = 3600\./);
 

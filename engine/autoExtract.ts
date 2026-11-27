@@ -2,7 +2,7 @@ import type { AxesTypeConfig, CalibratedAxes } from './axesTypeConfigs.js';
 import type { LegendEntry } from './legendRead.js';
 import { DETECTED_BAR_SCORE } from '../algorithms/detectedBars.js';
 import { paperColour } from '../algorithms/lineStyle.js';
-import { findLinesKind, autoExtractModesFor } from './toolMode.js';
+import { findLinesKind, autoExtractModesFor, BY_HAND_REASON } from './toolMode.js';
 
 /**
  * [Auto-extract all series] on the Data extraction card (v2.7; David 2026-10-31: "Reads every series the legend
@@ -42,6 +42,19 @@ export function autoExtractTools(config: Pick<AxesTypeConfig<CalibratedAxes>, 'a
   if (kind !== 'curve') return autoExtractModesFor(kind, config.id).includes('color-trace') ? ['shapes'] : [];
   // where Find lines does not read (polar, ternary, map, CCR), a line is Colour trace's curve reading
   return findLinesKind(config.id) ? ['lines', 'points'] : ['shapes', 'points'];
+}
+
+/** Why [Auto-extract all series] is greyed on a type no card tool reads by colour, as its hover says it. */
+export const AUTO_EXTRACT_ALL_GREYED = 'No tool on this card reads a series of this graph type by its colour.';
+
+/** Why [Auto-extract all series] is greyed, or null when it applies: the card's hover and an agent's auto_extract
+ * both read this (v2.8 A11). */
+export function autoExtractAllGreyed(
+  config: Pick<AxesTypeConfig<CalibratedAxes>, 'autoExtractKind' | 'id'>,
+  { byHand = false }: { byHand?: boolean } = {}
+): string | null {
+  if (byHand) return BY_HAND_REASON;
+  return autoExtractTools(config).length > 0 ? null : AUTO_EXTRACT_ALL_GREYED;
 }
 
 /** The tool for one series: a line in the legend is read as a line, a marker as points; with no sample known (a

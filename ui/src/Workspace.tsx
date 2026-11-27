@@ -12,7 +12,7 @@ import {
   type SessionSnapshot,
 } from '../../engine/calibrationSession.js';
 import { describeCaptureProgress } from '../../engine/captureProgress.js';
-import { AUTO_EXTRACT_MODES, BY_HAND_REASON, DATA_EXTRACTION_MODES, dataExtractionToolsFor, findLinesKind, toolAfterClosingCard, type ToolMode } from '../../engine/toolMode.js';
+import { AUTO_EXTRACT_MODES, BY_HAND_REASON, DATA_EXTRACTION_LABELS, DATA_EXTRACTION_MODES, DATA_EXTRACTION_TOOLS, dataExtractionToolGreyed, dataExtractionToolsFor, findLinesKind, toolAfterClosingCard, type ToolMode } from '../../engine/toolMode.js';
 import { findLinesInWorker } from './findLinesClient.js';
 import { labelSlots, slotCrop, readSlots } from '../../algorithms/findLines/labels.js';
 import { inferLevelsInScale } from '../../algorithms/findLines/levels.js';
@@ -37,7 +37,7 @@ import { CategoriesCard } from './panels/CategoriesCard.js';
 import { OcrReviewCard } from './panels/OcrReviewCard.js';
 import { readBandAtAngle, isOcrFailure, type OcrProposal, readLabelCrop, detectChartElements, detectBars, readPictureAxes, readRegionWords, suggestFigureType } from './ocrClient.js';
 import { readLegendFromDrawing, readLegendFromPixels, type LegendEntry } from '../../engine/legendRead.js';
-import { planAutoExtract, entriesFromBars, entriesFromInks, autoExtractTools, autoExtractLine, autoExtractFooter, autoExtractNotRead } from '../../engine/autoExtract.js';
+import { planAutoExtract, entriesFromBars, entriesFromInks, autoExtractAllGreyed, autoExtractLine, autoExtractFooter, autoExtractNotRead } from '../../engine/autoExtract.js';
 import { inkTest, paperColour, styleAlong, styleOfSample } from '../../algorithms/lineStyle.js';
 import { planStyleSeries } from '../../engine/styleSeries.js';
 import { fileMarkerSeries, onDrawnMarkers, readMarkerSeries } from '../../engine/markerSeries.js';
@@ -141,7 +141,7 @@ import { BarTable } from './panels/BarTable.js';
 import { SpiderTable } from './panels/SpiderTable.js';
 import { SpreadsheetTable } from './panels/SpreadsheetTable.js';
 import { HeatmapCellsTable } from './panels/HeatmapCellsTable.js';
-import { DataExtractionCard, COLOR_TRACE_PREVIEW_RGBA, DATA_EXTRACTION_LABELS } from './panels/DataExtractionCard.js';
+import { DataExtractionCard, COLOR_TRACE_PREVIEW_RGBA } from './panels/DataExtractionCard.js';
 import { SeriesPanel } from './panels/SeriesPanel.js';
 import { EXAMPLES, MANUAL_URL } from './examples.js';
 import { ExplodedSliceControl } from './ExplodedSliceControl.js';
@@ -9584,10 +9584,23 @@ export function Workspace() {
         const cfgNow = sessionRef.current.getConfig();
         // ⚑ v2.8: the automatic tools live in the Data extraction card (v2.7), so its tools are that rail entry's choices,
         // named as the card names them, and only those that apply here (none by hand during a Trace Challenge round)
-        const choices = b.dataset['testid'] === 'mode-data-extraction'
-          ? dataExtractionToolsFor(cfgNow, { byHand: gamePhase === 'playing' }).flatMap((m) => DATA_EXTRACTION_LABELS[m] ?? [])
-          : undefined;
-        return { name: b.dataset['label'] ?? b.getAttribute('aria-label') ?? '', greyed: b.disabled ? b.getAttribute('aria-label') : null, ...(choices && !b.disabled ? { choices } : {}) };
+        // ⚑ v2.8 A11: and the greyed ones, each with the reason its hover gives, from the same functions the card reads
+        const card = b.dataset['testid'] === 'mode-data-extraction';
+        const byHand = gamePhase === 'playing';
+        const allGreyed = autoExtractAllGreyed(cfgNow, { byHand });
+        const cardTools = card
+          ? [
+              { name: 'Auto-extract all series', reason: allGreyed },
+              ...DATA_EXTRACTION_TOOLS.map((m) => ({ name: DATA_EXTRACTION_LABELS[m] ?? m, reason: dataExtractionToolGreyed(m, cfgNow, { byHand }) })),
+            ]
+          : [];
+        const choices = cardTools.filter((t) => t.reason === null).map((t) => t.name);
+        const greyedChoices = cardTools.flatMap((t) => (t.reason === null ? [] : [{ name: t.name, reason: t.reason }]));
+        return {
+          name: b.dataset['label'] ?? b.getAttribute('aria-label') ?? '',
+          greyed: b.disabled ? b.getAttribute('aria-label') : null,
+          ...(card && !b.disabled ? { choices, greyedChoices } : {}),
+        };
       }),
       calibration: (() => {
         const placed = sessionRef.current.getPlacedPoints();
@@ -11375,7 +11388,7 @@ export function Workspace() {
               heldBackOffer={swatchHoldBackOffer(heldBackBars.length)}
               onAddHeldBackBars={addHeldBackBars}
               onArmEyedropper={setEyedropper}
-              autoExtract={{ applies: autoExtractTools(config).length > 0 && gamePhase !== 'playing', busy: autoExtractBusy, said: autoExtractSaid, onRun: () => void autoExtractAll() }}
+              autoExtract={{ applies: autoExtractAllGreyed(config, { byHand: gamePhase === 'playing' }) === null, busy: autoExtractBusy, said: autoExtractSaid, onRun: () => void autoExtractAll() }}
               {...(findLinesKind(config.id)
                 ? {
                     findLines: {

@@ -79,7 +79,7 @@ export interface AgentStateInput {
   calibration?: readonly AgentCalibPoint[];
   /** The tools the user has on screen, read off the left rail in its order,
    * so an agent can point the user to one (role-play 2026-10-12). */
-  screenTools?: readonly { name: string; greyed: string | null; choices?: readonly string[] }[];
+  screenTools?: readonly { name: string; greyed: string | null; choices?: readonly string[]; greyedChoices?: readonly { name: string; reason: string }[] }[];
   /** v2.7 V21: the calibration card's line on what the figure is (drawn, a
    * picture, partly each), in its own words; absent for a plain picture. */
   figureKind?: string | null;
@@ -180,7 +180,10 @@ export function describeState(st: AgentStateInput): string {
   if (st.working) lines.push(st.working);
   if (st.tip) lines.push(`On screen now: "${st.tip}"`);
   if (st.screenTools?.length) {
-    const tools = st.screenTools.map((t) => `${t.name}${t.choices?.length ? `, whose card offers ${t.choices.join(', ')}` : ''}${t.greyed ? `, greyed: "${t.greyed}"` : ''}`);
+    // v2.8 A11: a card's greyed tools too, each with the reason its hover gives
+    const greys = (t: { greyedChoices?: readonly { name: string; reason: string }[] }) =>
+      t.greyedChoices?.length ? `, and greys ${t.greyedChoices.map((g) => `${g.name} ("${g.reason}")`).join(', ')}` : '';
+    const tools = st.screenTools.map((t) => `${t.name}${t.choices?.length ? `, whose card offers ${t.choices.join(', ')}${greys(t)}` : ''}${t.greyed ? `, greyed: "${t.greyed}"` : ''}`);
     lines.push(`The user's tools on screen (the left rail, top to bottom): ${tools.join('; ')}.`);
   }
   lines.push(`Series (${st.series.length}):`);

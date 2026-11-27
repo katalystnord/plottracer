@@ -13,8 +13,8 @@
  * history, and a call that changes nothing records none.
  */
 import type { CalibrationSession, CalibratedAxes } from '../../../engine/calibrationSession.js';
-import { autoExtractModesFor } from '../../../engine/toolMode.js';
-import { shapesCounted } from '../../../engine/autoExtract.js';
+import { dataExtractionToolGreyed, type ToolMode } from '../../../engine/toolMode.js';
+import { autoExtractAllGreyed, shapesCounted } from '../../../engine/autoExtract.js';
 import { CHALLENGE_REFUSAL, describeSeries, graphTypesList, NOT_CALIBRATED, planView, SEEING_TOOLS, type AgentSeries, type AgentStateInput, type AgentTool, type ViewPlan } from './agentTools.js';
 
 type Session = CalibrationSession<CalibratedAxes>;
@@ -296,6 +296,15 @@ export const AGENT_MAY_NOT_CALIBRATE =
 export const CALIBRATION_IS_THE_USERS =
   "The figure is calibrated, and the calibration is the user's now: ask the user if it needs changing.";
 
+/** v2.8 A11: the agent's tools that are a Data extraction card tool, refused where the card greys it. */
+const CARD_TOOL: Readonly<Record<string, ToolMode>> = {
+  find_lines: 'find-lines',
+  colour_trace: 'color-trace',
+  place_guide_points: 'interpolate',
+  place_points: 'place-point',
+  split_line: 'cut',
+};
+
 /** v2.8 A13: what an agent may still do while a Trace Challenge round is played (looking, and its own undo). */
 const DURING_CHALLENGE: ReadonlySet<string> = new Set(['list_folder', 'list_points', 'select_points', 'export', 'undo']);
 
@@ -488,6 +497,12 @@ export async function doAgentTool(name: string, rawArgs: unknown, host: AgentDoi
     return refuse(NOT_CALIBRATED);
   }
   const session = host.session();
+  // ⚑ v2.8 A11: a tool the card greys is refused with the card's hover reason, word for word, before anything runs
+  const cardTool = CARD_TOOL[name];
+  const greyed = name === 'auto_extract'
+    ? autoExtractAllGreyed(session.getConfig(), { byHand: !!state.challenge })
+    : cardTool ? dataExtractionToolGreyed(cardTool, session.getConfig(), { byHand: !!state.challenge }) : null;
+  if (greyed) return refuse(greyed);
   const which = (key = 'series', what = 'series') => resolveSeries(args[key], state.series, what);
 
   // v2.8: the 2.7 cards' actions, each as its button does it (docs/v2.8-mcp-cases.md A5 to A19)
@@ -649,10 +664,6 @@ export async function doAgentTool(name: string, rawArgs: unknown, host: AgentDoi
     case 'place_guide_points': {
       const s = which();
       if ('error' in s) return refuse(s.error);
-      const cfg = session.getConfig();
-      if (!autoExtractModesFor(cfg.autoExtractKind, cfg.id).includes('interpolate')) {
-        return refuse(`Guide points is not offered for ${cfg.label} in PlotTracer, so nothing was placed. Use place_points.`);
-      }
       if (!Array.isArray(args.points) || !args.points.length) return refuse('points has to be a list of {x, y} figure pixels, at least one.');
       const pts = args.points.map(readXY);
       const bad = pts.findIndex((p) => !p || !inFigure(host, p));

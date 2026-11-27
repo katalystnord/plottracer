@@ -69,6 +69,35 @@ export function dataExtractionToolsFor(
 /** Why an automatic tool is greyed during a Trace Challenge round. */
 export const BY_HAND_REASON = 'The Trace Challenge is traced by hand.';
 
+/** Each Data extraction tool's name in the card, in `DATA_EXTRACTION_TOOLS`' order. */
+export const DATA_EXTRACTION_LABELS: Readonly<Partial<Record<ToolMode, string>>> = {
+  'find-lines': 'Find lines',
+  'color-trace': 'Colour trace',
+  'segment-fill': 'Fill a region',
+  interpolate: 'Follow guide points',
+  'place-point': 'Place points',
+  cut: 'Split a line',
+};
+
+/**
+ * Why the Data extraction card greys one of its tools, as its hover says it, or null when the tool applies.
+ *
+ * ⚑ v2.8 A11: the card's hover AND an agent's refusal both read this, so the two cannot say different things. Before
+ * it was shared, an agent's find_lines on a Line chart answered "Calibrate the axes first" and its colour_trace
+ * answered the Box Plot refusal, while the card said why the tool does not apply (Saluki's drives, 2026-11-09).
+ */
+export function dataExtractionToolGreyed(
+  m: ToolMode,
+  config: Pick<AxesTypeConfig<CalibratedAxes>, 'autoExtractKind' | 'autoExtractRefusal' | 'id'>,
+  { byHand = false }: { byHand?: boolean } = {}
+): string | null {
+  if (dataExtractionToolsFor(config, { byHand }).includes(m)) return null;
+  if (byHand) return BY_HAND_REASON;
+  if (config.id === 'heatmap') return 'A heatmap is read from its grid: Read cells, at the end of the calibration card.';
+  if ((m === 'find-lines' || m === 'cut') && findLinesKind(config.id) === null) return 'Only where lines are the record (XY, Contour).';
+  return config.autoExtractRefusal ?? 'Not for this graph type.';
+}
+
 /**
  * Does Find lines apply to this graph type, and as what?
  *

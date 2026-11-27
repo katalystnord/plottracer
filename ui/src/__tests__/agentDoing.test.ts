@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CalibrationSession, type CalibratedAxes } from '../../../engine/calibrationSession.js';
-import { BAR_AXES_CONFIG, CONTOUR_AXES_CONFIG, XY_AXES_CONFIG } from '../../../engine/axesTypeConfigs.js';
+import { BAR_AXES_CONFIG, CATEGORICAL_LINE_CONFIG, CONTOUR_AXES_CONFIG, HEATMAP_AXES_CONFIG, XY_AXES_CONFIG } from '../../../engine/axesTypeConfigs.js';
 import { walkCategoryAxis } from '../../../engine/__tests__/helpers/categoryWalk.js';
 import { History } from '../../../engine/history.js';
 import type { LinePoint } from '../../../engine/lineEdits.js';
@@ -455,7 +455,9 @@ describe('role-play 2026-10-12: Guide points, offered to an agent as the screen 
     const { h } = host(s);
     const r = await doAgentTool('place_guide_points', { series: 1, points: [{ x: 60, y: 150 }, { x: 140, y: 200 }] }, h);
     expect(r?.isError).toBe(true);
-    expect(textOf(r)).toMatch(/Guide points is not offered for Bar/);
+    // v2.8 A11: in the words the card's greyed Follow guide points gives on hover
+    expect(textOf(r)).toBe('Not for this graph type.');
+    expect(s.getDatasets()[0]!.getAllPixels()).toHaveLength(0);
   });
 
   it('it is listed among the tools, and it is a step', () => {
@@ -635,5 +637,75 @@ describe('v2.8: the fully autonomous route (David, 2026-11-09)', () => {
     const names = AGENT_TOOLS.map((t) => t.name);
     expect(names.filter((n) => /calibrat|graph_type|axes/i.test(n)).sort()).toEqual(['calibrate', 'detect_axes', 'set_graph_type']);
     expect(AGENT_TOOLS.find((t) => t.name === 'calibrate')!.inputSchema.properties).toEqual({});
+  });
+});
+
+// ⚑ v2.8 A11, found by Saluki's drives (2026-11-09): on a calibrated Line chart find_lines said "Calibrate the axes
+// first" and colour_trace said it "does not apply to a Box Plot / Error Bar series". A tool the card greys is refused
+// with the card's own hover reason, word for word, and nothing runs.
+describe('v2.8 A11: a tool the card greys is refused in the card\'s words', () => {
+  const lineChart = () => {
+    const s = new CalibrationSession<CalibratedAxes>(CATEGORICAL_LINE_CONFIG as never);
+    s.handleCalibrationClick(300, 250);
+    s.confirmCalibrationValues(['0']);
+    s.handleCalibrationClick(300, 50);
+    s.confirmCalibrationValues(['10']);
+    walkCategoryAxis(s as never, { from: { x: 50, y: 250 }, to: { x: 450, y: 250 } });
+    expect(s.runCalibration()).toBe(true);
+    return host(s);
+  };
+  const LINES_ONLY = 'Only where lines are the record (XY, Contour).';
+
+  it('A11: on a Line chart, find_lines answers the greyed Find lines\' reason, not "Calibrate the axes first"', async () => {
+    const { h } = lineChart();
+    const r = await doAgentTool('find_lines', { colour: '#112233' }, h);
+    expect(r?.isError).toBe(true);
+    expect(textOf(r)).toBe(LINES_ONLY);
+  });
+
+  it('A11: on a Line chart, colour_trace answers the greyed Colour trace\'s reason, not the Box Plot one, and the card is not pressed', async () => {
+    const { h, seen } = lineChart();
+    const r = await doAgentTool('colour_trace', { colour: '#112233' }, h);
+    expect(r?.isError).toBe(true);
+    expect(textOf(r)).toBe('Auto-extract has nothing to trace here - each category is one click, not a curve or a blob. Place points by hand.');
+    expect(seen.cards).toEqual([]);
+  });
+
+  it('A11: on a Line chart, split_line answers the greyed Split a line\'s reason', async () => {
+    const { h } = lineChart();
+    const r = await doAgentTool('split_line', { series: 1, point: 2 }, h);
+    expect(r?.isError).toBe(true);
+    expect(textOf(r)).toBe(LINES_ONLY);
+  });
+
+  it('A11: on a Line chart, auto_extract answers the greyed Auto-extract all series\' reason, and the card is not pressed', async () => {
+    const { h, seen } = lineChart();
+    const r = await doAgentTool('auto_extract', {}, h);
+    expect(r?.isError).toBe(true);
+    expect(textOf(r)).toBe('No tool on this card reads a series of this graph type by its colour.');
+    expect(seen.cards).toEqual([]);
+  });
+
+  it('A11: on a Line chart, place_points still works, as the card\'s Place points does', async () => {
+    const { h } = lineChart();
+    expect((await doAgentTool('place_points', { series: 1, points: [{ x: 120, y: 200 }] }, h))?.isError).toBeFalsy();
+  });
+
+  it('A11: on a heatmap, place_points answers the greyed Place points\' reason, and nothing is placed', async () => {
+    const s = new CalibrationSession<CalibratedAxes>(HEATMAP_AXES_CONFIG as never);
+    const { h } = host(s, { calibrated: true });
+    const r = await doAgentTool('place_points', { series: 1, points: [{ x: 120, y: 200 }] }, h);
+    expect(r?.isError).toBe(true);
+    expect(textOf(r)).toBe('A heatmap is read from its grid: Read cells, at the end of the calibration card.');
+    expect(s.getDatasets()[0]!.getAllPixels()).toHaveLength(0);
+  });
+
+  it('A11: get_state lists the card\'s greyed tools with their reasons, beside the ones it offers', () => {
+    const { h } = lineChart();
+    const text = describeState({
+      ...h.getState(),
+      screenTools: [{ name: 'Data extraction', greyed: null, choices: ['Place points'], greyedChoices: [{ name: 'Find lines', reason: LINES_ONLY }] }],
+    });
+    expect(text).toContain(`Data extraction, whose card offers Place points, and greys Find lines ("${LINES_ONLY}")`);
   });
 });

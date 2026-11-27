@@ -4,7 +4,8 @@ import { theme, glassSurface } from '../theme.js';
 import { WarningLine } from './WarningLine.js';
 import { EyedropperIcon } from '../icons.js';
 import { rgbToHex } from '../format.js';
-import { findLinesKind, type ToolMode } from '../../../engine/toolMode.js';
+import { DATA_EXTRACTION_LABELS, dataExtractionToolGreyed, findLinesKind, type ToolMode } from '../../../engine/toolMode.js';
+import { AUTO_EXTRACT_ALL_GREYED } from '../../../engine/autoExtract.js';
 import type { AxesTypeConfig, CalibratedAxes } from '../../../engine/axesTypeConfigs.js';
 import type { DatasetInfo } from '../../../engine/calibrationSession.js';
 
@@ -140,23 +141,6 @@ export interface DataExtractionCardProps {
  * click in the card's footprint silently did nothing, which is the recurring
  * "I clicked and nothing happened" failure this project keeps rediscovering.
  */
-/** Each tool's name in the card, in `DATA_EXTRACTION_TOOLS`' order. */
-export const DATA_EXTRACTION_LABELS: Readonly<Partial<Record<ToolMode, string>>> = {
-  'find-lines': 'Find lines',
-  'color-trace': 'Colour trace',
-  'segment-fill': 'Fill a region',
-  interpolate: 'Follow guide points',
-  'place-point': 'Place points',
-  cut: 'Split a line',
-};
-
-/** Why a greyed tool does not apply here, said on hover as a greyed rail tool says it. */
-function notHereReason(m: ToolMode, config: DataExtractionCardProps['config']): string {
-  if (config.id === 'heatmap') return 'A heatmap is read from its grid: Read cells, at the end of the calibration card.';
-  if ((m === 'find-lines' || m === 'cut') && findLinesKind(config.id) === null) return 'Only where lines are the record (XY, Contour).';
-  return config.autoExtractRefusal ?? 'Not for this graph type.';
-}
-
 const small = { fontSize: theme.font.size.small, color: theme.color.text.secondary } as const;
 
 export function DataExtractionCard(props: DataExtractionCardProps) {
@@ -208,7 +192,7 @@ export function DataExtractionCard(props: DataExtractionCardProps) {
     const on = mode === m;
     const usable = applies.includes(m);
     return (
-      <span title={usable ? undefined : (byHandReason ?? notHereReason(m, config))} style={{ pointerEvents: 'auto', display: 'flex' }}>
+      <span title={usable ? undefined : (byHandReason ?? dataExtractionToolGreyed(m, config) ?? undefined)} style={{ pointerEvents: 'auto', display: 'flex' }}>
         <button
           type="button"
           data-testid={`extract-tool-${m}`}
@@ -302,7 +286,7 @@ export function DataExtractionCard(props: DataExtractionCardProps) {
       <strong style={{ fontSize: theme.font.size.regular }}>Data extraction</strong>
 
       {grid(
-        <span title={autoExtract.applies ? undefined : (byHandReason ?? 'No tool on this card reads a series of this graph type by its colour.')} style={{ pointerEvents: 'auto', display: 'flex' }}>
+        <span title={autoExtract.applies ? undefined : (byHandReason ?? AUTO_EXTRACT_ALL_GREYED)} style={{ pointerEvents: 'auto', display: 'flex' }}>
           <button
             type="button"
             data-testid="auto-extract-all"
