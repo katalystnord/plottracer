@@ -456,7 +456,7 @@ describe('role-play 2026-10-12: Guide points, offered to an agent as the screen 
     const r = await doAgentTool('place_guide_points', { series: 1, points: [{ x: 60, y: 150 }, { x: 140, y: 200 }] }, h);
     expect(r?.isError).toBe(true);
     // v2.8 A11: in the words the card's greyed Follow guide points gives on hover
-    expect(textOf(r)).toBe('Not for this graph type.');
+    expect(textOf(r)).toBe('A bar is recorded by its ends, and a fill or a guide curve gives a shape\u2019s middle. Colour trace reads every bar of one colour whole; Place points marks one by hand.');
     expect(s.getDatasets()[0]!.getAllPixels()).toHaveLength(0);
   });
 

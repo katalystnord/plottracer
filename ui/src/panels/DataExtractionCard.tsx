@@ -16,7 +16,7 @@ export const COLOR_TRACE_PREVIEW_RGBA: readonly [number, number, number, number]
 
 export interface DataExtractionCardProps {
   mode: ToolMode;
-  config: Pick<AxesTypeConfig<CalibratedAxes>, 'autoExtractKind' | 'autoExtractRefusal' | 'id'>;
+  config: Pick<AxesTypeConfig<CalibratedAxes>, 'autoExtractKind' | 'autoExtractRefusal' | 'id' | 'tupleNoun'>;
   /** The card's tools that apply to this graph type (`dataExtractionToolsFor`); the others are greyed in place. */
   applies: readonly ToolMode[];
   /** Why the automatic tools are greyed in a Trace Challenge round ("The Trace Challenge is traced by hand."), or
