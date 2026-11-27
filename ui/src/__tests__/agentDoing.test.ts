@@ -15,6 +15,7 @@ import {
   resolveSeries,
   seriesList,
   AGENT_MAY_NOT_CALIBRATE,
+  detectAxesNothing,
   type AgentDoingHost,
   type CardAction,
   type ToolResult,
@@ -740,5 +741,21 @@ describe('v2.8 A9: fill_region is the card\'s Fill a region', () => {
 
   it('A9: its description names the card and the button', () => {
     expect(AGENT_TOOLS.find((t) => t.name === 'fill_region')?.description).toMatch(/^Data extraction ▸ Fill a region/);
+  });
+});
+
+// v2.8 A18: given detection finds nothing usable, the result says what the card says, nothing is placed, and the agent
+// is told to ask the user to calibrate by hand (no tool places a calibration point, A23)
+describe('v2.8 A18: detection that finds nothing usable', () => {
+  const NONE = 'No calibration points could be fixed on this figure - place them by hand: click a point’s chip, then the figure.';
+  it('A18: the card\'s sentence, word for word, then that the user calibrates it by hand', () => {
+    expect(detectAxesNothing(NONE, null)).toBe(`The card says: "${NONE}" No tool places a calibration point: ask the user to calibrate the figure by hand, then call get_state.`);
+  });
+  it('A18: where the data area was still marked, the result says so, as the card keeps it', () => {
+    expect(detectAxesNothing(NONE, { x: 60, y: 30, width: 400, height: 250 })).toMatch(/ The data area is still marked: x 60 to 460, y 30 to 280\./);
+  });
+  it('A18: bars read the other way round: the card\'s sentence, and the user ticks the box, since no tool does', () => {
+    const t = 'The numbers run up the side, so these bars look horizontal: tick Horizontal bars and press Automatic axis detection again.';
+    expect(detectAxesNothing(t, null)).toBe(`The card says: "${t}" No tool ticks Horizontal bars: ask the user to do it, then run detect_axes again.`);
   });
 });

@@ -119,7 +119,8 @@ export const NOT_CALIBRATED =
 /** v2.8 A13: the reason the card's greyed tools give during a Trace Challenge round (engine/toolMode.ts BY_HAND_REASON). */
 export const CHALLENGE_REFUSAL = 'The Trace Challenge is traced by hand.';
 
-const box = (r: { x: number; y: number; width: number; height: number }) =>
+/** A rectangle in figure pixels, as every agent result gives one. */
+export const box = (r: { x: number; y: number; width: number; height: number }) =>
   `x ${Math.round(r.x)} to ${Math.round(r.x + r.width)}, y ${Math.round(r.y)} to ${Math.round(r.y + r.height)}`;
 
 /** The graph types as set_graph_type takes them: id, the picker's name, and PlotTracer's suggestion. */

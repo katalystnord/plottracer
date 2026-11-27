@@ -14777,6 +14777,28 @@ describe('Workspace: Settings (v2.7)', () => {
     }
   }, 180000);
 
+  // v2.8 A18: detection that fixes no point - the card's sentence, nothing placed, and the user calibrates by hand
+  it('A18: where detection fixes no calibration point, detect_axes gives the card\'s sentence, places nothing, and says the user calibrates by hand', async () => {
+    const a = await connectAgent([['samples/xy-multiseries-modulus.png', 'modulus.png']]);
+    try {
+      await a.steps([['open_figure', { path: 'modulus.png' }], ['capture_figure', {}], ['set_graph_type', { type: 'xy' }]]);
+      // the detector finds nothing on this figure, as on a figure it cannot read
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('figdet:detect');
+        ipcMain.handle('figdet:detect', async () => ({ detections: [] }));
+      });
+      const r = await a.call('detect_axes');
+      expect(r.isError).toBe(true);
+      expect(r.text).toBe('The card says: "No calibration points could be fixed on this figure - place them by hand: click a point’s chip, then the figure." No tool places a calibration point: ask the user to calibrate the figure by hand, then call get_state.');
+      // the same sentence on screen, with the warning triangle, and no chip filled
+      expect(await textOf('tips-bar')).toMatch(/No calibration points could be fixed on this figure/);
+      expect(await page.getByTestId('tips-bar-warning').count()).toBe(1);
+      expect((await a.call('get_state')).text).not.toMatch(/Placed so far/);
+    } finally {
+      await a.disconnect();
+    }
+  }, 180000);
+
   // v2.8 A9: fill_region is Data extraction ▸ Fill a region, at a pixel on the curve, one step
   it('A9: fill_region fills the curve under a pixel into the series named, read as the card reads it, and one undo takes it back', async () => {
     const truth = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'samples', 'xy-stress-strain.truth.json'), 'utf8')) as { calibration: { anchors: Record<'x1' | 'x2' | 'y2', { px: number; py: number; value: number }> }; series: { points: { x: number; y: number }[] }[] };

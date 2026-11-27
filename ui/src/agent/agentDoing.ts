@@ -15,7 +15,7 @@
 import type { CalibrationSession, CalibratedAxes } from '../../../engine/calibrationSession.js';
 import { dataExtractionToolGreyed, type ToolMode } from '../../../engine/toolMode.js';
 import { autoExtractAllGreyed, shapesCounted } from '../../../engine/autoExtract.js';
-import { CHALLENGE_REFUSAL, describeSeries, graphTypesList, NOT_CALIBRATED, planView, SEEING_TOOLS, type AgentSeries, type AgentStateInput, type AgentTool, type ViewPlan } from './agentTools.js';
+import { box, CHALLENGE_REFUSAL, describeSeries, graphTypesList, NOT_CALIBRATED, planView, SEEING_TOOLS, type AgentSeries, type AgentStateInput, type AgentTool, type ViewPlan } from './agentTools.js';
 
 type Session = CalibrationSession<CalibratedAxes>;
 
@@ -306,6 +306,18 @@ export const AGENT_MAY_NOT_CALIBRATE =
   'The user approves the calibration: they check the points and press Calibrate. (Settings ▸ Agents ▸ Agents may calibrate without me lets you press it.)';
 export const CALIBRATION_IS_THE_USERS =
   "The figure is calibrated, and the calibration is the user's now: ask the user if it needs changing.";
+
+/**
+ * v2.8 A18: detect_axes fixed no calibration point. The card's sentence, word for word, then what the agent can do
+ * about it: no tool places a calibration point (A23) or ticks a card option, so the user does it.
+ */
+export function detectAxesNothing(cardSays: string, dataArea: Region | null): string {
+  const area = dataArea ? ` The data area is still marked: ${box(dataArea)}.` : '';
+  const next = /Horizontal bars/.test(cardSays)
+    ? ' No tool ticks Horizontal bars: ask the user to do it, then run detect_axes again.'
+    : ' No tool places a calibration point: ask the user to calibrate the figure by hand, then call get_state.';
+  return `The card says: "${cardSays}"${area}${next}`;
+}
 
 /** v2.8 A11: the agent's tools that are a Data extraction card tool, refused where the card greys it. */
 const CARD_TOOL: Readonly<Record<string, ToolMode>> = {

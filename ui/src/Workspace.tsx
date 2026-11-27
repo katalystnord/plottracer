@@ -74,7 +74,7 @@ import { GraphTypeCardPicker } from './GraphTypeCardPicker.js';
 import { AgentStrip, type AgentRoundsControls } from './agent/AgentStrip.js';
 import { AgentRounds } from './agent/agentRounds.js';
 import { useAgentBridge, useAgentStatus, type AgentHost } from './agent/useAgentBridge.js';
-import { AgentStepLog, recordCount, wholeShapes } from './agent/agentDoing.js';
+import { AgentStepLog, detectAxesNothing, recordCount, wholeShapes } from './agent/agentDoing.js';
 import { NOT_CALIBRATED } from './agent/agentTools.js';
 import {
   AppShell,
@@ -9772,7 +9772,8 @@ export function Workspace() {
             return p ? [`${st.label} at pixel (${r1(p.px)}, ${r1(p.py)})${p.values.length ? ` = ${p.values.filter((v) => v !== '').join(', ')}` : ''}`] : [];
           });
           const area = now.getDataArea();
-          if (lastTipRef.current && !points.length) return tipOr('No calibration points could be fixed on this figure.');
+          // A18: nothing usable - the card's words, and that the user calibrates by hand
+          if (lastTipRef.current && !points.length) return { text: detectAxesNothing(lastTipRef.current, area), error: true };
           // the points it could not place, as their chips stay empty on the card: said, so no agent assumes them
           const missing = now.getSteps().filter((st) => !placed[st.key]).map((st) => st.label);
           agentHostRef.current?.waitingForCalibration();
