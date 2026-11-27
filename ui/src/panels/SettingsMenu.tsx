@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { theme } from '../theme.js';
 import { FloatingPanel } from '../FloatingPanel.js';
+import { WarningLine } from './WarningLine.js';
 import { SettingsIcon } from '../icons.js';
 import { DEFAULT_SETTINGS, SETTING_SPECS, type SettingSpec, type Settings } from '../settings.js';
 import type { AgentStatus } from '../electronApi.js';
@@ -31,7 +32,8 @@ function AgentConnection({ status }: { status: AgentStatus | null | undefined })
     return <div data-testid="setting-agents-status" style={{ ...small, color: theme.color.text.legend, marginTop: 4 }}>Starting…</div>;
   }
   if (status.error) {
-    return <div data-testid="setting-agents-status" style={{ ...small, color: theme.color.error, marginTop: 4 }}>{status.error}</div>;
+    // the server could not start: a can't-go-on message, in the one look every such message has
+    return <div style={{ marginTop: 4 }}><WarningLine id="setting-agents-status" text={status.error} /></div>;
   }
   const cfg = agentConfig(status);
   if (!cfg) return null;
