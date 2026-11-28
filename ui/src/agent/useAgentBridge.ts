@@ -3,6 +3,7 @@ import type { AgentCall, AgentStatus } from '../electronApi.js';
 import { describeState, planView } from './agentTools.js';
 import { AGENT_TOOLS, doAgentTool, type AgentDoingHost, type ToolResult } from './agentDoing.js';
 import { isStep, type AgentRounds } from './agentRounds.js';
+import { pointOutResult, readMarks, type AgentMark } from './agentMarks.js';
 
 /**
  * The window's half of the agent server (v2.7, docs/v2.8-mcp-cases.md): the
@@ -15,6 +16,10 @@ export interface AgentHost extends AgentDoingHost {
   openFigure: (figure: { name: string; dataURL: string; page?: number }) => Promise<ToolResult>;
   /** M14: the connected agent's rounds, or null when none is connected. */
   rounds?: () => AgentRounds | null;
+  /** v2.8 P1: put the agent's marks up on the figure, replacing any up (P4). */
+  showMarks: (marks: AgentMark[]) => void;
+  /** Whether the person has PlotTracer's marks hidden (the eye button). */
+  marksHidden: () => boolean;
 }
 
 const refuse = (text: string): ToolResult => ({ isError: true, content: [{ type: 'text', text }] });
@@ -64,6 +69,15 @@ export async function answerAgentCall(call: AgentCall, host: AgentHost): Promise
         ],
       } satisfies ToolResult;
     }
+    case 'point_out': {
+      // v2.8 P1-P10: looking, not a step; a refusal shows nothing
+      const st = host.getState();
+      if (!st.figure) return refuse('No figure is open in PlotTracer, so there is nothing to point at.');
+      const read = readMarks(call.args, st.figure);
+      if ('error' in read) return refuse(read.error);
+      host.showMarks(read.marks);
+      return { content: [{ type: 'text', text: pointOutResult(read.marks, { marksHidden: host.marksHidden() }) }] } satisfies ToolResult;
+    }
     case 'open_figure': {
       const name = typeof args.name === 'string' ? args.name : null;
       const dataURL = typeof args.dataURL === 'string' ? args.dataURL : null;
@@ -90,7 +104,7 @@ export async function answerAgentCall(call: AgentCall, host: AgentHost): Promise
 }
 
 /** The tools that only read, and never wait behind a step. */
-const LOOKING: ReadonlySet<string> = new Set(['get_state', 'view_figure', 'list_points', 'select_points', 'export']);
+const LOOKING: ReadonlySet<string> = new Set(['get_state', 'view_figure', 'point_out', 'list_points', 'select_points', 'export']);
 
 export function useAgentBridge(hostRef: RefObject<AgentHost | null>): void {
   useEffect(() => {

@@ -80,6 +80,8 @@ export interface AgentStateInput {
   /** The tools the user has on screen, read off the left rail in its order,
    * so an agent can point the user to one (role-play 2026-10-12). */
   screenTools?: readonly { name: string; greyed: string | null; choices?: readonly string[]; greyedChoices?: readonly { name: string; reason: string }[] }[];
+  /** v2.8 P11: the agent's last marks (point_out), and whether the person has taken them down. */
+  marks?: { count: number; up: boolean } | null;
   /** v2.7 V21: the calibration card's line on what the figure is (drawn, a
    * picture, partly each), in its own words; absent for a plain picture. */
   figureKind?: string | null;
@@ -179,6 +181,8 @@ export function describeState(st: AgentStateInput): string {
     lines.push(`Calibration: not done.${step}${sofar} ${NOT_CALIBRATED}`);
   }
   if (st.working) lines.push(st.working);
+  const marks = marksStateLine(st.marks ?? null);
+  if (marks) lines.push(marks);
   if (st.tip) lines.push(`On screen now: "${st.tip}"`);
   if (st.screenTools?.length) {
     // v2.8 A11: a card's greyed tools too, each with the reason its hover gives
@@ -194,6 +198,12 @@ export function describeState(st: AgentStateInput): string {
     for (const p of st.places) lines.push(`  - ${p.kind} at (${Math.round(p.at[0])}, ${Math.round(p.at[1])}): ${p.text}`);
   }
   return lines.join('\n');
+}
+
+/** P11: whether the agent's marks are still up, so it never refers to one the person took down. */
+export function marksStateLine(m: { count: number; up: boolean } | null): string | null {
+  if (!m) return null;
+  return m.up ? `Your marks on the figure: ${m.count}, up.` : 'Your marks on the figure: taken down by the person.';
 }
 
 // ── view_figure ──────────────────────────────────────────────────────────────

@@ -1,4 +1,5 @@
 import { theme } from '../theme.js';
+import { LIVE_STEP_COLOR } from '../../../engine/calibrationPreview.js';
 import type { AgentStatus } from '../electronApi.js';
 import type { AgentMode, RoundsView } from './agentRounds.js';
 
@@ -24,7 +25,7 @@ export interface AgentRoundsControls {
   onSetMode: (mode: AgentMode) => void;
 }
 
-export function AgentStrip({ status, waiting = false, agentCalibrated = false, rounds, onDisconnect, onAllowReconnect }: {
+export function AgentStrip({ status, waiting = false, agentCalibrated = false, rounds, marks = null, onDisconnect, onAllowReconnect }: {
   status: AgentStatus | null;
   /** M7: the agent asked for a step this figure is not calibrated for. */
   /** v2.8 A17: what the agent waits for - the calibration, or the user's check of the points it placed. */
@@ -32,6 +33,8 @@ export function AgentStrip({ status, waiting = false, agentCalibrated = false, r
   /** v2.8 A22: the agent pressed Calibrate, and no person has checked it. */
   agentCalibrated?: boolean;
   rounds?: AgentRoundsControls | null;
+  /** v2.8 P5: while the agent's marks are up, what it points at, by number. */
+  marks?: { head: string; items: string; hint: string } | null;
   onDisconnect: () => void;
   onAllowReconnect: () => void;
 }) {
@@ -103,6 +106,15 @@ export function AgentStrip({ status, waiting = false, agentCalibrated = false, r
             </button>
           </span>
         </div>
+        {marks && (
+          <div data-testid="agent-marks" style={box}>
+            <span data-testid="agent-marks-text" style={{ minWidth: 0, flex: 1 }}>
+              <b style={{ color: LIVE_STEP_COLOR }}>{marks.head}</b>{' '}
+              <span style={{ color: theme.color.text.secondary }}>{marks.items}</span>{' '}
+              <span style={{ fontSize: theme.font.size.small, color: theme.color.text.secondary }}>{marks.hint}</span>
+            </span>
+          </div>
+        )}
         {v && (v.paused || v.waiting || (v.mode === 'rounds' && n > 0)) && (
           <div
             data-testid="agent-round"

@@ -14730,7 +14730,11 @@ describe('Workspace: Settings (v2.7)', () => {
       await page.getByTestId('setting-agentsEnabled').uncheck();
       await closeSettings();
     };
-    return { call, steps, disconnect };
+    const image = async (name: string, args: unknown = {}) => {
+      const j = await (await rpc(url, token, { jsonrpc: '2.0', id: id++, method: 'tools/call', params: { name, arguments: args } }, mcp)).json();
+      return (j.result.content as { type: string; data?: string }[]).find((c) => c.type === 'image')?.data ?? null;
+    };
+    return { call, steps, disconnect, image };
   }
 
   // ⚑ v2.8 A11, found by Saluki's drives (2026-11-09): on a heatmap the button is greyed, and the agent's detect_axes
@@ -14776,6 +14780,123 @@ describe('Workspace: Settings (v2.7)', () => {
       await a.disconnect();
     }
   }, 180000);
+
+  // v2.8 P1 to P11 (docs/v2.8-mcp-cases.md, "The agent points at things"): numbered magenta marks the person and the
+  // agent can both refer to, which latch like the Alt badges
+  /** The agent's magenta on the overlay: how many pixels, and how many within r CSS pixels of a figure pixel. */
+  async function agentMagenta(near?: { px: number; py: number; r: number }) {
+    const vs = await textOf('view-state');
+    const [, scale, ox, oy] = /scale: ([\d.]+), offset: \(([-\d.]+), ([-\d.]+)\)/.exec(vs)!.map(Number) as number[];
+    const at = near ? { x: ox! + near.px * scale!, y: oy! + near.py * scale!, r: near.r } : null;
+    return page.evaluate((a) => {
+      let all = 0, close = 0;
+      for (const c of Array.from(document.querySelectorAll('.konvajs-content canvas')) as HTMLCanvasElement[]) {
+        const ratio = c.width / Math.max(1, c.clientWidth);
+        const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+        for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+          const i = (y * c.width + x) * 4;
+          if (d[i]! > 220 && d[i + 1]! < 60 && d[i + 2]! > 160 && d[i + 3]! > 200) {
+            all++;
+            if (a && Math.hypot(x / ratio - a.x, y / ratio - a.y) <= a.r) close++;
+          }
+        }
+      }
+      return { all, close };
+    }, at);
+  }
+
+  it('P1/P2/P5/P6/P11: the agent\'s marks show numbered in magenta, stay on their pixel through a zoom and a pan, the strip gives its sentences, and view_figure shows them too', async () => {
+    const a = await connectAgent([['samples/bar-tensile-strength.png', 'bars.png']]);
+    try {
+      await a.steps([['open_figure', { path: 'bars.png' }], ['capture_figure', {}]]);
+      const [, w, h] = /, (\d+) × (\d+) pixels\./.exec((await a.call('get_state')).text)!.map(Number) as number[];
+      const spot = { x: Math.round(w! / 2), y: Math.round(h! / 2) };
+      expect(await page.getByTestId('agent-marks').count()).toBe(0);
+      expect((await agentMagenta()).all).toBe(0);
+      const shown = await a.call('point_out', { marks: [
+        { at: spot, say: 'the middle of the figure' },
+        { region: { x: 10, y: 10, width: 60, height: 40 }, say: 'the top-left corner' },
+      ] });
+      expect(shown.isError).toBe(false);
+      expect(shown.text).toContain(`The person sees 2 marks on the figure, numbered in magenta, and your sentences in the agent strip:\n  1. at pixel (${spot.x}, ${spot.y}): "the middle of the figure"\n  2. x 10 to 70, y 10 to 50: "the top-left corner"`);
+      // P5: the sentences are in the strip, by number
+      await expect.poll(() => textOf('agent-marks-text')).toBe('The agent is pointing at 2 things on the figure. 1. the middle of the figure · 2. the top-left corner A key press or a click takes them down; a pan or a zoom leaves them up.');
+      // P1: magenta at the spot
+      await expect.poll(async () => (await agentMagenta({ px: spot.x, py: spot.y, r: 30 })).close).toBeGreaterThan(20);
+      // P2: a zoom leaves them up, on their figure pixel
+      await page.mouse.move(canvasBox.x + canvasBox.width / 3, canvasBox.y + canvasBox.height / 3);
+      await page.mouse.wheel(0, -300);
+      await page.waitForTimeout(200);
+      expect(await page.getByTestId('agent-marks').count()).toBe(1);
+      expect((await agentMagenta({ px: spot.x, py: spot.y, r: 30 })).close).toBeGreaterThan(20);
+      // P3 (David 2026-11-28): a drag to pan leaves them up too
+      const viewBefore = await textOf('view-state');
+      await page.mouse.move(canvasBox.x + canvasBox.width / 2, canvasBox.y + canvasBox.height / 2);
+      await page.mouse.down({ button: 'middle' });
+      await page.mouse.move(canvasBox.x + canvasBox.width / 2 + 60, canvasBox.y + canvasBox.height / 2 + 40, { steps: 5 });
+      await page.mouse.up({ button: 'middle' });
+      expect(await textOf('view-state')).not.toBe(viewBefore);
+      expect(await page.getByTestId('agent-marks').count()).toBe(1);
+      expect((await agentMagenta({ px: spot.x, py: spot.y, r: 30 })).close).toBeGreaterThan(20);
+      // P11: the agent is told they are up
+      expect((await a.call('get_state')).text).toContain('Your marks on the figure: 2, up.');
+      // P6: the agent sees them in view_figure
+      const png = await a.image('view_figure', { region: { x: spot.x - 40, y: spot.y - 40, width: 80, height: 80 }, zoom: 1 });
+      const magentaInPicture = await page.evaluate(async (data) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${data}`;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.width; c.height = img.height;
+        const ctx = c.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        const d = ctx.getImageData(0, 0, c.width, c.height).data;
+        let n = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i]! > 220 && d[i + 1]! < 60 && d[i + 2]! > 160) n++;
+        return n;
+      }, png!);
+      expect(magentaInPicture).toBeGreaterThan(5);
+    } finally {
+      await a.disconnect();
+    }
+  }, 120000);
+
+  it('P3/P4/P7/P9/P11: a key press or a click takes the agent\'s marks down and the agent is told; a new call replaces them; a refused call shows nothing', async () => {
+    const a = await connectAgent([['samples/bar-tensile-strength.png', 'bars.png']]);
+    try {
+      await a.steps([['open_figure', { path: 'bars.png' }], ['capture_figure', {}]]);
+      const [, w, h] = /, (\d+) × (\d+) pixels\./.exec((await a.call('get_state')).text)!.map(Number) as number[];
+      // P7, P9: refused, and nothing shows
+      expect(await a.call('point_out', { marks: [{ at: { x: w! + 5, y: 5 }, say: 'off the edge' }] }))
+        .toEqual({ isError: true, text: `Mark 1 is outside the figure (x 0 to ${w}, y 0 to ${h}); nothing is shown.` });
+      const ten = Array.from({ length: 10 }, (_, i) => ({ at: { x: 5 + i, y: 5 }, say: `mark ${i + 1}` }));
+      expect(await a.call('point_out', { marks: ten }))
+        .toEqual({ isError: true, text: '10 marks is more than the 9 the person can tell apart; nothing is shown.' });
+      expect(await page.getByTestId('agent-marks').count()).toBe(0);
+      expect((await agentMagenta()).all).toBe(0);
+      expect((await a.call('get_state')).text).not.toContain('Your marks on the figure');
+
+      // P3: a key press takes them down, as the strip says
+      await a.steps([['point_out', { marks: [{ at: { x: 20, y: 20 }, say: 'here' }, { at: { x: 40, y: 40 }, say: 'and here' }] }]]);
+      await expect.poll(() => textOf('agent-marks-text')).toMatch(/A key press or a click takes them down/);
+      await page.keyboard.press('Escape');
+      await page.getByTestId('agent-marks').waitFor({ state: 'detached', timeout: 3000 });
+      expect((await agentMagenta()).all).toBe(0);
+      // P11: and the agent is told
+      expect((await a.call('get_state')).text).toContain('Your marks on the figure: taken down by the person.');
+
+      // P4: a new call replaces, and a click takes them down
+      await a.steps([['point_out', { marks: [{ at: { x: 20, y: 20 }, say: 'here' }, { at: { x: 40, y: 40 }, say: 'and here' }] }]]);
+      await a.steps([['point_out', { marks: [{ at: { x: 30, y: 30 }, say: 'only this one' }] }]]);
+      await expect.poll(() => textOf('agent-marks-text')).toMatch(/^The agent is pointing at 1 thing on the figure\. 1\. only this one /);
+      expect((await a.call('get_state')).text).toContain('Your marks on the figure: 1, up.');
+      await page.getByTestId('agent-marks-text').click();
+      await page.getByTestId('agent-marks').waitFor({ state: 'detached' });
+      expect((await a.call('get_state')).text).toContain('Your marks on the figure: taken down by the person.');
+    } finally {
+      await a.disconnect();
+    }
+  }, 120000);
 
   // v2.8 A12: on a PDF page with a drawn figure, the agent's Colour trace and Auto-extract read the drawing, exactly as
   // the user's do (V21 covers Find lines and what get_state says the figure is)

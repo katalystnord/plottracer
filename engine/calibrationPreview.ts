@@ -97,7 +97,7 @@ type AxesKind = 'xy' | 'bar' | 'polar' | 'ternary' | 'map' | 'ccr' | 'spider' | 
  * colour-match preview paints with (Workspace's COLOR_TRACE_PREVIEW_RGBA, ckpt
  * 121), picked there for reading clearly over typical scientific figures without
  * being mistaken for a series colour. Both are the app pointing at the image. */
-const LIVE_STEP_COLOR = '#ff00c8';
+export const LIVE_STEP_COLOR = '#ff00c8';
 
 const PAIRS: Record<AxesKind, readonly (readonly [string, string])[]> = {
   // The two axes the user actually implied. WPD draws exactly these.

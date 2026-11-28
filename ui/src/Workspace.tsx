@@ -76,6 +76,8 @@ import { AgentRounds } from './agent/agentRounds.js';
 import { useAgentBridge, useAgentStatus, type AgentHost } from './agent/useAgentBridge.js';
 import { AgentStepLog, detectAxesNothing, recordCount, wholeShapes } from './agent/agentDoing.js';
 import { NOT_CALIBRATED } from './agent/agentTools.js';
+import { stripMarksText, type AgentMark } from './agent/agentMarks.js';
+import { useAgentMarksLatch } from './agent/useAgentMarksLatch.js';
 import {
   AppShell,
   TopBar,
@@ -824,6 +826,20 @@ export function Workspace() {
   // Current image dimensions, mirrored for e2e (a rotate swaps them, so undo can
   // be verified by dimensions reverting). Konva/canvas pixels aren't DOM-readable.
   const [canvasImageDims, setCanvasImageDims] = useState({ w: 0, h: 0 });
+  // v2.8 P1-P11: the agent's marks, kept after the person takes them down so
+  // get_state can say they are down (P11); a ref too, so a call right after
+  // point_out reads them before the next render
+  // marks belong to one figure and one agent: under a new figure or a new connection they are gone
+  const agentMarksFor = `${canvasImageDims.w}x${canvasImageDims.h}|${agentClient ?? ''}`;
+  type MarksHeld = { marks: AgentMark[]; up: boolean; for: string };
+  const [agentMarksHeld, setAgentMarksState] = useState<MarksHeld | null>(null);
+  const agentMarksRef = useRef(agentMarksHeld);
+  const setAgentMarks = useCallback((m: MarksHeld | null) => {
+    agentMarksRef.current = m;
+    setAgentMarksState(m);
+  }, []);
+  const agentMarks = agentMarksHeld?.for === agentMarksFor ? agentMarksHeld : null;
+  useAgentMarksLatch(agentMarks?.up === true, () => setAgentMarks(agentMarksRef.current ? { ...agentMarksRef.current, up: false } : null));
   const [canvasView, setCanvasView] = useState({ scale: 1, offsetX: 0, offsetY: 0 });
   // True while a figure's image is decoding after a switch (audit M1). The switch
   // stash must NOT grab the on-canvas image while this is set -- getImageDataURL
@@ -4128,7 +4144,8 @@ export function Workspace() {
     closePdf();
     clearFiguresToSingle(); // a freshly opened image is a new, single-figure document
     resetForNewImage();
-  }, [closePdf, resetForNewImage, clearFiguresToSingle]);
+    setAgentMarks(null);
+  }, [closePdf, resetForNewImage, clearFiguresToSingle, setAgentMarks]);
 
   // The opened image's filename (v0.8), for the default export filename -- a user
   // extracting `figure3.png` gets `figure3.csv`, not a generic `data.csv`. The
@@ -9652,7 +9669,10 @@ export function Workspace() {
       dataArea: sessionRef.current.getDataArea() ?? null,
       legend: sessionRef.current.getLegendRegion() ?? null,
       categoryNamesOffered: nameOffer?.map((p) => p.text) ?? null,
+      marks: agentMarksRef.current?.for === agentMarksFor ? { count: agentMarksRef.current.marks.length, up: agentMarksRef.current.up } : null,
     }),
+    showMarks: (marks) => setAgentMarks({ marks, up: true, for: agentMarksFor }),
+    marksHidden: () => marksHidden,
     renderRegion: (r) => imageCanvasRef.current?.getRegionPngDataURL(r) ?? null,
     session: () => sessionRef.current,
     placeLikeClick: placePointAt,
@@ -10215,6 +10235,7 @@ export function Workspace() {
             }
             agentCalibrated={axes !== null && calibratedByAgentRef.current !== null && calibratedByAgentRef.current === session}
             rounds={agentRoundsControls}
+            marks={agentMarks?.up ? stripMarksText(agentMarks.marks) : null}
             onDisconnect={() => { void window.electronAPI?.disconnectAgent?.(); }}
             onAllowReconnect={() => { void window.electronAPI?.allowAgentReconnect?.(); }}
           />
@@ -11510,6 +11531,7 @@ export function Workspace() {
           points={allMarkers}
           seriesLines={seriesLines}
           calibrationPreview={calibPreview}
+          agentMarks={agentMarks?.up ? agentMarks.marks : null}
           boxPlotGlyphs={boxPlotGlyphs}
           candlestickGlyphs={candlestickGlyphs}
           tupleGlyphs={allTupleGlyphs}

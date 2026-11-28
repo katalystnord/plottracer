@@ -16,6 +16,7 @@ import type { CalibrationSession, CalibratedAxes } from '../../../engine/calibra
 import { dataExtractionToolGreyed, type ToolMode } from '../../../engine/toolMode.js';
 import { autoExtractAllGreyed, shapesCounted } from '../../../engine/autoExtract.js';
 import { box, CHALLENGE_REFUSAL, describeSeries, graphTypesList, NOT_CALIBRATED, planView, SEEING_TOOLS, type AgentSeries, type AgentStateInput, type AgentTool, type ViewPlan } from './agentTools.js';
+import { POINT_OUT_TOOL } from './agentMarks.js';
 
 type Session = CalibrationSession<CalibratedAxes>;
 
@@ -291,7 +292,7 @@ export const DOING_TOOLS: readonly AgentTool[] = [
 ];
 
 /** Every tool an agent can find, in the order tools/list gives them. */
-export const AGENT_TOOLS: readonly AgentTool[] = [...SEEING_TOOLS, ...DOING_TOOLS];
+export const AGENT_TOOLS: readonly AgentTool[] = [...SEEING_TOOLS, POINT_OUT_TOOL, ...DOING_TOOLS];
 
 /** The tools that add or change data, refused before the figure is calibrated (M7). */
 export const NEEDS_CALIBRATION: ReadonlySet<string> = new Set([
