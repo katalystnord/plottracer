@@ -739,6 +739,7 @@ export const ImageCanvas = forwardRef<ImageCanvasHandle, ImageCanvasProps>(funct
   const linkDragRef = useRef<{ x: number; y: number } | null>(null);
   /** The Konva overlay layer, so the loupe can show your own points (ckpt 83). */
   const overlayLayerRef = useRef<Konva.Layer>(null);
+  const agentLayerRef = useRef<Konva.Layer>(null);
   /** Handed to the loupe so it resolves the overlay canvas at EFFECT time --
    * refs are attached after render, so reading .current while rendering yields
    * null on the pass the loupe mounts. */
@@ -1148,8 +1149,9 @@ export const ImageCanvas = forwardRef<ImageCanvasHandle, ImageCanvasProps>(funct
       // The overlay lives in screen space at the current view; Konva renders any
       // part of it, on screen or not, at the pixel ratio that turns the view's
       // scale into the one asked for.
-      const layer = overlayLayerRef.current;
-      if (layer && layer.visible() && r.marks !== false) {
+      // v2.8 P6: the agent's own marks too, as the person sees them
+      for (const layer of [overlayLayerRef.current, agentLayerRef.current]) {
+        if (!layer || !layer.visible() || r.marks === false) continue;
         const marks = layer.toCanvas({
           x: view.offsetX + r.x * view.scale,
           y: view.offsetY + r.y * view.scale,
@@ -3016,9 +3018,14 @@ export const ImageCanvas = forwardRef<ImageCanvasHandle, ImageCanvasProps>(funct
                     />
                   );
                 })()}
-                {/* v2.8 P1: the agent points at things. LAST, so a mark is never
-                    under what it points at; magenta, the app pointing at the
-                    image; fixed screen size, anchored to figure pixels (P2). */}
+              </Layer>
+              {/* v2.8 P1: the agent points at things, on a layer of its own ABOVE
+                  the overlay: never under what it points at, and still shown
+                  when the person hides PlotTracer's marks with the eye button,
+                  since a click on that would take them down (code review,
+                  2026-11-28). Magenta, the app pointing at the image; fixed
+                  screen size, anchored to figure pixels (P2). */}
+              <Layer ref={agentLayerRef} listening={false}>
                 {agentMarks?.map((m) => {
                   const badge = (x: number, y: number) => (
                     <Group key={`agent-mark-badge-${m.n}`} x={x} y={y} listening={false}>

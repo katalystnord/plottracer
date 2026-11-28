@@ -139,7 +139,6 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
   },
 ];
 
-/** Each key's value if it passes its spec's limits, else the default (S3). */
 /**
  * One change to Settings, as the card makes it. ⚑ Turning on Agents may calibrate without me also sets An agent starts
  * to Automatic (David, 2026-11-27): the switch is for a pipeline with no one at the machine, and In rounds stopped it
@@ -151,6 +150,7 @@ export function applySettingsPatch(current: Settings, patch: Partial<Settings>):
   return { ...current, ...patch, ...(turnedOn ? { agentStartMode: 'automatic' as const } : {}) };
 }
 
+/** Each key's value if it passes its spec's limits, else the default (S3). */
 export function parseSettings(raw: unknown): Settings {
   const out: Settings = { ...DEFAULT_SETTINGS };
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return out;

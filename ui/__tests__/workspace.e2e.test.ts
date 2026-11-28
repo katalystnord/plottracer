@@ -14893,6 +14893,28 @@ describe('Workspace: Settings (v2.7)', () => {
       await page.getByTestId('agent-marks-text').click();
       await page.getByTestId('agent-marks').waitFor({ state: 'detached' });
       expect((await a.call('get_state')).text).toContain('Your marks on the figure: taken down by the person.');
+
+      // code review 2026-11-28: the click that brings the window forward is the person coming to look; the next one
+      // takes them down
+      await a.steps([['point_out', { marks: [{ at: { x: 30, y: 30 }, say: 'look here' }] }]]);
+      await expect.poll(() => textOf('agent-marks-text')).toMatch(/look here/);
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await page.getByTestId('agent-marks-text').click();
+      expect(await page.getByTestId('agent-marks').count()).toBe(1);
+      await page.waitForTimeout(600);
+      await page.getByTestId('agent-marks-text').click();
+      await page.getByTestId('agent-marks').waitFor({ state: 'detached' });
+      // P3: switching to another window takes them down
+      await a.steps([['point_out', { marks: [{ at: { x: 30, y: 30 }, say: 'look here' }] }]]);
+      await expect.poll(() => textOf('agent-marks-text')).toMatch(/look here/);
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      await page.getByTestId('agent-marks').waitFor({ state: 'detached' });
+
+      // code review 2026-11-28: with PlotTracer's marks hidden (the eye button), the agent's still show
+      await page.getByTestId('toggle-marks').click();
+      await a.steps([['point_out', { marks: [{ at: { x: 30, y: 30 }, say: 'look here' }] }]]);
+      await expect.poll(async () => (await agentMagenta({ px: 30, py: 30, r: 30 })).close).toBeGreaterThan(20);
+      await page.getByTestId('toggle-marks').click();
     } finally {
       await a.disconnect();
     }

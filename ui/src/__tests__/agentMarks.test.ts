@@ -65,18 +65,13 @@ describe('agent marks', () => {
     const text = pointOutResult([
       { n: 1, at: { x: 10.4, y: 20 }, say: 'this tick' },
       { n: 2, region: { x: 100, y: 100, width: 50, height: 40 }, say: 'this legend' },
-    ], { marksHidden: false });
+    ]);
     expect(text).toBe(
       'The person sees 2 marks on the figure, numbered in magenta, and your sentences in the agent strip:\n' +
       '  1. at pixel (10, 20): "this tick"\n' +
       '  2. x 100 to 150, y 100 to 140: "this legend"\n' +
       'They stay up until the person presses a key, clicks, or switches window; a pan or a zoom leaves them up. A new point_out replaces them. get_state says whether they are still up.'
     );
-  });
-
-  it('P10: when the person has PlotTracer\'s marks hidden, the result says they do not see the marks', () => {
-    const text = pointOutResult([{ n: 1, at: { x: 1, y: 2 }, say: 'x' }], { marksHidden: true });
-    expect(text).toMatch(/^The person has PlotTracer's marks hidden \(the eye button in the top bar\), so they do not see these until they show them\./);
   });
 
   it('P5: the strip says how many things the agent points at, and each sentence by number', () => {

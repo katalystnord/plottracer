@@ -160,3 +160,18 @@ describe('view_figure without the marks', () => {
     expect(asked[1]?.marks).toBe(true);
   });
 });
+
+describe('code review, 2026-11-28', () => {
+  it('a step whose time ran out while it waited is not taken: the agent was already told it failed', async () => {
+    const { answerAgentCall } = await import('../agent/useAgentBridge.js');
+    let ran = false;
+    const host = {
+      getState: () => ({ ...base, calibrated: true }),
+      rounds: () => ({ takeNotice: () => null, beforeStep: async () => ({ go: true }) }),
+      session: () => { ran = true; throw new Error('the step ran'); },
+    } as unknown as Parameters<typeof answerAgentCall>[1];
+    const r = (await answerAgentCall({ callId: 1, kind: 'call', name: 'erase', args: { region: { x: 1, y: 1, width: 5, height: 5 } }, deadline: Date.now() - 1 }, host)) as { isError: boolean };
+    expect(ran).toBe(false);
+    expect(r.isError).toBe(true);
+  });
+});

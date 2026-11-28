@@ -353,3 +353,87 @@ describe('the folder agents may use (M6, M10)', () => {
     expect(mcp.saveInFolder(settings, '../out.csv', 'x')).toMatchObject({ error: expect.stringContaining(folder) });
   });
 });
+
+// The code review of 2026-11-28 (docs/v2.8-mcp-cases.md, "Code review"): each finding, held by a test
+describe('code review, 2026-11-28', () => {
+  const mcp = require('../electron-mcp.cjs') as {
+    resolveInFolder: (folder: unknown, asked: unknown) => { path: string } | { error: string };
+    saveInFolder: (settings: unknown, name: unknown, content: string) => { path: string } | { error: string };
+    registerAgentBridge: (
+      ipcMain: unknown,
+      getDir: () => string,
+      getMainWindow: () => unknown,
+      version: string
+    ) => { apply: (s: unknown) => Promise<void>; stop: () => Promise<void>; call: (name: string, args: unknown) => Promise<unknown> };
+  };
+  const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'plottracer-review-'));
+
+  it('a save never follows a link out of the folder, even one whose target does not exist yet', () => {
+    const root = tmp();
+    const folder = path.join(root, 'figures');
+    fs.mkdirSync(folder);
+    const outside = path.join(root, 'outside.desktop');
+    fs.symlinkSync(outside, path.join(folder, 'out.csv'));
+    const r = mcp.saveInFolder({ agentFolder: folder, agentMaySave: true }, 'out.csv', 'agent text');
+    expect(r).toMatchObject({ error: expect.any(String) });
+    expect(fs.existsSync(outside)).toBe(false);
+  });
+
+  it('a name that only starts with two dots is inside the folder', () => {
+    const folder = tmp();
+    fs.writeFileSync(path.join(folder, '..notes.png'), Buffer.from([1]));
+    expect(mcp.resolveInFolder(folder, '..notes.png')).toEqual({ path: path.join(fs.realpathSync(folder), '..notes.png') });
+  });
+
+  it('a character split across two chunks of a request arrives whole', async () => {
+    let got: unknown = null;
+    const port = await startServer(async (_name, args) => { got = args; return { content: [] }; });
+    const session = await connect(port);
+    const body = Buffer.from(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'rename_series', arguments: { name: 'Hållfasthet' } } }));
+    const cut = body.indexOf(Buffer.from('å')) + 1; // between the two bytes of å
+    await new Promise<void>((resolve, reject) => {
+      const req = http.request({
+        host: '127.0.0.1', port, path: '/mcp', method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${TOKEN}`, host: `127.0.0.1:${port}`, 'mcp-session-id': session, 'content-length': String(body.length) },
+      }, (res) => { res.resume(); res.on('end', () => resolve()); });
+      req.on('error', reject);
+      req.write(body.subarray(0, cut));
+      setTimeout(() => req.end(body.subarray(cut)), 50);
+    });
+    expect(got).toEqual({ name: 'Hållfasthet' });
+  });
+
+  it('turning agents on and at once off leaves nothing listening', async () => {
+    const free = await new Promise<number>((resolve) => { const s = http.createServer(); s.listen(0, '127.0.0.1', () => { const p = (s.address() as { port: number }).port; s.close(() => resolve(p)); }); });
+    process.env.PLOTTRACER_MCP_PORT = String(free);
+    try {
+      const bridge = mcp.registerAgentBridge({ on: () => undefined, handle: () => undefined }, () => tmp(), () => null, '9');
+      const on = bridge.apply({ agentsEnabled: true });
+      const off = bridge.apply({ agentsEnabled: false });
+      await Promise.all([on, off]);
+      await new Promise((r) => setTimeout(r, 50));
+      const listening = await new Promise<boolean>((resolve) => {
+        const req = http.request({ host: '127.0.0.1', port: free, path: '/mcp', method: 'POST' }, (res) => { res.resume(); resolve(true); });
+        req.on('error', () => resolve(false));
+        req.end('{}');
+      });
+      expect(listening).toBe(false);
+      await bridge.stop();
+    } finally {
+      delete process.env.PLOTTRACER_MCP_PORT;
+    }
+  });
+
+  it('a call is sent to the window with the time it must be done by', async () => {
+    const on = new Map<string, (e: unknown, msg: unknown) => void>();
+    const sent: { ch: string; msg: { callId: number; deadline?: number } }[] = [];
+    const win = { isDestroyed: () => false, webContents: { send: (ch: string, msg: never) => sent.push({ ch, msg }), on: () => undefined } };
+    const bridge = mcp.registerAgentBridge({ on: (ch: string, fn: never) => on.set(ch, fn), handle: () => undefined }, () => os.tmpdir(), () => win, '9');
+    on.get('agent:ready')!({}, undefined);
+    const before = Date.now();
+    void bridge.call('get_state', {}).catch(() => undefined);
+    const call = sent.find((s) => s.ch === 'agent:call')!;
+    expect(call.msg.deadline).toBeGreaterThanOrEqual(before + 100000);
+    on.get('agent:result')!({}, { callId: call.msg.callId, result: {} });
+  });
+});

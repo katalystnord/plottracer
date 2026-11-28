@@ -5,6 +5,8 @@ import { walkCategoryAxis } from '../../../engine/__tests__/helpers/categoryWalk
 import { History } from '../../../engine/history.js';
 import type { LinePoint } from '../../../engine/lineEdits.js';
 import { NOT_CALIBRATED, describeState, type AgentStateInput } from '../agent/agentTools.js';
+import { isStep } from '../agent/agentRounds.js';
+import { LOOKING } from '../agent/useAgentBridge.js';
 import {
   AGENT_TOOLS,
   AgentStepLog,
@@ -16,6 +18,8 @@ import {
   seriesList,
   AGENT_MAY_NOT_CALIBRATE,
   detectAxesNothing,
+  DOING_TOOLS,
+  FIND_LINES_BUSY,
   type AgentDoingHost,
   type CardAction,
   type ToolResult,
@@ -249,7 +253,7 @@ describe('M9: the agent places, selects and moves points', () => {
     const { h, seen } = host(s);
     const r = await doAgentTool('place_points', { series: 1, points: [{ x: 250, y: 175 }, { x: 900, y: 10 }] }, h);
     expect(r?.isError).toBe(true);
-    expect(textOf(r)).toMatch(/Point 1 is not a figure pixel/);
+    expect(textOf(r)).toMatch(/Point 2 is not a figure pixel/);
     expect(s.getDatasets()[0]!.getCount()).toBe(0);
     expect(seen.commits).toBe(0);
   });
@@ -757,5 +761,33 @@ describe('v2.8 A18: detection that finds nothing usable', () => {
   it('A18: bars read the other way round: the card\'s sentence, and the user ticks the box, since no tool does', () => {
     const t = 'The numbers run up the side, so these bars look horizontal: tick Horizontal bars and press Automatic axis detection again.';
     expect(detectAxesNothing(t, null)).toBe(`The card says: "${t}" No tool ticks Horizontal bars: ask the user to do it, then run detect_axes again.`);
+  });
+});
+
+// The code review of 2026-11-28 (docs/v2.8-mcp-cases.md, "Code review"): each finding, held by a test
+describe('code review, 2026-11-28', () => {
+  it('every tool that changes the figure is a step, so a full round holds it (fill_region was not)', () => {
+    const notSteps = new Set(['list_folder', 'open_figure', 'list_points', 'select_points', 'export', 'undo']);
+    for (const t of DOING_TOOLS) if (!notSteps.has(t.name)) expect(isStep(t.name), t.name).toBe(true);
+  });
+
+  it('every tool that adds or changes points waits for the calibration (place_guide_points did not)', () => {
+    for (const name of ['place_points', 'place_guide_points', 'fill_region', 'colour_trace', 'auto_extract']) expect(NEEDS_CALIBRATION.has(name), name).toBe(true);
+  });
+
+  it('only the tools that change nothing skip the queue: select_points and export wait their turn', () => {
+    expect([...LOOKING].sort()).toEqual(['get_state', 'list_points', 'point_out', 'view_figure']);
+  });
+
+  it('place_points names a refused point counting from 1, as everything else does', async () => {
+    const { h } = host(calibrate(XY_AXES_CONFIG));
+    const r = await doAgentTool('place_points', { series: 1, points: [{ x: 10, y: 10 }, { x: 99999, y: 10 }] }, h);
+    expect(textOf(r)).toMatch(/^Point 2 is not a figure pixel/);
+  });
+
+  it('an undo while Find lines is still reading undoes nothing and says so', async () => {
+    const { h } = host(calibrate(XY_AXES_CONFIG));
+    const r = await doAgentTool('undo', {}, { ...h, undoAgentStep: () => 'busy' });
+    expect(r).toEqual({ isError: true, content: [{ type: 'text', text: FIND_LINES_BUSY }] });
   });
 });

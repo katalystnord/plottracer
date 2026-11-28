@@ -112,16 +112,13 @@ export function readMarks(args: unknown, figure: { width: number; height: number
 const where = (m: AgentMark) => (m.at ? `at pixel (${Math.round(m.at.x)}, ${Math.round(m.at.y)})` : box(m.region));
 
 /** What the agent is told after its marks went up (P5). */
-export function pointOutResult(marks: readonly AgentMark[], { marksHidden }: { marksHidden: boolean }): string {
+export function pointOutResult(marks: readonly AgentMark[]): string {
   const lines = [
     `The person sees ${marks.length} ${marks.length === 1 ? 'mark' : 'marks'} on the figure, numbered in magenta, and your sentences in the agent strip:`,
     ...marks.map((m) => `  ${m.n}. ${where(m)}: "${m.say}"`),
     'They stay up until the person presses a key, clicks, or switches window; a pan or a zoom leaves them up. A new point_out replaces them. get_state says whether they are still up.',
   ];
-  const hidden = marksHidden
-    ? 'The person has PlotTracer\'s marks hidden (the eye button in the top bar), so they do not see these until they show them. '
-    : '';
-  return hidden + lines.join('\n');
+  return lines.join('\n');
 }
 
 /** The agent strip's line while marks are up (P5): the sentences live here, the figure carries only numbers. */

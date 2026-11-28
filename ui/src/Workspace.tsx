@@ -9672,7 +9672,6 @@ export function Workspace() {
       marks: agentMarksRef.current?.for === agentMarksFor ? { count: agentMarksRef.current.marks.length, up: agentMarksRef.current.up } : null,
     }),
     showMarks: (marks) => setAgentMarks({ marks, up: true, for: agentMarksFor }),
-    marksHidden: () => marksHidden,
     renderRegion: (r) => imageCanvasRef.current?.getRegionPngDataURL(r) ?? null,
     session: () => sessionRef.current,
     placeLikeClick: placePointAt,
@@ -9683,6 +9682,8 @@ export function Workspace() {
       recordAgentStep(label);
     },
     undoAgentStep: () => {
+      // undo() does nothing while Find lines reads; say so, rather than pop a step that was not undone
+      if (findLinesBusyRef.current) return 'busy';
       const c = agentSteps().check(history.getPresent());
       if (c === 'none' || c === 'user-changed') return c;
       undo();
@@ -9931,7 +9932,9 @@ export function Workspace() {
     const undoRoundDisabled =
       n === 0
         ? 'There is nothing in this round to undo.'
-        : agentSteps().check(history.getPresent()) === 'user-changed'
+        : findLinesBusy !== null
+          ? 'Find lines is still reading the figure; undo once it has finished.'
+          : agentSteps().check(history.getPresent()) === 'user-changed'
           ? 'You have changed the figure since the agent’s last step, so Undo this round could take back your own work. Use Undo in the top bar instead.'
           : agentSteps().size() < n
             ? 'Some of this round’s steps can no longer be undone here; use Undo in the top bar.'
@@ -9941,7 +9944,7 @@ export function Workspace() {
       undoRoundDisabled,
       onApprove: () => r.approve(),
       onUndoRound: () => {
-        if (undoRoundDisabled) return;
+        if (undoRoundDisabled || findLinesBusyRef.current) return;
         // exactly the round's steps, off the same history (R4)
         for (let i = 0; i < n; i++) {
           undo();

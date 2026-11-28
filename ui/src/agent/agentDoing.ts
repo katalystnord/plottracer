@@ -40,7 +40,7 @@ export interface AgentDoingHost {
   /** Record the step just made as ONE undo entry, remembered as the agent's. */
   commitStep: (label: string) => void;
   /** The agent's own undo (M11). */
-  undoAgentStep: () => { undone: string } | 'user-changed' | 'none';
+  undoAgentStep: () => { undone: string } | 'user-changed' | 'none' | 'busy';
   /** Show these points as the selection on screen, in this series. */
   showSelection: (series: number, points: readonly number[]) => void;
   /** M7: the screen says an agent is waiting for the calibration. */
@@ -295,8 +295,11 @@ export const DOING_TOOLS: readonly AgentTool[] = [
 export const AGENT_TOOLS: readonly AgentTool[] = [...SEEING_TOOLS, POINT_OUT_TOOL, ...DOING_TOOLS];
 
 /** The tools that add or change data, refused before the figure is calibrated (M7). */
+/** Undo waits while Find lines is reading, for the person and the agent alike. */
+export const FIND_LINES_BUSY = 'Find lines is still reading the figure, so nothing was undone. Call undo again when it has finished.';
+
 export const NEEDS_CALIBRATION: ReadonlySet<string> = new Set([
-  'add_series', 'rename_series', 'remove_series', 'place_points', 'move_point', 'select_points', 'delete_points', 'split_line', 'join_lines', 'move_to_line',
+  'add_series', 'rename_series', 'remove_series', 'place_points', 'place_guide_points', 'move_point', 'select_points', 'delete_points', 'split_line', 'join_lines', 'move_to_line',
   'set_level', 'use_label_read', 'find_lines', 'mask_area', 'export', 'auto_extract', 'colour_trace', 'fill_region', 'erase', 'use_category_names',
 ]);
 
@@ -512,6 +515,7 @@ export async function doAgentTool(name: string, rawArgs: unknown, host: AgentDoi
     const r = host.undoAgentStep();
     if (r === 'user-changed') return refuse(USER_CHANGED);
     if (r === 'none') return refuse('You have no step left to undo.');
+    if (r === 'busy') return refuse(FIND_LINES_BUSY);
     return text(`Undid your last step: ${r.undone}.`);
   }
   if (state.challenge && !DURING_CHALLENGE.has(name)) return refuse(CHALLENGE_REFUSAL);
@@ -657,7 +661,7 @@ export async function doAgentTool(name: string, rawArgs: unknown, host: AgentDoi
       const bad = pts.findIndex((p) => !p || !inFigure(host, p));
       if (bad >= 0) {
         const fig = state.figure;
-        return refuse(`Point ${bad} is not a figure pixel: each point needs x and y as numbers inside the figure, which is ${fig.width} × ${fig.height}. Nothing was placed.`);
+        return refuse(`Point ${bad + 1} is not a figure pixel: each point needs x and y as numbers inside the figure, which is ${fig.width} × ${fig.height}. Nothing was placed.`);
       }
       session.setActiveDataset(s.index);
       const before = session.getDatasets()[s.index]!.getCount();

@@ -148,14 +148,19 @@ function createMcpServer({ token, version, onCall, listTools, onStatus }) {
     }
     if (req.method !== 'POST') return send(res, 405, 'Only POST', { allow: 'POST, DELETE' })
 
-    let body = ''
+    // ⚑ Buffers, joined once at the end: decoding chunk by chunk breaks a
+    // character whose bytes a chunk boundary splits (code review, 2026-11-28)
+    const chunks = []
+    let size = 0
     let tooBig = false
     req.on('data', (c) => {
-      body += c
-      if (body.length > MAX_BODY) { tooBig = true; req.destroy() }
+      chunks.push(c)
+      size += c.length
+      if (size > MAX_BODY) { tooBig = true; req.destroy() }
     })
     req.on('end', () => {
       if (tooBig) return
+      const body = Buffer.concat(chunks).toString('utf8')
       let msg
       try { msg = JSON.parse(body) } catch { return send(res, 400, rpcError(null, -32700, 'Not JSON')) }
       if (msg === null || typeof msg !== 'object' || Array.isArray(msg)) {
@@ -259,7 +264,9 @@ function registerAgentBridge(ipcMain, getDir, getMainWindow, version) {
         reject(new Error('PlotTracer did not answer in time. Call get_state to see where it stands.'))
       }, CALL_TIMEOUT_MS)
       pending.set(callId, { resolve, reject, timer })
-      win.webContents.send('agent:call', { callId, kind, name, args })
+      // the deadline goes with the call: a step still waiting in the window when
+      // the agent has been told it failed is never taken (code review, 2026-11-28)
+      win.webContents.send('agent:call', { callId, kind, name, args, deadline: Date.now() + CALL_TIMEOUT_MS })
     })
   }
   ipcMain.on('agent:result', (_event, { callId, result, error }) => {
@@ -298,8 +305,17 @@ function registerAgentBridge(ipcMain, getDir, getMainWindow, version) {
   }
   ipcMain.handle('agent:save-file', (_event, { name, content }) => saveInFolder(current, name, String(content ?? '')))
 
-  async function apply(settings) {
+  // ⚑ One apply at a time: an off arriving while an on is still starting the
+  // server would otherwise stop a server not yet listening, which then starts
+  // listening with nothing holding it (code review, 2026-11-28)
+  let applying = Promise.resolve()
+  function apply(settings) {
     current = settings && typeof settings === 'object' ? settings : {}
+    const run = applying.then(() => applyNow(settings))
+    applying = run.catch(() => undefined)
+    return run
+  }
+  async function applyNow(settings) {
     const on = settings && settings.agentsEnabled === true
     if (on && !server) {
       token = readOrCreateToken(getDir())
@@ -360,7 +376,7 @@ function chosenFolder(folder) {
 
 function inside(real, target) {
   const rel = path.relative(real, target)
-  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
 }
 
 // A path the agent gave, resolved against the folder. An existing file is
@@ -420,10 +436,15 @@ function saveInFolder(settings, name, content) {
   }
   const r = resolveInFolder(s.agentFolder, name)
   if (r.error) return r
-  if (fs.existsSync(r.path)) return { error: `"${name}" already exists in the folder; PlotTracer never writes over a file. Pick another name.` }
+  const exists = { error: `"${name}" already exists in the folder; PlotTracer never writes over a file. Pick another name.` }
+  if (fs.existsSync(r.path)) return exists
   try {
-    fs.writeFileSync(r.path, content, 'utf8')
+    // ⚑ 'wx' creates the file or fails: it never writes through a link, not even
+    // one whose target is missing, and no file can appear between the check
+    // and the write (code review, 2026-11-28)
+    fs.writeFileSync(r.path, content, { encoding: 'utf8', flag: 'wx' })
   } catch (e) {
+    if (e && e.code === 'EEXIST') return exists
     return { error: `"${name}" could not be written: ${String(e?.message || e)}` }
   }
   return { path: r.path }

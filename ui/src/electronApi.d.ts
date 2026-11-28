@@ -36,6 +36,8 @@ export interface AgentCall {
   kind: 'list' | 'call';
   name?: string;
   args?: unknown;
+  /** When the main process stops waiting (ms since the epoch): a step not begun by then is not taken. */
+  deadline?: number;
 }
 
 export interface ElectronFileFilter {

@@ -18,8 +18,6 @@ export interface AgentHost extends AgentDoingHost {
   rounds?: () => AgentRounds | null;
   /** v2.8 P1: put the agent's marks up on the figure, replacing any up (P4). */
   showMarks: (marks: AgentMark[]) => void;
-  /** Whether the person has PlotTracer's marks hidden (the eye button). */
-  marksHidden: () => boolean;
 }
 
 const refuse = (text: string): ToolResult => ({ isError: true, content: [{ type: 'text', text }] });
@@ -76,7 +74,7 @@ export async function answerAgentCall(call: AgentCall, host: AgentHost): Promise
       const read = readMarks(call.args, st.figure);
       if ('error' in read) return refuse(read.error);
       host.showMarks(read.marks);
-      return { content: [{ type: 'text', text: pointOutResult(read.marks, { marksHidden: host.marksHidden() }) }] } satisfies ToolResult;
+      return { content: [{ type: 'text', text: pointOutResult(read.marks) }] } satisfies ToolResult;
     }
     case 'open_figure': {
       const name = typeof args.name === 'string' ? args.name : null;
@@ -96,6 +94,11 @@ export async function answerAgentCall(call: AgentCall, host: AgentHost): Promise
         const gate = await rounds.beforeStep();
         if (!gate.go) return refuse(gate.message);
       }
+      // ⚑ the agent has been told this call failed once its deadline passed, so
+      // a step still waiting by then is not taken behind its back
+      if (call.deadline !== undefined && Date.now() >= call.deadline) {
+        return refuse('This call waited too long and was not taken. Call get_state to see where PlotTracer stands.');
+      }
       const done = await doAgentTool(String(call.name), call.args, host);
       if (done) return done;
       return refuse(`PlotTracer has no tool "${String(call.name)}". Its tools are: ${AGENT_TOOLS.map((t) => t.name).join(', ')}.`);
@@ -103,8 +106,11 @@ export async function answerAgentCall(call: AgentCall, host: AgentHost): Promise
   }
 }
 
-/** The tools that only read, and never wait behind a step. */
-const LOOKING: ReadonlySet<string> = new Set(['get_state', 'view_figure', 'point_out', 'list_points', 'select_points', 'export']);
+/** The tools that change nothing, and so never wait behind a step. select_points
+ * (it changes the mode and the selection) and export (it can write a file and
+ * mark the work saved) wait their turn: run beside a step, they would act on a
+ * half-finished figure (code review, 2026-11-28). */
+export const LOOKING: ReadonlySet<string> = new Set(['get_state', 'view_figure', 'point_out', 'list_points']);
 
 export function useAgentBridge(hostRef: RefObject<AgentHost | null>): void {
   useEffect(() => {
