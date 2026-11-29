@@ -15,7 +15,7 @@
 import type { CalibrationSession, CalibratedAxes } from '../../../engine/calibrationSession.js';
 import { dataExtractionToolGreyed, type ToolMode } from '../../../engine/toolMode.js';
 import { autoExtractAllGreyed, shapesCounted } from '../../../engine/autoExtract.js';
-import { box, CHALLENGE_REFUSAL, pixelResolution, describeSeries, graphTypesList, NOT_CALIBRATED, planView, SEEING_TOOLS, type AgentSeries, type AgentStateInput, type AgentTool, type ViewPlan } from './agentTools.js';
+import { box, CHALLENGE_REFUSAL, NO_ARGS, PIXEL, POINT_NUMBERS, RECT, SERIES, SERIES_LIST, pixelResolution, describeSeries, graphTypesList, NOT_CALIBRATED, planView, SEEING_TOOLS, type AgentSeries, type AgentStateInput, type AgentTool, type ViewPlan } from './agentTools.js';
 import { POINT_OUT_TOOL, type PointResolver } from './agentMarks.js';
 import { curveFitReport, runCurveFit, setCurveFitState, type CurveFitModelId } from '../../../engine/curveFitPanel.js';
 import { geometrySummary, runGeometry, setGeometryState } from '../../../engine/geometryPanel.js';
@@ -92,25 +92,6 @@ export type AgentExportFormat = (typeof AGENT_EXPORT_FORMATS)[number];
 
 // ── the tools ────────────────────────────────────────────────────────────────
 
-const SERIES_PROP = {
-  description: 'The series to work on: its number from get_state (counted from 1, as on screen), or its exact name. Required - there is no current series.',
-  oneOf: [{ type: 'integer', minimum: 1 }, { type: 'string' }],
-};
-const POINT_XY = {
-  type: 'object',
-  properties: { x: { type: 'number' }, y: { type: 'number' } },
-  required: ['x', 'y'],
-  additionalProperties: false,
-};
-const REGION = {
-  type: 'object',
-  description: 'A rectangle in figure pixels.',
-  properties: { x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } },
-  required: ['x', 'y', 'width', 'height'],
-  additionalProperties: false,
-};
-const INDICES = { type: 'array', items: { type: 'integer', minimum: 1 }, description: 'Point numbers, as list_points gives them (counted from 1, as on screen).' };
-
 /** v2.8 C1: the Curve Fit card's Model list, in its order. */
 export const CURVE_MODELS: readonly string[] = ['polynomial', ...FIT_MODELS.map((m) => m.id)];
 export const MEASURE_KINDS = ['distance', 'angle', 'area', 'slope', 'colour'] as const;
@@ -127,258 +108,217 @@ const MEASURE_PIXELS: Record<MeasureKind, { count: number; refusal: string }> = 
 /** How many points list_points shows when not asked for a count: a page, not the whole series (qwen36 asked for 242). */
 const LIST_POINTS_DEFAULT = 50;
 
+const COLOUR = { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' } as const;
+const obj = (properties: Record<string, unknown>, required?: string[]): AgentTool['inputSchema'] =>
+  ({ type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false });
+
 export const DOING_TOOLS: readonly AgentTool[] = [
   {
     name: 'list_folder',
-    description: 'The figures in the folder the user chose for agents in Settings (images, PDF, TIFF). Only these can be opened.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    description: 'The figures (images, PDF, TIFF) in the agents\' folder chosen in Settings; only these can be opened.',
+    inputSchema: NO_ARGS,
   },
   {
     name: 'open_figure',
-    description: 'Open a figure from the folder the user chose for agents (a name from list_folder); for a PDF or a multi-page TIFF, the page to open (1 when left out). It replaces what is open, so it is refused while the user has unsaved work. Then the walk: capture_figure, set_graph_type, detect_axes, and the user checks the points and presses Calibrate; until then the tools that change data are refused.',
-    inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'A file name from list_folder.' }, page: { type: 'integer', minimum: 1 } }, required: ['path'], additionalProperties: false },
+    description: 'Open a figure from list_folder; for a PDF or multi-page TIFF, the page (default 1). It replaces what is open, so it is refused while the user has unsaved work. Then the walk: capture_figure, set_graph_type, detect_axes, and the user\'s Calibrate.',
+    inputSchema: obj({ path: { type: 'string' }, page: { type: 'integer', minimum: 1 } }, ['path']),
   },
   {
     name: 'capture_figure',
-    description: 'Capture figure, the walk\'s first step: makes the whole figure, or the region you give, the figure to calibrate and trace on. A region crops to it (one figure out of a page with several). PlotTracer then suggests a graph type (get_state). Refused once the user has calibrated.',
-    inputSchema: { type: 'object', properties: { region: REGION }, additionalProperties: false },
+    description: 'Capture figure, the walk\'s first step: the whole figure, or the region you give (one figure out of a page with several), becomes the figure to calibrate and trace on. PlotTracer then suggests a graph type (get_state). Refused once the user has calibrated.',
+    inputSchema: obj({ region: RECT }),
   },
   {
     name: 'set_graph_type',
-    description: 'Pick the graph type, as the graph type picker does, by id (get_state lists them, with the one PlotTracer suggests). The user checks it with the calibration. Refused once the user has calibrated.',
-    inputSchema: { type: 'object', properties: { type: { type: 'string' } }, required: ['type'], additionalProperties: false },
+    description: 'Pick the graph type by id, as the picker does (get_state lists them and the one PlotTracer suggests). The user checks it with the calibration. Refused once the user has calibrated.',
+    inputSchema: obj({ type: { type: 'string' } }, ['type']),
   },
   {
     name: 'mark_data_area',
-    description: 'Mark the data area, as the calibration card\'s drag does: the rectangle inside the axes where the data is drawn. The automatic tools search only inside it. detect_axes marks it too.',
-    inputSchema: { type: 'object', properties: { region: REGION }, required: ['region'], additionalProperties: false },
+    description: 'Mark the data area, as the calibration card\'s drag does: the rectangle inside the axes where the data is drawn, the only place the automatic tools search. detect_axes marks it too.',
+    inputSchema: obj({ region: RECT }, ['region']),
   },
   {
     name: 'detect_axes',
-    description: 'Automatic axis detection, as the calibration card\'s button does: PlotTracer finds the axes, places the calibration points on the labelled ticks with the values read from their labels, and marks the data area. You never place calibration points yourself. The points are left for the user to check, and the figure is calibrated only when the user presses Calibrate; until then the tools that change data are refused. On a bar chart the category names read from the labels are offered after Calibrate (use_category_names). Refused once the user has calibrated.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    description: 'Automatic axis detection, as the calibration card\'s button does: places the calibration points on the labelled ticks with the values read from their labels, and marks the data area. You never place calibration points yourself. The user checks the points and presses Calibrate; until then the tools that change data are refused. On a bar chart, the category names read are offered after Calibrate (use_category_names). Refused once the user has calibrated.',
+    inputSchema: NO_ARGS,
   },
   {
     name: 'calibrate',
-    description: 'The calibration card\'s Calibrate button, after detect_axes: calibrates the figure from the points Automatic axis detection placed. Only when the user has switched on Agents may calibrate without me (Settings ▸ Agents); otherwise the user checks the points and presses Calibrate. A calibration you press is reported as not checked by a person, so look at the points first (view_figure on the axes). Refused once the figure is calibrated.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    description: 'The calibration card\'s Calibrate button after detect_axes, only when the user has switched on Agents may calibrate without me (Settings ▸ Agents). It is reported as not checked by a person, so look at the points first (view_figure on the axes). Refused once the figure is calibrated.',
+    inputSchema: NO_ARGS,
   },
   {
     name: 'detect_legend',
-    description: 'Legend ▸ Auto detect legend: PlotTracer finds the legend and lays it over the figure; every reader leaves it out, and auto_extract reads its entries to name the series.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    description: 'Legend ▸ Auto detect legend: finds the legend and lays it over the figure; every reader leaves it out, and auto_extract reads its entries to name the series.',
+    inputSchema: NO_ARGS,
   },
   {
     name: 'mark_legend',
-    description: 'Legend ▸ Mark legend: the rectangle round the figure\'s legend, in figure pixels. Every reader leaves it out, and auto_extract reads its entries to name the series.',
-    inputSchema: { type: 'object', properties: { region: REGION }, required: ['region'], additionalProperties: false },
+    description: 'Legend ▸ Mark legend: the rectangle round the legend. Every reader leaves it out, and auto_extract reads its entries to name the series.',
+    inputSchema: obj({ region: RECT }, ['region']),
   },
   {
     name: 'auto_extract',
-    description: 'Data extraction ▸ Auto-extract all series: every series the legend names is read with the tool that suits it, into a series of that name (series in one ink are told apart by line style or marker); with no legend, the series are the inks in the data area (the bar colours on a bar chart). Returns the card\'s report, one line per series, and the places to check. One step: undo takes it all back, and running it again replaces what it found.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    description: 'Data extraction ▸ Auto-extract all series: each series the legend names is read with the tool that suits it, into a series of that name (one ink split by line style or marker); with no legend, the inks in the data area (the bar colours on a bar chart). Returns the card\'s report and the places to check. One step; running it again replaces what it found.',
+    inputSchema: NO_ARGS,
   },
   {
     name: 'colour_trace',
-    description: 'Data extraction ▸ Colour trace: everything of one colour inside the data area, as a curve or as scattered points (touching markers are taken apart into one point each); on a bar chart, the whole bars of that colour. Give the colour as #rrggbb, or a figure pixel to take it from.',
-    inputSchema: {
-      type: 'object',
-      properties: { colour: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }, at: POINT_XY, shape: { enum: ['curve', 'scatter'] } },
-      additionalProperties: false,
-    },
+    description: 'Data extraction ▸ Colour trace: everything of one colour (#rrggbb, or taken from the pixel at) inside the data area, as a curve or as scattered points (touching markers split into one point each); on a bar chart, the whole bars of that colour.',
+    inputSchema: obj({ colour: COLOUR, at: PIXEL, shape: { enum: ['curve', 'scatter'] } }),
   },
   {
     name: 'fill_region',
-    description: 'Data extraction ▸ Fill a region: everything connected to the pixel at, in its colour, inside the data area, read as a curve into the series named, as a click with the tool picked does. One step. On a type where the card greys it, the refusal says why.',
-    inputSchema: {
-      type: 'object',
-      properties: { series: SERIES_PROP, at: POINT_XY },
-      required: ['series', 'at'],
-      additionalProperties: false,
-    },
+    description: 'Data extraction ▸ Fill a region: everything connected to the pixel at, in its colour, inside the data area, read as a curve into the series named, as a click with the tool does. One step. Where the card greys it, the refusal says why.',
+    inputSchema: obj({ series: SERIES, at: PIXEL }, ['series', 'at']),
   },
   {
     name: 'erase',
-    description: 'The Eraser: everything inside the rectangle goes, in every series, as the Eraser\'s drag does; a bar, a box or an error bar goes whole. delete_points takes one series only.',
-    inputSchema: { type: 'object', properties: { region: REGION }, required: ['region'], additionalProperties: false },
+    description: 'The Eraser\'s drag: everything inside the rectangle goes, in every series; a bar, a box or an error bar goes whole. delete_points takes one series only.',
+    inputSchema: obj({ region: RECT }, ['region']),
   },
   {
     name: 'use_category_names',
-    description: 'Bar charts: take the category names PlotTracer read from the labels, as the calibration card\'s Use them does. get_state shows them when they are offered.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    description: 'Bar charts: take the category names read from the labels, as the calibration card\'s Use them does. get_state shows them when offered.',
+    inputSchema: NO_ARGS,
   },
   {
     name: 'add_series',
-    description: 'Add a new, empty series, as + Add beside the series list does, and name it (as the user typing the name). One series per curve or data set in the figure.',
-    inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'], additionalProperties: false },
+    description: 'Add a new, empty series with this name, as + Add beside the series list does. One series per curve or data set in the figure.',
+    inputSchema: obj({ name: { type: 'string' } }, ['name']),
   },
   {
     name: 'rename_series',
-    description: 'Rename a series, as the user typing in its name box. A name another series has is refused.',
-    inputSchema: { type: 'object', properties: { series: SERIES_PROP, name: { type: 'string' } }, required: ['series', 'name'], additionalProperties: false },
+    description: 'Rename a series, as typing in its name box.',
+    inputSchema: obj({ series: SERIES, name: { type: 'string' } }, ['series', 'name']),
   },
   {
     name: 'remove_series',
-    description: 'Remove one or more whole series and their points, as Delete beside the series name does. One call is one step, so pass every series that goes together (for example the stray pieces Find lines found on another line). The ids after a removed series shift.',
-    inputSchema: {
-      type: 'object',
-      properties: { series: { description: 'A series number or name, or a list of them.', oneOf: [SERIES_PROP.oneOf[0], SERIES_PROP.oneOf[1], { type: 'array', items: { oneOf: SERIES_PROP.oneOf }, minItems: 1 }] } },
-      required: ['series'],
-      additionalProperties: false,
-    },
+    description: 'Remove whole series and their points, as Delete beside the series name does. One call is one step, so pass every series that goes together. The numbers after a removed series shift.',
+    inputSchema: obj({ series: SERIES_LIST }, ['series']),
   },
   {
     name: 'list_points',
-    description: 'The points of one series: each point\'s number, its figure pixel (x right, y down from the top-left corner), its values on the calibrated axes, and what PlotTracer measured about it (bridged across a gap, shared by touching lines, interpolated). Point numbers change when points are added or removed; list again after a change. It lists 50 at a time unless you ask for more (count), since every point listed fills your context; from pages on.',
-    inputSchema: { type: 'object', properties: { series: SERIES_PROP, from: { type: 'integer', minimum: 1 }, count: { type: 'integer', minimum: 1 } }, required: ['series'], additionalProperties: false },
+    description: 'The points of one series: each point\'s number, pixel, values on the calibrated axes, and what PlotTracer measured about it (bridged across a gap, shared by touching lines, interpolated). Numbers change as points are added or removed. It lists 50 at a time unless you ask for more (count), since every point listed fills your context; from pages on.',
+    inputSchema: obj({ series: SERIES, from: { type: 'integer', minimum: 1 }, count: { type: 'integer', minimum: 1 } }, ['series']),
   },
   {
     name: 'place_points',
-    description: 'Place points in a series, each recorded exactly as the user clicking that figure pixel. One call is one step on the Undo history, so pass all the points that belong together. Returns the values each point got and a close-up picture with the new points ringed - look at it to check they sit on the line.',
-    inputSchema: { type: 'object', properties: { series: SERIES_PROP, points: { type: 'array', items: POINT_XY, minItems: 1 } }, required: ['series', 'points'], additionalProperties: false },
+    description: 'Place points in a series, each recorded exactly as the user clicking that pixel. One call is one step, so pass all the points that belong together. Returns their values and a close-up with the new points ringed: check they sit on the line.',
+    inputSchema: obj({ series: SERIES, points: { type: 'array', items: PIXEL, minItems: 1 } }, ['series', 'points']),
   },
   {
     name: 'place_guide_points',
-    description: 'Lay guide points along ONE curve, as Data extraction ▸ Follow guide points does: each is recorded as the user clicking that figure pixel with Follow guide points on, and PlotTracer draws a smooth curve through them, filling in the points between. Use it for a curve Find lines breaks up (dotted, dashed, crossed). The guide points are measured; the points between them come from the drawn curve, not from the ink, so put a guide point wherever the curve bends. Give them in order along the curve; one call is one step. Returns the guide points and a close-up.',
-    inputSchema: { type: 'object', properties: { series: SERIES_PROP, points: { type: 'array', items: POINT_XY, minItems: 1 } }, required: ['series', 'points'], additionalProperties: false },
+    description: 'Guide points along ONE curve, as Data extraction ▸ Follow guide points does: each recorded as the user clicking that pixel, with the points between filled in along a smooth curve through them. For a curve Find lines breaks up (dotted, dashed, crossed). The points between come from the drawn curve, not the ink, so put a guide point wherever the curve bends. In order along the curve; one step. Returns them and a close-up.',
+    inputSchema: obj({ series: SERIES, points: { type: 'array', items: PIXEL, minItems: 1 } }, ['series', 'points']),
   },
   {
     name: 'move_point',
-    description: 'Move one point of a series to another figure pixel, as dragging it would. Returns its new values and a close-up picture.',
-    inputSchema: { type: 'object', properties: { series: SERIES_PROP, point: { type: 'integer', minimum: 1 }, to: POINT_XY }, required: ['series', 'point', 'to'], additionalProperties: false },
+    description: 'Move one point to another pixel, as dragging it does. Returns its new values and a close-up.',
+    inputSchema: obj({ series: SERIES, point: { type: 'integer', minimum: 1 }, to: PIXEL }, ['series', 'point', 'to']),
   },
   {
     name: 'select_points',
-    description: 'Select points of a series on screen, by number or by a rectangle, so the user sees which ones you mean. Changes no data.',
-    inputSchema: { type: 'object', properties: { series: SERIES_PROP, points: INDICES, region: REGION }, required: ['series'], additionalProperties: false },
+    description: 'Select points of a series on screen, by number or by a rectangle, so the user sees which you mean. Changes no data.',
+    inputSchema: obj({ series: SERIES, points: POINT_NUMBERS, region: RECT }, ['series']),
   },
   {
     name: 'delete_points',
-    description: 'Delete points of a series, by number or every point of that series inside a rectangle. A found line with a stretch cut out of its middle becomes two lines, as on screen.',
-    inputSchema: { type: 'object', properties: { series: SERIES_PROP, points: INDICES, region: REGION }, required: ['series'], additionalProperties: false },
+    description: 'Delete points of a series, by number or all of that series inside a rectangle. A found line with a stretch cut from its middle becomes two lines, as on screen.',
+    inputSchema: obj({ series: SERIES, points: POINT_NUMBERS, region: RECT }, ['series']),
   },
   {
     name: 'split_line',
     description: 'Split a line in two at one of its points, as Data extraction ▸ Split a line does (a closed line opens there). The second part becomes a new series.',
-    inputSchema: { type: 'object', properties: { series: SERIES_PROP, point: { type: 'integer', minimum: 1 } }, required: ['series', 'point'], additionalProperties: false },
+    inputSchema: obj({ series: SERIES, point: { type: 'integer', minimum: 1 } }, ['series', 'point']),
   },
   {
     name: 'join_lines',
-    description: 'Join another line onto this one at their nearest ends; the gap between them is bridged and marked bridged. The other series is removed, so ids after it shift.',
-    inputSchema: { type: 'object', properties: { series: SERIES_PROP, other: SERIES_PROP }, required: ['series', 'other'], additionalProperties: false },
+    description: 'Join another line onto this one at their nearest ends; the gap is marked bridged. The other series is removed, so the numbers after it shift.',
+    inputSchema: obj({ series: SERIES, other: SERIES }, ['series', 'other']),
   },
   {
     name: 'move_to_line',
     description: 'Move points of one line to another line, each slotted in where it sits along it.',
-    inputSchema: { type: 'object', properties: { series: SERIES_PROP, points: INDICES, to: SERIES_PROP }, required: ['series', 'points', 'to'], additionalProperties: false },
+    inputSchema: obj({ series: SERIES, points: POINT_NUMBERS, to: SERIES }, ['series', 'points', 'to']),
   },
   {
     name: 'set_level',
-    description: 'Contour plots only: set the level a contour line stands for, as the user typing it into the line\'s Level box. Pass null to clear it.',
-    inputSchema: { type: 'object', properties: { series: SERIES_PROP, level: { type: ['number', 'null'] } }, required: ['series', 'level'], additionalProperties: false },
+    description: 'Contour plots: set the level a line stands for, as typing it into the line\'s Level box; null clears it.',
+    inputSchema: obj({ series: SERIES, level: { type: ['number', 'null'] } }, ['series', 'level']),
   },
   {
     name: 'use_label_read',
-    description: 'Contour plots: take the level Find lines read off a line\'s printed label, as the Use button beside the line\'s Level does. It is recorded as read from the label (measured), not as typed. get_state shows which lines have a read on offer.',
-    inputSchema: { type: 'object', properties: { series: { description: 'A series number or name, or a list of them.', oneOf: [SERIES_PROP.oneOf[0], SERIES_PROP.oneOf[1], { type: 'array', items: { oneOf: SERIES_PROP.oneOf }, minItems: 1 }] } }, required: ['series'], additionalProperties: false },
+    description: 'Contour plots: take the level Find lines read off a line\'s printed label, as the Use button beside its Level does; recorded as read from the label (measured), not typed. get_state shows which lines have a read on offer.',
+    inputSchema: obj({ series: SERIES_LIST }, ['series']),
   },
   {
     name: 'find_lines',
-    description: 'XY and contour plots: find every line of one colour inside the data area, as Data extraction ▸ Find lines does. Give the colour as #rrggbb, or a figure pixel ON a line to take the colour from. A second run replaces the lines the last one found (not ones the user worked on). With this_line_only and at, it is Find this line: only the line through that pixel is found and added, and the lines already there stay. Returns what the card says: lines found, gaps bridged, places to check.',
-    inputSchema: {
-      type: 'object',
-      properties: { colour: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }, at: POINT_XY, this_line_only: { type: 'boolean' } },
-      additionalProperties: false,
-    },
+    description: 'XY and contour plots: Data extraction ▸ Find lines, every line of one colour (#rrggbb, or taken from a pixel at ON a line) inside the data area. A second run replaces the lines the last one found, not ones the user worked on. this_line_only with at is Find this line: only the line through that pixel is added. Returns the card\'s report and the places to check.',
+    inputSchema: obj({ colour: COLOUR, at: PIXEL, this_line_only: { type: 'boolean' } }),
   },
   {
     name: 'mask_area',
-    description: 'Mark a rectangle as holding no data (a printed label, an arrow, an inset), as Legend ▸ Mask an area does: it is laid over the figure and every reader leaves it out, and Find lines bridges a line across it. Mark the legend itself with detect_legend or mark_legend.',
-    inputSchema: { type: 'object', properties: { region: REGION }, required: ['region'], additionalProperties: false },
+    description: 'Mark a rectangle as holding no data (a printed label, an arrow, an inset), as Legend ▸ Mask an area does: it is laid over the figure, every reader leaves it out, and Find lines bridges a line across it. Mark the legend itself with detect_legend or mark_legend.',
+    inputSchema: obj({ region: RECT }, ['region']),
   },
   {
     name: 'export',
-    description: 'The extracted data, handed back as text in the same shape PlotTracer writes to a file (csv, tsv or json), shaped by the user\'s choices (decimal comma, full precision). Every series unless you name one. With save_as, it is also written into the folder chosen in Settings, if the user lets agents save.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        format: { enum: [...AGENT_EXPORT_FORMATS] },
-        series: { description: 'One series to export (its number or name); every series when left out.', oneOf: SERIES_PROP.oneOf },
-        save_as: { type: 'string', description: 'A file name inside the chosen folder.' },
-      },
-      required: ['format'],
-      additionalProperties: false,
-    },
+    description: 'The data as text in the shape PlotTracer writes to a file, shaped by the user\'s choices (decimal comma, full precision); every series unless you name one. save_as also writes it, by that file name, into the agents\' folder if the user lets agents save.',
+    inputSchema: obj({ format: { enum: [...AGENT_EXPORT_FORMATS] }, series: SERIES, save_as: { type: 'string' } }, ['format']),
   },
   // v2.8 C1 to C9 (David 2026-11-29: "and measurements in the image too? Why not?"): the analysis cards
   {
     name: 'curve_fit',
-    description: 'Curve Fit ▸ Run, on XY graphs: fits a model to the series named, stores the fit on that series and draws it, as the card does. One step. The result is the card\'s output: the equation, R², RMS and n, and the card\'s warning when a fit did not settle. x_min and x_max restrict the fit to that x-range, as the card\'s restrict box does.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        series: SERIES_PROP,
-        model: { type: 'string', enum: CURVE_MODELS, description: 'The card\'s Model list.' },
-        degree: { type: 'integer', minimum: 1, maximum: CURVE_FIT_MAX_DEGREE, description: 'For polynomial only (the card\'s Degree): 1 is a straight line.' },
-        x_min: { type: 'number' },
-        x_max: { type: 'number' },
-      },
-      required: ['series', 'model'],
-      additionalProperties: false,
-    },
+    description: 'Curve Fit ▸ Run, on XY graphs: fits the card\'s model to the series, stores the fit on it and draws it. degree is for polynomial (1 is a straight line); x_min and x_max restrict the fit. Returns the card\'s output: the equation, R², RMS and n, and its warning when a fit did not settle. One step.',
+    inputSchema: obj({
+      series: SERIES,
+      model: { type: 'string', enum: CURVE_MODELS },
+      degree: { type: 'integer', minimum: 1, maximum: CURVE_FIT_MAX_DEGREE },
+      x_min: { type: 'number' },
+      x_max: { type: 'number' },
+    }, ['series', 'model']),
   },
   {
     name: 'clear_curve_fit',
-    description: 'Curve Fit ▸ Clear: removes the fit from the series named. One step.',
-    inputSchema: { type: 'object', properties: { series: SERIES_PROP }, required: ['series'], additionalProperties: false },
+    description: 'Curve Fit ▸ Clear, for the series. One step.',
+    inputSchema: obj({ series: SERIES }, ['series']),
   },
   {
     name: 'geometry',
-    description: 'Geometry ▸ Compute, on XY graphs: arc length, area and curvature of the series named, kept live as the series changes, as the card does. closed treats the series as a closed curve (the card\'s Closed curve box). One step.',
-    inputSchema: { type: 'object', properties: { series: SERIES_PROP, closed: { type: 'boolean' } }, required: ['series'], additionalProperties: false },
+    description: 'Geometry ▸ Compute, on XY graphs: arc length, area and curvature of the series, kept live as it changes; closed is the card\'s Closed curve box. One step.',
+    inputSchema: obj({ series: SERIES, closed: { type: 'boolean' } }, ['series']),
   },
   {
     name: 'clear_geometry',
-    description: 'Geometry ▸ Clear, for the series named. One step.',
-    inputSchema: { type: 'object', properties: { series: SERIES_PROP }, required: ['series'], additionalProperties: false },
+    description: 'Geometry ▸ Clear, for the series. One step.',
+    inputSchema: obj({ series: SERIES }, ['series']),
   },
   {
     name: 'measure',
-    description: 'The Measure tool: records a measurement in the Measurements card and draws it, as clicks with the tool do; each pixel snaps to a data point close by, as a click does. Pixels in the order the card asks: distance, point A then point B; angle, the vertex then the two arms; area, the corners (3 or more), closed as Finish does; slope, two points (needs calibrated XY axes; in the axes\' units); colour, one pixel (its colour, and its value where a colour key is calibrated). Distances and areas are in pixels until set_scale gives a unit. One step.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        kind: { type: 'string', enum: ['distance', 'angle', 'area', 'slope', 'colour'] },
-        points: { type: 'array', items: POINT_XY, minItems: 1 },
-      },
-      required: ['kind', 'points'],
-      additionalProperties: false,
-    },
+    description: 'The Measure tool: records and draws a measurement, as clicks with the tool do, each pixel snapping to a data point close by. Pixels in the card\'s order: distance, A then B; angle, the vertex then the two arms; area, 3 or more corners, closed as Finish does; slope, two points (calibrated XY axes, in their units); colour, one pixel (its value too where a colour key is calibrated). Distances and areas are in pixels until set_scale. One step.',
+    inputSchema: obj({ kind: { type: 'string', enum: [...MEASURE_KINDS] }, points: { type: 'array', items: PIXEL, minItems: 1 } }, ['kind', 'points']),
   },
   {
     name: 'set_scale',
-    description: 'Measure ▸ Set scale: two pixels a known distance apart, that distance and its unit (mm, µm, ...). Distances and areas then read in that unit, those already taken included. One step.',
-    inputSchema: {
-      type: 'object',
-      properties: { from: POINT_XY, to: POINT_XY, distance: { type: 'number', exclusiveMinimum: 0 }, unit: { type: 'string' } },
-      required: ['from', 'to', 'distance', 'unit'],
-      additionalProperties: false,
-    },
+    description: 'Measure ▸ Set scale: two pixels a known distance apart, the distance and its unit (mm, µm, ...). Distances and areas then read in that unit, those taken already included. One step.',
+    inputSchema: obj({ from: PIXEL, to: PIXEL, distance: { type: 'number', exclusiveMinimum: 0 }, unit: { type: 'string' } }, ['from', 'to', 'distance', 'unit']),
   },
   {
     name: 'undo',
-    description: 'Take back your own latest step. Refused if the user has changed the figure since, so you never undo their work.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    description: 'Take back your own latest step. Refused if the user has changed the figure since.',
+    inputSchema: NO_ARGS,
   },
 ];
 
 /** Every tool an agent can find, in the order tools/list gives them. */
 export const AGENT_TOOLS: readonly AgentTool[] = [...SEEING_TOOLS, POINT_OUT_TOOL, ...DOING_TOOLS];
 
-/** The tools that add or change data, refused before the figure is calibrated (M7). */
 /** Undo waits while Find lines is reading, for the person and the agent alike. */
 export const FIND_LINES_BUSY = 'Find lines is still reading the figure, so nothing was undone. Call undo again when it has finished.';
 
+/** The tools that add or change data, refused before the figure is calibrated (M7). */
 export const NEEDS_CALIBRATION: ReadonlySet<string> = new Set([
   'add_series', 'rename_series', 'remove_series', 'place_points', 'place_guide_points', 'move_point', 'select_points', 'delete_points', 'split_line', 'join_lines', 'move_to_line',
   'set_level', 'use_label_read', 'find_lines', 'mask_area', 'export', 'auto_extract', 'curve_fit', 'clear_curve_fit', 'geometry', 'clear_geometry', 'colour_trace', 'fill_region', 'erase', 'use_category_names',

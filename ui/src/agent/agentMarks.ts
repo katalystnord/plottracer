@@ -1,4 +1,4 @@
-import { box, type AgentTool } from './agentTools.js';
+import { box, PIXEL, RECT, SERIES, type AgentTool } from './agentTools.js';
 
 export { marksStateLine } from './agentTools.js';
 
@@ -25,25 +25,10 @@ export type AgentMark = { n: number; say: string } & ({ at: XY; region?: undefin
 /** Finds a data point's pixel for a mark that names one (series and number, as list_points counts). */
 export type PointResolver = (series: unknown, point: unknown) => { at: XY; of: string } | { error: string };
 
-const XY_SCHEMA = {
-  type: 'object',
-  description: 'A spot, in figure pixels.',
-  properties: { x: { type: 'number' }, y: { type: 'number' } },
-  required: ['x', 'y'],
-  additionalProperties: false,
-};
-const RECT_SCHEMA = {
-  type: 'object',
-  description: 'A rectangle, in figure pixels.',
-  properties: { x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } },
-  required: ['x', 'y', 'width', 'height'],
-  additionalProperties: false,
-};
-
 export const POINT_OUT_TOOL: AgentTool = {
   name: 'point_out',
   description:
-    `Point the person at things on the figure, so you both can name them. Point at what you have checked: a data point (point: its series and number, as list_points gives them; the mark goes on that point's own pixel), a place to check from get_state, or a pixel you read in a close-up; a mark on an impression misleads the person. Each mark gets a number from 1 in the order given and shows on the figure as a magenta badge (a rectangle as magenta corners with its badge at the top-left), and your sentence for it shows by its number in the agent strip. You may show at most ${MAX_MARKS} marks, each a data point (point), a spot (at) or a rectangle (region) in figure pixels inside the figure, whose size get_state gives. A call outside these limits is refused whole and shows nothing. A new call replaces the marks up. The person takes them down with a key press, a click or switching window; get_state says whether they are still up. Looking, not a step: nothing is recorded or undone.`,
+    `Point the person at what you have checked: a data point (point: its series and number, as list_points gives them), a place to check, or a pixel you read in a close-up; a mark on an impression misleads the person. Marks are numbered from 1 in order and show as magenta badges (a region as magenta corners), each say by its number in the agent strip. Show at most ${MAX_MARKS} marks, each a point, a spot (at) or a region, inside the figure (its size in get_state); a call outside these limits is refused whole and shows nothing. A new call replaces the marks; a key press, a click or switching window takes them down, and get_state says if they are up. Looking, not a step.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -56,17 +41,14 @@ export const POINT_OUT_TOOL: AgentTool = {
           properties: {
             point: {
               type: 'object',
-              description: 'A data point: its series (number or name) and its number, as list_points counts them.',
-              properties: { series: { oneOf: [{ type: 'integer', minimum: 1 }, { type: 'string' }] }, point: { type: 'integer', minimum: 1 } },
+              properties: { series: SERIES, point: { type: 'integer', minimum: 1 } },
               required: ['series', 'point'],
-              additionalProperties: false,
             },
-            at: XY_SCHEMA,
-            region: RECT_SCHEMA,
-            say: { type: 'string', description: 'What this mark is about, in a short sentence for the person.' },
+            at: PIXEL,
+            region: RECT,
+            say: { type: 'string', description: 'A short sentence for the person.' },
           },
           required: ['say'],
-          additionalProperties: false,
         },
       },
     },

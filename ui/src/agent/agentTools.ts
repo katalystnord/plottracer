@@ -15,30 +15,43 @@ export interface AgentTool {
   inputSchema: { type: 'object'; properties: Record<string, unknown>; required?: string[]; additionalProperties?: boolean };
 }
 
+// ── the shapes every tool's arguments share ─────────────────────────────────
+// ⚑ One spelling each, so the agent reads a pixel, a rectangle or a series the
+// same way in every tool, and the tool list it reads first stays short (David,
+// 2026-11-29). The conventions are said once, in get_state's description, and
+// only the tool's own object refuses unknown keys: nothing reads the nested ones.
+
+/** A figure pixel: x to the right, y down from the top-left corner. */
+export const PIXEL = { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } as const;
+/** A rectangle in figure pixels. */
+export const RECT = {
+  type: 'object',
+  properties: { x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } },
+  required: ['x', 'y', 'width', 'height'],
+} as const;
+/** A series by its number (from 1, as on screen; resolveSeries refuses one that does not exist) or its exact name. */
+export const SERIES = { type: ['integer', 'string'] } as const;
+/** One series or several. */
+export const SERIES_LIST = { type: ['integer', 'string', 'array'], items: SERIES, minItems: 1 } as const;
+/** Point numbers, as list_points gives them. */
+export const POINT_NUMBERS = { type: 'array', items: { type: 'integer', minimum: 1 } } as const;
+export const NO_ARGS: AgentTool['inputSchema'] = { type: 'object', properties: {}, additionalProperties: false };
+
 /** The tools that only LOOK (M4, M5). The doing tools are in agentDoing.ts. */
 export const SEEING_TOOLS: readonly AgentTool[] = [
   {
     name: 'get_state',
     description:
-      'Where the work in PlotTracer stands: the open figure (and, for a PDF figure, whether it is drawn or a picture, which decides whether Find lines reads its drawing), its graph type, whether the user has calibrated it (and if not, which calibration step is on screen), the prompt shown to the user, every series with its id, name, colour, point count and level, and the places to check. Call this first, and again whenever a tool tells you the figure has changed.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      'Where the work stands: the open figure and its size (for a PDF, drawn or a picture, which decides whether Find lines reads its drawing), the graph type, whether the user has calibrated it (if not, the step on screen), the prompt the user sees, every series (number, name, colour, points, level) and the places to check. Call it first, and when a tool says the figure changed. Everywhere, a pixel is a figure pixel (x right, y down from its top-left), and series and points are numbered from 1 as on screen; there is no current series, so name it each time.',
+    inputSchema: NO_ARGS,
   },
   {
     name: 'view_figure',
     description:
-      'A picture of the figure as PlotTracer shows it, with its marks (calibration, points, lines, places to check). Without a region it shows the whole figure; with a region (in the figure\'s own pixels, x to the right and y downward from the top-left corner) it shows just that part, at the zoom you ask for. Looking never moves the user\'s view.',
+      'A picture of the figure as PlotTracer shows it, with its marks (calibration, points, lines, places to check): the whole figure, or a region at the zoom you ask (picture pixels per figure pixel, e.g. 4; reduced if too large). Marks magnify with the figure and can cover the ink at a high zoom; marks: false shows the figure alone, as the eye button does. Never moves the user\'s view.',
     inputSchema: {
       type: 'object',
-      properties: {
-        region: {
-          type: 'object',
-          description: 'The part of the figure to show, in figure pixels.',
-          properties: { x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } },
-          required: ['x', 'y', 'width', 'height'],
-        },
-        zoom: { type: 'number', description: 'Picture pixels per figure pixel, e.g. 4 to see a small region closely. Reduced if the picture would be too large. The marks are magnified with the figure, so at a high zoom they cover the ink; pass marks: false to see the figure alone.' },
-        marks: { type: 'boolean', description: 'false shows the figure without PlotTracer\'s marks, as the eye button in the top bar does. Shown when left out.' },
-      },
+      properties: { region: RECT, zoom: { type: 'number' }, marks: { type: 'boolean' } },
       additionalProperties: false,
     },
   },

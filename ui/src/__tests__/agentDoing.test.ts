@@ -914,3 +914,28 @@ describe('the size of one pixel on the axes', () => {
     expect(AGENT_TOOLS.find((x) => x.name === 'list_points')!.description).toMatch(/50 at a time unless you ask for more/);
   });
 });
+
+describe('the tool list an agent reads first (David, 2026-11-29: trim it)', () => {
+  // Measured before the trim: 25,801 characters, about 7,000 of the 17,000 tokens Pi sends a model first
+  const listed = () => JSON.stringify(AGENT_TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })));
+
+  it('the whole tool list is under 20,000 characters', () => {
+    expect(listed().length).toBeLessThan(20_000);
+  });
+
+  it('a pixel and a rectangle are written one way in every tool', () => {
+    const shapes = new Map<string, Set<string>>();
+    const walk = (v: unknown) => {
+      if (!v || typeof v !== 'object') return;
+      const o = v as Record<string, unknown>;
+      const props = o.properties as Record<string, unknown> | undefined;
+      const keys = props ? Object.keys(props).sort().join(',') : '';
+      const kind = keys === 'x,y' ? 'pixel' : keys === 'height,width,x,y' ? 'rectangle' : null;
+      if (kind) (shapes.get(kind) ?? shapes.set(kind, new Set()).get(kind)!).add(JSON.stringify(o));
+      for (const c of Object.values(o)) walk(c);
+    };
+    for (const t of AGENT_TOOLS) walk(t.inputSchema);
+    expect(shapes.get('pixel')?.size).toBe(1);
+    expect(shapes.get('rectangle')?.size).toBe(1);
+  });
+});

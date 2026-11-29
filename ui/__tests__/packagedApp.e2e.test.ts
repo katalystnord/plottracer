@@ -37,6 +37,7 @@ import { suggestGraphType } from '../../engine/figureType.js';
  *     }
  *     env -u WAYLAND_DISPLAY DISPLAY=:99 PLOTTRACER_OZONE_PLATFORM=x11 \
  *       PACKAGED_APP=1 npx vitest run ui/__tests__/packagedApp.e2e.test.ts
+ *   (PACKAGED_APP_BINARY=<path to the plottracer binary> drives another build)
  *
  * ⚑ OPT-IN, and it REFUSES rather than skipping when the binary is missing. A
  * test that quietly does nothing is the failure mode this project has already
@@ -45,7 +46,8 @@ import { suggestGraphType } from '../../engine/figureType.js';
  */
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
-const BINARY = path.join(REPO_ROOT, 'dist-ui/linux-unpacked/plottracer');
+// PACKAGED_APP_BINARY drives another build (a dev build under dist-ui/v2.8-dev) without replacing the release one
+const BINARY = process.env['PACKAGED_APP_BINARY'] ?? path.join(REPO_ROOT, 'dist-ui/linux-unpacked/plottracer');
 const RUN = process.env['PACKAGED_APP'] === '1';
 
 let app: ElectronApplication;

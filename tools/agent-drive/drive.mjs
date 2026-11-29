@@ -58,6 +58,14 @@ const say = (s) => console.log(`[drive] ${s}`);
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'plottracer-agent-folder-'));
 fs.copyFileSync(figure, path.join(folder, figName));
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'plottracer-agent-user-'));
+// The figure folder and the profile go when the script ends (David, 2026-11-29: clean up after ourselves); what
+// the agent saved into the folder is kept with the transcript first.
+const tidy = () => {
+  const saved = fs.readdirSync(folder).filter((f) => f !== figName);
+  if (saved.length) fs.mkdirSync(path.join(out, 'saved'), { recursive: true });
+  for (const f of saved) fs.cpSync(path.join(folder, f), path.join(out, 'saved', f), { recursive: true });
+  for (const d of [folder, userData]) fs.rmSync(d, { recursive: true, force: true });
+};
 const app = await electron.launch({
   args: ['--ozone-platform=x11', `--user-data-dir=${userData}`, path.join(REPO, 'ui/electron-dev.cjs'), '--built'],
   cwd: REPO,
@@ -97,6 +105,7 @@ if (serve) {
   say(`serving; client configuration in ${out}/mcp.json and ${out}/crush.json. Stop this script to close the app.`);
   const stop = async () => {
     await Promise.race([app.close(), new Promise((r) => setTimeout(r, 10000))]);
+    tidy();
     process.exit(0);
   };
   process.on('SIGINT', stop);
@@ -281,4 +290,5 @@ say(`transcript and result in ${out}`);
 transcript.end();
 // ⚑ bounded: on the first drive app.close() never came back and the script sat for half an hour after its result
 await Promise.race([app.close(), new Promise((r) => setTimeout(r, 10000))]);
+tidy();
 process.exit(0);

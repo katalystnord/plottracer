@@ -56,7 +56,8 @@ export const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 export function sweepStaleProfiles(
   dir: string,
   now: number,
-  maxAgeMs: number = SIX_HOURS_MS
+  maxAgeMs: number = SIX_HOURS_MS,
+  prefix: string = E2E_PROFILE_PREFIX
 ): string[] {
   const reaped: string[] = [];
   let entries: string[];
@@ -66,7 +67,7 @@ export function sweepStaleProfiles(
     return reaped; // No temp dir to sweep is not a reason to fail the suite.
   }
   for (const entry of entries) {
-    if (!entry.startsWith(E2E_PROFILE_PREFIX)) continue;
+    if (!entry.startsWith(prefix)) continue;
     const stale = path.join(dir, entry);
     try {
       if (now - fs.statSync(stale).mtimeMs > maxAgeMs) {
