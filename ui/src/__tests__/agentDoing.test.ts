@@ -4,7 +4,9 @@ import { BAR_AXES_CONFIG, CATEGORICAL_LINE_CONFIG, CONTOUR_AXES_CONFIG, HEATMAP_
 import { walkCategoryAxis } from '../../../engine/__tests__/helpers/categoryWalk.js';
 import { History } from '../../../engine/history.js';
 import type { LinePoint } from '../../../engine/lineEdits.js';
-import { NOT_CALIBRATED, describeState, type AgentStateInput } from '../agent/agentTools.js';
+import { NOT_CALIBRATED, describeSeries, describeState, type AgentStateInput } from '../agent/agentTools.js';
+import { CURVE_FIT_NO_R2, CURVE_FIT_NOT_CONVERGED, curveFitReport, getCurveFitState } from '../../../engine/curveFitPanel.js';
+import { getGeometryState } from '../../../engine/geometryPanel.js';
 import { isStep } from '../agent/agentRounds.js';
 import { LOOKING } from '../agent/useAgentBridge.js';
 import {
@@ -47,7 +49,7 @@ const line = (pts: [number, number][]): LinePoint[] => pts.map(([x, y]) => ({ x,
 function host(session: Session, opts: { calibrated?: boolean; challenge?: boolean; captured?: boolean; mayCalibrate?: boolean } = {}) {
   const history = new History<string>(JSON.stringify(session.captureState()));
   const log = new AgentStepLog<string>();
-  const seen = { commits: 0, waiting: 0, selection: null as null | { series: number; points: readonly number[] }, rendered: 0, scope: '', cards: [] as CardAction[] };
+  const seen = { commits: 0, waiting: 0, selection: null as null | { series: number; points: readonly number[] }, rendered: 0, scope: '', cards: [] as CardAction[], measured: [] as { kind: string; points: readonly { x: number; y: number }[] }[], scaled: [] as unknown[] };
   const userEdit = () => {
     history.commit(JSON.stringify(session.captureState()) + '#user');
   };
@@ -94,6 +96,8 @@ function host(session: Session, opts: { calibrated?: boolean; challenge?: boolea
     saveFile: async () => ({ error: 'Saving is off in Settings.' }),
     settings: () => ({ decimalComma: false, fullPrecision: false, agentMayCalibrate: opts.mayCalibrate ?? false }),
     card: async (action) => { seen.cards.push(action); return { text: `the card did ${action.kind}` }; },
+    measure: (kind, points) => { seen.measured.push({ kind, points }); return { text: `${kind} measured` }; },
+    setScale: (from, to, distance, unit) => { seen.scaled.push({ from, to, distance, unit }); return { text: 'scale set' }; },
   };
   return { h, seen, history, userEdit };
 }
@@ -789,5 +793,97 @@ describe('code review, 2026-11-28', () => {
     const { h } = host(calibrate(XY_AXES_CONFIG));
     const r = await doAgentTool('undo', {}, { ...h, undoAgentStep: () => 'busy' });
     expect(r).toEqual({ isError: true, content: [{ type: 'text', text: FIND_LINES_BUSY }] });
+  });
+});
+
+// v2.8 C1 to C9 (docs/v2.8-mcp-cases.md, "Curve Fit, Measure and Geometry for the agent"; David 2026-11-29)
+describe('C1 to C9: the agent fits curves and measures, as the cards do', () => {
+  /** Series 1 holds y = x + 1 for x = 0..8 (pixels: x 100 + 30x, y 250 - 15y). */
+  const straight = (flat = false) => {
+    const s = calibrate(XY_AXES_CONFIG);
+    for (let x = 0; x <= 8; x++) s.addDataPoint(100 + 30 * x, 250 - 15 * (flat ? 4 : x + 1));
+    return s;
+  };
+
+  it('C1/C2: curve_fit is the card\'s Run: the fit is stored on the series, one step, and the result is the card\'s output', async () => {
+    const s = straight();
+    const { h, seen } = host(s);
+    const r = await doAgentTool('curve_fit', { series: 1, model: 'polynomial', degree: 1 }, h);
+    expect(r?.isError).toBeFalsy();
+    expect(textOf(r)).toMatch(/^Curve fit on series \[1\] "Series 1" \(now 9 points\):\ny = .*x\n/);
+    expect(textOf(r)).toMatch(/R² = 1\.00000 · RMS = \S+ · n = 9/);
+    expect(getCurveFitState(s.getDatasets()[0]!)).not.toBeNull();
+    expect(seen.commits).toBe(1);
+  });
+
+  it('C2: the result carries the card\'s sentences when R² has no meaning or the fit did not settle', () => {
+    const r = curveFitReport({ model: 'exponential', degree: 1, restrict: false, xMin: null, xMax: null, coefficients: [1, 1], rms: 0.5, n: 4, fitXMin: 0, fitXMax: 1, converged: false });
+    expect(r).toContain(CURVE_FIT_NO_R2);
+    expect(r).toContain(CURVE_FIT_NOT_CONVERGED);
+    expect(r).toContain('R² = - · RMS = 0.50000 · n = 4');
+  });
+
+  it('C3: refusals are the card\'s: too few points, a bad x-range, an unknown model, and a type the card is not on', async () => {
+    const { h, seen } = host(straight());
+    expect(textOf(await doAgentTool('curve_fit', { series: 1, model: 'polynomial', degree: 9 }, h))).toBe('Not enough points for a degree 9 fit - need at least 10, have 9.');
+    expect(textOf(await doAgentTool('curve_fit', { series: 1, model: 'polynomial', degree: 1, x_min: 5, x_max: 2 }, h))).toBe('Enter a valid x-range (min less than max).');
+    expect(textOf(await doAgentTool('curve_fit', { series: 1, model: 'cubic-spline' }, h))).toMatch(/^model has to be one of polynomial, exponential, power, logarithmic, gaussian, logistic\./);
+    expect(seen.commits).toBe(0);
+    const bar = host(calibrate(BAR_AXES_CONFIG));
+    expect(textOf(await doAgentTool('curve_fit', { series: 1, model: 'polynomial', degree: 1 }, bar.h))).toMatch(/Curve Fit is offered on XY graphs only/);
+  });
+
+  it('C4: clear_curve_fit is the card\'s Clear, and get_state names the fit on its series', async () => {
+    const s = straight();
+    const { h, seen } = host(s);
+    await doAgentTool('curve_fit', { series: 1, model: 'polynomial', degree: 1 }, h);
+    const fit = getCurveFitState(s.getDatasets()[0]!)!;
+    expect(describeSeries({ index: 0, name: 'S', colour: [0, 0, 0], pointCount: 9, level: null, selected: true, curveFit: 'y = 1x + 1' })).toContain(', curve fit y = 1x + 1');
+    expect(fit).not.toBeNull();
+    const r = await doAgentTool('clear_curve_fit', { series: 1 }, h);
+    expect(textOf(r)).toMatch(/^Cleared the curve fit on series \[1\] "Series 1"/);
+    expect(getCurveFitState(s.getDatasets()[0]!)).toBeNull();
+    expect(seen.commits).toBe(2);
+  });
+
+  it('C8: geometry is the card\'s Compute, its result the card\'s summary; clear_geometry is Clear', async () => {
+    const s = straight();
+    const { h, seen } = host(s);
+    const r = await doAgentTool('geometry', { series: 1 }, h);
+    expect(textOf(r)).toMatch(/^Geometry of series \[1\] "Series 1" \(now 9 points\):\nArc length = [\d.]+\nArea under curve = [\d.]+\nMax curvature = \S+ at point \d+$/);
+    expect(getGeometryState(s.getDatasets()[0]!)).toEqual({ closed: false });
+    expect(textOf(await doAgentTool('clear_geometry', { series: 1 }, h))).toMatch(/^Cleared the geometry of series \[1\] "Series 1"/);
+    expect(getGeometryState(s.getDatasets()[0]!)).toBeNull();
+    expect(seen.commits).toBe(2);
+  });
+
+  it('C5/C6: measure takes the pixels the card\'s hint asks for, in its order, and refuses a wrong count in the hint\'s words', async () => {
+    const { h, seen } = host(straight());
+    expect(textOf(await doAgentTool('measure', { kind: 'distance', points: [{ x: 1, y: 1 }, { x: 5, y: 5 }] }, h))).toBe('distance measured');
+    expect(seen.measured[0]).toEqual({ kind: 'distance', points: [{ x: 1, y: 1 }, { x: 5, y: 5 }] });
+    expect(textOf(await doAgentTool('measure', { kind: 'distance', points: [{ x: 1, y: 1 }] }, h))).toBe('A distance takes 2 pixels: point A, then point B.');
+    expect(textOf(await doAgentTool('measure', { kind: 'angle', points: [{ x: 1, y: 1 }, { x: 2, y: 2 }] }, h))).toBe('An angle takes 3 pixels: the vertex, then the two arms.');
+    expect(textOf(await doAgentTool('measure', { kind: 'area', points: [{ x: 1, y: 1 }, { x: 2, y: 2 }] }, h))).toBe('Place at least 3 points to close an area.');
+    expect(textOf(await doAgentTool('measure', { kind: 'colour', points: [{ x: 1, y: 1 }, { x: 2, y: 2 }] }, h))).toBe('A colour takes 1 pixel.');
+    expect(textOf(await doAgentTool('measure', { kind: 'distance', points: [{ x: 1, y: 1 }, { x: 900, y: 5 }] }, h))).toMatch(/^Point 2 is not a figure pixel/);
+    expect(seen.measured).toHaveLength(1);
+  });
+
+  it('C5: measuring needs no calibration, as the Measure tool does not (a slope is refused by the tool itself)', async () => {
+    const s = new CalibrationSession<CalibratedAxes>(XY_AXES_CONFIG as never);
+    const { h, seen } = host(s, { calibrated: false });
+    expect(textOf(await doAgentTool('measure', { kind: 'distance', points: [{ x: 1, y: 1 }, { x: 5, y: 5 }] }, h))).toBe('distance measured');
+    expect(textOf(await doAgentTool('curve_fit', { series: 1, model: 'polynomial', degree: 1 }, h))).toBe(NOT_CALIBRATED);
+    expect(seen.measured).toHaveLength(1);
+  });
+
+  it('C7: set_scale takes two pixels, the distance between them and its unit', async () => {
+    const { h, seen } = host(straight());
+    expect(textOf(await doAgentTool('set_scale', { from: { x: 10, y: 10 }, to: { x: 110, y: 10 }, distance: 5, unit: 'mm' }, h))).toBe('scale set');
+    expect(seen.scaled).toEqual([{ from: { x: 10, y: 10 }, to: { x: 110, y: 10 }, distance: 5, unit: 'mm' }]);
+  });
+
+  it('every new tool that changes the record is a step', () => {
+    for (const n of ['curve_fit', 'clear_curve_fit', 'geometry', 'clear_geometry', 'measure', 'set_scale']) expect(isStep(n), n).toBe(true);
   });
 });

@@ -49,6 +49,15 @@ export function setGeometryState(dataset: Dataset, state: GeometryState | null):
   dataset.setMetadata(meta);
 }
 
+/** The Geometry card's summary, line by line, so an agent is told what the person reads (v2.8 C8). */
+export function geometrySummary(result: GeometryResult): string {
+  return [
+    `Arc length = ${result.arcLength.toPrecision(6)}`,
+    `${result.areaLabel} = ${result.area.toPrecision(6)}`,
+    `Max curvature = ${result.maxCurvature.value.toPrecision(6)} at point ${result.maxCurvature.index + 1}`,
+  ].join('\n');
+}
+
 export function runGeometry(dataset: Dataset, axes: AnyAxes, closed: boolean): RunGeometryResult {
   // ⚑ The type's OWN slots. A Box Plot's five letter values really are
   // independent measurements rather than a traced curve, and that refusal

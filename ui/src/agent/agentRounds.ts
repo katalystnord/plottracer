@@ -25,6 +25,8 @@ const STEPS: ReadonlySet<string> = new Set([
   // v2.8: the 2.7 cards' actions (docs/v2.8-mcp-cases.md A5 to A19)
   'capture_figure', 'set_graph_type', 'mark_data_area', 'detect_axes', 'calibrate', 'detect_legend', 'mark_legend', 'auto_extract', 'colour_trace',
   'fill_region', 'erase', 'use_category_names',
+  // v2.8 C1 to C9
+  'curve_fit', 'clear_curve_fit', 'geometry', 'clear_geometry', 'measure', 'set_scale',
 ]);
 export const isStep = (name: string): boolean => STEPS.has(name);
 

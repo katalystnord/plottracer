@@ -60,6 +60,10 @@ export interface AgentSeries {
   record?: string | null;
   /** What Find lines read off the line's printed label, offered beside its Level. */
   labelRead?: { text: string; value: number | null; refused: string | null } | null;
+  /** v2.8 C4: the series' curve fit, as its equation, when it has one. */
+  curveFit?: string | null;
+  /** v2.8 C9: geometry is on for the series (its summary, one line). */
+  geometry?: string | null;
 }
 
 export interface AgentStateInput {
@@ -80,6 +84,9 @@ export interface AgentStateInput {
   /** The tools the user has on screen, read off the left rail in its order,
    * so an agent can point the user to one (role-play 2026-10-12). */
   screenTools?: readonly { name: string; greyed: string | null; choices?: readonly string[]; greyedChoices?: readonly { name: string; reason: string }[] }[];
+  /** v2.8 C9: the Measurements card's rows, newest first as the card lists them, and the scale when set. */
+  measurements?: readonly { kind: string; value: string; note?: string }[];
+  measureScale?: string | null;
   /** v2.8 P11: the agent's last marks (point_out), and whether the person has taken them down. */
   marks?: { count: number; up: boolean } | null;
   /** v2.7 V21: the calibration card's line on what the figure is (drawn, a
@@ -144,7 +151,9 @@ export function describeSeries(s: AgentSeries): string {
         ? `, its label ${lr.text ? `read as "${lr.text}"` : 'could not be read'} was not used${lr.refused ? ` - ${lr.refused}` : ''}`
         : '';
   const holds = s.record ?? `${s.pointCount} ${s.pointCount === 1 ? 'point' : 'points'}`;
-  return `[${s.index + 1}] "${s.name}" - ${holds}, ${level}${offered}, colour ${hex(s.colour)}${s.selected ? ', selected on screen' : ''}`;
+  const fit = s.curveFit ? `, curve fit ${s.curveFit}` : '';
+  const geo = s.geometry ? `, geometry: ${s.geometry}` : '';
+  return `[${s.index + 1}] "${s.name}" - ${holds}, ${level}${offered}, colour ${hex(s.colour)}${fit}${geo}${s.selected ? ', selected on screen' : ''}`;
 }
 
 export function describeState(st: AgentStateInput): string {
@@ -193,6 +202,11 @@ export function describeState(st: AgentStateInput): string {
   }
   lines.push(`Series (${st.series.length}):`);
   for (const s of st.series) lines.push(`  ${describeSeries(s)}`);
+  if (st.measurements?.length) {
+    lines.push(`Measurements (${st.measurements.length}, newest first, as the Measurements card lists them):`);
+    for (const m of st.measurements) lines.push(`  - ${m.kind}: ${m.value}${m.note ? ` (${m.note})` : ''}`);
+  }
+  if (st.measureScale) lines.push(`Measure scale: ${st.measureScale}.`);
   if (st.places.length) {
     lines.push(`Places to check (${st.places.length}):`);
     for (const p of st.places) lines.push(`  - ${p.kind} at (${Math.round(p.at[0])}, ${Math.round(p.at[1])}): ${p.text}`);

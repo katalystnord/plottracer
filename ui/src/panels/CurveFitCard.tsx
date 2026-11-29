@@ -1,7 +1,7 @@
 import { theme } from '../theme.js';
 import { WarningLine } from './WarningLine.js';
 import { SidebarSection, SidebarHeading } from '../layout.js';
-import { formatCurveFitEquation, type CurveFitState } from '../../../engine/curveFitPanel.js';
+import { CURVE_FIT_NO_R2, CURVE_FIT_NOT_CONVERGED, curveFitStats, formatCurveFitEquation, type CurveFitState } from '../../../engine/curveFitPanel.js';
 
 /**
  * The Curve fit OUTPUT card (v1.1 step 2) - the result, moved here from the
@@ -28,7 +28,7 @@ export function CurveFitCard({ state, seriesName }: CurveFitCardProps) {
         <span style={{ color: theme.color.text.secondary }}>{seriesName}</span>
         <code data-testid="curve-fit-equation" style={{ fontSize: theme.font.size.small, wordBreak: 'break-word' }}>{formatCurveFitEquation(state)}</code>
         <span style={{ fontVariantNumeric: 'tabular-nums', color: theme.color.text.secondary }}>
-          R² = {state.rSquared === undefined ? '-' : state.rSquared.toFixed(5)} · RMS = {state.rms.toPrecision(5)} · n = {state.n}
+          {curveFitStats(state)}
         </span>
         {/* ⚑ R² is undefined when the series is flat: it is the fraction of the
             data's variation that the model accounts for, and a flat series has
@@ -38,7 +38,7 @@ export function CurveFitCard({ state, seriesName }: CurveFitCardProps) {
             blank rather than leaving a dash to be puzzled over. */}
         {state.rSquared === undefined && (
           <span data-testid="curve-fit-no-r2" style={{ color: theme.color.text.secondary }}>
-            R² needs variation to measure against, and every value in this series is the same - so it has none here. Read the RMS instead: it is in the data's own units.
+            {CURVE_FIT_NO_R2}
           </span>
         )}
         {/* ⚑ A nonlinear solver can run out of iterations and still leave a
@@ -49,7 +49,7 @@ export function CurveFitCard({ state, seriesName }: CurveFitCardProps) {
         {state.converged === false && (
           <WarningLine
             id="curve-fit-not-converged"
-            text="This fit did not settle - the curve is where the solver stopped, not a result. Try another model or a restricted x-range."
+            text={CURVE_FIT_NOT_CONVERGED}
           />
         )}
       </div>

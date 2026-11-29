@@ -1,7 +1,9 @@
 import { theme } from '../theme.js';
 import { WarningLine } from './WarningLine.js';
 import { SidebarSection, SidebarHeading } from '../layout.js';
+import { Fragment } from 'react';
 import type { GeometryResult } from '../../../algorithms/geometry.js';
+import { geometrySummary } from '../../../engine/geometryPanel.js';
 
 /**
  * The Geometry OUTPUT card (v1.1 steps 2 + 4) - the derived stats, moved here
@@ -35,11 +37,12 @@ export function GeometryCard({ enabled, result, error, seriesName, tableOpen, on
         {result ? (
           <>
             <div data-testid="geometry-summary" style={{ fontVariantNumeric: 'tabular-nums' }}>
-              Arc length = {result.arcLength.toPrecision(6)}
-              <br />
-              {result.areaLabel} = {result.area.toPrecision(6)}
-              <br />
-              Max curvature = {result.maxCurvature.value.toPrecision(6)} at point {result.maxCurvature.index + 1}
+              {geometrySummary(result).split('\n').map((l, i) => (
+                <Fragment key={i}>
+                  {i > 0 && <br />}
+                  {l}
+                </Fragment>
+              ))}
             </div>
             <button
               type="button"

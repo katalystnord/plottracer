@@ -171,6 +171,28 @@ export function formatCurveFitEquation(curveFit: CurveFitState): string {
   return model ? model.formatEquation(curveFit.coefficients) : '';
 }
 
+/** The Curve fit card's sentence when R² has no meaning (a flat series). */
+export const CURVE_FIT_NO_R2 =
+  "R² needs variation to measure against, and every value in this series is the same - so it has none here. Read the RMS instead: it is in the data's own units.";
+/** The Curve fit card's warning when a nonlinear fit did not settle. */
+export const CURVE_FIT_NOT_CONVERGED =
+  'This fit did not settle - the curve is where the solver stopped, not a result. Try another model or a restricted x-range.';
+
+/** The card's statistics line. */
+export function curveFitStats(curveFit: CurveFitState): string {
+  return `R² = ${curveFit.rSquared === undefined ? '-' : curveFit.rSquared.toFixed(5)} · RMS = ${curveFit.rms.toPrecision(5)} · n = ${curveFit.n}`;
+}
+
+/** Everything the Curve fit card shows, line by line, so an agent is told what the person reads (v2.8 C2). */
+export function curveFitReport(curveFit: CurveFitState): string {
+  return [
+    formatCurveFitEquation(curveFit),
+    curveFitStats(curveFit),
+    ...(curveFit.rSquared === undefined ? [CURVE_FIT_NO_R2] : []),
+    ...(curveFit.converged === false ? [CURVE_FIT_NOT_CONVERGED] : []),
+  ].join('\n');
+}
+
 const CURVE_FIT_METADATA_KEY = 'curveFit';
 
 /**

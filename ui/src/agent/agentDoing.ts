@@ -17,6 +17,12 @@ import { dataExtractionToolGreyed, type ToolMode } from '../../../engine/toolMod
 import { autoExtractAllGreyed, shapesCounted } from '../../../engine/autoExtract.js';
 import { box, CHALLENGE_REFUSAL, describeSeries, graphTypesList, NOT_CALIBRATED, planView, SEEING_TOOLS, type AgentSeries, type AgentStateInput, type AgentTool, type ViewPlan } from './agentTools.js';
 import { POINT_OUT_TOOL } from './agentMarks.js';
+import { curveFitReport, runCurveFit, setCurveFitState, type CurveFitModelId } from '../../../engine/curveFitPanel.js';
+import { geometrySummary, runGeometry, setGeometryState } from '../../../engine/geometryPanel.js';
+import { FIT_MODELS } from '../../../algorithms/nonlinearFit.js';
+import { CURVE_FIT_MAX_DEGREE } from '../../../algorithms/curveFit.js';
+import type { AnyAxes } from '../../../core/plotData.js';
+import { AREA_NEEDS_THREE } from '../../../engine/measureCapture.js';
 
 type Session = CalibrationSession<CalibratedAxes>;
 
@@ -58,6 +64,10 @@ export interface AgentDoingHost {
   settings: () => { decimalComma: boolean; fullPrecision: boolean; agentMayCalibrate?: boolean };
   /** v2.8: one of the 2.7 cards' actions, done as its button does it; answered with what the card or the tips bar says. */
   card: (action: CardAction) => Promise<{ text: string; error?: boolean }>;
+  /** v2.8 C5: the Measure tool's clicks, recorded as one measurement; the text is the Measurements card's row. */
+  measure: (kind: MeasureKind, points: readonly { x: number; y: number }[]) => { text: string; error?: boolean };
+  /** v2.8 C7: the Measure card's Set scale. */
+  setScale: (from: { x: number; y: number }, to: { x: number; y: number }, distance: number, unit: string) => { text: string; error?: boolean };
 }
 
 type Region = { x: number; y: number; width: number; height: number };
@@ -100,6 +110,19 @@ const REGION = {
   additionalProperties: false,
 };
 const INDICES = { type: 'array', items: { type: 'integer', minimum: 1 }, description: 'Point numbers, as list_points gives them (counted from 1, as on screen).' };
+
+/** v2.8 C1: the Curve Fit card's Model list, in its order. */
+export const CURVE_MODELS: readonly string[] = ['polynomial', ...FIT_MODELS.map((m) => m.id)];
+export const MEASURE_KINDS = ['distance', 'angle', 'area', 'slope', 'colour'] as const;
+export type MeasureKind = (typeof MEASURE_KINDS)[number];
+/** v2.8 C6: how many pixels each kind takes, and the refusal in the card's hint's words. */
+const MEASURE_PIXELS: Record<MeasureKind, { count: number; refusal: string }> = {
+  distance: { count: 2, refusal: 'A distance takes 2 pixels: point A, then point B.' },
+  angle: { count: 3, refusal: 'An angle takes 3 pixels: the vertex, then the two arms.' },
+  area: { count: 3, refusal: AREA_NEEDS_THREE },
+  slope: { count: 2, refusal: 'A slope takes 2 pixels: two points on the line.' },
+  colour: { count: 1, refusal: 'A colour takes 1 pixel.' },
+};
 
 export const DOING_TOOLS: readonly AgentTool[] = [
   {
@@ -284,6 +307,61 @@ export const DOING_TOOLS: readonly AgentTool[] = [
       additionalProperties: false,
     },
   },
+  // v2.8 C1 to C9 (David 2026-11-29: "and measurements in the image too? Why not?"): the analysis cards
+  {
+    name: 'curve_fit',
+    description: 'Curve Fit ▸ Run, on XY graphs: fits a model to the series named, stores the fit on that series and draws it, as the card does. One step. The result is the card\'s output: the equation, R², RMS and n, and the card\'s warning when a fit did not settle. x_min and x_max restrict the fit to that x-range, as the card\'s restrict box does.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        series: SERIES_PROP,
+        model: { type: 'string', enum: CURVE_MODELS, description: 'The card\'s Model list.' },
+        degree: { type: 'integer', minimum: 1, maximum: CURVE_FIT_MAX_DEGREE, description: 'For polynomial only (the card\'s Degree): 1 is a straight line.' },
+        x_min: { type: 'number' },
+        x_max: { type: 'number' },
+      },
+      required: ['series', 'model'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'clear_curve_fit',
+    description: 'Curve Fit ▸ Clear: removes the fit from the series named. One step.',
+    inputSchema: { type: 'object', properties: { series: SERIES_PROP }, required: ['series'], additionalProperties: false },
+  },
+  {
+    name: 'geometry',
+    description: 'Geometry ▸ Compute, on XY graphs: arc length, area and curvature of the series named, kept live as the series changes, as the card does. closed treats the series as a closed curve (the card\'s Closed curve box). One step.',
+    inputSchema: { type: 'object', properties: { series: SERIES_PROP, closed: { type: 'boolean' } }, required: ['series'], additionalProperties: false },
+  },
+  {
+    name: 'clear_geometry',
+    description: 'Geometry ▸ Clear, for the series named. One step.',
+    inputSchema: { type: 'object', properties: { series: SERIES_PROP }, required: ['series'], additionalProperties: false },
+  },
+  {
+    name: 'measure',
+    description: 'The Measure tool: records a measurement in the Measurements card and draws it, as clicks with the tool do; each pixel snaps to a data point close by, as a click does. Pixels in the order the card asks: distance, point A then point B; angle, the vertex then the two arms; area, the corners (3 or more), closed as Finish does; slope, two points (needs calibrated XY axes; in the axes\' units); colour, one pixel (its colour, and its value where a colour key is calibrated). Distances and areas are in pixels until set_scale gives a unit. One step.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['distance', 'angle', 'area', 'slope', 'colour'] },
+        points: { type: 'array', items: POINT_XY, minItems: 1 },
+      },
+      required: ['kind', 'points'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'set_scale',
+    description: 'Measure ▸ Set scale: two pixels a known distance apart, that distance and its unit (mm, µm, ...). Distances and areas then read in that unit, those already taken included. One step.',
+    inputSchema: {
+      type: 'object',
+      properties: { from: POINT_XY, to: POINT_XY, distance: { type: 'number', exclusiveMinimum: 0 }, unit: { type: 'string' } },
+      required: ['from', 'to', 'distance', 'unit'],
+      additionalProperties: false,
+    },
+  },
   {
     name: 'undo',
     description: 'Take back your own latest step. Refused if the user has changed the figure since, so you never undo their work.',
@@ -300,7 +378,7 @@ export const FIND_LINES_BUSY = 'Find lines is still reading the figure, so nothi
 
 export const NEEDS_CALIBRATION: ReadonlySet<string> = new Set([
   'add_series', 'rename_series', 'remove_series', 'place_points', 'place_guide_points', 'move_point', 'select_points', 'delete_points', 'split_line', 'join_lines', 'move_to_line',
-  'set_level', 'use_label_read', 'find_lines', 'mask_area', 'export', 'auto_extract', 'colour_trace', 'fill_region', 'erase', 'use_category_names',
+  'set_level', 'use_label_read', 'find_lines', 'mask_area', 'export', 'auto_extract', 'curve_fit', 'clear_curve_fit', 'geometry', 'clear_geometry', 'colour_trace', 'fill_region', 'erase', 'use_category_names',
 ]);
 
 /** v2.8 A17: the steps before Calibrate, which are the user's once they have pressed it (M7, M13). */
@@ -882,6 +960,86 @@ export async function doAgentTool(name: string, rawArgs: unknown, host: AgentDoi
       const refusal = host.maskArea(r);
       if (refusal) return refuse(refusal);
       return text(`Masked x ${fmt(r.x)} to ${fmt(r.x + r.width)}, y ${fmt(r.y)} to ${fmt(r.y + r.height)}: painted out, and Find lines will bridge a line across it.`);
+    }
+
+    // v2.8 C1 to C4, C8: the Curve Fit and Geometry cards, through the functions their buttons call
+    case 'curve_fit':
+    case 'clear_curve_fit':
+    case 'geometry':
+    case 'clear_geometry': {
+      const axes = session.getAxes();
+      if (!axes) return refuse(NOT_CALIBRATED);
+      const cfg = session.getConfig();
+      const curve = name.includes('curve');
+      if (curve ? !cfg.supportsCurveFit : !cfg.supportsGeometry) {
+        return refuse(`${curve ? 'Curve Fit' : 'Geometry'} is offered on XY graphs only, as its card is; this graph is ${cfg.label}.`);
+      }
+      const s = which();
+      if ('error' in s) return refuse(s.error);
+      session.setActiveDataset(s.index);
+      const dataset = session.getDataset();
+      if (name === 'clear_curve_fit' || name === 'clear_geometry') {
+        if (curve) setCurveFitState(dataset, null);
+        else setGeometryState(dataset, null);
+        host.commitStep(`Cleared the ${curve ? 'curve fit' : 'geometry'} of "${dataset.name}"`);
+        return text(`Cleared the ${curve ? 'curve fit on' : 'geometry of'} ${named(host, s.index)}.`);
+      }
+      if (name === 'geometry') {
+        const closed = args.closed === true;
+        const run = runGeometry(dataset, axes as unknown as AnyAxes, closed);
+        if ('error' in run) return refuse(run.error);
+        setGeometryState(dataset, { closed });
+        host.commitStep(`Computed the geometry of "${dataset.name}"`);
+        return text(`Geometry of ${named(host, s.index)}:\n${geometrySummary(run.geometry)}`);
+      }
+      const model = args.model;
+      if (typeof model !== 'string' || !(CURVE_MODELS as readonly string[]).includes(model)) {
+        return refuse(`model has to be one of ${CURVE_MODELS.join(', ')}.`);
+      }
+      const degree = args.degree === undefined ? 1 : args.degree;
+      if (typeof degree !== 'number' || !Number.isInteger(degree) || degree < 1 || degree > CURVE_FIT_MAX_DEGREE) {
+        return refuse(`degree has to be a whole number from 1 to ${CURVE_FIT_MAX_DEGREE}.`);
+      }
+      const xMin = num(args.x_min), xMax = num(args.x_max);
+      const restrict = xMin !== undefined || xMax !== undefined;
+      const result = runCurveFit(dataset, axes as unknown as AnyAxes, {
+        model: model as CurveFitModelId,
+        degree,
+        restrict,
+        ...(xMin !== undefined ? { xMin } : {}),
+        ...(xMax !== undefined ? { xMax } : {}),
+      });
+      if ('error' in result) return refuse(result.error);
+      setCurveFitState(dataset, result.curveFit);
+      host.commitStep(`Fitted a curve to "${dataset.name}"`);
+      return text(`Curve fit on ${named(host, s.index)}:\n${curveFitReport(result.curveFit)}`);
+    }
+
+    // v2.8 C5 to C7: the Measure tool, through its own click logic (the host's)
+    case 'measure': {
+      const kind = args.kind;
+      if (typeof kind !== 'string' || !(MEASURE_KINDS as readonly string[]).includes(kind)) {
+        return refuse(`kind has to be one of ${MEASURE_KINDS.join(', ')}.`);
+      }
+      const pts = Array.isArray(args.points) ? args.points.map(readXY) : [];
+      const bad = pts.findIndex((p) => !p || !inFigure(host, p));
+      if (bad >= 0) {
+        const fig = state.figure!;
+        return refuse(`Point ${bad + 1} is not a figure pixel: each point needs x and y as numbers inside the figure, which is ${fig.width} × ${fig.height}. Nothing was measured.`);
+      }
+      const want = MEASURE_PIXELS[kind as MeasureKind];
+      if (kind === 'area' ? pts.length < 3 : pts.length !== want.count) return refuse(want.refusal);
+      const r = host.measure(kind as MeasureKind, pts as { x: number; y: number }[]);
+      return r.error ? refuse(r.text) : text(r.text);
+    }
+
+    case 'set_scale': {
+      const from = readXY(args.from), to = readXY(args.to);
+      if (!from || !to || !inFigure(host, from) || !inFigure(host, to)) return refuse('from and to need x and y as numbers inside the figure.');
+      const distance = num(args.distance);
+      const unit = typeof args.unit === 'string' ? args.unit : '';
+      const r = host.setScale(from, to, distance ?? NaN, unit);
+      return r.error ? refuse(r.text) : text(r.text);
     }
 
     case 'export': {

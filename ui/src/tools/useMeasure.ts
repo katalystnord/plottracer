@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { resolveMeasureClick, scaleFromDraft, snapToNearestPoint } from '../../../engine/measureCapture.js';
+import { AREA_NEEDS_THREE, resolveMeasureClick, scaleFromDraft, snapToNearestPoint } from '../../../engine/measureCapture.js';
 import { samplePixelRgb } from '../../../algorithms/samplePixel.js';
 import type { ColorScale } from '../../../algorithms/colorScale.js';
 import { buildColorScale } from '../../../engine/heatmapRun.js';
@@ -115,6 +115,39 @@ export function useMeasure(host: MeasureHost) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [measurementsNow, measureTool, calibrationVersion, imageEpoch]);
 
+  /** Record a finished measurement: one entry in the collection, one undo step.
+   * Shared by the click path and an agent's measure (v2.8 C5), so both record alike. */
+  const record = useCallback(
+    (result: { tool: MeasureToolId; points: { x: number; y: number }[]; labelAt: { x: number; y: number }; slope?: number }): RecordedMeasurement => {
+      const id = `meas-${(measureIdRef.current += 1)}`;
+      // ⚑ Sampled HERE, at the click, from the same native-resolution pixels
+      // the other eyedroppers read - `px/py` are image coordinates, so they
+      // index straight into `getImageData()`. A colour read later would be a
+      // colour from a later image.
+      let rgb: readonly [number, number, number] | undefined;
+      if (result.tool === 'colour') {
+        const img = host.imageData();
+        const p = result.points[0]!;
+        if (img) rgb = samplePixelRgb(img, p.x, p.y);
+      }
+      // `label` is a placeholder: the canvas label is DERIVED at render (see
+      // the measureOverlays memo), so a later re-calibration updates it.
+      // ⚑ fmtNum already returns '∞' for a non-finite number, so the old
+      // `finite ? fmtNum(slope) : '∞'` ternary was a second copy of that rule.
+      const overlay: MeasureOverlay = {
+        id,
+        points: result.points,
+        label: result.slope !== undefined ? fmtNum(result.slope) : '',
+        labelAt: result.labelAt,
+      };
+      const m: RecordedMeasurement = { id, tool: result.tool, overlay, ...(rgb ? { rgb } : {}) };
+      host.applyMeasurements([m, ...host.measurements()]);
+      host.commit();
+      return m;
+    },
+    [host]
+  );
+
   // Route a measure-mode canvas click. Set-scale intercepts first (arming a
   // px->unit reference); then the active tool. Slope reports Δy/Δx in the chart's
   // data units (via pixelToData, log-correct if axes are ever set to log); Distance
@@ -145,35 +178,13 @@ export function useMeasure(host: MeasureHost) {
           return;
         case 'record': {
           setMeasureError(null);
-          const id = `meas-${(measureIdRef.current += 1)}`;
-          // ⚑ Sampled HERE, at the click, from the same native-resolution pixels
-          // the other eyedroppers read - `px/py` are image coordinates, so they
-          // index straight into `getImageData()`. A colour read later would be a
-          // colour from a later image.
-          let rgb: readonly [number, number, number] | undefined;
-          if (result.tool === 'colour') {
-            const img = host.imageData();
-            const p = result.points[0]!;
-            if (img) rgb = samplePixelRgb(img, p.x, p.y);
-          }
-          // `label` is a placeholder: the canvas label is DERIVED at render (see
-          // the measureOverlays memo), so a later re-calibration updates it.
-          // ⚑ fmtNum already returns '∞' for a non-finite number, so the old
-          // `finite ? fmtNum(slope) : '∞'` ternary was a second copy of that rule.
-          const overlay: MeasureOverlay = {
-            id,
-            points: result.points,
-            label: result.slope !== undefined ? fmtNum(result.slope) : '',
-            labelAt: result.labelAt,
-          };
-          host.applyMeasurements([{ id, tool: result.tool, overlay, ...(rgb ? { rgb } : {}) }, ...host.measurements()]);
+          record(result);
           setPending([]);
-          host.commit();
           return;
         }
       }
     },
-    [host, measureTool, settingScale, setPending]
+    [host, measureTool, settingScale, setPending, record]
   );
 
   const selectMeasureTool = useCallback(
@@ -190,12 +201,7 @@ export function useMeasure(host: MeasureHost) {
   // Close the in-progress Area polygon (via the card's Finish button or Enter):
   // shoelace pixel area, scaled to unit² if a Set-scale exists, recorded as one
   // undoable action.
-  const finishArea = useCallback(() => {
-    const pts = pendingMeasureRef.current;
-    if (pts.length < 3) {
-      setMeasureError('Place at least 3 points to close an area.');
-      return;
-    }
+  const closeArea = useCallback((pts: { x: number; y: number }[]): RecordedMeasurement => {
     let cx = 0;
     let cy = 0;
     for (const p of pts) {
@@ -213,11 +219,78 @@ export function useMeasure(host: MeasureHost) {
       label: '',
       labelAt: { x: cx / pts.length, y: cy / pts.length },
     };
-    host.applyMeasurements([{ id, tool: 'area', overlay }, ...host.measurements()]);
+    const m: RecordedMeasurement = { id, tool: 'area', overlay };
+    host.applyMeasurements([m, ...host.measurements()]);
+    host.commit();
+    return m;
+  }, [host]);
+
+  const finishArea = useCallback(() => {
+    const pts = pendingMeasureRef.current;
+    if (pts.length < 3) {
+      setMeasureError(AREA_NEEDS_THREE);
+      return;
+    }
+    closeArea(pts);
     setPending([]);
     setMeasureError(null);
-    host.commit();
-  }, [host, setPending]);
+  }, [closeArea, setPending]);
+
+  /**
+   * v2.8 C5: an agent's measurement, whole: the same snap and the same click
+   * logic as the person's clicks, one after another, then recorded as theirs
+   * are. Returns the row the Measurements card shows for it, or the refusal.
+   */
+  const measureWhole = useCallback(
+    (tool: MeasureToolId, asked: readonly { x: number; y: number }[]): { value: string; note?: string } | { error: string } => {
+      const axes = host.axes();
+      const snapped = asked.map((p) => snapToNearestPoint(p.x, p.y, host.session().getDataPoints(), host.canvasScale()));
+      let m: RecordedMeasurement | null = null;
+      if (tool === 'area') {
+        if (snapped.length < 3) return { error: AREA_NEEDS_THREE };
+        m = closeArea(snapped);
+      } else {
+        let pending: { x: number; y: number }[] = [];
+        for (const point of snapped) {
+          const r = resolveMeasureClick({
+            point,
+            pending,
+            settingScale: false,
+            tool,
+            slopeReady: !!axes && host.axesKind() === 'xy',
+            toData: axes ? (x, y) => axes.pixelToData(x, y) : null,
+          });
+          if (r.kind === 'refuse') return { error: r.message };
+          if (r.kind === 'record') { m = record(r); break; }
+          pending = r.points;
+        }
+      }
+      if (!m) return { error: 'Those pixels did not make a measurement.' };
+      // the colour key is built here when the card's memo has not built it (it builds only while Colour is picked)
+      let key = colourScale;
+      if (tool === 'colour' && !key) {
+        const img = host.imageData();
+        if (img) {
+          const { placed, isLog } = host.keyInputs();
+          key = buildColorScale(placed, { data: img.data, width: img.width, height: img.height }, isLog).scale ?? null;
+        }
+      }
+      return measureDisplay(m, { scale: host.measureScale(), axes, colourScale: key });
+    },
+    [host, record, closeArea, colourScale]
+  );
+
+  /** v2.8 C7: Set scale from two pixels and a known distance, decided where the card's is (scaleFromDraft). */
+  const setScaleFrom = useCallback(
+    (a: { x: number; y: number }, b: { x: number; y: number }, distance: number, unit: string): { perPx: string } | { error: string } => {
+      const result = scaleFromDraft(Math.hypot(b.x - a.x, b.y - a.y), String(distance), unit);
+      if ('error' in result) return { error: result.error };
+      host.applyMeasureScale(result.scale);
+      host.commit();
+      return { perPx: `1 px = ${fmtNum(result.scale.unitPerPx)} ${result.scale.unit}` };
+    },
+    [host]
+  );
 
   /** Every measurement's DERIVED display form (checkpoint 82) - the single
    * source the card, the clipboard and the canvas labels all read. Recomputed
@@ -344,6 +417,8 @@ export function useMeasure(host: MeasureHost) {
     selectMeasureTool,
     finishArea,
     measurementViews,
+    measureWhole,
+    setScaleFrom,
     copyMeasurement,
     deleteMeasurement,
     copyAllMeasurements,

@@ -135,7 +135,7 @@ import { applySettingsPatch, loadSettings, saveSettings, type Settings } from '.
 import { ExportMenu } from './panels/ExportMenu.js';
 import { EditableValue, EditableName } from './panels/EditableCell.js';
 import { valueText, valueTitle, suppliedBySource, SuppliedLegend } from './panels/ValueMark.js';
-import { editSeed, fmtValue, rgbToHex } from './format.js';
+import { editSeed, fmtNum, fmtValue, rgbToHex } from './format.js';
 import { reporting } from './asyncAction.js';
 import { HistogramBinsTable } from './panels/HistogramBinsTable.js';
 import { TupleTable } from './panels/TupleTable.js';
@@ -284,9 +284,10 @@ import {
   getCurveFitState,
   setCurveFitState as saveCurveFitState,
   sampleCurveFitLine,
+  formatCurveFitEquation,
   type CurveFitModelId,
 } from '../../engine/curveFitPanel.js';
-import { runGeometry, getGeometryState, setGeometryState } from '../../engine/geometryPanel.js';
+import { runGeometry, getGeometryState, setGeometryState, geometrySummary } from '../../engine/geometryPanel.js';
 import { pointInPolygon } from '../../algorithms/geometry.js';
 import { removeGridLinesOp, hexToRGB } from '../../algorithms/gridRemoval.js';
 import type { AnyAxes } from '../../core/plotData.js';
@@ -9657,8 +9658,23 @@ export function Workspace() {
             const lr = sessionRef.current.getLabelRead(d.index);
             return lr ? { text: lr.text, value: lr.value, refused: lr.refused } : null;
           })(),
+          // v2.8 C4, C9: a fit or geometry on the series, as its card shows it
+          ...(() => {
+            const ds = sessionRef.current.getDatasets()[d.index];
+            const ax = sessionRef.current.getAxes();
+            if (!ds) return {};
+            const fit = getCurveFitState(ds);
+            const geo = getGeometryState(ds);
+            const run = geo && ax ? runGeometry(ds, ax as unknown as AnyAxes, geo.closed) : null;
+            return {
+              curveFit: fit ? formatCurveFitEquation(fit) : null,
+              geometry: run ? ('error' in run ? run.error : geometrySummary(run.geometry).replace(/\n/g, ', ')) : null,
+            };
+          })(),
         };
       }),
+      measurements: measurementViews.map((m) => ({ kind: m.tool, value: m.value, ...(m.note ? { note: m.note } : {}) })),
+      measureScale: measureScaleRef.current ? `1 px = ${fmtNum(measureScaleRef.current.unitPerPx)} ${measureScaleRef.current.unit}` : null,
       places: placesShown(),
       working: agentRounds()?.describe() ?? null,
       // v2.8 (docs/v2.8-mcp-cases.md A3, A4, A6, A13, A16, A19, A22): the 2.7 walk, as the screen shows it
@@ -9720,6 +9736,19 @@ export function Workspace() {
       const refusal = maskArea(rect);
       if (!refusal) recordAgentStep('Masked an area');
       return refusal;
+    },
+    // v2.8 C5, C7: the Measure tool's own logic (useMeasure), so a measurement is recorded as a click records it
+    measure: (kind, points) => {
+      const r = measure.measureWhole(kind, points);
+      if ('error' in r) return { text: r.error, error: true };
+      recordAgentStep(`Measured a ${kind}`);
+      return { text: `Measured a ${kind}: ${r.value}${r.note ? ` (${r.note})` : ''}. It is in the Measurements card and drawn on the figure.` };
+    },
+    setScale: (from, to, distance, unit) => {
+      const r = measure.setScaleFrom(from, to, distance, unit);
+      if ('error' in r) return { text: r.error, error: true };
+      recordAgentStep('Set the measure scale');
+      return { text: `Scale set: ${r.perPx}. Distances and areas now read in it, those already measured included.` };
     },
     exportText: (format, scope) => {
       const ax = sessionRef.current.getAxes();

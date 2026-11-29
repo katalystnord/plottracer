@@ -14781,6 +14781,55 @@ describe('Workspace: Settings (v2.7)', () => {
     }
   }, 180000);
 
+  // v2.8 C1 to C9 (docs/v2.8-mcp-cases.md; David 2026-11-29): the agent fits a curve, computes geometry and measures,
+  // and what it is told is what the cards show the person
+  it('C1/C4/C5/C7/C8/C9: the agent\'s curve fit, geometry and measurements land in the cards, in the words the agent is told', async () => {
+    const a = await connectAgent([['samples/xy-multiseries-modulus.png', 'xy.png']]);
+    try {
+      // the person lets it go on by itself, from the strip
+      await a.call('get_state');
+      await page.getByTestId('agent-mode-automatic').click();
+      await a.steps([['open_figure', { path: 'xy.png' }], ['capture_figure', {}], ['set_graph_type', { type: 'xy' }], ['detect_axes', {}]]);
+      await expect.poll(() => textOf('agent-strip')).toMatch(/press Calibrate/);
+      await page.getByTestId('run-calibration').click();
+      await expect.poll(async () => (await a.call('get_state')).text).toMatch(/Calibration: done/);
+      await a.steps([['place_points', { series: 1, points: [{ x: 200, y: 500 }, { x: 300, y: 450 }, { x: 400, y: 410 }, { x: 500, y: 350 }, { x: 600, y: 300 }] }]]);
+
+      // C1: the fit, and the card shows the equation and statistics the agent was told
+      const fit = await a.call('curve_fit', { series: 1, model: 'polynomial', degree: 1 });
+      expect(fit.isError, fit.text).toBe(false);
+      await page.getByTestId('curve-fit-equation').waitFor({ state: 'visible' });
+      const [, equation, stats] = fit.text.split('\n');
+      expect(await textOf('curve-fit-equation')).toBe(equation);
+      expect(await textOf('curve-fit-output')).toContain(stats);
+      // C4: get_state names it
+      expect((await a.call('get_state')).text).toContain(`curve fit ${equation}`);
+
+      // C8: geometry, and the card's summary
+      const geo = await a.call('geometry', { series: 1 });
+      expect(geo.isError, geo.text).toBe(false);
+      await page.getByTestId('geometry-summary').waitFor({ state: 'visible' });
+      expect((await page.getByTestId('geometry-summary').innerText()).replace(/\s+/g, ' ')).toBe(geo.text.split('\n').slice(1).join(' '));
+
+      // C5: a distance, in pixels until a scale is set, in the Measurements card
+      const d = await a.call('measure', { kind: 'distance', points: [{ x: 100, y: 100 }, { x: 400, y: 100 }] });
+      expect(d.text).toMatch(/^Measured a distance: 300(\.0+)? px/);
+      await expect.poll(() => textOf('measurements-panel')).toMatch(/300(\.0+)? px/);
+      // C7: set_scale, and the distance already taken reads in it
+      const sc = await a.call('set_scale', { from: { x: 100, y: 100 }, to: { x: 400, y: 100 }, distance: 30, unit: 'mm' });
+      expect(sc.text).toBe('Scale set: 1 px = 0.1 mm. Distances and areas now read in it, those already measured included.');
+      await expect.poll(() => textOf('measurements-panel')).toMatch(/30(\.0+)? mm/);
+      // C9: get_state lists them, as the card does
+      const st = (await a.call('get_state')).text;
+      expect(st).toMatch(/Measurements \(1, newest first, as the Measurements card lists them\):\n {2}- distance: 30(\.0+)? mm/);
+      expect(st).toContain('Measure scale: 1 px = 0.1 mm.');
+      // C6: a refusal in the tool's words, nothing recorded
+      expect(await a.call('measure', { kind: 'area', points: [{ x: 1, y: 1 }, { x: 5, y: 5 }] })).toEqual({ isError: true, text: 'Place at least 3 points to close an area.' });
+    } finally {
+      await a.disconnect();
+    }
+  }, 180000);
+
   // v2.8 P1 to P11 (docs/v2.8-mcp-cases.md, "The agent points at things"): numbered magenta marks the person and the
   // agent can both refer to, which latch like the Alt badges
   /** The agent's magenta on the overlay: how many pixels, and how many within r CSS pixels of a figure pixel. */
