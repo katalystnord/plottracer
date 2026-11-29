@@ -180,15 +180,19 @@ export class AgentRounds {
     return { mode: this.mode, size: this.size, steps: [...this.steps], waiting: full || this.held !== null, paused: this.paused };
   }
 
-  /** R9: for get_state. */
+  /** R9: for get_state. ⚑ Never the round size or the steps taken (David,
+   * 2026-11-29): told "after 5 the user approves", an agent began rationing and
+   * bundling its steps to fit the count. The round is the person's rhythm of
+   * checking, not a budget, so the agent is told only that they check, and
+   * when its step is waiting. */
   describe(): string {
     const n = this.steps.length;
     const base =
       this.mode === 'automatic'
         ? 'Working mode: automatic, chosen by the user; your steps are not held for approval.'
-        : `Working mode: in rounds of ${this.size} ${this.size === 1 ? 'step' : 'steps'}, chosen by the user; ${n} ${n === 1 ? 'step' : 'steps'} taken this round. After ${this.size} the user approves before you go on.`;
+        : 'Working mode: the user checks your steps now and then, as they chose. Work as you would without it: take the steps the task needs, and do not save up, ration or bundle them. When the user is checking, your next step waits and you are told; call again to keep waiting.';
     if (this.paused) return `${base} Paused by the user: your next step waits until they resume.`;
-    if (this.held || (this.mode === 'rounds' && n >= this.size)) return `${base} Your next step is waiting for the user to approve this round.`;
+    if (this.held || (this.mode === 'rounds' && n >= this.size)) return `${base} Your next step is waiting for the user to check this round.`;
     return base;
   }
 }

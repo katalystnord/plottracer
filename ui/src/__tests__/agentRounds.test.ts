@@ -118,10 +118,11 @@ describe('M14: rounds of steps the person approves', () => {
     expect(r.view()).toMatchObject({ steps: ['a'], waiting: true });
   });
 
-  it('R9: the state says the mode, the size, the steps taken and whether it waits', async () => {
+  it('R9 (David 2026-11-29): the state says the user checks now and then, never the round size or the steps left, so the agent does not ration its steps', async () => {
     const { r } = rounds(5);
     await step(r, 'a');
-    expect(r.describe()).toBe('Working mode: in rounds of 5 steps, chosen by the user; 1 step taken this round. After 5 the user approves before you go on.');
+    expect(r.describe()).toBe('Working mode: the user checks your steps now and then, as they chose. Work as you would without it: take the steps the task needs, and do not save up, ration or bundle them. When the user is checking, your next step waits and you are told; call again to keep waiting.');
+    expect(r.describe()).not.toMatch(/\d/);
     r.pause();
     expect(r.describe()).toMatch(/Paused by the user/);
     const { r: auto } = rounds(5, 'automatic');

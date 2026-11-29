@@ -15289,7 +15289,7 @@ describe('Workspace: Settings (v2.7)', () => {
     await call('rename_series', { series: 1, name: 'B' });
     // R2: a full round waits for the person, and the next step is held
     expect(await textOf('agent-round-text')).toMatch(/The agent has taken 2 steps and is waiting for you/);
-    expect((await call('get_state')).text).toMatch(/in rounds of 2 steps, chosen by the user; 2 steps taken this round.*waiting for the user to approve/);
+    expect((await call('get_state')).text).toMatch(/the user checks your steps now and then.*Your next step is waiting for the user to check this round\./);
     const third = call('rename_series', { series: 1, name: 'C' });
     expect(await isHeld(third)).toBe(true);
     expect(await seriesName()).toBe('B (0)');
