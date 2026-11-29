@@ -50,6 +50,19 @@ describe('curveFit', () => {
 describe('R² on a series with no spread (v1.5.1)', () => {
   // The same `ssTot > 0 ? … : 1` fallback the nonlinear module copied from here.
   // A horizontal baseline is ordinary in a real figure, not a contrived input.
+  // ⚑ found by an agent fitting a series flat on the figure (2026-11-29): through the calibration its values come
+  // back as 4 and 4.000000000000001, and an R² of -1.58333 stood where the card says R² needs variation
+  it('reports NO R² for a series flat on the figure whose values differ only by floating-point noise', () => {
+    const flat = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((x, i) => ({ x, y: i % 3 === 0 ? 4.000000000000001 : 4 }));
+    const stats = computeFitStats(flat, fitPolynomial(flat, 1));
+    expect(stats.rSquared).toBeUndefined();
+  });
+
+  it('still reports R² for a series with real but small variation', () => {
+    const small = [0, 1, 2, 3].map((x) => ({ x, y: 1000 + x * 1e-3 }));
+    expect(computeFitStats(small, fitPolynomial(small, 1)).rSquared).toBeCloseTo(1, 5);
+  });
+
   it('reports NO R² for a flat series, but still reports RMS', () => {
     const flat = [1, 2, 3, 4].map((x) => ({ x, y: 5 }));
     const stats = computeFitStats(flat, fitPolynomial(flat, 1));

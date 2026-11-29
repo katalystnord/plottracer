@@ -1,7 +1,7 @@
 import { useEffect, useState, type RefObject } from 'react';
 import type { AgentCall, AgentStatus } from '../electronApi.js';
 import { describeState, planView } from './agentTools.js';
-import { AGENT_TOOLS, doAgentTool, type AgentDoingHost, type ToolResult } from './agentDoing.js';
+import { AGENT_TOOLS, doAgentTool, markPointResolver, type AgentDoingHost, type ToolResult } from './agentDoing.js';
 import { isStep, type AgentRounds } from './agentRounds.js';
 import { pointOutResult, readMarks, type AgentMark } from './agentMarks.js';
 
@@ -19,6 +19,9 @@ export interface AgentHost extends AgentDoingHost {
   /** v2.8 P1: put the agent's marks up on the figure, replacing any up (P4). */
   showMarks: (marks: AgentMark[]) => void;
 }
+
+/** What the marks in a view_figure picture are (qwen36 on brick, 2026-11-29, called the selection rings magenta markers). */
+const MARKS_IN_PICTURE = 'Your point_out marks are the numbered magenta badges; a selected point has a teal ring.';
 
 const refuse = (text: string): ToolResult => ({ isError: true, content: [{ type: 'text', text }] });
 
@@ -59,7 +62,7 @@ export async function answerAgentCall(call: AgentCall, host: AgentHost): Promise
         `Figure pixels x ${plan.x} to ${plan.x + plan.width}, y ${plan.y} to ${plan.y + plan.height}, ` +
         `at zoom ${s} (one figure pixel is ${s} picture ${s === 1 ? 'pixel' : 'pixels'}; picture ${plan.outWidth} × ${plan.outHeight}).` +
         (plan.note ? ` ${plan.note}` : '') +
-        (args.marks === false ? ' Without PlotTracer\'s marks.' : '');
+        (args.marks === false ? ' Without PlotTracer\'s marks.' : ` ${MARKS_IN_PICTURE}`);
       return {
         content: [
           { type: 'image', data: url.slice(url.indexOf(',') + 1), mimeType: 'image/png' },
@@ -71,7 +74,7 @@ export async function answerAgentCall(call: AgentCall, host: AgentHost): Promise
       // v2.8 P1-P10: looking, not a step; a refusal shows nothing
       const st = host.getState();
       if (!st.figure) return refuse('No figure is open in PlotTracer, so there is nothing to point at.');
-      const read = readMarks(call.args, st.figure);
+      const read = readMarks(call.args, st.figure, markPointResolver(host));
       if ('error' in read) return refuse(read.error);
       host.showMarks(read.marks);
       return { content: [{ type: 'text', text: pointOutResult(read.marks) }] } satisfies ToolResult;

@@ -4,7 +4,7 @@ import { BAR_AXES_CONFIG, CATEGORICAL_LINE_CONFIG, CONTOUR_AXES_CONFIG, HEATMAP_
 import { walkCategoryAxis } from '../../../engine/__tests__/helpers/categoryWalk.js';
 import { History } from '../../../engine/history.js';
 import type { LinePoint } from '../../../engine/lineEdits.js';
-import { NOT_CALIBRATED, describeSeries, describeState, type AgentStateInput } from '../agent/agentTools.js';
+import { NOT_CALIBRATED, describeSeries, describeState, pixelResolution, type AgentStateInput } from '../agent/agentTools.js';
 import { CURVE_FIT_NO_R2, CURVE_FIT_NOT_CONVERGED, curveFitReport, getCurveFitState } from '../../../engine/curveFitPanel.js';
 import { getGeometryState } from '../../../engine/geometryPanel.js';
 import { isStep } from '../agent/agentRounds.js';
@@ -885,5 +885,32 @@ describe('C1 to C9: the agent fits curves and measures, as the cards do', () => 
 
   it('every new tool that changes the record is a step', () => {
     for (const n of ['curve_fit', 'clear_curve_fit', 'geometry', 'clear_geometry', 'measure', 'set_scale']) expect(isStep(n), n).toBe(true);
+  });
+});
+
+// v2.8 (David 2026-11-29, after qwen36 on brick read pixel rounding as a fault): the agent is told what one figure pixel
+// is worth on the axes, measured off the calibration
+describe('the size of one pixel on the axes', () => {
+  it('get_state and list_points say what one figure pixel is in X and in Y, so equal neighbouring values read as the resolution', async () => {
+    const s = calibrate(XY_AXES_CONFIG); // pixels 100..400 are 0..10 in X, 250..100 are 0..10 in Y
+    for (let x = 0; x < 3; x++) s.addDataPoint(150 + 30 * x, 200);
+    expect(pixelResolution(s.getAxes()!, { x: 250, y: 175 })).toBe(
+      'One figure pixel is about 0.0333 in X and 0.0667 in Y here, so neighbouring points can read the same value: that is the figure\'s resolution, not a fault.'
+    );
+    const { h } = host(s);
+    expect(textOf(await doAgentTool('list_points', { series: 1 }, h))).toContain('One figure pixel is about 0.0333 in X and 0.0667 in Y');
+    const st: AgentStateInput = { figure: { fileName: 'f.png', width: 500, height: 300 }, graphType: 'XY', calibrated: true, step: null, tip: null, series: [], places: [], resolution: 'One figure pixel is about 1 in X.' };
+    expect(describeState(st)).toContain('One figure pixel is about 1 in X.');
+  });
+
+  it('list_points shows 50 points unless asked for more, and its description says why', async () => {
+    const s = calibrate(XY_AXES_CONFIG);
+    for (let x = 0; x < 80; x++) s.addDataPoint(101 + 3 * x, 200);
+    const { h } = host(s);
+    const t = textOf(await doAgentTool('list_points', { series: 1 }, h));
+    expect(t).toMatch(/\n {2}50: pixel/);
+    expect(t).not.toMatch(/\n {2}51: pixel/);
+    expect(t).toContain('(30 more; pass from: 51 to see them.)');
+    expect(AGENT_TOOLS.find((x) => x.name === 'list_points')!.description).toMatch(/50 at a time unless you ask for more/);
   });
 });

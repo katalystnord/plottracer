@@ -19,7 +19,11 @@ export const MAX_MARKS = 9;
 type XY = { x: number; y: number };
 type Rect = { x: number; y: number; width: number; height: number };
 
-export type AgentMark = { n: number; say: string } & ({ at: XY; region?: undefined } | { region: Rect; at?: undefined });
+/** `of` names the data point a mark was put on, when the agent named one. */
+export type AgentMark = { n: number; say: string } & ({ at: XY; region?: undefined; of?: string } | { region: Rect; at?: undefined; of?: undefined });
+
+/** Finds a data point's pixel for a mark that names one (series and number, as list_points counts). */
+export type PointResolver = (series: unknown, point: unknown) => { at: XY; of: string } | { error: string };
 
 const XY_SCHEMA = {
   type: 'object',
@@ -39,7 +43,7 @@ const RECT_SCHEMA = {
 export const POINT_OUT_TOOL: AgentTool = {
   name: 'point_out',
   description:
-    `Point the person at things on the figure, so you both can name them: each mark gets a number from 1 in the order given and shows on the figure as a magenta badge (a rectangle as magenta corners with its badge at the top-left), and your sentence for it shows by its number in the agent strip. You may show at most ${MAX_MARKS} marks, each a spot (at) or a rectangle (region) in figure pixels inside the figure, whose size get_state gives. A call outside these limits is refused whole and shows nothing. A new call replaces the marks up. The person takes them down with a key press, a click or switching window; get_state says whether they are still up. Looking, not a step: nothing is recorded or undone.`,
+    `Point the person at things on the figure, so you both can name them. Point at what you have checked: a data point (point: its series and number, as list_points gives them; the mark goes on that point's own pixel), a place to check from get_state, or a pixel you read in a close-up; a mark on an impression misleads the person. Each mark gets a number from 1 in the order given and shows on the figure as a magenta badge (a rectangle as magenta corners with its badge at the top-left), and your sentence for it shows by its number in the agent strip. You may show at most ${MAX_MARKS} marks, each a data point (point), a spot (at) or a rectangle (region) in figure pixels inside the figure, whose size get_state gives. A call outside these limits is refused whole and shows nothing. A new call replaces the marks up. The person takes them down with a key press, a click or switching window; get_state says whether they are still up. Looking, not a step: nothing is recorded or undone.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -50,6 +54,13 @@ export const POINT_OUT_TOOL: AgentTool = {
         items: {
           type: 'object',
           properties: {
+            point: {
+              type: 'object',
+              description: 'A data point: its series (number or name) and its number, as list_points counts them.',
+              properties: { series: { oneOf: [{ type: 'integer', minimum: 1 }, { type: 'string' }] }, point: { type: 'integer', minimum: 1 } },
+              required: ['series', 'point'],
+              additionalProperties: false,
+            },
             at: XY_SCHEMA,
             region: RECT_SCHEMA,
             say: { type: 'string', description: 'What this mark is about, in a short sentence for the person.' },
@@ -82,7 +93,7 @@ function readRect(v: unknown): Rect | null {
 }
 
 /** The marks asked for, numbered, or why none is shown. */
-export function readMarks(args: unknown, figure: { width: number; height: number }): { marks: AgentMark[] } | { error: string } {
+export function readMarks(args: unknown, figure: { width: number; height: number }, resolvePoint?: PointResolver): { marks: AgentMark[] } | { error: string } {
   const list = args && typeof args === 'object' ? (args as Record<string, unknown>).marks : undefined;
   if (!Array.isArray(list) || list.length === 0) {
     return { error: `marks needs 1 to ${MAX_MARKS} marks, each with at (a spot) or region (a rectangle) and say; nothing is shown.` };
@@ -97,6 +108,16 @@ export function readMarks(args: unknown, figure: { width: number; height: number
     const n = i + 1;
     const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
     const say = typeof o.say === 'string' ? o.say.trim() : '';
+    if (o.point !== undefined) {
+      const p = (o.point && typeof o.point === 'object' ? o.point : {}) as Record<string, unknown>;
+      if (!say || o.at !== undefined || o.region !== undefined || !resolvePoint) {
+        return { error: `Mark ${n} needs one of point, at or region, and say (its sentence); nothing is shown.` };
+      }
+      const found = resolvePoint(p.series, p.point);
+      if ('error' in found) return { error: `Mark ${n}: ${found.error} Nothing is shown.` };
+      marks.push({ n, at: found.at, of: found.of, say });
+      continue;
+    }
     const at = o.at === undefined ? null : readXY(o.at);
     const region = o.region === undefined ? null : readRect(o.region);
     if (!say || (at === null) === (region === null) || (o.at !== undefined && o.region !== undefined)) {
@@ -109,7 +130,8 @@ export function readMarks(args: unknown, figure: { width: number; height: number
   return { marks };
 }
 
-const where = (m: AgentMark) => (m.at ? `at pixel (${Math.round(m.at.x)}, ${Math.round(m.at.y)})` : box(m.region));
+const where = (m: AgentMark) =>
+  m.at ? `${m.of ? `${m.of}, ` : ''}at pixel (${Math.round(m.at.x)}, ${Math.round(m.at.y)})` : box(m.region);
 
 /** What the agent is told after its marks went up (P5). */
 export function pointOutResult(marks: readonly AgentMark[]): string {

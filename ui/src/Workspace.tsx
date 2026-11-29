@@ -75,7 +75,7 @@ import { AgentStrip, type AgentRoundsControls } from './agent/AgentStrip.js';
 import { AgentRounds } from './agent/agentRounds.js';
 import { useAgentBridge, useAgentStatus, type AgentHost } from './agent/useAgentBridge.js';
 import { AgentStepLog, detectAxesNothing, recordCount, wholeShapes } from './agent/agentDoing.js';
-import { NOT_CALIBRATED } from './agent/agentTools.js';
+import { NOT_CALIBRATED, pixelResolution } from './agent/agentTools.js';
 import { stripMarksText, type AgentMark } from './agent/agentMarks.js';
 import { useAgentMarksLatch } from './agent/useAgentMarksLatch.js';
 import {
@@ -9675,6 +9675,14 @@ export function Workspace() {
           })(),
         };
       }),
+      // the size of one pixel on the axes, at the middle of the data area (David 2026-11-29)
+      resolution: (() => {
+        const ax = sessionRef.current.getAxes();
+        if (!ax || sessionRef.current.getConfig().axesKind !== 'xy') return null;
+        const area = sessionRef.current.getDataArea();
+        const at = area ? { x: area.x + area.width / 2, y: area.y + area.height / 2 } : { x: canvasImageDims.w / 2, y: canvasImageDims.h / 2 };
+        return pixelResolution(ax as never, at);
+      })(),
       measurements: measurementViews.map((m) => ({ kind: m.tool, value: m.value, ...(m.note ? { note: m.note } : {}) })),
       measureScale: measureScaleRef.current ? `1 px = ${fmtNum(measureScaleRef.current.unitPerPx)} ${measureScaleRef.current.unit}` : null,
       places: placesShown(),

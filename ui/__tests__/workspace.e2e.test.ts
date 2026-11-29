@@ -14797,6 +14797,13 @@ describe('Workspace: Settings (v2.7)', () => {
       expect((await a.call('get_state')).text).toMatch(/The user's tools on screen \(the left rail, top to bottom\): .*Curve Fit.*Geometry/);
       await a.steps([['place_points', { series: 1, points: [{ x: 200, y: 500 }, { x: 300, y: 450 }, { x: 400, y: 410 }, { x: 500, y: 350 }, { x: 600, y: 300 }] }]]);
 
+      // David 2026-11-29: a mark can name a data point and lands on its pixel; get_state gives the size of one pixel
+      const pointed = await a.call('point_out', { marks: [{ point: { series: 1, point: 3 }, say: 'this point' }] });
+      expect(pointed.text).toMatch(/1\. point 3 of series \[1\] "Series 1", at pixel \(40\d, 41\d\): "this point"/);
+      await expect.poll(async () => (await agentMagenta({ px: 400, py: 410, r: 30 })).close).toBeGreaterThan(20);
+      expect((await a.call('get_state')).text).toMatch(/One figure pixel is about [\d.]+ in X and [\d.]+ in Y here/);
+      await page.keyboard.press('Escape');
+
       // C1: the fit, and the card shows the equation and statistics the agent was told
       const fit = await a.call('curve_fit', { series: 1, model: 'polynomial', degree: 1 });
       expect(fit.isError, fit.text).toBe(false);

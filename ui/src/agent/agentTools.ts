@@ -84,6 +84,8 @@ export interface AgentStateInput {
   /** The tools the user has on screen, read off the left rail in its order,
    * so an agent can point the user to one (role-play 2026-10-12). */
   screenTools?: readonly { name: string; greyed: string | null; choices?: readonly string[]; greyedChoices?: readonly { name: string; reason: string }[] }[];
+  /** What one figure pixel is worth on the axes (pixelResolution), where they are two numbers. */
+  resolution?: string | null;
   /** v2.8 C9: the Measurements card's rows, newest first as the card lists them, and the scale when set. */
   measurements?: readonly { kind: string; value: string; note?: string }[];
   measureScale?: string | null;
@@ -189,6 +191,7 @@ export function describeState(st: AgentStateInput): string {
     const sofar = placed.length ? ` Placed so far: ${describeCalibPoints(placed)}.` : '';
     lines.push(`Calibration: not done.${step}${sofar} ${NOT_CALIBRATED}`);
   }
+  if (st.calibrated && st.resolution) lines.push(st.resolution);
   if (st.working) lines.push(st.working);
   const marks = marksStateLine(st.marks ?? null);
   if (marks) lines.push(marks);
@@ -212,6 +215,22 @@ export function describeState(st: AgentStateInput): string {
     for (const p of st.places) lines.push(`  - ${p.kind} at (${Math.round(p.at[0])}, ${Math.round(p.at[1])}): ${p.text}`);
   }
   return lines.join('\n');
+}
+
+/**
+ * What one figure pixel is worth on each axis, measured off the calibration at
+ * a point (David 2026-11-29: qwen36 read three equal neighbouring values as a
+ * fault; they were one pixel row). Null where the axes are not two numbers.
+ */
+export function pixelResolution(axes: { pixelToData(px: number, py: number): readonly (number | null)[] }, at: { x: number; y: number }): string | null {
+  const here = axes.pixelToData(at.x, at.y);
+  const right = axes.pixelToData(at.x + 1, at.y);
+  const down = axes.pixelToData(at.x, at.y + 1);
+  const dx = Math.abs((right[0] ?? NaN) - (here[0] ?? NaN));
+  const dy = Math.abs((down[1] ?? NaN) - (here[1] ?? NaN));
+  if (!(dx > 0) || !(dy > 0) || !Number.isFinite(dx) || !Number.isFinite(dy)) return null;
+  const f = (v: number) => String(+v.toPrecision(3));
+  return `One figure pixel is about ${f(dx)} in X and ${f(dy)} in Y here, so neighbouring points can read the same value: that is the figure's resolution, not a fault.`;
 }
 
 /** P11: whether the agent's marks are still up, so it never refers to one the person took down. */

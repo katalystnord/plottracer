@@ -156,8 +156,11 @@ describe('view_figure without the marks', () => {
     const r = (await answerAgentCall({ callId: 1, kind: 'call', name: 'view_figure', args: { marks: false } }, host)) as { content: { text?: string }[] };
     expect(asked[0]?.marks).toBe(false);
     expect(r.content[1]?.text).toMatch(/Without PlotTracer's marks/);
-    await answerAgentCall({ callId: 2, kind: 'call', name: 'view_figure', args: {} }, host);
+    const withMarks = (await answerAgentCall({ callId: 2, kind: 'call', name: 'view_figure', args: {} }, host)) as { content: { text?: string }[] };
     expect(asked[1]?.marks).toBe(true);
+    // qwen36 on brick (2026-11-29) called the selection rings magenta markers: the picture says what is what
+    expect(withMarks.content[1]?.text).toContain('Your point_out marks are the numbered magenta badges; a selected point has a teal ring.');
+    expect(r.content[1]?.text).not.toContain('teal ring');
   });
 });
 

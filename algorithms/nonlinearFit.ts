@@ -33,7 +33,7 @@
  * of the series.
  */
 
-import { solveLinearSystem, type Point2D } from './curveFit.js';
+import { hasVariation, solveLinearSystem, type Point2D } from './curveFit.js';
 
 export type FitModelId = 'exponential' | 'power' | 'logarithmic' | 'gaussian' | 'logistic';
 
@@ -394,7 +394,7 @@ export function modelFitStats(
     // fit beside a red "did not settle". RMS below is honest here and needs no
     // reference variance, which is why it is the number to read (see this
     // function's own note on R² being a courtesy for a nonlinear model).
-    ...(ssTot > 0 ? { rSquared: 1 - ssRes / ssTot } : {}),
+    ...(hasVariation(ssTot, points.length, meanY) ? { rSquared: 1 - ssRes / ssTot } : {}),
     rms: Math.sqrt(ssRes / points.length),
   };
 }

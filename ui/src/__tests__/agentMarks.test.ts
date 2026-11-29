@@ -91,4 +91,20 @@ describe('agent marks', () => {
   it('P8: pointing is looking, not a step', () => {
     expect(isStep('point_out')).toBe(false);
   });
+
+  // David 2026-11-29: qwen36's first marks sat on no data point; a mark can name one, and lands on its pixel
+  it('a mark can name a data point (series and number), and it is put on that point\'s own pixel', () => {
+    const resolve = (series: unknown, point: unknown) =>
+      series === 1 && point === 12 ? { at: { x: 232, y: 106 }, of: 'point 12 of series [1] "Blend A"' } : { error: 'There is no point 99 in series [1] "Blend A", which has 242.' };
+    const r = readMarks({ marks: [{ point: { series: 1, point: 12 }, say: 'this one' }] }, FIGURE, resolve);
+    expect(r).toEqual({ marks: [{ n: 1, at: { x: 232, y: 106 }, of: 'point 12 of series [1] "Blend A"', say: 'this one' }] });
+    expect(pointOutResult((r as { marks: never[] }).marks)).toContain('  1. point 12 of series [1] "Blend A", at pixel (232, 106): "this one"');
+    expect(readMarks({ marks: [{ point: { series: 1, point: 99 }, say: 'x' }] }, FIGURE, resolve)).toEqual({ error: 'Mark 1: There is no point 99 in series [1] "Blend A", which has 242. Nothing is shown.' });
+  });
+
+  it('point_out asks the agent to point at what it has checked', () => {
+    const d = AGENT_TOOLS.find((t) => t.name === 'point_out')!.description;
+    expect(d).toMatch(/what you have checked/);
+    expect(d).toMatch(/list_points/);
+  });
 });

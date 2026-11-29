@@ -15,8 +15,8 @@
 import type { CalibrationSession, CalibratedAxes } from '../../../engine/calibrationSession.js';
 import { dataExtractionToolGreyed, type ToolMode } from '../../../engine/toolMode.js';
 import { autoExtractAllGreyed, shapesCounted } from '../../../engine/autoExtract.js';
-import { box, CHALLENGE_REFUSAL, describeSeries, graphTypesList, NOT_CALIBRATED, planView, SEEING_TOOLS, type AgentSeries, type AgentStateInput, type AgentTool, type ViewPlan } from './agentTools.js';
-import { POINT_OUT_TOOL } from './agentMarks.js';
+import { box, CHALLENGE_REFUSAL, pixelResolution, describeSeries, graphTypesList, NOT_CALIBRATED, planView, SEEING_TOOLS, type AgentSeries, type AgentStateInput, type AgentTool, type ViewPlan } from './agentTools.js';
+import { POINT_OUT_TOOL, type PointResolver } from './agentMarks.js';
 import { curveFitReport, runCurveFit, setCurveFitState, type CurveFitModelId } from '../../../engine/curveFitPanel.js';
 import { geometrySummary, runGeometry, setGeometryState } from '../../../engine/geometryPanel.js';
 import { FIT_MODELS } from '../../../algorithms/nonlinearFit.js';
@@ -124,6 +124,9 @@ const MEASURE_PIXELS: Record<MeasureKind, { count: number; refusal: string }> = 
   colour: { count: 1, refusal: 'A colour takes 1 pixel.' },
 };
 
+/** How many points list_points shows when not asked for a count: a page, not the whole series (qwen36 asked for 242). */
+const LIST_POINTS_DEFAULT = 50;
+
 export const DOING_TOOLS: readonly AgentTool[] = [
   {
     name: 'list_folder',
@@ -226,7 +229,7 @@ export const DOING_TOOLS: readonly AgentTool[] = [
   },
   {
     name: 'list_points',
-    description: 'The points of one series: each point\'s number, its figure pixel (x right, y down from the top-left corner), its values on the calibrated axes, and what PlotTracer measured about it (bridged across a gap, shared by touching lines, interpolated). Point numbers change when points are added or removed; list again after a change.',
+    description: 'The points of one series: each point\'s number, its figure pixel (x right, y down from the top-left corner), its values on the calibrated axes, and what PlotTracer measured about it (bridged across a gap, shared by touching lines, interpolated). Point numbers change when points are added or removed; list again after a change. It lists 50 at a time unless you ask for more (count), since every point listed fills your context; from pages on.',
     inputSchema: { type: 'object', properties: { series: SERIES_PROP, from: { type: 'integer', minimum: 1 }, count: { type: 'integer', minimum: 1 } }, required: ['series'], additionalProperties: false },
   },
   {
@@ -490,6 +493,20 @@ function valuesText(data: readonly (number | undefined)[] | null): string {
 
 interface PointView { x: number; y: number; data: (number | undefined)[] | null; role: string | null }
 
+/** v2.8 (David 2026-11-29): a mark that names a data point lands on that point's pixel, numbered as list_points numbers it. */
+export function markPointResolver(host: AgentDoingHost): PointResolver {
+  return (series, point) => {
+    const s = resolveSeries(series, host.getState().series);
+    if ('error' in s) return s;
+    const pts = pointsOf(host.session(), s.index);
+    const k = readPoint(point);
+    const p = k === undefined ? undefined : pts[k];
+    const which = `series ${sid(s.index)} "${host.getState().series[s.index]?.name ?? ''}"`;
+    if (!p) return { error: `There is no point ${String(point)} in ${which}, which has ${pts.length}.` };
+    return { at: { x: p.x, y: p.y }, of: `point ${pno(k!)} of ${which}` };
+  };
+}
+
 function pointsOf(session: Session, index: number): PointView[] {
   const ds = session.getDatasets()[index];
   if (!ds) return [];
@@ -724,11 +741,17 @@ export async function doAgentTool(name: string, rawArgs: unknown, host: AgentDoi
       if ('error' in s) return refuse(s.error);
       const pts = pointsOf(session, s.index);
       const from = (readPoint(args.from) ?? 0);
-      const count = num(args.count) ?? 200;
+      const count = num(args.count) ?? LIST_POINTS_DEFAULT;
       const shown = pts.slice(from, from + count);
       const lines = shown.map((p, k) => `  ${pno(from + k)}: pixel (${fmt(p.x)}, ${fmt(p.y)}) → ${valuesText(p.data)}${p.role ? `, ${p.role}` : ''}`);
       const more = from + shown.length < pts.length ? `\n(${pts.length - from - shown.length} more; pass from: ${pno(from + shown.length)} to see them.)` : '';
-      return text(`${describeSeries(seriesNow(host, s.index)!)}\n${lines.join('\n') || '  (no points)'}${more}`);
+      const ax = session.getAxes();
+      const area = session.getDataArea();
+      const fig = state.figure!;
+      const res = ax && session.getConfig().axesKind === 'xy'
+        ? pixelResolution(ax as never, area ? { x: area.x + area.width / 2, y: area.y + area.height / 2 } : { x: fig.width / 2, y: fig.height / 2 })
+        : null;
+      return text(`${describeSeries(seriesNow(host, s.index)!)}${res ? `\n${res}` : ''}\n${lines.join('\n') || '  (no points)'}${more}`);
     }
 
     case 'place_points': {
