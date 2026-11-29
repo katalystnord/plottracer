@@ -15,7 +15,7 @@
 // --autonomous (A24): Settings ▸ Agents ▸ Agents may calibrate without me is switched on, and nothing on screen is
 // clicked after Settings; the agent is told no one is at the machine.
 // --may-save: Settings ▸ Agents ▸ Agents may save into the folder is switched on, so export's save_as writes (A25).
-// --serve: no agent is run. The app is set up the same way, the configuration a client needs is written to
+// --serve: no agent is run. The app is set up the same way, the person plays as above (unless --autonomous), the configuration a client needs is written to
 // <out>/mcp.json (the mcpServers block Settings shows, which Claude Code and Pi read) and <out>/crush.json (Crush
 // reads the same entry under "mcp"), and the app stays up until this script is stopped, so a real client can be
 // pointed at it.
@@ -46,7 +46,8 @@ const think = !flag('no-think');
 const autonomous = flag('autonomous');
 const maySave = flag('may-save');
 const serve = flag('serve');
-const out = path.resolve(arg('out', fs.mkdtempSync(path.join(os.tmpdir(), 'plottracer-agent-drive-'))));
+// the default folder is made only when --out is not given
+const out = path.resolve(arg('out', '') || fs.mkdtempSync(path.join(os.tmpdir(), 'plottracer-agent-drive-')));
 fs.mkdirSync(out, { recursive: true });
 const figName = path.basename(figure);
 
@@ -97,22 +98,6 @@ await page.waitForTimeout(300);
 await page.getByTestId('settings-panel').waitFor({ state: 'detached', timeout: 10000 });
 say(`PlotTracer is up; agents on at ${url}, folder ${folder}`);
 
-if (serve) {
-  // exactly what Settings shows the user to copy
-  const config = JSON.parse(configText);
-  fs.writeFileSync(path.join(out, 'mcp.json'), JSON.stringify(config, null, 2));
-  fs.writeFileSync(path.join(out, 'crush.json'), JSON.stringify({ mcp: config.mcpServers }, null, 2));
-  say(`serving; client configuration in ${out}/mcp.json and ${out}/crush.json. Stop this script to close the app.`);
-  const stop = async () => {
-    await Promise.race([app.close(), new Promise((r) => setTimeout(r, 10000))]);
-    tidy();
-    process.exit(0);
-  };
-  process.on('SIGINT', stop);
-  process.on('SIGTERM', stop);
-  await new Promise(() => {});
-}
-
 // ── the person: presses Calibrate when the strip asks, and only then ───────────────────────────────────────────
 let approvals = 0;
 let rounds = 0;
@@ -132,9 +117,31 @@ const person = (async () => {
       rounds++;
       log({ person: 'pressed Approve and continue' });
     }
-    await page.waitForTimeout(500);
+    // the app may close under this wait when the script stops; that ends the loop, never the script
+    await page.waitForTimeout(500).catch(() => { stopPerson = true; });
   }
 })();
+
+if (serve) {
+  // exactly what Settings shows the user to copy
+  const config = JSON.parse(configText);
+  fs.writeFileSync(path.join(out, 'mcp.json'), JSON.stringify(config, null, 2));
+  fs.writeFileSync(path.join(out, 'crush.json'), JSON.stringify({ mcp: config.mcpServers }, null, 2));
+  say(`serving; client configuration in ${out}/mcp.json and ${out}/crush.json. Stop this script to close the app.`);
+  // the person plays here too, so an outside client (Claude Code, Pi) meets the same Calibrate and rounds an agent run here does
+  say(autonomous ? 'no person at the machine' : 'the person presses Calibrate and approves rounds when the strip asks');
+  const stop = async () => {
+    stopPerson = true;
+    log({ person: { calibratePresses: approvals, roundsApproved: rounds } });
+    say(`the person pressed Calibrate ${approvals} time(s) and approved ${rounds} round(s)`);
+    await Promise.race([app.close(), new Promise((r) => setTimeout(r, 10000))]);
+    tidy();
+    process.exit(0);
+  };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  await new Promise(() => {});
+}
 
 // ── MCP over HTTP, as any client speaks it ──────────────────────────────────────────────────────────────────────
 let mcpSession = null;
