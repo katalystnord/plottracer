@@ -9607,7 +9607,9 @@ export function Workspace() {
       // ⚑ Read off the rail as drawn, so the agent is told what the user sees,
       // greyed tools with the reason the screen gives.
       figureKind: figureKindTextRef.current,
-      screenTools: [...(railColRef.current?.querySelectorAll<HTMLButtonElement>('button[data-testid^="mode-"]') ?? [])].map((b) => {
+      // ⚑ and the rail's fold-out tools (Curve Fit, Geometry): left out, an agent could not point the person to them
+      // (qwen36 on brick, 2026-11-29, asked for a trendline and never learnt Curve Fit was on screen)
+      screenTools: [...(railColRef.current?.querySelectorAll<HTMLButtonElement>('button[data-testid^="mode-"], button[data-testid$="-trigger"][data-label]') ?? [])].map((b) => {
         const cfgNow = sessionRef.current.getConfig();
         // ⚑ v2.8: the automatic tools live in the Data extraction card (v2.7), so its tools are that rail entry's choices,
         // named as the card names them, and only those that apply here (none by hand during a Trace Challenge round)

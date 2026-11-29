@@ -14793,6 +14793,8 @@ describe('Workspace: Settings (v2.7)', () => {
       await expect.poll(() => textOf('agent-strip')).toMatch(/press Calibrate/);
       await page.getByTestId('run-calibration').click();
       await expect.poll(async () => (await a.call('get_state')).text).toMatch(/Calibration: done/);
+      // the rail's fold-out tools are on the list the agent is told, so it can point the person to them (qwen36, 2026-11-29)
+      expect((await a.call('get_state')).text).toMatch(/The user's tools on screen \(the left rail, top to bottom\): .*Curve Fit.*Geometry/);
       await a.steps([['place_points', { series: 1, points: [{ x: 200, y: 500 }, { x: 300, y: 450 }, { x: 400, y: 410 }, { x: 500, y: 350 }, { x: 600, y: 300 }] }]]);
 
       // C1: the fit, and the card shows the equation and statistics the agent was told
