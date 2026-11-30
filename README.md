@@ -57,7 +57,7 @@ No account required, no data sent to any server, and no dependency on any compan
 
 **AI agents, if you want them** - an agent on your computer can work in the PlotTracer window over MCP, in plain view and in rounds you approve. Off until you turn it on; see [Connect an AI agent](#connect-an-ai-agent).
 
-**Fully offline** - no account, no telemetry, no cloud calls.
+**Fully offline** - no account, no telemetry, no cloud calls. PlotTracer itself sends nothing anywhere; if you connect a cloud AI agent, what the agent looks at goes to its provider.
 
 ### Mouse & keyboard
 
