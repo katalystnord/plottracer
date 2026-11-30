@@ -55,6 +55,8 @@ No account required, no data sent to any server, and no dependency on any compan
 
 **Durable record** - undo/redo across everything, project save/load as a self-contained `.zip` (optionally bundling the source PDF/TIFF), and **one-way import of projects written by other digitizers** - the format is recognised from the file's own bytes, never its name, and more formats are added as entries in one registry. Import only: PlotTracer does not write other tools' formats, and could not carry a third of what it records into them.
 
+**AI agents, if you want them** - an agent on your computer can work in the PlotTracer window over MCP, in plain view and in rounds you approve. Off until you turn it on; see [Connect an AI agent](#connect-an-ai-agent).
+
 **Fully offline** - no account, no telemetry, no cloud calls.
 
 ### Mouse & keyboard
@@ -95,6 +97,42 @@ sudo dpkg -i plottracer_<version>_amd64.deb
 ```
 
 The post-install step sets the `chrome-sandbox` permissions Chromium's SUID sandbox needs, so no manual `chown`/`chmod` is required.
+
+---
+
+## Connect an AI agent
+
+Since 2.8 an AI agent on your computer can work in the PlotTracer window over MCP (the Model Context Protocol). Every step it takes shows on screen, and it waits for you after each round of steps unless you let it go on by itself.
+
+1. In PlotTracer, open **Settings ▸ Agents** and turn on **Let agents use PlotTracer**.
+2. Choose the **Folder agents may open from**. An agent can open figures there and nowhere else. Turn on **Agents may save into the folder** if it should write its exports there too.
+3. Press **Copy settings** and paste the block into your agent's MCP configuration. It looks like this, with your own token:
+
+   ```json
+   {
+     "mcpServers": {
+       "plottracer": {
+         "type": "http",
+         "url": "http://127.0.0.1:47821/mcp",
+         "headers": { "Authorization": "Bearer <token>" }
+       }
+     }
+   }
+   ```
+
+Where it goes, for the clients we have tried:
+
+- **Claude Code:** save it as `.mcp.json` in the folder you start `claude` from, or pass the file with `claude --mcp-config <file>`. `claude mcp list` should then show `plottracer` as connected.
+- **Pi:** add the `plottracer` entry to Pi's `mcp.json`, with `"exposure": "direct"` in it so the tools are offered to the model as tools.
+
+Other MCP clients that speak Streamable HTTP should take the same entry.
+
+Good to know:
+
+- The server listens on this computer only (`127.0.0.1`, port 47821) and only while the switch is on. Set `PLOTTRACER_MCP_PORT` before starting PlotTracer to use another port.
+- The token is kept with your settings, so the block stays valid when PlotTracer restarts. A client without it is refused.
+- One agent at a time. A second one is refused while the first is connected.
+- The agent never places a calibration point by hand: you check the points Automatic axis detection placed and press Calibrate. For a pipeline with no one at the machine, turn on **Agents may calibrate without me**.
 
 ---
 
