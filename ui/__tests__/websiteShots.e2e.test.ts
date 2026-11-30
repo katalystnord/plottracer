@@ -26,9 +26,17 @@
  */
 import { describe, it, beforeAll, afterAll, afterEach, expect } from 'vitest';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright-core';
-import { readFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, mkdirSync, mkdtempSync, copyFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { ozoneArgs } from './e2eContainment.js';
+import { freshProfile } from './e2eProfile.js';
+
+// ⚑ A clean profile of its own, as the e2e suite has (e2eProfile.ts): these runs used the developer's own settings,
+// so a frame showed whatever they had set, and the agent scene would have left agents switched on in them.
+const SHOT_USER_DATA = freshProfile();
+// the agent server's port for these runs, never the one a PlotTracer the developer has open is using
+process.env.PLOTTRACER_MCP_PORT ??= '47898';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
 const RUN = process.env['WEBSITE_SHOTS'] === '1';
@@ -293,7 +301,7 @@ const CARDS: Card[] = [
 let app: ElectronApplication;
 let page: Page;
 
-async function launch(sample: string) {
+async function launch(sample: string | null) {
   app = await electron.launch({
     // ⚑⚑ 2x DEVICE PIXELS OVER A NORMAL-SIZED WINDOW, which is what the
     // gallery's existing assets are: 2888x1888 is a ~1444x944 window on a
@@ -304,6 +312,7 @@ async function launch(sample: string) {
     args: [
       ...ozoneArgs(),
       '--force-device-scale-factor=2',
+      `--user-data-dir=${SHOT_USER_DATA}`,
       path.join(REPO_ROOT, 'ui/electron-dev.cjs'),
       '--built',
     ],
@@ -322,6 +331,7 @@ async function launch(sample: string) {
   });
   await page.waitForTimeout(600);
   page.on('dialog', (d) => void d.accept());
+  if (sample === null) return;
   await app.evaluate(({ dialog }, p2) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p2] });
   }, path.join(REPO_ROOT, 'samples', `${sample}.png`));
@@ -727,5 +737,110 @@ describe.runIf(GUIDE)('user guide figures', () => {
     console.log('hatched said:', said);
     await page.getByTestId('mode-pan').click();
     await shot('guide-hatched');
+  }, 300000);
+});
+
+
+/**
+ * AN AGENT AT WORK (v2.8), for the website's New in 2.8 and the guide's agents chapter.
+ *
+ * ⚑ A real agent session over the real server, not a staged strip: every tool call below is one an agent makes, and
+ * each frame waits for the screen to show what the call did. The person's one part is the one the strip asks for:
+ * pressing Calibrate after checking the points.
+ *
+ * Usage:
+ *   AGENT_SHOTS=1 SHOT_OUT=/tmp/agent npx vitest run ui/__tests__/websiteShots.e2e.test.ts
+ */
+const AGENT = process.env['AGENT_SHOTS'] === '1';
+
+describe.runIf(AGENT)('an agent at work', () => {
+  beforeAll(() => {
+    mkdirSync(OUT, { recursive: true });
+  });
+  afterEach(async () => {
+    if (app) await app.close().catch(() => undefined);
+  });
+
+  it('the modulus figure: the agent detects, the person calibrates, a round waits, the agent points', async () => {
+    const SAMPLE = 'xy-multiseries-modulus';
+    const folder = mkdtempSync(path.join(os.tmpdir(), 'plottracer-shot-agent-'));
+    copyFileSync(path.join(REPO_ROOT, 'samples', `${SAMPLE}.png`), path.join(folder, 'modulus.png'));
+    await launch(null);
+    // Settings ▸ Agents, as a person turns it on
+    await page.getByTestId('settings-trigger').click();
+    await page.getByTestId('setting-agentsEnabled').check();
+    await page.getByTestId('setting-agents-address').waitFor({ state: 'visible', timeout: 10000 });
+    const url = ((await page.getByTestId('setting-agents-address').textContent()) ?? '').trim();
+    const token = /Bearer ([0-9a-f]+)/.exec((await page.getByTestId('setting-agents-config').textContent()) ?? '')![1]!;
+    await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, folder);
+    await page.getByTestId('setting-agentFolder-choose').click();
+    await expect.poll(async () => (await page.getByTestId('setting-agentFolder').textContent()) ?? '').toBe(folder);
+    // ⚑ rounds of 3, so the round that waits holds the three steps this figure takes: detect, legend, extract
+    await page.getByTestId('setting-agentRoundSize').fill('3');
+    await page.getByTestId('setting-agentRoundSize').blur();
+    // the way a person leaves a card: a click outside it, on the status bar
+    await page.mouse.click(10, 930);
+    await page.getByTestId('settings-panel').waitFor({ state: 'detached' });
+
+    const rpc = async (body: unknown, session?: string) => fetch(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${token}`,
+        ...(session ? { 'mcp-session-id': session } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    const init = await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'Claude Code', version: '1' } } });
+    const mcp = init.headers.get('mcp-session-id')!;
+    let id = 10;
+    const call = async (name: string, args: unknown = {}) => {
+      const j = await (await rpc({ jsonrpc: '2.0', id: id++, method: 'tools/call', params: { name, arguments: args } }, mcp)).json();
+      const r = j.result as { isError?: boolean; content: { type: string; text?: string }[] };
+      const text = r.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+      if (r.isError) throw new Error(`${name}: ${text}`);
+      return text;
+    };
+
+    // the agent opens the figure and detects the axes; then the strip waits for the person
+    await call('open_figure', { path: 'modulus.png' });
+    await call('capture_figure');
+    await call('set_graph_type', { type: 'xy' });
+    await call('detect_axes');
+    await expect.poll(async () => (await page.getByTestId('agent-strip').textContent()) ?? '', { timeout: 60000 }).toMatch(/press Calibrate/);
+    await shot('shot-agent-check');
+
+    // the person checks the points and presses Calibrate, as the strip asks
+    await page.getByTestId('run-calibration').click();
+    await expect.poll(async () => call('get_state'), { timeout: 20000 }).toMatch(/Calibration: done/);
+
+    // the agent reads the legend and extracts every series: the round is full, so it waits for the person
+    await call('detect_legend');
+    await call('auto_extract');
+    await page.getByTestId('agent-approve').waitFor({ timeout: 20000 });
+    await shot('shot-agent-round');
+
+    // the person approves and folds the card (Pan); then the agent points at two places. In this order because a
+    // click takes the agent's marks down.
+    await page.getByTestId('agent-approve').click();
+    await page.getByTestId('mode-pan').click();
+    const state = await call('get_state');
+    const [, w, h] = /, (\d+) × (\d+) pixels\./.exec(state)!.map(Number) as number[];
+    // ⚠️ the marks are placed through the sample's truth anchors, which are in the figure's own pixels; a capture that
+    // cropped would put them elsewhere, so the frame is refused rather than taken
+    expect([w, h]).toEqual([900, 700]);
+    const truth = JSON.parse(readFileSync(path.join(REPO_ROOT, 'samples', `${SAMPLE}.truth.json`), 'utf8')) as {
+      calibration: { anchors: Record<'x1' | 'x2' | 'y2', { px: number; py: number; value: number }> };
+    };
+    const { x1, x2, y2 } = truth.calibration.anchors;
+    const px = (x: number, y: number) => ({
+      x: Math.round(x1.px + ((x - x1.value) / (x2.value - x1.value)) * (x2.px - x1.px)),
+      y: Math.round(x1.py + (y / y2.value) * (y2.py - x1.py)),
+    });
+    await call('point_out', { marks: [
+      { at: px(100, 1462), say: 'Blend A at 100 °C, the stiffest blend there' },
+      { at: px(100, 691), say: 'Blend D at 100 °C, about half of Blend A' },
+    ] });
+    await page.getByTestId('agent-marks').waitFor({ timeout: 10000 });
+    await shot('shot-agent-marks');
   }, 300000);
 });
