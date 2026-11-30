@@ -12,7 +12,7 @@ import {
   type SessionSnapshot,
 } from '../../engine/calibrationSession.js';
 import { describeCaptureProgress } from '../../engine/captureProgress.js';
-import { AUTO_EXTRACT_MODES, BY_HAND_REASON, DATA_EXTRACTION_MODES, dataExtractionToolsFor, findLinesKind, toolAfterClosingCard, type ToolMode } from '../../engine/toolMode.js';
+import { AUTO_EXTRACT_MODES, BY_HAND_REASON, DATA_EXTRACTION_LABELS, DATA_EXTRACTION_MODES, DATA_EXTRACTION_TOOLS, dataExtractionToolGreyed, dataExtractionToolsFor, findLinesKind, toolAfterClosingCard, type ToolMode } from '../../engine/toolMode.js';
 import { findLinesInWorker } from './findLinesClient.js';
 import { labelSlots, slotCrop, readSlots } from '../../algorithms/findLines/labels.js';
 import { inferLevelsInScale } from '../../algorithms/findLines/levels.js';
@@ -37,7 +37,7 @@ import { CategoriesCard } from './panels/CategoriesCard.js';
 import { OcrReviewCard } from './panels/OcrReviewCard.js';
 import { readBandAtAngle, isOcrFailure, type OcrProposal, readLabelCrop, detectChartElements, detectBars, readPictureAxes, readRegionWords, suggestFigureType } from './ocrClient.js';
 import { readLegendFromDrawing, readLegendFromPixels, type LegendEntry } from '../../engine/legendRead.js';
-import { planAutoExtract, entriesFromBars, entriesFromInks, autoExtractTools, autoExtractLine, autoExtractFooter, autoExtractNotRead } from '../../engine/autoExtract.js';
+import { planAutoExtract, entriesFromBars, entriesFromInks, autoExtractAllGreyed, autoExtractLine, autoExtractFooter, autoExtractNotRead } from '../../engine/autoExtract.js';
 import { inkTest, paperColour, styleAlong, styleOfSample } from '../../algorithms/lineStyle.js';
 import { planStyleSeries } from '../../engine/styleSeries.js';
 import { fileMarkerSeries, onDrawnMarkers, readMarkerSeries } from '../../engine/markerSeries.js';
@@ -71,6 +71,13 @@ import type { AvoidRect } from '../../engine/loupePosition.js';
 import { Menu, MenuItem, Divider } from '@mui/material';
 import { IconButton } from './IconButton.js';
 import { GraphTypeCardPicker } from './GraphTypeCardPicker.js';
+import { AgentStrip, type AgentRoundsControls } from './agent/AgentStrip.js';
+import { AgentRounds } from './agent/agentRounds.js';
+import { useAgentBridge, useAgentStatus, type AgentHost } from './agent/useAgentBridge.js';
+import { AgentStepLog, detectAxesNothing, recordCount, wholeShapes } from './agent/agentDoing.js';
+import { NOT_CALIBRATED, pixelResolution } from './agent/agentTools.js';
+import { stripMarksText, type AgentMark } from './agent/agentMarks.js';
+import { useAgentMarksLatch } from './agent/useAgentMarksLatch.js';
 import {
   AppShell,
   TopBar,
@@ -124,11 +131,11 @@ import { GeometryFlyout } from './panels/GeometryFlyout.js';
 import { CurveFitFlyout } from './panels/CurveFitFlyout.js';
 import { HelpMenu } from './panels/HelpMenu.js';
 import { SettingsMenu } from './panels/SettingsMenu.js';
-import { loadSettings, saveSettings, type Settings } from './settings.js';
+import { applySettingsPatch, loadSettings, saveSettings, type Settings } from './settings.js';
 import { ExportMenu } from './panels/ExportMenu.js';
 import { EditableValue, EditableName } from './panels/EditableCell.js';
 import { valueText, valueTitle, suppliedBySource, SuppliedLegend } from './panels/ValueMark.js';
-import { editSeed, fmtValue, rgbToHex } from './format.js';
+import { editSeed, fmtNum, fmtValue, rgbToHex } from './format.js';
 import { reporting } from './asyncAction.js';
 import { HistogramBinsTable } from './panels/HistogramBinsTable.js';
 import { TupleTable } from './panels/TupleTable.js';
@@ -277,9 +284,10 @@ import {
   getCurveFitState,
   setCurveFitState as saveCurveFitState,
   sampleCurveFitLine,
+  formatCurveFitEquation,
   type CurveFitModelId,
 } from '../../engine/curveFitPanel.js';
-import { runGeometry, getGeometryState, setGeometryState } from '../../engine/geometryPanel.js';
+import { runGeometry, getGeometryState, setGeometryState, geometrySummary } from '../../engine/geometryPanel.js';
 import { pointInPolygon } from '../../algorithms/geometry.js';
 import { removeGridLinesOp, hexToRGB } from '../../algorithms/gridRemoval.js';
 import type { AnyAxes } from '../../core/plotData.js';
@@ -657,6 +665,9 @@ const MASK_SHADE = 'rgba(107, 107, 107, 0.35)';
 /** The legend's: the app's teal (v2.7). */
 const LEGEND_COLOR = '#167782';
 const LEGEND_SHADE = 'rgba(22, 119, 130, 0.22)';
+/** Why [Automatic axis detection] is greyed, on the button and to an agent (A11). */
+const AUTO_AXES_GREYED = 'Reads the axes of an XY, contour, histogram or bar-family figure; this graph type is calibrated by hand.';
+
 /** The data area's outline and grips (v2.7): a green of its own, unshaded, because nothing in it is left out. */
 const DATA_AREA_COLOR = '#2e7d32';
 
@@ -668,6 +679,63 @@ export function Workspace() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  // Agents (v2.7, docs/v2.8-mcp-cases.md): the server's state, and the host a
+  // tool call is answered from - refreshed every render below, after the facts
+  // it reads exist.
+  const agentStatus = useAgentStatus();
+  const agentHostRef = useRef<AgentHost | null>(null);
+  const agentStepsRef = useRef(new AgentStepLog<DocSnapshot>());
+  // M7: an agent asked for a step this figure is not calibrated for, so the
+  // screen says it is waiting for the person. Remembered with WHICH connection
+  // and WHICH document it waits on, so it ends by itself when either changes,
+  // and is shown only while that document is uncalibrated.
+  const [agentWaitingOn, setAgentWaitingOn] = useState<{ client: number; session: object } | null>(null);
+  const agentClient = agentStatus?.client?.since ?? null;
+  // a new connection starts with no steps of its own (M11)
+  const agentStepsClientRef = useRef<number | null>(null);
+  /** Poll until `get` gives something, or give up after `ms`. */
+  const waitFor = async <T,>(get: () => T | null | undefined, ms: number): Promise<T | null> => {
+    const end = Date.now() + ms;
+    for (;;) {
+      const v = get();
+      if (v) return v;
+      if (Date.now() > end) return null;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  };
+  const agentSteps = () => {
+    if (agentStepsClientRef.current !== agentClient) {
+      agentStepsRef.current.clear();
+      agentStepsClientRef.current = agentClient;
+    }
+    return agentStepsRef.current;
+  };
+  // M14: the connected agent's rounds - one per connection, starting as
+  // Settings says (R10, R11).
+  const agentRoundsRef = useRef<{ client: number; rounds: AgentRounds } | null>(null);
+  const agentRounds = (): AgentRounds | null => {
+    if (agentClient === null) return null;
+    if (agentRoundsRef.current?.client !== agentClient) {
+      agentRoundsRef.current = {
+        client: agentClient,
+        rounds: new AgentRounds({ size: settingsRef.current.agentRoundSize, mode: settingsRef.current.agentStartMode }),
+      };
+    }
+    return agentRoundsRef.current.rounds;
+  };
+  const recordAgentStep = (label: string) => {
+    agentSteps().record(history.getPresent(), label);
+    agentRounds()?.afterStep(label);
+  };
+  const [, setRoundsTick] = useState(0);
+  useEffect(() => {
+    const r = agentRounds();
+    if (!r) return;
+    return r.subscribe(() => setRoundsTick((t) => t + 1));
+    // the rounds are made per connection, so the connection is the dependency
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agentClient]);
+  useAgentBridge(agentHostRef);
   const [axesTypeId, setAxesTypeId] = useState(XY_AXES_CONFIG.id);
   const sessionRef = useRef<CalibrationSession<CalibratedAxes>>(new CalibrationSession(XY_AXES_CONFIG));
   /** Last image height reported by the canvas -- see handleCanvasStatus. Every
@@ -759,6 +827,20 @@ export function Workspace() {
   // Current image dimensions, mirrored for e2e (a rotate swaps them, so undo can
   // be verified by dimensions reverting). Konva/canvas pixels aren't DOM-readable.
   const [canvasImageDims, setCanvasImageDims] = useState({ w: 0, h: 0 });
+  // v2.8 P1-P11: the agent's marks, kept after the person takes them down so
+  // get_state can say they are down (P11); a ref too, so a call right after
+  // point_out reads them before the next render
+  // marks belong to one figure and one agent: under a new figure or a new connection they are gone
+  const agentMarksFor = `${canvasImageDims.w}x${canvasImageDims.h}|${agentClient ?? ''}`;
+  type MarksHeld = { marks: AgentMark[]; up: boolean; for: string };
+  const [agentMarksHeld, setAgentMarksState] = useState<MarksHeld | null>(null);
+  const agentMarksRef = useRef(agentMarksHeld);
+  const setAgentMarks = useCallback((m: MarksHeld | null) => {
+    agentMarksRef.current = m;
+    setAgentMarksState(m);
+  }, []);
+  const agentMarks = agentMarksHeld?.for === agentMarksFor ? agentMarksHeld : null;
+  useAgentMarksLatch(agentMarks?.up === true, () => setAgentMarks(agentMarksRef.current ? { ...agentMarksRef.current, up: false } : null));
   const [canvasView, setCanvasView] = useState({ scale: 1, offsetX: 0, offsetY: 0 });
   // True while a figure's image is decoding after a switch (audit M1). The switch
   // stash must NOT grab the on-canvas image while this is set -- getImageDataURL
@@ -1466,7 +1548,7 @@ export function Workspace() {
    * looking at shows the new number now rather than on the next launch (S5).
    */
   const updateSettings = useCallback((patch: Partial<Settings>) => {
-    const next = { ...settingsRef.current, ...patch };
+    const next = applySettingsPatch(settingsRef.current, patch);
     settingsRef.current = next;
     setSettings(next);
     saveSettings(next);
@@ -1621,10 +1703,15 @@ export function Workspace() {
   /** A refusal raised since the last render: the next change of tool or figure (below) keeps it when it came in the
    * same gesture, and clears it otherwise. */
   const ocrErrorFreshRef = useRef(false);
+  /** The tips bar's last warning, read by an agent's step right after the button it pressed (v2.8). */
+  const lastTipRef = useRef<string | null>(null);
   const setOcrError = useCallback((text: string | null) => {
     if (text !== null) ocrErrorFreshRef.current = true;
+    lastTipRef.current = text;
     setOcrErrorState(text);
   }, []);
+  /** Auto-extract's report, as the card shows it, for an agent's auto_extract to answer with (v2.8). */
+  const autoExtractSaidRef = useRef<string[] | null>(null);
   /** Auto-extract all series is running; and what each series' tool said, once it has run. */
   const [autoExtractBusy, setAutoExtractBusy] = useState(false);
   const [autoExtractReport, setAutoExtractReport] = useState<{ on: CalibrationSession<CalibratedAxes>; lines: string[] } | null>(null);
@@ -1776,7 +1863,13 @@ export function Workspace() {
   // measured on the PDF's own drawing (engine/pdfDrawing.ts) and said on the
   // calibration card. Re-measured whenever the record changes (an edit, a new
   // page, a reopened project); the page's drawing is read once per PDF page.
-  const [figureKindText, setFigureKindText] = useState<string | null>(null);
+  const [figureKindText, setFigureKindTextState] = useState<string | null>(null);
+  // mirrored in a ref for the agent's get_state, which reads without re-rendering
+  const figureKindTextRef = useRef<string | null>(null);
+  const setFigureKindText = useCallback((t: string | null) => {
+    figureKindTextRef.current = t;
+    setFigureKindTextState(t);
+  }, []);
   const pageDrawingRef = useRef<{ bytes: Uint8Array; page: number; read: Promise<{ drawing: PageDrawing; text: [number, number, number, number][]; items: PageText[]; pageArea: number }> } | null>(null);
   /** The kind as last measured, for Find lines to choose its source by (V12). */
   const figureKindRef = useRef<FigureKind | null>(null);
@@ -2182,7 +2275,7 @@ export function Workspace() {
     return new ImageData(seen, img.width, img.height);
   }, []);
 
-  /** Mask an area (Image ▸ Mask an area; an agent's mask_area too, on the mcp-server branch).
+  /** Mask an area (Image ▸ Mask an area, and an agent's mask_area).
    * Returns the refusal, else null once the area is recorded. */
   const maskArea = useCallback((rect: { x: number; y: number; width: number; height: number }): string | null => {
     const img = imageCanvasRef.current?.getImageData();
@@ -2278,25 +2371,13 @@ export function Workspace() {
   // no CV, no calibration-geometry guessing. Reuses the crop machinery + the
   // ckpt-95 provenance path, so autosave (when it lands) persists the captured
   // figure as ordinary session state, no special case.
-  const captureFigure = useCallback(() => {
+  /** The capture itself, of `rect` in figure pixels: the user's framing after the dialog, or an agent's region (v2.8
+   * A15). Returns the refusal, or null once captured. */
+  const captureFigureRect = useCallback((rect: { x: number; y: number; width: number; height: number }): string | null => {
     const img = imageCanvasRef.current?.getImageData();
-    const rect = imageCanvasRef.current?.getViewImageRect();
-    if (!img || !rect) {
-      setProjectError('Load an image before capturing the figure.');
-      return;
-    }
-    if (
-      !window.confirm(
-        'Capture the figure to work from.\n\n' +
-          'Is the ENTIRE figure - plot, axes, tick labels and title - clearly visible in the view? ' +
-          'Zoom or pan first if any of it is off-screen or too small.\n\n' +
-          'The captured figure becomes the image you calibrate and trace on.'
-      )
-    ) {
-      return;
-    }
+    if (!img) return 'Load an image before capturing the figure.';
     const clamped = clampCropRect(rect, img.width, img.height);
-    if (!clamped) return;
+    if (!clamped) return 'That rectangle holds none of the figure.';
     // If the framed view IS the whole image (the loaded image already is the
     // figure), the capture is a no-op crop: just establish the figure-of-record,
     // don't re-crop or record a provenance entry (nothing was actually cropped).
@@ -2305,7 +2386,7 @@ export function Workspace() {
     let captured: { data: Uint8ClampedArray; width: number; height: number } = img;
     if (!isWholeImage) {
       const result = cropImage(img.data, img.width, img.height, rect);
-      if (!result) return;
+      if (!result) return 'That rectangle holds none of the figure.';
       captured = result;
       // Provenance before the transform (see applyCrop), so capture's history-
       // reset baseline records where the figure was cropped from. Capture is the
@@ -2331,7 +2412,27 @@ export function Workspace() {
     // Calibrate mirrors how a finished calibration auto-advances to Place Point.
     setMode('calibrate');
     setProjectError(null);
+    return null;
   }, [applyPixelTransform, recordEdit]);
+  const captureFigure = useCallback(() => {
+    const img = imageCanvasRef.current?.getImageData();
+    const rect = imageCanvasRef.current?.getViewImageRect();
+    if (!img || !rect) {
+      setProjectError('Load an image before capturing the figure.');
+      return;
+    }
+    if (
+      !window.confirm(
+        'Capture the figure to work from.\n\n' +
+          'Is the ENTIRE figure - plot, axes, tick labels and title - clearly visible in the view? ' +
+          'Zoom or pan first if any of it is off-screen or too small.\n\n' +
+          'The captured figure becomes the image you calibrate and trace on.'
+      )
+    ) {
+      return;
+    }
+    captureFigureRect(rect);
+  }, [captureFigureRect]);
 
   // Deskew (checkpoint 64): the fine-angle slider previews live via previewAngle;
   // Apply bakes an arbitrary-angle rotation (grows the canvas to the rotated
@@ -3341,6 +3442,19 @@ export function Workspace() {
   // Re-sync React-held UI state to a session that was just replaced wholesale
   // by an undo/redo restore -- the same shape of resync openProject does after
   // a load. Transient errors and the derived geometry result are cleared;
+  /** Curve Fit's controls read back off the active series' stored fit, and a refusal they showed cleared: after an
+   * undo, a figure switch, and the agent's fit or clear (review 2026-11-30: Run would otherwise replace the agent's
+   * fit with what the controls still said). */
+  const syncCurveFitControls = useCallback((s: CalibrationSession<CalibratedAxes>) => {
+    const cf = getCurveFitState(s.getDataset());
+    setCurveFitDegree(cf ? cf.degree : 1);
+    setCurveFitModel(cf?.model ?? 'polynomial');
+    setCurveFitRestrict(cf ? cf.restrict : false);
+    setCurveFitXMinInput(cf && cf.xMin != null ? String(cf.xMin) : '');
+    setCurveFitXMaxInput(cf && cf.xMax != null ? String(cf.xMax) : '');
+    setCurveFitError(null);
+  }, []);
+
   // Curve Fit's input controls are re-read from the restored active dataset's
   // own metadata; and a point-placing mode is dropped back to calibrate if the
   // restore rolled back past calibration.
@@ -3364,12 +3478,7 @@ export function Workspace() {
     setFindLinesSummary(null);
     setFillLevelsNotice(null);
     setJoinNotice(null);
-    const cf = getCurveFitState(s.getDataset());
-    setCurveFitDegree(cf ? cf.degree : 1);
-    setCurveFitModel(cf?.model ?? 'polynomial');
-    setCurveFitRestrict(cf ? cf.restrict : false);
-    setCurveFitXMinInput(cf && cf.xMin != null ? String(cf.xMin) : '');
-    setCurveFitXMaxInput(cf && cf.xMax != null ? String(cf.xMax) : '');
+    syncCurveFitControls(s);
     // If the restore rolled back past calibration, only the axes-dependent tools
     // (Place Point / Segment Fill) must drop back to Calibrate. Pan and Measure
     // work fine uncalibrated (Measure's Distance/Set-scale need no axes), so a
@@ -3389,7 +3498,7 @@ export function Workspace() {
     // Since v2.7 one rule for every tool in the Data extraction card: a picked tool the restored type greys goes
     // back to the card with nothing picked (Cut too: it exists only where lines are the record, audit D7).
     setMode((m) => (m !== 'extract' && DATA_EXTRACTION_MODES.includes(m) && !dataExtractionToolsFor(s.getConfig()).includes(m) ? 'extract' : m));
-  }, []);
+  }, [syncCurveFitControls]);
 
   // --- Import another digitizer's project ---------------------------------
   // The migration route into this app, and the only level at which interop
@@ -3535,13 +3644,7 @@ export function Workspace() {
       // `commonOrigin` above, for the same reason.
       setMarksHidden(false);
       // Curve Fit's controls are the figure's own, read back off its dataset.
-      const cf = getCurveFitState(s.getDataset());
-      setCurveFitDegree(cf ? cf.degree : 1);
-      setCurveFitModel(cf?.model ?? 'polynomial');
-      setCurveFitRestrict(cf ? cf.restrict : false);
-      setCurveFitXMinInput(cf && cf.xMin != null ? String(cf.xMin) : '');
-      setCurveFitXMaxInput(cf && cf.xMax != null ? String(cf.xMax) : '');
-      setCurveFitError(null);
+      syncCurveFitControls(s);
       // ⚑⚑ THE HEATMAP LAYER IS PER-FIGURE AND USED TO WALK ACROSS A SWITCH.
       // Its grid, its labels and the readings a person took BY HAND live on the
       // session; the first thing that wrote them back - a cell edit, a divider
@@ -3573,7 +3676,7 @@ export function Workspace() {
       setMode(calibrated ? 'pan' : 'calibrate');
       setCalibExpanded(!calibrated); // calibrated -> folded; not -> show the steps
     },
-    [closeFigurePicker, restoreHeatmapGrid, setPending, setScaleDraftPx, setSettingScale, setOcrProposals, setOcrError, setOcrBand, setOcrAngleNotice, setCalibExpanded, dropGraphTypeSuggestion]
+    [closeFigurePicker, restoreHeatmapGrid, setPending, setScaleDraftPx, setSettingScale, setOcrProposals, setOcrError, setOcrBand, setOcrAngleNotice, setCalibExpanded, dropGraphTypeSuggestion, syncCurveFitControls]
   );
 
   const restoreDoc = useCallback(
@@ -4020,6 +4123,7 @@ export function Workspace() {
   );
 
   const resetForNewImage = useCallback(() => {
+    agentRoundsRef.current?.rounds.newFigure(); // R12: a new figure starts a fresh round
     resetDocument(axesTypeId);
   }, [resetDocument, axesTypeId]);
 
@@ -4043,7 +4147,8 @@ export function Workspace() {
     closePdf();
     clearFiguresToSingle(); // a freshly opened image is a new, single-figure document
     resetForNewImage();
-  }, [closePdf, resetForNewImage, clearFiguresToSingle]);
+    setAgentMarks(null);
+  }, [closePdf, resetForNewImage, clearFiguresToSingle, setAgentMarks]);
 
   // The opened image's filename (v0.8), for the default export filename -- a user
   // extracting `figure3.png` gets `figure3.csv`, not a generic `data.csv`. The
@@ -4243,10 +4348,10 @@ export function Workspace() {
 
   /**
    * Place one data point at a figure pixel, exactly as a click in place-point
-   * mode does - without the undo entry, which the caller records. Every way of
-   * placing a point comes through here (an agent's place_points too, on the
-   * mcp-server branch), so each IS a click: the same spider snap, the same
-   * insert-in-place, the same contour closing.
+   * mode does - without the undo entry, which the caller records. A click and an
+   * agent's place_points (v2.7 M9) both come through here, so an agent's point
+   * IS a click: the same spider snap, the same insert-in-place, the same contour
+   * closing.
    */
   const placePointAt = useCallback(
     (px: number, py: number) => {
@@ -4289,6 +4394,28 @@ export function Workspace() {
     },
     [session, mode, readingImage]
   );
+
+  /**
+   * Fill a region at one pixel, into the active series: the card's click and an agent's fill_region (v2.8 A9) are this
+   * one path. What it could not do is said on the card (segmentFillError) and returned; the caller commits the step.
+   */
+  const fillRegionAt = useCallback((px: number, py: number): { added: number } | { error: string } => {
+    const s = sessionRef.current;
+    const imageData = readingImage();
+    if (!imageData) {
+      setSegmentFillError('No image loaded.');
+      return { error: 'No image loaded.' };
+    }
+    const result = runSegmentFill(imageData.data, imageData.width, imageData.height, px, py, segmentFillThreshold, settingsRef.current.pointsPerTrace,
+      // the data area, as every automatic tool (defaultTraceRegion, written further down)
+      searchArea(s.getDataArea(), s.getConfig().axesKind === 'spider' ? spiderBoxRegion(s.getAxes() as unknown as SpiderAxes | null) : null) ?? undefined);
+    if ('error' in result) {
+      setSegmentFillError(result.error);
+      return { error: result.error };
+    }
+    setSegmentFillError(null);
+    return { added: s.addSegmentFillPoints(result.points) };
+  }, [readingImage, segmentFillThreshold]);
 
   const handleImageClick = useCallback(
     (px: number, py: number) => {
@@ -4407,20 +4534,7 @@ export function Workspace() {
           return;
         }
         case 'segment-fill': {
-          const imageData = readingImage();
-          if (!imageData) {
-            setSegmentFillError('No image loaded.');
-            return;
-          }
-          const result = runSegmentFill(imageData.data, imageData.width, imageData.height, px, py, segmentFillThreshold, settingsRef.current.pointsPerTrace,
-            // the data area, as every automatic tool (defaultTraceRegion, written further down)
-            searchArea(session.getDataArea(), session.getConfig().axesKind === 'spider' ? spiderBoxRegion(session.getAxes() as unknown as SpiderAxes | null) : null) ?? undefined);
-          if ('error' in result) {
-            setSegmentFillError(result.error);
-            return;
-          }
-          setSegmentFillError(null);
-          session.addSegmentFillPoints(result.points);
+          if ('error' in fillRegionAt(px, py)) return;
           commit();
           return;
         }
@@ -4461,7 +4575,7 @@ export function Workspace() {
         }
       }
     },
-    [session, mode, bump, commit, segmentFillThreshold, eyedropper, handleMeasureClick, figureCaptured, heatmapActive, heatmapShownGrid, canvasHasImage, placePointAt, selectSubMode, readingImage]
+    [session, mode, bump, commit, fillRegionAt, eyedropper, handleMeasureClick, figureCaptured, heatmapActive, heatmapShownGrid, canvasHasImage, placePointAt, selectSubMode, readingImage]
   );
 
   // Bar capture (v2.0): a drag's two opposite corners become a bar's two
@@ -4897,7 +5011,10 @@ export function Workspace() {
     return { set, offKey };
   }, []);
 
+  /** v2.8 A22: the session whose Calibrate an agent pressed (Agents may calibrate without me); the user's own press clears it. */
+  const calibratedByAgentRef = useRef<object | null>(null);
   const runCalibration = useCallback(() => {
+    calibratedByAgentRef.current = null;
     if (session.runCalibration()) {
       // ⚑⚑ A SECOND STAGE STILL TO DO: the card opens straight into it (David, 2026-11-07, approving the three-state
       // layout), and the Calibrate tool stays picked, since the card is that tool's fold-out.
@@ -5493,7 +5610,7 @@ export function Workspace() {
     setNameOffer(null);
     pendingNameRowRef.current = null;
     if (wrote) commit();
-  }, [ocrProposals, session, commit, ocrTarget, setHeatmapCategoryNames, setOcrProposals, setOcrError]);
+  }, [ocrProposals, session, commit, ocrTarget, setHeatmapCategoryNames]);
 
   // Name one point's category in the spreadsheet (v1.3 #9) -- the Bar /
   // categorical-line counterpart of setTupleLabel above, and it commits the same
@@ -6383,8 +6500,8 @@ export function Workspace() {
   }, [confirmDiscardIfDirty, loadCalibratedFigure, setSourcePdf, buildFigureRecordFromDeserialized, restoreFigure, closePdf, importForeignProject]);
 
 
-  // What an export is made of, built once, so every export hands out the same
-  // record (an agent's export too, on the mcp-server branch).
+  // What an export is made of, built once for the Export menu and for an
+  // agent's export (v2.7 M10), so both hand out the same record.
   const buildExportAssembly = useCallback(
     (exportAxes: NonNullable<ReturnType<typeof session.getAxes>>, scopeOverride?: 'active' | 'all') => {
       // Precision: round each value to the figure's own resolution unless the
@@ -7124,9 +7241,9 @@ export function Workspace() {
   // F1-F12, K1). The colour is By colour's own pick: the same question asked
   // by a different reader.
 
-  // ⚑ The colour is an argument, and the card's sentence is the answer, so every
-  // caller is one path, told what the card says word for word (an agent's
-  // find_lines too, on the mcp-server branch).
+  // ⚑ The colour is an argument, and the card's sentence is the answer, so the
+  // button and an agent's find_lines (v2.7 M8) are one path: the agent is told
+  // what the card says, word for word.
   // ⚑ v2.7 V30: sharp zoom. Past 100% on a drawn (or partly drawn) figure, the
   // part in view is redrawn from the PDF at the screen's resolution, a moment
   // after the view settles, and painted over the picture - placed through the
@@ -7670,7 +7787,10 @@ export function Workspace() {
             colorTraceWith(hex, step.tool === 'points' ? 'scatter' : 'curve', barsDetected);
             const points = pointsIn([into]);
             if (points > 0) {
-              saidBy[step.entry] = autoExtractLine(step.name, { points });
+              // a bar is two corners in the record: said as bars, as get_state counts them
+              const shape = s.getExportShape();
+              const shapes = shape === 'tuples' || shape === 'bins' ? { count: wholeShapes(s, into), noun: s.getConfig().tupleNoun ?? 'box' } : undefined;
+              saidBy[step.entry] = autoExtractLine(step.name, { points, ...(shapes ? { shapes } : {}) });
               readAny = true;
             } else notRead(step.entry, `${step.name}: ${colorTraceSaidRef.current}`);
           }
@@ -7685,7 +7805,8 @@ export function Workspace() {
       commit();
       if (extraPlaces.length) setLinePlaces((prev) => appendPlaces(prev, extraPlaces));
       const said = saidBy.filter((t): t is string => t !== undefined);
-      setAutoExtractReport({ on: s, lines: [...said, autoExtractFooter(anyPlaces || extraPlaces.length > 0)] });
+      autoExtractSaidRef.current = [...said, autoExtractFooter(anyPlaces || extraPlaces.length > 0)];
+      setAutoExtractReport({ on: s, lines: autoExtractSaidRef.current });
       if (!readAny) setOcrError('No series could be read: none of the legend’s colours was found inside the data area.');
     } finally {
       setAutoExtractBusy(false);
@@ -7697,8 +7818,9 @@ export function Workspace() {
   // modifying a hook argument; it is the intended latest-callback pattern. (Hidden in v2.7 while the agent host
   // made the compiler skip this component.)
   const findLinesWithRef = useRef(findLinesWith);
-  // eslint-disable-next-line react-hooks/immutability
-  findLinesWithRef.current = findLinesWith;
+  useEffect(() => {
+    findLinesWithRef.current = findLinesWith;
+  }, [findLinesWith]);
 
   /** C4: unset contour levels filled in from the ones the user has set, in equal
    * steps between them - refused, and saying why, where the levels are uneven. */
@@ -7902,14 +8024,15 @@ export function Workspace() {
    * line is picked: a click on a line in Select ▸ Whole series, and the series'
    * name in the table header (David 2026-10-12: *"choose and activate a line by
    * clicking the series name. Clicking again deselects it"*). A selection is
-   * drawn only in Select, so that is where it lands.
+   * drawn only in Select, so that is where it lands, as the agent's does.
    */
   const selectWholeSeries = useCallback(
     (index: number, add = false) => {
       const n = session.getDatasets()[index]?.getCount() ?? 0;
       const whole = Array.from({ length: n }, (_, i) => i);
       // ⚑ Shift ADDS the line to what is picked, as Shift adds everywhere in
-      // Select - so several wrong pieces go with one Del.
+      // Select - so several wrong pieces go with one Del, the way an agent's
+      // remove_series takes a list (role-play 2026-10-12).
       const lineType = findLinesKind(session.getConfig().id) !== null;
       if (add && lineType && mode === 'select' && lineSelection.length && session.getLinePoints(index) && !session.isGuidePointLine(index)) {
         const others = lineSelection.filter((x) => x.index !== index);
@@ -7940,13 +8063,10 @@ export function Workspace() {
     },
     [session, mode, selectedPointIndices, lineSelection, handleSelectDataset, bump]
   );
-  // the latest callback, for the canvas click handler defined before it (as settingsRef is kept). ⚑ That
-  // handler captured this ref first - which is the reason it exists - so the compiler's rule reads the write as
-  // modifying a hook argument; it is the intended latest-callback pattern. (Hidden in v2.7 while the agent host
-  // made the compiler skip this component.)
   const selectWholeSeriesRef = useRef(selectWholeSeries);
-  // eslint-disable-next-line react-hooks/immutability
-  selectWholeSeriesRef.current = selectWholeSeries;
+  useEffect(() => {
+    selectWholeSeriesRef.current = selectWholeSeries;
+  }, [selectWholeSeries]);
 
   const handleRenameDraft = useCallback(
     (index: number, name: string) => {
@@ -9459,8 +9579,428 @@ export function Workspace() {
     tupleNoun,
     captureProgressText: captureProgress.text,
   });
+  /** The tips bar's sentence, the one source for the bar and for an agent's get_state (M5: the same words the user reads). */
+  const tipShown =
+    ocrError ??
+    (dataAreaStep
+      ? 'Mark the data area: drag a box from one corner of the plot to the opposite corner. The automatic tools search inside it.'
+      : legendMarking && cropIntent === 'legend'
+        ? 'Mark the legend: drag a box from one corner of it to the opposite corner.'
+        : legendMarking && cropIntent === 'mask'
+          ? 'Mask an area: drag a box from one corner of it to the opposite corner. Every tool leaves it out.'
+          : guidanceTip);
 
   const noPointsHint = buildNoPointsHint({ mode, config, heatmapHasGrid: heatmapShownGrid !== null });
+
+  // ⚑ What an agent is told is read from the same values the screen shows: the
+  // tips bar's sentence, the series list, the places to check (M5).
+  agentHostRef.current = {
+    getState: () => ({
+      figure: canvasHasImage
+        ? {
+            fileName: imageCanvasRef.current?.getImageFileName() ?? null,
+            width: canvasImageDims.w,
+            height: canvasImageDims.h,
+            ...(pdfStateRef.current ? { page: { page: pdfStateRef.current.page, count: pdfStateRef.current.pageCount } } : {}),
+          }
+        : null,
+      graphType: sessionRef.current.getConfig().label,
+      calibrated: sessionRef.current.getAxes() !== null,
+      // ⚑ Read off the rail as drawn, so the agent is told what the user sees,
+      // greyed tools with the reason the screen gives.
+      figureKind: figureKindTextRef.current,
+      // ⚑ and the rail's fold-out tools (Curve Fit, Geometry): left out, an agent could not point the person to them
+      // (qwen36 on brick, 2026-11-29, asked for a trendline and never learnt Curve Fit was on screen)
+      screenTools: [...(railColRef.current?.querySelectorAll<HTMLButtonElement>('button[data-testid^="mode-"], button[data-testid$="-trigger"][data-label]') ?? [])].map((b) => {
+        const cfgNow = sessionRef.current.getConfig();
+        // ⚑ v2.8: the automatic tools live in the Data extraction card (v2.7), so its tools are that rail entry's choices,
+        // named as the card names them, and only those that apply here (none by hand during a Trace Challenge round)
+        // ⚑ v2.8 A11: and the greyed ones, each with the reason its hover gives, from the same functions the card reads
+        const card = b.dataset['testid'] === 'mode-data-extraction';
+        const byHand = gamePhase === 'playing';
+        const allGreyed = autoExtractAllGreyed(cfgNow, { byHand });
+        const cardTools = card
+          ? [
+              { name: 'Auto-extract all series', reason: allGreyed },
+              ...DATA_EXTRACTION_TOOLS.map((m) => ({ name: DATA_EXTRACTION_LABELS[m] ?? m, reason: dataExtractionToolGreyed(m, cfgNow, { byHand }) })),
+            ]
+          : [];
+        const choices = cardTools.filter((t) => t.reason === null).map((t) => t.name);
+        const greyedChoices = cardTools.flatMap((t) => (t.reason === null ? [] : [{ name: t.name, reason: t.reason }]));
+        return {
+          name: b.dataset['label'] ?? b.getAttribute('aria-label') ?? '',
+          greyed: b.disabled ? b.getAttribute('aria-label') : null,
+          ...(card && !b.disabled ? { choices, greyedChoices } : {}),
+        };
+      }),
+      calibration: (() => {
+        const placed = sessionRef.current.getPlacedPoints();
+        return sessionRef.current.getSteps().flatMap((st) => {
+          const p = placed[st.key];
+          if (!p) return [];
+          return [{ label: st.label, px: p.px, py: p.py, values: st.valueFields.map((f, i) => ({ label: f.label, value: p.values[i] ?? '' })).filter((v) => v.value !== '') }];
+        });
+      })(),
+      step: axes === null && currentStep ? { index: session.getStepIndex(), count: steps.length, label: currentStep.label } : null,
+      tip: tipShown,
+      // ⚑ LIVE, from the session: a result written right after a step must
+      // count what the step made, not what the screen last drew.
+      series: sessionRef.current.getDatasetInfos().map((d) => {
+        const level = sessionRef.current.getContourLevel(d.index);
+        return {
+          index: d.index,
+          name: d.name,
+          colour: d.color,
+          pointCount: d.pointCount,
+          record:
+            sessionRef.current.getExportShape() === 'heatmap'
+              ? `no points: a heatmap's record is its cells, ${heatmapCellsRef.current.length} read (export gives them)`
+              : recordCount(sessionRef.current, d.index),
+          level: level ? { value: level.value, source: level.source } : null,
+          selected: d.active,
+          labelRead: (() => {
+            const lr = sessionRef.current.getLabelRead(d.index);
+            return lr ? { text: lr.text, value: lr.value, refused: lr.refused } : null;
+          })(),
+          // v2.8 C4, C9: a fit or geometry on the series, as its card shows it
+          ...(() => {
+            const ds = sessionRef.current.getDatasets()[d.index];
+            const ax = sessionRef.current.getAxes();
+            if (!ds) return {};
+            const fit = getCurveFitState(ds);
+            const geo = getGeometryState(ds);
+            const run = geo && ax ? runGeometry(ds, ax as unknown as AnyAxes, geo.closed) : null;
+            return {
+              curveFit: fit ? formatCurveFitEquation(fit) : null,
+              geometry: run ? ('error' in run ? run.error : geometrySummary(run.geometry).replace(/\n/g, ', ')) : null,
+            };
+          })(),
+        };
+      }),
+      // the size of one pixel on the axes, at the middle of the data area (David 2026-11-29)
+      resolution: (() => {
+        const ax = sessionRef.current.getAxes();
+        if (!ax || sessionRef.current.getConfig().axesKind !== 'xy') return null;
+        const area = sessionRef.current.getDataArea();
+        const at = area ? { x: area.x + area.width / 2, y: area.y + area.height / 2 } : { x: canvasImageDims.w / 2, y: canvasImageDims.h / 2 };
+        return pixelResolution(ax as never, at);
+      })(),
+      measurements: measurementViews.map((m) => ({ kind: m.tool, value: m.value, ...(m.note ? { note: m.note } : {}) })),
+      measureScale: measureScaleRef.current ? `1 px = ${fmtNum(measureScaleRef.current.unitPerPx)} ${measureScaleRef.current.unit}` : null,
+      places: placesShown(),
+      working: agentRounds()?.describe() ?? null,
+      // v2.8 (docs/v2.8-mcp-cases.md A3, A4, A6, A13, A16, A19, A22): the 2.7 walk, as the screen shows it
+      captured: figureCaptured,
+      calibratedBy: calibratedByAgentRef.current !== null && calibratedByAgentRef.current === sessionRef.current ? 'agent' : 'user',
+      challenge: gamePhase === 'playing',
+      graphTypes: ALL_AXES_TYPE_CONFIGS.map((c) => ({ id: c.id, label: c.label, suggested: c.id === graphTypeSuggestion })),
+      dataArea: sessionRef.current.getDataArea() ?? null,
+      legend: sessionRef.current.getLegendRegion() ?? null,
+      categoryNamesOffered: nameOffer?.map((p) => p.text) ?? null,
+      marks: agentMarksRef.current?.for === agentMarksFor ? { count: agentMarksRef.current.marks.length, up: agentMarksRef.current.up } : null,
+    }),
+    showMarks: (marks) => setAgentMarks({ marks, up: true, for: agentMarksFor }),
+    renderRegion: (r) => imageCanvasRef.current?.getRegionPngDataURL(r) ?? null,
+    session: () => sessionRef.current,
+    placeLikeClick: placePointAt,
+    // M11: the step is ONE entry on the shared history, remembered as the
+    // agent's so its own undo can tell whether it is still the newest.
+    commitStep: (label) => {
+      commit();
+      recordAgentStep(label);
+    },
+    curveFitChanged: () => syncCurveFitControls(sessionRef.current),
+    undoAgentStep: () => {
+      // undo() does nothing while Find lines reads; say so, rather than pop a step that was not undone
+      if (findLinesBusyRef.current) return 'busy';
+      const c = agentSteps().check(history.getPresent());
+      if (c === 'none' || c === 'user-changed') return c;
+      undo();
+      agentSteps().pop();
+      agentRounds()?.stepUndone();
+      return { undone: c.label };
+    },
+    showSelection: (series, points) => {
+      sessionRef.current.setActiveDataset(series);
+      // a selection is drawn, and kept, only in Select - so that is where the
+      // agent's selection is shown, as the user's own would be
+      if (points.length) setMode('select');
+      setLineSelection([]);
+      setSelectedPointIndices([...points]);
+      setActivePointIndex(points.length === 1 ? points[0]! : null);
+      bump();
+    },
+    waitingForCalibration: () => { if (agentClient !== null) setAgentWaitingOn({ client: agentClient, session: sessionRef.current }); },
+    afterRender: () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    findLines: async (colour, at) => {
+      // the card shows what the agent asked for: its mode, its colour, its result
+      setMode('find-lines');
+      setColorTraceColor(colour);
+      const before = history.getPresent();
+      const r = await findLinesWith(colour, at ? { at } : {});
+      if (history.getPresent() !== before) recordAgentStep(at ? `Found the line at (${Math.round(at[0])}, ${Math.round(at[1])})` : `Found lines of colour ${colour}`);
+      return r;
+    },
+    inkAt: (x, y) => {
+      const imageData = imageCanvasRef.current?.getImageData();
+      return imageData ? rgbToHex(sampleInkRgb(imageData, x, y)) : null;
+    },
+    maskArea: (rect) => {
+      const refusal = maskArea(rect);
+      if (!refusal) recordAgentStep('Masked an area');
+      return refusal;
+    },
+    // v2.8 C5, C7: the Measure tool's own logic (useMeasure), so a measurement is recorded as a click records it
+    measure: (kind, points) => {
+      const r = measure.measureWhole(kind, points);
+      if ('error' in r) return { text: r.error, error: true };
+      const a = /^[aeiou]/.test(kind) ? 'an' : 'a';
+      recordAgentStep(`Measured ${a} ${kind}`);
+      return { text: `Measured ${a} ${kind}: ${r.value}${r.note ? ` (${r.note})` : ''}. It is in the Measurements card and drawn on the figure.` };
+    },
+    setScale: (from, to, distance, unit) => {
+      const r = measure.setScaleFrom(from, to, distance, unit);
+      if ('error' in r) return { text: r.error, error: true };
+      recordAgentStep('Set the measure scale');
+      return { text: `Scale set: ${r.perPx}. Distances and areas now read in it, those already measured included.` };
+    },
+    exportText: (format, scope) => {
+      const ax = sessionRef.current.getAxes();
+      if (!ax) return { error: NOT_CALIBRATED };
+      const assembly = buildExportAssembly(ax, scope);
+      if (format === 'json') return { content: buildExportJson(assembly) };
+      return { content: renderTable(buildExportSections(assembly), format, { decimalComma: settingsRef.current.decimalComma }) };
+    },
+    saveFile: async (name, content) => {
+      if (!window.electronAPI?.agentSaveFile) return { error: 'Saving needs the PlotTracer app.' };
+      const r = await window.electronAPI.agentSaveFile(name, content);
+      // A25: as the Export menu's, only a real write clears the unsaved flag
+      if ('path' in r) markClean();
+      return r;
+    },
+    settings: () => ({ decimalComma: settingsRef.current.decimalComma, fullPrecision: exportFullPrecision, agentMayCalibrate: settingsRef.current.agentMayCalibrate }),
+    rounds: agentRounds,
+    // v2.8: the 2.7 cards' actions, each through the handler its button calls, answered with what the card or the
+    // tips bar then says (docs/v2.8-mcp-cases.md A5 to A19). A change is one entry on the shared history, as a press is.
+    card: async (action) => {
+      const s = sessionRef.current;
+      const before = history.getPresent();
+      lastTipRef.current = null;
+      const settle = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      const changed = (label: string) => {
+        const did = history.getPresent() !== before;
+        if (did) recordAgentStep(label);
+        return did;
+      };
+      const r1 = (v: number) => Math.round(v * 10) / 10;
+      const rect = (r: { x: number; y: number; width: number; height: number }) =>
+        `x ${Math.round(r.x)} to ${Math.round(r.x + r.width)}, y ${Math.round(r.y)} to ${Math.round(r.y + r.height)}`;
+      const tipOr = (fallback: string) => ({ text: lastTipRef.current ?? fallback, error: true });
+      switch (action.kind) {
+        case 'capture': {
+          const img = imageCanvasRef.current?.getImageData();
+          if (!img) return { text: 'No figure is open in PlotTracer.', error: true };
+          const refusal = captureFigureRect(action.region ?? { x: 0, y: 0, width: img.width, height: img.height });
+          if (refusal) return { text: refusal, error: true };
+          await settle();
+          const now = imageCanvasRef.current?.getImageData();
+          return { text: `Captured the figure${now ? ` (${now.width} × ${now.height} pixels)` : ''}, as Capture figure does. PlotTracer suggests a graph type in a moment (get_state). Next: set_graph_type, then detect_axes.` };
+        }
+        case 'graph-type': {
+          const c = ALL_AXES_TYPE_CONFIGS.find((t) => t.id === action.id);
+          if (!c) return { text: `There is no graph type "${action.id}".`, error: true };
+          if (c.id !== axesTypeId) changeAxesType(c.id);
+          await settle();
+          changed(`Picked the graph type ${c.label}`);
+          return { text: `The graph type is ${c.label}${graphTypeSuggestion && graphTypeSuggestion !== c.id ? ` (PlotTracer suggested ${ALL_AXES_TYPE_CONFIGS.find((t) => t.id === graphTypeSuggestion)?.label ?? graphTypeSuggestion})` : ''}. Next: detect_axes.` };
+        }
+        case 'data-area': {
+          if (!s.setDataArea(action.region)) return { text: 'PlotTracer did not take that rectangle as the data area.', error: true };
+          setDataAreaChosen(false);
+          commit();
+          changed('Marked the data area');
+          return { text: `The data area is ${rect(action.region)}. The automatic tools search only inside it.` };
+        }
+        case 'detect-axes': {
+          // A11: where the button is greyed, its reason, and nothing placed
+          if (!autoAxesApplies) return { text: `${AUTO_AXES_GREYED} Ask the user to calibrate it.`, error: true };
+          setMode('calibrate');
+          setCalibExpanded(true);
+          await detectAxes();
+          await settle();
+          const did = changed('Ran Automatic axis detection');
+          const now = sessionRef.current;
+          const placed = now.getPlacedPoints();
+          const points = now.getSteps().flatMap((st) => {
+            const p = placed[st.key];
+            return p ? [`${st.label} at pixel (${r1(p.px)}, ${r1(p.py)})${p.values.length ? ` = ${p.values.filter((v) => v !== '').join(', ')}` : ''}`] : [];
+          });
+          const area = now.getDataArea();
+          // A18: nothing usable - the card's words, and that the user calibrates by hand
+          if (lastTipRef.current && !points.length) return { text: detectAxesNothing(lastTipRef.current, area), error: true };
+          // the points it could not place, as their chips stay empty on the card: said, so no agent assumes them
+          const missing = now.getSteps().filter((st) => !placed[st.key]).map((st) => st.label);
+          agentHostRef.current?.waitingForCalibration();
+          return {
+            text:
+              `Automatic axis detection ${did ? 'placed' : 'left'}: ${points.length ? points.join('; ') : 'no points'}.` +
+              `${area ? ` The data area is ${rect(area)}.` : ''}` +
+              `${lastTipRef.current ? ` The card says: "${lastTipRef.current}"` : ''}` +
+              (missing.length
+                ? ` Not placed: ${missing.join(', ')}. Detection could not fix ${missing.length === 1 ? 'it' : 'them'}, and no tool places a calibration point: ask the user to place ${missing.length === 1 ? 'it' : 'them'} and press Calibrate. Call get_state to see when it is calibrated.`
+                : ' The user now checks these points and presses Calibrate; until then the tools that change data are refused. Call get_state to see when it is calibrated.'),
+          };
+        }
+        case 'calibrate': {
+          // the card's own Calibrate, exactly as the button calls it
+          setMode('calibrate');
+          runCalibration();
+          await settle();
+          if (!sessionRef.current.isCalibrated()) return tipOr('PlotTracer could not calibrate from these points; get_state shows them and what the card says.');
+          calibratedByAgentRef.current = sessionRef.current;
+          changed('Pressed Calibrate');
+          return { text: 'Calibrated, as the Calibrate button calibrates. No person has checked the calibration: get_state and the strip say so. Next: the legend (detect_legend), then auto_extract.' };
+        }
+        case 'detect-legend': {
+          setMode('legend');
+          await autoDetectLegend();
+          await settle();
+          const legend = sessionRef.current.getLegendRegion();
+          if (!changed('Detected the legend') && !legend) return tipOr('No legend could be found on this figure.');
+          return { text: `The legend is ${legend ? rect(legend) : 'marked'}, laid over the figure; every reader leaves it out, and auto_extract reads its entries.` };
+        }
+        case 'mark-legend': {
+          setMode('legend');
+          s.setLegendRegion(action.region);
+          commit();
+          changed('Marked the legend');
+          return { text: `The legend is ${rect(action.region)}, laid over the figure; every reader leaves it out, and auto_extract reads its entries.` };
+        }
+        case 'auto-extract': {
+          setMode('extract');
+          autoExtractSaidRef.current = null;
+          await autoExtractAll();
+          await settle();
+          changed('Auto-extracted all series');
+          const said = autoExtractSaidRef.current as string[] | null;
+          if (!said) return tipOr('Auto-extract read nothing.');
+          const places = placesShown();
+          return { text: `${said.join('\n')}${places.length ? `\nPlaces to check (${places.length}): get_state lists them.` : ''}` };
+        }
+        case 'colour-trace': {
+          setMode('color-trace');
+          setColorTraceColor(action.colour);
+          colorTraceSaidRef.current = '';
+          const detected = s.getConfig().autoExtractKind === 'bounding-box' ? await barsOnFigure() : undefined;
+          colorTraceWith(action.colour, action.shape, detected);
+          await settle();
+          const did = changed(`Colour-traced ${action.colour}`);
+          const said = colorTraceSaidRef.current || lastTipRef.current || '';
+          return did ? { text: said || `Traced ${action.colour}.` } : { text: said || `Nothing of ${action.colour} was found inside the data area.`, error: true };
+        }
+        case 'fill-region': {
+          setMode('segment-fill');
+          const r = fillRegionAt(action.at.x, action.at.y);
+          if ('error' in r) return { text: r.error, error: true };
+          if (r.added === 0) return { text: 'Fill a region added nothing to this series.', error: true };
+          commit();
+          changed('Filled a region');
+          return { text: `Filled the region at pixel (${action.at.x}, ${action.at.y}): ${r.added} ${r.added === 1 ? 'point' : 'points'}, read as a curve.` };
+        }
+        case 'erase': {
+          let erased = 0;
+          withSelectionKept(() => {
+            erased = s.eraseInRect(action.region);
+          });
+          if (erased === 0) return { text: 'Nothing was inside that rectangle, so nothing was erased.', error: true };
+          commit();
+          changed('Erased a rectangle');
+          return { text: `Erased ${erased} ${erased === 1 ? 'point' : 'points'} inside ${rect(action.region)}, in every series.` };
+        }
+        case 'use-category-names': {
+          if (!nameOffer?.length) return { text: 'No category names are offered. They are read from the labels after detect_axes, once the user has pressed Calibrate.', error: true };
+          const names = nameOffer.map((p) => p.text);
+          applyOcrNames(nameOffer);
+          await settle();
+          changed('Used the category names');
+          return { text: `The categories are named ${names.map((n) => `"${n}"`).join(', ')}, as Use them names them.` };
+        }
+      }
+    },
+    openFigure: async ({ name, dataURL, page }) => {
+      // ⚑ An agent never discards the user's work: where a person would be asked,
+      // the agent is refused and told why.
+      if (dirtyRef.current) {
+        return { isError: true, content: [{ type: 'text', text: 'This figure\'s work is not saved or exported yet, and opening another figure would discard it. Export it with save_as (Settings ▸ Agents ▸ Agents may save into the folder), or ask the user to save or export it.' }] };
+      }
+      const canvas = imageCanvasRef.current;
+      if (!canvas) return { isError: true, content: [{ type: 'text', text: 'PlotTracer is still starting. Try again in a moment.' }] };
+      agentSteps().clear();
+      // a new document: the round's steps were on the old one and cannot be undone here
+      const r = agentRounds();
+      if (r) r.setMode(r.view().mode);
+      const before = canvas.getImageData();
+      await canvas.openFileContent(dataURL, name);
+      const doc = pdfDocRef.current;
+      const paged = doc !== null && pdfStateRef.current !== null;
+      if (page !== undefined && page !== 1) {
+        if (!paged || !doc || page > doc.pageCount) {
+          return { isError: true, content: [{ type: 'text', text: `Opened ${name}, but it has no page ${page}${paged && doc ? `; it has ${doc.pageCount}` : ' - it is a single image'}. Page 1 is shown.` }] };
+        }
+        await waitFor(() => (canvas.getImageData() !== before ? true : null), 20000);
+        const page1 = canvas.getImageData();
+        await goToPdfPage(page);
+        await waitFor(() => (canvas.getImageData() !== page1 ? true : null), 20000);
+      }
+      // ⚑ Answered only once the figure is on screen: a PDF page renders after
+      // the open returns, and an answer before it would describe nothing.
+      const shown = await waitFor(() => {
+        const img = canvas.getImageData();
+        return img && img !== before && (!paged || pdfStateRef.current?.page === (page ?? 1)) ? img : null;
+      }, 20000);
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      agentHostRef.current?.waitingForCalibration();
+      const size = shown ? ` (${shown.width} × ${shown.height} pixels)` : '';
+      const pages = paged && doc ? `, page ${page ?? 1} of ${doc.pageCount}` : '';
+      return { content: [{ type: 'text', text: `Opened ${name}${pages}${size}. ${NOT_CALIBRATED}` }] };
+    },
+  };
+
+  // M14: what the strip shows of the rounds, and the person's answers (R2-R6).
+  const agentRoundsControls: AgentRoundsControls | null = (() => {
+    const r = agentRounds();
+    if (!r) return null;
+    const view = r.view();
+    const n = view.steps.length;
+    const undoRoundDisabled =
+      n === 0
+        ? 'There is nothing in this round to undo.'
+        : findLinesBusy !== null
+          ? 'Find lines is still reading the figure; undo once it has finished.'
+          : agentSteps().check(history.getPresent()) === 'user-changed'
+          ? 'You have changed the figure since the agent’s last step, so Undo this round could take back your own work. Use Undo in the top bar instead.'
+          : agentSteps().size() < n
+            ? 'Some of this round’s steps can no longer be undone here; use Undo in the top bar.'
+            : null;
+    return {
+      view,
+      undoRoundDisabled,
+      onApprove: () => r.approve(),
+      onUndoRound: () => {
+        if (undoRoundDisabled || findLinesBusyRef.current) return;
+        // exactly the round's steps, off the same history (R4)
+        for (let i = 0; i < n; i++) {
+          undo();
+          agentSteps().pop();
+        }
+        r.undoRound();
+      },
+      onContinueAutomatically: () => r.continueAutomatically(),
+      onPause: () => r.pause(),
+      onResume: () => r.resume(),
+      onSetMode: (mode) => r.setMode(mode),
+    };
+  })();
 
   // The Measure card's reference line is tool-aware: Slope reads the chart axes;
   // Distance/Area read the Set-scale px->unit; Angle is degrees (no reference).
@@ -9718,7 +10258,7 @@ export function Workspace() {
             plus the upstream/licence attribution -- which needs a home now the
             native menu (its Help > About) is hidden. */}
         <TopBarGroup>
-          <SettingsMenu settings={settings} onChange={updateSettings} />
+          <SettingsMenu settings={settings} onChange={updateSettings} agentStatus={agentStatus} />
           <HelpMenu
             onOpenHelpOverlay={() => setHelpOverlayOpen(true)}
             onOpenExample={(ex) => void openExample(ex)}
@@ -9729,6 +10269,23 @@ export function Workspace() {
       </TopBar>
 
       <CanvasRegion ref={canvasRegionRef}>
+        {/* M3: which agent is connected, since when, and Disconnect. Along the
+            bottom edge of the canvas, where it covers the least of a figure. */}
+        <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 6 }}>
+          <AgentStrip
+            status={agentStatus}
+            waiting={
+              agentWaitingOn !== null && agentWaitingOn.client === agentClient && agentWaitingOn.session === session && axes === null
+                ? session.getSteps().every((st) => session.getPlacedPoints()[st.key]) ? 'check' : 'calibrate'
+                : false
+            }
+            agentCalibrated={axes !== null && calibratedByAgentRef.current !== null && calibratedByAgentRef.current === session}
+            rounds={agentRoundsControls}
+            marks={agentMarks?.up ? stripMarksText(agentMarks.marks) : null}
+            onDisconnect={() => { void window.electronAPI?.disconnectAgent?.(); }}
+            onAllowReconnect={() => { void window.electronAPI?.allowAgentReconnect?.(); }}
+          />
+        </div>
         {/* Foldable calibration card-bar (checkpoint 50), anchored to the TOP of
             the canvas and overlaid on the chart -- most charts keep their plot
             (and the calibration points) in the lower/left region, so the top
@@ -9967,7 +10524,7 @@ export function Workspace() {
               kind of figure, drawn or picture. It reads X and Y axes, so it is greyed in its place on graph types
               calibrated otherwise. */}
           {figureCaptured && cardModel.showsWalk && (
-            <span title={autoAxesApplies ? undefined : 'Reads the axes of an XY, contour, histogram or bar-family figure; this graph type is calibrated by hand.'} style={{ display: 'flex' }}>
+            <span title={autoAxesApplies ? undefined : AUTO_AXES_GREYED} style={{ display: 'flex' }}>
               <button
                 type="button"
                 data-testid="auto-axis-detect"
@@ -10917,7 +11474,7 @@ export function Workspace() {
               heldBackOffer={swatchHoldBackOffer(heldBackBars.length)}
               onAddHeldBackBars={addHeldBackBars}
               onArmEyedropper={setEyedropper}
-              autoExtract={{ applies: autoExtractTools(config).length > 0 && gamePhase !== 'playing', busy: autoExtractBusy, said: autoExtractSaid, onRun: () => void autoExtractAll() }}
+              autoExtract={{ applies: autoExtractAllGreyed(config, { byHand: gamePhase === 'playing' }) === null, busy: autoExtractBusy, said: autoExtractSaid, onRun: () => void autoExtractAll() }}
               {...(findLinesKind(config.id)
                 ? {
                     findLines: {
@@ -11020,6 +11577,7 @@ export function Workspace() {
           points={allMarkers}
           seriesLines={seriesLines}
           calibrationPreview={calibPreview}
+          agentMarks={agentMarks?.up ? agentMarks.marks : null}
           boxPlotGlyphs={boxPlotGlyphs}
           candlestickGlyphs={candlestickGlyphs}
           tupleGlyphs={allTupleGlyphs}
@@ -12210,14 +12768,7 @@ export function Workspace() {
                 tells it to click, so arming the band read has to say what to
                 drag and where. A refusal replaces it in the same place, because
                 a refusal is about the gesture just made. */}
-            {ocrError ??
-              (dataAreaStep
-                ? 'Mark the data area: drag a box from one corner of the plot to the opposite corner. The automatic tools search inside it.'
-                : legendMarking && cropIntent === 'legend'
-                ? 'Mark the legend: drag a box from one corner of it to the opposite corner.'
-                : legendMarking && cropIntent === 'mask'
-                  ? 'Mask an area: drag a box from one corner of it to the opposite corner. Every tool leaves it out.'
-                  : guidanceTip)}
+            {tipShown}
           </span>
         </span>
         {/* ⚑ THE KEY-TIPS' OWN AFFORDANCE (v1.6). Badges that appear on Alt are only

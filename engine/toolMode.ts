@@ -69,6 +69,46 @@ export function dataExtractionToolsFor(
 /** Why an automatic tool is greyed during a Trace Challenge round. */
 export const BY_HAND_REASON = 'The Trace Challenge is traced by hand.';
 
+/** Each Data extraction tool's name in the card, in `DATA_EXTRACTION_TOOLS`' order. */
+export const DATA_EXTRACTION_LABELS: Readonly<Partial<Record<ToolMode, string>>> = {
+  'find-lines': 'Find lines',
+  'color-trace': 'Colour trace',
+  'segment-fill': 'Fill a region',
+  interpolate: 'Follow guide points',
+  'place-point': 'Place points',
+  cut: 'Split a line',
+};
+
+/**
+ * Why the Data extraction card greys one of its tools, as its hover says it, or null when the tool applies.
+ *
+ * ⚑ v2.8 A11: the card's hover AND an agent's refusal both read this, so the two cannot say different things. Before
+ * it was shared, an agent's find_lines on a Line chart answered "Calibrate the axes first" and its colour_trace
+ * answered the Box Plot refusal, while the card said why the tool does not apply (Saluki's drives, 2026-11-09).
+ */
+export function dataExtractionToolGreyed(
+  m: ToolMode,
+  config: Pick<AxesTypeConfig<CalibratedAxes>, 'autoExtractKind' | 'autoExtractRefusal' | 'id' | 'tupleNoun'>,
+  { byHand = false }: { byHand?: boolean } = {}
+): string | null {
+  if (dataExtractionToolsFor(config, { byHand }).includes(m)) return null;
+  if (byHand) return BY_HAND_REASON;
+  if (config.id === 'heatmap') return 'A heatmap is read from its grid: Read cells, at the end of the calibration card.';
+  if ((m === 'find-lines' || m === 'cut') && findLinesKind(config.id) === null) return 'Only where lines are the record (XY, Contour).';
+  // ⚑ By the type's KIND, so a new type of that kind says why without being remembered (David, 2026-11-27). There is
+  // no generic fallback: "Not for this graph type." was one, and the bar family and Spider sat in it unreported.
+  // engine/__tests__/dataExtraction.test.ts fails if any greyed tool on any type gives no reason of its own.
+  const noun = config.tupleNoun ?? 'bar';
+  switch (config.autoExtractKind ?? 'curve') {
+    case 'bounding-box':
+      return `A ${noun} is recorded by its ends, and a fill or a guide curve gives a shape\u2019s middle. Colour trace reads every ${noun} of one colour whole; Place points marks one by hand.`;
+    case 'along-axes':
+      return `A ${noun} is read where it crosses each spoke, and a fill or a guide curve does not follow the spokes. Colour trace reads a colour once per spoke; Place points marks the crossings by hand.`;
+    default:
+      return config.autoExtractRefusal ?? '';
+  }
+}
+
 /**
  * Does Find lines apply to this graph type, and as what?
  *

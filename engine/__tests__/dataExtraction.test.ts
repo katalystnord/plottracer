@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BY_HAND_REASON, DATA_EXTRACTION_TOOLS, dataExtractionToolsFor } from '../toolMode.js';
+import { BY_HAND_REASON, DATA_EXTRACTION_TOOLS, dataExtractionToolGreyed, dataExtractionToolsFor } from '../toolMode.js';
 import { ALL_AXES_TYPE_CONFIGS } from '../axesTypeConfigs.js';
 import { resolveDigit, type KeyboardState } from '../keyboardActions.js';
 import { guidanceTip, noPointsHint } from '../guidanceTip.js';
@@ -62,6 +62,40 @@ describe('the Data extraction card', () => {
 
   it('on a heatmap no tool applies: its cells are read at the end of the calibration card', () => {
     expect(offered(HEATMAP_AXES_CONFIG as Cfg)).toEqual([]);
+  });
+});
+
+// ⚑ David, 2026-11-27: the greyed Fill a region and Follow guide points on the bar family and Spider said only "Not for
+// this graph type.", on screen and to an agent. The same failure the auto-extract refusal registry test records for
+// Heatmap and Pie in v2.3: a generic fallback that a type joins by default and nothing reports.
+describe('a greyed tool on the card says why, in words a user can act on', () => {
+  it('every greyed tool on every graph type gives a reason of its own, never the generic one', () => {
+    for (const c of ALL_AXES_TYPE_CONFIGS) {
+      for (const m of DATA_EXTRACTION_TOOLS) {
+        const reason = dataExtractionToolGreyed(m, c as Cfg);
+        if (reason === null) continue;
+        expect(reason, `${c.id} ${m}`).not.toMatch(/not for this graph type/i);
+        expect(reason.length, `${c.id} ${m}: too short to be a reason`).toBeGreaterThan(40);
+      }
+    }
+  });
+
+  it('on a bar chart, Fill a region and Follow guide points say a bar is recorded by its ends, and name the tools that read it', () => {
+    const want = 'A bar is recorded by its ends, and a fill or a guide curve gives a shape\u2019s middle. Colour trace reads every bar of one colour whole; Place points marks one by hand.';
+    expect(dataExtractionToolGreyed('segment-fill', BAR_AXES_CONFIG as Cfg)).toBe(want);
+    expect(dataExtractionToolGreyed('interpolate', BAR_AXES_CONFIG as Cfg)).toBe(want);
+  });
+
+  it('on a histogram, a stacked bar and a span chart, the same sentence names the type\'s own shape', () => {
+    expect(dataExtractionToolGreyed('segment-fill', HISTOGRAM_AXES_CONFIG as Cfg)).toMatch(/^A bin is recorded by its ends.*every bin of one colour/);
+    expect(dataExtractionToolGreyed('segment-fill', STACKED_AXES_CONFIG as Cfg)).toMatch(/^A segment is recorded by its ends.*every segment of one colour/);
+    expect(dataExtractionToolGreyed('segment-fill', SPAN_AXES_CONFIG as Cfg)).toMatch(/^A span is recorded by its ends.*every span of one colour/);
+  });
+
+  it('on a spider, Fill a region and Follow guide points say a profile is read where it crosses each spoke', () => {
+    const want = 'A profile is read where it crosses each spoke, and a fill or a guide curve does not follow the spokes. Colour trace reads a colour once per spoke; Place points marks the crossings by hand.';
+    expect(dataExtractionToolGreyed('segment-fill', SPIDER_AXES_CONFIG as Cfg)).toBe(want);
+    expect(dataExtractionToolGreyed('interpolate', SPIDER_AXES_CONFIG as Cfg)).toBe(want);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, SETTING_SPECS, parseSettings, type Settings } from '../settings.js';
+import { DEFAULT_SETTINGS, SETTING_SPECS, applySettingsPatch, parseSettings, type Settings } from '../settings.js';
 
 /**
  * docs/v2.7-settings-cases.md. The parser is the store's only gate: the file is
@@ -60,10 +60,72 @@ describe('Settings (v2.7)', () => {
       labelConfidence: 0.8,
       exportFullPrecision: false,
       decimalComma: false,
+      agentsEnabled: false,
+      agentFolder: '',
+      agentMaySave: false,
+      agentMayCalibrate: false,
+      agentStartMode: 'rounds',
+      agentRoundSize: 5,
     });
+  });
+
+  it('S13 / M6 / M10: no folder is chosen and agents may not save until the user says so', () => {
+    expect(DEFAULT_SETTINGS.agentFolder).toBe('');
+    expect(DEFAULT_SETTINGS.agentMaySave).toBe(false);
+    expect(parseSettings({ agentFolder: '/home/me/figures', agentMaySave: true })).toMatchObject({ agentFolder: '/home/me/figures', agentMaySave: true });
+    expect(parseSettings({ agentFolder: 7, agentMaySave: 'yes' })).toMatchObject({ agentFolder: '', agentMaySave: false });
+  });
+
+  it('S13: the folder and may-save rows sit under the agent switch, shown only while it is on', () => {
+    const under = SETTING_SPECS.filter((s) => s.under === 'agentsEnabled').map((s) => s.key);
+    expect(under).toEqual(['agentFolder', 'agentMaySave', 'agentMayCalibrate', 'agentStartMode', 'agentRoundSize']);
+  });
+
+  it('R10: an agent starts in rounds of 5 unless the user chose otherwise', () => {
+    expect(DEFAULT_SETTINGS).toMatchObject({ agentStartMode: 'rounds', agentRoundSize: 5 });
+    expect(parseSettings({ agentStartMode: 'automatic', agentRoundSize: 3 })).toMatchObject({ agentStartMode: 'automatic', agentRoundSize: 3 });
+    expect(parseSettings({ agentStartMode: 'fast', agentRoundSize: 0 })).toMatchObject({ agentStartMode: 'rounds', agentRoundSize: 5 });
+  });
+
+  it('M1: agents are off until the user turns them on', () => {
+    expect(DEFAULT_SETTINGS.agentsEnabled).toBe(false);
+    expect(parseSettings({ agentsEnabled: 'yes' }).agentsEnabled).toBe(false);
+    expect(parseSettings({ agentsEnabled: true }).agentsEnabled).toBe(true);
   });
 
   it('every default passes its own limits', () => {
     expect(parseSettings(DEFAULT_SETTINGS)).toEqual(DEFAULT_SETTINGS);
+  });
+});
+
+describe('v2.8 A20: Agents may calibrate without me', () => {
+  it('A20: the switch is under Let agents use PlotTracer, off by default, and no explanation says the agent cannot calibrate', () => {
+    expect(DEFAULT_SETTINGS.agentMayCalibrate).toBe(false);
+    const spec = SETTING_SPECS.find((x) => x.key === 'agentMayCalibrate')!;
+    expect(spec.label).toBe('Agents may calibrate without me');
+    expect(spec.under).toBe('agentsEnabled');
+    expect(spec.explains).toMatch(/press Calibrate/);
+    for (const x of SETTING_SPECS) expect(x.explains, x.key).not.toMatch(/the agent cannot/);
+  });
+});
+
+// ⚑ David, 2026-11-27: "Agents may calibrate without me" is for a pipeline with no one at the machine, and a pipeline
+// left In rounds stopped after its first round with no one to approve it. Turning the switch on starts agents
+// Automatic too.
+describe('Agents may calibrate without me starts agents Automatic', () => {
+  it('turning it on makes An agent starts Automatic', () => {
+    const was = { ...DEFAULT_SETTINGS, agentsEnabled: true, agentStartMode: 'rounds' as const };
+    expect(applySettingsPatch(was, { agentMayCalibrate: true })).toMatchObject({ agentMayCalibrate: true, agentStartMode: 'automatic' });
+  });
+  it('turning it off leaves An agent starts as it is', () => {
+    const was = { ...DEFAULT_SETTINGS, agentMayCalibrate: true, agentStartMode: 'automatic' as const };
+    expect(applySettingsPatch(was, { agentMayCalibrate: false })).toMatchObject({ agentMayCalibrate: false, agentStartMode: 'automatic' });
+  });
+  it('with it on, the user can still choose In rounds', () => {
+    const was = { ...DEFAULT_SETTINGS, agentMayCalibrate: true, agentStartMode: 'automatic' as const };
+    expect(applySettingsPatch(was, { agentStartMode: 'rounds' })).toMatchObject({ agentMayCalibrate: true, agentStartMode: 'rounds' });
+  });
+  it('its explanation says so', () => {
+    expect(SETTING_SPECS.find((s) => s.key === 'agentMayCalibrate')!.explains).toMatch(/Turning it on also sets An agent starts to Automatic/);
   });
 });

@@ -54,7 +54,7 @@ function callbackBody(name: string): string {
  *  read that way - so a surface with more to put down than one setter can say
  *  it in one call rather than by spelling itself out in the list twice. */
 function callsIn(body: string): string[] {
-  return [...body.matchAll(/\b(set[A-Z]\w*|restore[A-Z]\w*|close[A-Z]\w*)\s*\(/g)].map(
+  return [...body.matchAll(/\b(set[A-Z]\w*|restore[A-Z]\w*|close[A-Z]\w*|sync[A-Z]\w*)\s*\(/g)].map(
     (m) => m[1]!
   );
 }
@@ -81,12 +81,8 @@ const PER_FIGURE_RESETS = [
   'setDataValueInputs',
   'setSegmentFillError',
   'setGeometryClosed',
-  'setCurveFitDegree',
-  'setCurveFitModel',
-  'setCurveFitRestrict',
-  'setCurveFitXMinInput',
-  'setCurveFitXMaxInput',
-  'setCurveFitError',
+  // Curve Fit's controls, read back off the incoming figure's series (the six setters, held below)
+  'syncCurveFitControls',
   'setErrorTargetName',
   'setErrorNotice',
   'setFigureNameDraft',
@@ -143,6 +139,13 @@ describe('one per-figure reset list, read by every door that installs a figure',
     const shared = callsIn(callbackBody('resetPerFigureUI'));
     for (const call of PER_FIGURE_RESETS) {
       expect(shared, `resetPerFigureUI must reset ${call}`).toContain(call);
+    }
+  });
+
+  it('Curve Fit\'s controls are reset whole: syncCurveFitControls sets every one, and clears the refusal', () => {
+    const body = callsIn(callbackBody('syncCurveFitControls'));
+    for (const call of ['setCurveFitDegree', 'setCurveFitModel', 'setCurveFitRestrict', 'setCurveFitXMinInput', 'setCurveFitXMaxInput', 'setCurveFitError']) {
+      expect(body, `syncCurveFitControls must call ${call}`).toContain(call);
     }
   });
 

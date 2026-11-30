@@ -431,54 +431,53 @@
   </div>
 </section>
 
-<!-- ===================== WHAT'S NEW IN 2.7 ===================== -->
+<!-- ===================== WHAT'S NEW IN 2.8 ===================== -->
 <section class="whatsnew">
   <div class="wrap">
     <div class="wn-head">
-      <span class="eyebrow">New in 2.7</span>
-      <h2>The release that extracts the figure for you.</h2>
-      <p>The first release of the automatic pathway. Capture a figure, and PlotTracer
-        can detect its axes, read its legend and extract every series in a few presses.
-        Each step is one card holding every way of doing it: a click, the guided order,
-        or an automatic detection. They make the same marks, and every one stays yours
-        to check, move or redo.</p>
+      <span class="eyebrow">New in 2.8</span>
+      <h2>Agents can use PlotTracer.</h2>
+      <p>An AI agent, cloud or local, can work in the PlotTracer window over MCP (the
+        Model Context Protocol). It walks the same workflow you do, open, capture,
+        calibrate, legend, extract, correct and export, with the same cards and in the
+        cards' own words, and every step it takes shows on screen as it lands.</p>
     </div>
     <div class="wn-grid">
 
       <div class="wn">
-        <h3>Axes detected and calibrated</h3>
-        <p><b>Automatic axis detection</b> puts the calibration points on labelled tick
-          marks, with the numbers printed there, and the data area on the plot's frame:
-          on XY, contour, histogram and the bar family. On a bar chart the category names
-          are read from the labels and <b>offered</b> under each mark; nothing is written
-          until you use them.</p>
+        <h3>Off until you turn it on</h3>
+        <p><b>Settings &#9656; Agents</b> turns it on and shows the settings to copy into the
+          agent. The server listens on this computer only, asks for a token and serves one
+          agent at a time. An agent opens figures only from the folder you choose, and
+          saves there only if you let it.</p>
       </div>
 
       <div class="wn">
-        <h3>The legend read</h3>
-        <p><b>Auto detect legend</b> finds the legend, masks it, and reads each entry's
-          name and the colour, line style or marker beside it. Those names become the
-          series.</p>
+        <h3>The whole workflow, in the cards' words</h3>
+        <p>An agent can look at the figure and where the work stands, run Automatic axis
+          detection, read the legend, extract every series, correct points and lines, fit
+          a curve, measure, and export as CSV, TSV or JSON. A tool the card greys is refused
+          with the card's reason.</p>
       </div>
 
       <div class="wn">
-        <h3>Every series in one press</h3>
-        <p><b>Auto-extract all series</b> reads each series the legend names with the tool
-          that suits it, and reports one short line per series. With no legend, a bar
-          chart's series are its bar colours and a line chart's are its inks. One Undo
-          takes the whole read back.</p>
+        <h3>You stay in charge</h3>
+        <p>The agent never places a calibration point by hand: you check the points and
+          press Calibrate. It works <b>in rounds</b> you approve, undo or let run on, and its
+          undo takes back only its own steps. It can put numbered marks on the figure, so
+          you both mean the same thing.</p>
       </div>
 
       <div class="wn">
-        <h3>Bars found whole, one ink told apart</h3>
-        <p>A chart-element detector finds bars whole, hatched ones included: on real and
-          synthetic test figures it found 79.5% and 79.6% of the bars, and 95.2% and 92.4%
-          of the boxes it placed were bars. Series drawn in one ink are told apart by
-          their dash pattern or their marker.</p>
+        <h3>Measured</h3>
+        <p>With a person calibrating, a local model placed nine markers by eye within
+          0.17% of the Y span. With no person at all, a figure went from open to CSV in
+          17 tool calls and 2.7 minutes, with the same largest error (0.63%) as with a
+          person.</p>
       </div>
 
     </div>
-    <p class="wn-foot">All of it runs on your machine; no part of a figure leaves it.</p>
+    <p class="wn-foot">All of it runs on your machine; no part of a figure leaves it unless you connect a cloud agent.</p>
     <p class="wn-foot" style="margin-top:14px;"><a href="releases.html">Every release, newest first</a>:
       what each one fixed, as plainly as what it added.</p>
   </div>
@@ -924,7 +923,7 @@
       manual extraction routes, reading labels off a figure, and what each type records
       and why. Free to read without installing anything.
     </p>
-    <p class="free-note">Current release: <span class="data" id="release-tag">v2.6.0</span> &nbsp;·&nbsp; AGPL-3.0 &nbsp;·&nbsp; source on GitHub</p>
+    <p class="free-note">Current release: <span class="data" id="release-tag">v2.8.0</span> &nbsp;·&nbsp; AGPL-3.0 &nbsp;·&nbsp; source on GitHub</p>
   </div>
 </section>
 

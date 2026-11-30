@@ -25,6 +25,8 @@ export default defineConfig({
     // milliseconds each, so the cost is negligible next to the e2e run). A
     // projects split (parallel unit / serial e2e) is the finer-grained follow-up.
     fileParallelism: false,
+    // Every run writes its temporary files into a folder of its own, removed at the end (testRunTemp.ts).
+    globalSetup: ['ui/__tests__/runTempSetup.ts'],
     // ⚑ Stryker's sandbox is a FULL COPY of the repo at `.stryker-tmp/sandbox-*`,
     // tests included, and vitest's default excludes do not cover it. Left in the
     // glob, `npm test` silently runs a second, STALE copy of the whole suite --

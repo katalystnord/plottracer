@@ -346,3 +346,28 @@ describe('a second axis on a picture is reported, as on a PDF', () => {
     expect(r.x.ok && r.x.second).toBeNull();
   });
 });
+
+describe('a label\'s value sits at its ink, not its box (David, 2026-11-30)', () => {
+  // Claude Code, extracting the scatter through the MCP server, saw Y2 placed below the "120" tick. The detector
+  // draws every tick label's box about 2 px below the label's ink (measured on six bundled figures: +1.7 to
+  // +2.2 px on average, under 0.4 px sideways), and a picture's labels lead, so every value read from a label sat
+  // 2 px low. The ink is measured off the pixels. David: no better than +-1 px is to be expected, so that is the bar.
+  const f = JSON.parse(readFileSync(path.join(import.meta.dirname, 'fixtures/scatter-label-boxes.json'), 'utf8'));
+  const truth = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../samples/scatter-crosslink-modulus.truth.json'), 'utf8'));
+  const img = readPng(path.resolve(import.meta.dirname, '../../samples/scatter-crosslink-modulus.png'));
+  const a = truth.calibration.anchors as Record<'x1' | 'x2' | 'y1' | 'y2', { px: number; py: number; value: number }>;
+  const yAt = (v: number) => a.y1.py + ((v - a.y1.value) * (a.y2.py - a.y1.py)) / (a.y2.value - a.y1.value);
+  const xAt = (v: number) => a.x1.px + ((v - a.x1.value) * (a.x2.px - a.x1.px)) / (a.x2.value - a.x1.value);
+
+  it('every Y label\'s value is within 1 px of its tick on the scatter (the detector\'s real boxes)', () => {
+    const r = pictureAxes(f.dets, f.cropReads, f.bandWords, f.size, img);
+    expect(r.y.ok && r.y.pairs.length, 'Y labels read').toBeGreaterThanOrEqual(6);
+    for (const p of r.y.ok ? r.y.pairs : []) expect(Math.abs(p.tick[1] - yAt(p.value)), `"${p.label}"`).toBeLessThanOrEqual(1);
+  });
+
+  it('and every X label\'s too', () => {
+    const r = pictureAxes(f.dets, f.cropReads, f.bandWords, f.size, img);
+    expect(r.x.ok && r.x.pairs.length, 'X labels read').toBeGreaterThanOrEqual(5);
+    for (const p of r.x.ok ? r.x.pairs : []) expect(Math.abs(p.tick[0] - xAt(p.value)), `"${p.label}"`).toBeLessThanOrEqual(1);
+  });
+});

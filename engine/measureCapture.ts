@@ -39,6 +39,9 @@ export type MeasureClickResult =
   /** Close the measurement. `slope` is the raw quotient, for the slope tool only. */
   | { kind: 'record'; tool: MeasureTool | 'colour'; points: Point2D[]; labelAt: Point2D; slope?: number };
 
+/** The Measure card's refusal for an area with too few corners. */
+export const AREA_NEEDS_THREE = 'Place at least 3 points to close an area.';
+
 const mid = (a: Point2D, b: Point2D): Point2D => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
 /**

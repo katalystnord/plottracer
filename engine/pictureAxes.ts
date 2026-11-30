@@ -206,6 +206,38 @@ export function labelTicks(texts: readonly PlacedText[], dets: readonly Detectio
   return out;
 }
 
+/** How far from the box's paper a pixel must be to be ink (the tick finder's contrast, algorithms/axisTicks.ts). */
+const INK_CONTRAST = 40;
+
+/**
+ * ⚑ A LABEL IS WHERE ITS INK IS, NOT WHERE ITS BOX IS (David, 2026-11-30). The detector draws every tick label's
+ * box about 2 px below the label's ink (six bundled figures: +1.7 to +2.2 px on average, under 0.4 px sideways),
+ * and labels lead, so every value read from a label sat 2 px low. The box finds the label; its position is
+ * measured off the pixels: the box shrunk to the ink inside it, the paper being the box's own median. A box with
+ * no ink in it is kept as it is. The label's `size` is not changed (the rules' scale is the detector's height).
+ */
+export function inkBox(src: { data: Uint8ClampedArray | Uint8Array; width: number; height: number }, b: Box): Box {
+  const x0 = Math.max(0, Math.floor(b.x0)), y0 = Math.max(0, Math.floor(b.y0));
+  const x1 = Math.min(src.width, Math.ceil(b.x1)), y1 = Math.min(src.height, Math.ceil(b.y1));
+  if (x1 - x0 < 1 || y1 - y0 < 1) return b;
+  const w = x1 - x0;
+  const l = new Float64Array(w * (y1 - y0));
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const o = (y * src.width + x) * 4;
+      l[(y - y0) * w + x - x0] = 0.299 * src.data[o]! + 0.587 * src.data[o + 1]! + 0.114 * src.data[o + 2]!;
+    }
+  }
+  const paper = median([...l]);
+  let ix0 = Infinity, iy0 = Infinity, ix1 = -Infinity, iy1 = -Infinity;
+  for (let i = 0; i < l.length; i++) {
+    if (Math.abs(l[i]! - paper) < INK_CONTRAST) continue;
+    const x = x0 + (i % w), y = y0 + Math.floor(i / w);
+    ix0 = Math.min(ix0, x); iy0 = Math.min(iy0, y); ix1 = Math.max(ix1, x + 1); iy1 = Math.max(iy1, y + 1);
+  }
+  return ix0 === Infinity ? b : { x0: ix0, y0: iy0, x1: ix1, y1: iy1 };
+}
+
 /** The axes read from a picture: the detector's plot area and label boxes, the crops' reads and the
  * strips' words, labels leading (see `labelTicks`). */
 export function pictureAxes(
@@ -216,7 +248,8 @@ export function pictureAxes(
   /** The picture's pixels: given, the points are placed on the drawn axis lines (`onAxisLines`). */
   src?: { data: Uint8ClampedArray | Uint8Array; width: number; height: number }
 ): AxesFromLabels {
-  const text = labelTexts(labelCrops(dets, size), cropReads, labelBands(dets, size), bandWords);
+  const read0 = labelTexts(labelCrops(dets, size), cropReads, labelBands(dets, size), bandWords);
+  const text = src ? read0.map((t) => ({ ...t, box: inkBox(src, t.box) })) : read0;
   // The rules in labelCalibration.ts are in PDF points; a picture has none, so the labels' own height
   // stands in, taken as 9 pt (the research's scale).
   const heights = text.filter((t) => NUMERIC.test(t.str)).map((t) => t.size);

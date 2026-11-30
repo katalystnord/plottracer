@@ -122,6 +122,13 @@ describe('the Auto-extract report: one short line per series, the shared sentenc
     expect(autoExtractLine('Measured', { points: 12 })).toBe('Measured: 12 points');
   });
 
+  // ⚑ the record counted the way it is recorded, as get_state counts it (role-play 2026-10-12: "8 points" for four bars
+  // told the agent nothing true, and the person no more)
+  it('a bar series says how many bars, not how many corners', () => {
+    expect(autoExtractLine('Control', { points: 8, shapes: { count: 4, noun: 'bar' } })).toBe('Control: 4 bars');
+    expect(autoExtractLine('Pore size', { points: 2, shapes: { count: 1, noun: 'bin' } })).toBe('Pore size: 1 bin');
+  });
+
   it('the places and the undo are said once, under all the series; the places only when there are some', () => {
     expect(autoExtractFooter(true)).toBe('Places to check are listed on the right. Undo takes the whole read back.');
     expect(autoExtractFooter(false)).toBe('Undo takes the whole read back.');

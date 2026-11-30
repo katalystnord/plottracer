@@ -116,6 +116,18 @@ export interface FitStats {
   rms: number;
 }
 
+/**
+ * Whether the values vary at all, for R². ⚑ Not `ssTot > 0`: a series flat on
+ * the figure comes back through the calibration as 4 and 4.000000000000001, and
+ * that noise (SStot near 1e-30) made R² a nonsense such as -1.58 where the card
+ * says R² needs variation (found 2026-11-29). Variation below a billionth of the
+ * values' own size is rounding, not data.
+ */
+export function hasVariation(ssTot: number, n: number, meanY: number): boolean {
+  const floor = 1e-9 * Math.max(Math.abs(meanY), 1e-300);
+  return ssTot > n * floor * floor;
+}
+
 export function computeFitStats(points: Point2D[], coefficients: number[]): FitStats {
   const meanY = points.reduce((s, p) => s + p.y, 0) / points.length;
   let ssRes = 0;
@@ -129,7 +141,7 @@ export function computeFitStats(points: Point2D[], coefficients: number[]): FitS
     // Absent when the series is flat -- see algorithms/nonlinearFit.ts, which
     // copied this fallback. R² divides by zero when SStot is 0; a written-in 1
     // claims a perfect fit for a model that explained nothing.
-    ...(ssTot > 0 ? { rSquared: 1 - ssRes / ssTot } : {}),
+    ...(hasVariation(ssTot, points.length, meanY) ? { rSquared: 1 - ssRes / ssTot } : {}),
     rms: Math.sqrt(ssRes / points.length),
   };
 }

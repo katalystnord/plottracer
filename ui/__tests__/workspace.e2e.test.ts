@@ -76,6 +76,9 @@ const REPO_ROOT = path.resolve(__dirname, '../..');
  * module-scope side effect here.
  */
 const E2E_USER_DATA = freshProfile();
+// The agent server's port for this run (v2.7): never the one a PlotTracer the
+// developer has open might be using.
+process.env.PLOTTRACER_MCP_PORT ??= '47899';
 
 
 /** The bundled spider example's published ground truth - anchors in IMAGE pixels,
@@ -13327,8 +13330,8 @@ describe('Workspace: Find lines, first version (v2.6)', () => {
     await page.getByTestId('auto-extract-all').click();
     await page.getByTestId('auto-extract-said').waitFor({ timeout: 120000 });
     const said = await page.getByTestId('auto-extract-said').locator('[data-testid^="auto-extract-said-"]').allInnerTexts();
-    // six bars, two corners a bar
-    expect(said[0], JSON.stringify(said)).toBe('Series 1: 12 points');
+    // six bars, counted as bars (two corners a bar in the record), as get_state counts them
+    expect(said[0], JSON.stringify(said)).toBe('Series 1: 6 bars');
     expect(await page.getByTestId('series-select').locator('option').allTextContents()).toEqual(['Series 1']);
     expect(await page.getByTestId('tips-bar-warning').count()).toBe(0);
   }, 240000);
@@ -13404,9 +13407,9 @@ describe('Workspace: Find lines, first version (v2.6)', () => {
     await page.getByTestId('auto-extract-all').click();
     await page.getByTestId('auto-extract-said').waitFor({ timeout: 120000 });
     const said = await page.getByTestId('auto-extract-said').locator('[data-testid^="auto-extract-said-"]').allInnerTexts();
-    // five bars each, two corners a bar, each in the series of its legend entry (the series list names bar series
+    // five bars each, counted as bars, each in the series of its legend entry (the series list names bar series
     // without a count)
-    expect(said.slice(0, 2)).toEqual(['A: 10 points', 'B: 10 points']);
+    expect(said.slice(0, 2)).toEqual(['A: 5 bars', 'B: 5 bars']);
     expect(await page.getByTestId('series-select').locator('option').allTextContents()).toEqual(['A', 'B']);
   }, 240000);
 
@@ -14434,6 +14437,1023 @@ describe('Workspace: Settings (v2.7)', () => {
     }
   }, 150000);
 
+  // ── Agents over MCP (v2.7, docs/v2.8-mcp-cases.md) ─────────────────────────
+  // Gate 4 for a person AND an agent: the person turns agents on from the gear,
+  // and the agent connects with exactly the command the card shows - the test
+  // takes the address and the token from the screen, never from a file.
+  async function rpc(url: string, token: string, body: unknown, session?: string) {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${token}`,
+        ...(session ? { 'mcp-session-id': session } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    return res;
+  }
+
+  it('M1/M2/M3/M4/M5 turning agents on shows how to connect; a connected agent is named on screen, sees the figure and the state without moving the view, and Disconnect keeps it out', async () => {
+    await resetWorkspace('xy');
+    await openSettings();
+    expect(await page.getByTestId('setting-row-agentsEnabled').isVisible()).toBe(true);
+    // M1: nothing to connect to while it is off
+    expect(await page.getByTestId('setting-agents-address').count()).toBe(0);
+    await page.getByTestId('setting-agentsEnabled').check();
+    await page.getByTestId('setting-agents-address').waitFor({ state: 'visible', timeout: 10000 });
+    const url = (await textOf('setting-agents-address')).trim();
+    expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
+    const command = await textOf('setting-agents-config');
+    expect(command).toContain(url);
+    // one connection for any agent: no agent is named (David 2026-10-12)
+    expect(await textOf('setting-row-agentsEnabled')).not.toMatch(/claude/i);
+    const token = /Bearer ([0-9a-f]+)/.exec(command)![1]!;
+    await closeSettings();
+
+    // M2: a client without the token is refused
+    expect((await rpc(url, 'wrong', { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })).status).toBe(401);
+    const init = await rpc(url, token, {
+      jsonrpc: '2.0', id: 1, method: 'initialize',
+      params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e-agent', version: '1' } },
+    });
+    expect(init.status).toBe(200);
+    const session = init.headers.get('mcp-session-id')!;
+
+    // M3: the screen names it
+    await page.getByTestId('agent-strip').waitFor({ state: 'visible' });
+    expect(await textOf('agent-strip-text')).toMatch(/Agent connected: e2e-agent, since \d/);
+
+    // M5: the state, in the words on screen
+    const tools = await (await rpc(url, token, { jsonrpc: '2.0', id: 2, method: 'tools/list' }, session)).json();
+    expect(tools.result.tools.map((t: { name: string }) => t.name).slice(0, 2)).toEqual(['get_state', 'view_figure']);
+    const state = await (await rpc(url, token, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_state', arguments: {} } }, session)).json();
+    const text: string = state.result.content[0].text;
+    expect(text).toMatch(/Graph type: XY/);
+    expect(text).toMatch(/Calibration: not done/);
+    expect(text).toContain((await textOf('tips-bar')).replace('💡', '').trim());
+
+    // M4: the whole figure, and a close-up, without the user's view moving
+    const viewBefore = await textOf('view-state');
+    const whole = await (await rpc(url, token, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'view_figure', arguments: {} } }, session)).json();
+    const img = whole.result.content[0];
+    expect(img.type).toBe('image');
+    const png = Buffer.from(img.data, 'base64');
+    expect(png.subarray(1, 4).toString()).toBe('PNG');
+    const pngWidth = png.readUInt32BE(16);
+    expect(whole.result.content[1].text).toContain(`picture ${pngWidth} ×`);
+    const close = await (await rpc(url, token, {
+      jsonrpc: '2.0', id: 5, method: 'tools/call',
+      params: { name: 'view_figure', arguments: { region: { x: 10, y: 10, width: 50, height: 40 }, zoom: 4 } },
+    }, session)).json();
+    expect(Buffer.from(close.result.content[0].data, 'base64').readUInt32BE(16)).toBe(200);
+    expect(await textOf('view-state')).toBe(viewBefore);
+
+    // M3: Disconnect, and the way back, both on screen
+    await page.getByTestId('agent-disconnect').click();
+    await expect.poll(() => textOf('agent-strip-text')).toMatch(/Agent disconnected/);
+    expect((await rpc(url, token, { jsonrpc: '2.0', id: 6, method: 'tools/list' }, session)).status).toBe(404);
+    expect((await rpc(url, token, { jsonrpc: '2.0', id: 7, method: 'initialize', params: { clientInfo: { name: 'e2e-agent' } } })).status).toBe(403);
+    await page.getByTestId('agent-allow-reconnect').click();
+    expect((await rpc(url, token, { jsonrpc: '2.0', id: 8, method: 'initialize', params: { clientInfo: { name: 'e2e-agent' } } })).status).toBe(200);
+
+    // M1: turned off, nothing listens and the strip goes
+    await openSettings();
+    await page.getByTestId('setting-agentsEnabled').uncheck();
+    await page.getByTestId('setting-agents-address').waitFor({ state: 'detached' });
+    await expect(rpc(url, token, { jsonrpc: '2.0', id: 9, method: 'initialize', params: {} })).rejects.toThrow();
+    await page.getByTestId('agent-strip').waitFor({ state: 'detached', timeout: 5000 });
+  }, 90000);
+
+  // ⚑ v2.8 (docs/v2.8-mcp-cases.md A3, A5, A7, A15 to A17; David 2026-11-09): an agent extracts a figure end to end through
+  // the server, and the person's only part is to check the points it placed and press Calibrate, when the screen says so
+  it('A15-A17, A5, A7: an agent captures, picks the type and detects the axes; the person checks and presses Calibrate; the agent finds the legend and auto-extracts every blend onto its own curve', async () => {
+    const t = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'samples', 'xy-multiseries-modulus.truth.json'), 'utf8')) as {
+      series: { name: string; points: { x: number; y: number }[] }[];
+    };
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'plottracer-agent-walk-'));
+    fs.copyFileSync(path.join(REPO_ROOT, 'samples', 'xy-multiseries-modulus.png'), path.join(folder, 'modulus.png'));
+    await resetWorkspace('xy');
+    await openSettings();
+    await page.getByTestId('setting-agentsEnabled').check();
+    await page.getByTestId('setting-agents-address').waitFor({ state: 'visible', timeout: 10000 });
+    const url = (await textOf('setting-agents-address')).trim();
+    const token = /Bearer ([0-9a-f]+)/.exec(await textOf('setting-agents-config'))![1]!;
+    try {
+      await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, folder);
+      await page.getByTestId('setting-agentFolder-choose').click();
+      await expect.poll(() => textOf('setting-agentFolder')).toBe(folder);
+    } finally {
+      await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, SAMPLE_IMAGE);
+    }
+    await closeSettings();
+    const init = await rpc(url, token, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e-agent', version: '1' } } });
+    const mcp = init.headers.get('mcp-session-id')!;
+    let id = 10;
+    const call = async (name: string, args: unknown = {}) => {
+      const j = await (await rpc(url, token, { jsonrpc: '2.0', id: id++, method: 'tools/call', params: { name, arguments: args } }, mcp)).json();
+      const r = j.result as { isError?: boolean; content: { type: string; text?: string }[] };
+      return { isError: !!r.isError, text: r.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n') };
+    };
+    expect((await call('open_figure', { path: 'modulus.png' })).isError).toBe(false);
+    await waitForImageFitted();
+    // A3: the walk, as get_state says it
+    expect((await call('get_state')).text).toMatch(/not captured yet.*capture_figure/s);
+    // A15: Capture figure, the whole figure
+    const cap = await call('capture_figure');
+    expect(cap.isError, cap.text).toBe(false);
+    expect(cap.text).toMatch(/Captured the figure \(900 × 700 pixels\)/);
+    // A16: the type, by id
+    expect((await call('set_graph_type', { type: 'xy' })).text).toMatch(/The graph type is XY/);
+    // A3: before the calibration, a data tool is refused
+    const early = await call('auto_extract');
+    expect(early.isError).toBe(true);
+    expect(early.text).toMatch(/not calibrated yet. Run detect_axes/);
+    // A17: Automatic axis detection places the points and the data area, and leaves them for the person
+    const det = await call('detect_axes');
+    expect(det.isError, det.text).toBe(false);
+    expect(det.text).toMatch(/X1 at pixel/);
+    expect(det.text).toMatch(/Y2 at pixel/);
+    expect(det.text).toMatch(/presses Calibrate/);
+    expect((await call('auto_extract')).isError).toBe(true);
+    // A21: with Agents may calibrate without me off, the agent cannot press it
+    expect((await call('calibrate')).text).toMatch(/The user approves the calibration/);
+    // gate 4: the person presses Calibrate only once the screen tells them to
+    await expect.poll(() => textOf('agent-strip-waiting'), { timeout: 10000 }).toMatch(/Check them, and press Calibrate/);
+    await page.getByTestId('run-calibration').click();
+    await expect.poll(() => textOf('calibrated-status'), { timeout: 5000 }).toMatch(/Calibrated/);
+    // the calibration is the person's now
+    const again = await call('detect_axes');
+    expect(again.isError).toBe(true);
+    expect(again.text).toMatch(/calibration is the user's/);
+    // A5: the legend
+    const leg = await call('detect_legend');
+    expect(leg.isError, leg.text).toBe(false);
+    expect(leg.text).toMatch(/The legend is x \d+ to \d+/);
+    // A7: one step, one report line per blend
+    const ext = await call('auto_extract');
+    expect(ext.isError, ext.text).toBe(false);
+    const reported = ext.text.split('\n');
+    for (const s of t.series) expect(reported.some((l) => l.startsWith(`${s.name}: 1 line, `) && / \d+ points$/.test(l)), ext.text).toBe(true);
+    // every blend lies on its own curve: each truth marker within 1% of the Y span of the series' own line
+    for (const s of t.series) {
+      const listed = await call('list_points', { series: s.name, count: 5000 });
+      expect(listed.isError, listed.text).toBe(false);
+      const pts = [...listed.text.matchAll(/→ \(([-\d.e]+), ([-\d.e]+)\)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+      expect(pts.length, s.name).toBeGreaterThan(50);
+      for (const q of s.points) {
+        const near = pts.reduce((b, p) => (Math.abs(p[0] - q.x) < Math.abs(b[0] - q.x) ? p : b));
+        expect(Math.abs(near[0] - q.x), `${s.name} x ${q.x}`).toBeLessThan(1);
+        expect(Math.abs(near[1] - q.y), `${s.name} at x ${q.x}: ${near[1]} vs ${q.y}`).toBeLessThan(35);
+      }
+    }
+    // M11: the agent's last step was the auto-extract, and its own undo takes it all back
+    expect((await call('undo')).text).toMatch(/Undid your last step: Auto-extracted all series/);
+  }, 300000);
+
+  // ⚑ v2.8 A20 to A24 (David, 2026-11-09: "we also want a fully autonomous route for a extraction pipeline"): with Agents
+  // may calibrate without me on, nothing on screen is clicked after Settings
+  it('A20-A24: with Agents may calibrate without me on, an agent extracts the figure with no person at all, and says the calibration was not checked by a person', async () => {
+    const t = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'samples', 'xy-multiseries-modulus.truth.json'), 'utf8')) as {
+      series: { name: string; points: { x: number; y: number }[] }[];
+    };
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'plottracer-agent-auto-'));
+    fs.copyFileSync(path.join(REPO_ROOT, 'samples', 'xy-multiseries-modulus.png'), path.join(folder, 'modulus.png'));
+    fs.copyFileSync(path.join(REPO_ROOT, 'samples', 'xy-multiseries-modulus.png'), path.join(folder, 'modulus-2.png'));
+    await resetWorkspace('xy');
+    await openSettings();
+    await page.getByTestId('setting-agentsEnabled').check();
+    await page.getByTestId('setting-agents-address').waitFor({ state: 'visible', timeout: 10000 });
+    await page.getByTestId('setting-agentMayCalibrate').check();
+    // David, 2026-11-27: turning it on starts agents Automatic, so a pipeline is not stopped after one round
+    expect(await page.getByTestId('setting-agentStartMode-automatic').isChecked()).toBe(true);
+    await page.getByTestId('setting-agentMaySave').check();
+    const url = (await textOf('setting-agents-address')).trim();
+    const token = /Bearer ([0-9a-f]+)/.exec(await textOf('setting-agents-config'))![1]!;
+    try {
+      await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, folder);
+      await page.getByTestId('setting-agentFolder-choose').click();
+      await expect.poll(() => textOf('setting-agentFolder')).toBe(folder);
+    } finally {
+      await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, SAMPLE_IMAGE);
+    }
+    await closeSettings();
+    const init = await rpc(url, token, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e-pipeline', version: '1' } } });
+    const mcp = init.headers.get('mcp-session-id')!;
+    let id = 10;
+    const call = async (name: string, args: unknown = {}) => {
+      const j = await (await rpc(url, token, { jsonrpc: '2.0', id: id++, method: 'tools/call', params: { name, arguments: args } }, mcp)).json();
+      const r = j.result as { isError?: boolean; content: { type: string; text?: string }[] };
+      return { isError: !!r.isError, text: r.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n') };
+    };
+    try {
+      for (const [name, args] of [['open_figure', { path: 'modulus.png' }], ['capture_figure', {}], ['set_graph_type', { type: 'xy' }], ['detect_axes', {}]] as const) {
+        const r = await call(name, args);
+        expect(r.isError, `${name}: ${r.text}`).toBe(false);
+      }
+      // A21: the agent presses Calibrate itself
+      const cal = await call('calibrate');
+      expect(cal.isError, cal.text).toBe(false);
+      expect(cal.text).toMatch(/No person has checked the calibration/);
+      await expect.poll(() => textOf('calibrated-status'), { timeout: 5000 }).toMatch(/Calibrated/);
+      // A22: said to the agent and on screen
+      expect((await call('get_state')).text).toMatch(/Calibration: done by the agent, not checked by a person\./);
+      await expect.poll(() => textOf('agent-strip-calibrated')).toMatch(/no person has checked the calibration/);
+      // and once calibrated, the calibration steps are refused like the rest
+      expect((await call('calibrate')).text).toMatch(/calibration is the user's/);
+      expect((await call('detect_legend')).isError).toBe(false);
+      const ext = await call('auto_extract');
+      expect(ext.isError, ext.text).toBe(false);
+      for (const s of t.series) {
+        const listed = await call('list_points', { series: s.name, count: 5000 });
+        const pts = [...listed.text.matchAll(/→ \(([-\d.e]+), ([-\d.e]+)\)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+        for (const q of s.points) {
+          const near = pts.reduce((b, p) => (Math.abs(p[0] - q.x) < Math.abs(b[0] - q.x) ? p : b));
+          expect(Math.abs(near[1] - q.y), `${s.name} at x ${q.x}`).toBeLessThan(35);
+        }
+      }
+      // A25, a pipeline goes on: the next figure waits until this one's data is written, as a person's would
+      const early = await call('open_figure', { path: 'modulus-2.png' });
+      expect(early.isError).toBe(true);
+      expect(early.text).toMatch(/Export it with save_as/);
+      const out = await call('export', { format: 'csv', save_as: 'modulus.csv' });
+      expect(out.isError, out.text).toBe(false);
+      expect(fs.existsSync(path.join(folder, 'modulus.csv'))).toBe(true);
+      const next = await call('open_figure', { path: 'modulus-2.png' });
+      expect(next.isError, next.text).toBe(false);
+      expect(next.text).toMatch(/Opened modulus-2\.png/);
+    } finally {
+      await openSettings();
+      await page.getByTestId('setting-agentMaySave').uncheck();
+      await page.getByTestId('setting-agentMayCalibrate').uncheck();
+      await page.getByTestId('setting-agentStartMode-rounds').check();
+      await page.getByTestId('setting-agentsEnabled').uncheck();
+      await closeSettings();
+    }
+  }, 300000);
+
+  // An agent connected over the real server, with these figures in its folder (the walkthroughs above inline the same)
+  async function connectAgent(files: readonly (readonly [string, string])[]) {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'plottracer-agent-'));
+    for (const [from, as] of files) fs.copyFileSync(path.join(REPO_ROOT, from), path.join(folder, as));
+    await resetWorkspace('xy');
+    await openSettings();
+    await page.getByTestId('setting-agentsEnabled').check();
+    await page.getByTestId('setting-agents-address').waitFor({ state: 'visible', timeout: 10000 });
+    const url = (await textOf('setting-agents-address')).trim();
+    const token = /Bearer ([0-9a-f]+)/.exec(await textOf('setting-agents-config'))![1]!;
+    try {
+      await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, folder);
+      await page.getByTestId('setting-agentFolder-choose').click();
+      await expect.poll(() => textOf('setting-agentFolder')).toBe(folder);
+    } finally {
+      await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, SAMPLE_IMAGE);
+    }
+    await closeSettings();
+    const init = await rpc(url, token, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e-agent', version: '1' } } });
+    const mcp = init.headers.get('mcp-session-id')!;
+    let id = 10;
+    const call = async (name: string, args: unknown = {}) => {
+      const j = await (await rpc(url, token, { jsonrpc: '2.0', id: id++, method: 'tools/call', params: { name, arguments: args } }, mcp)).json();
+      const r = j.result as { isError?: boolean; content: { type: string; text?: string }[] };
+      return { isError: !!r.isError, text: r.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n') };
+    };
+    const steps = async (list: readonly (readonly [string, unknown])[]) => {
+      for (const [name, args] of list) {
+        const r = await call(name, args);
+        expect(r.isError, `${name}: ${r.text}`).toBe(false);
+      }
+    };
+    const disconnect = async () => {
+      await openSettings();
+      await page.getByTestId('setting-agentsEnabled').uncheck();
+      await closeSettings();
+    };
+    const image = async (name: string, args: unknown = {}) => {
+      const j = await (await rpc(url, token, { jsonrpc: '2.0', id: id++, method: 'tools/call', params: { name, arguments: args } }, mcp)).json();
+      return (j.result.content as { type: string; data?: string }[]).find((c) => c.type === 'image')?.data ?? null;
+    };
+    return { call, steps, disconnect, image };
+  }
+
+  // ⚑ v2.8 A11, found by Saluki's drives (2026-11-09): on a heatmap the button is greyed, and the agent's detect_axes
+  // still ran and left one stray point
+  it('A11: detect_axes where the button is greyed answers the button\'s reason and places nothing', async () => {
+    const a = await connectAgent([['samples/heatmap-timecourse.png', 'heatmap.png']]);
+    try {
+      await a.steps([['open_figure', { path: 'heatmap.png' }], ['capture_figure', {}], ['set_graph_type', { type: 'heatmap' }]]);
+      const greyed = await a.call('detect_axes');
+      expect(greyed.isError).toBe(true);
+      expect(greyed.text).toBe('Reads the axes of an XY, contour, histogram or bar-family figure; this graph type is calibrated by hand. Ask the user to calibrate it.');
+      expect(await page.getByTestId('auto-axis-detect').isDisabled()).toBe(true);
+      expect(await page.getByTestId('auto-axis-detect').locator('xpath=..').getAttribute('title')).toBe('Reads the axes of an XY, contour, histogram or bar-family figure; this graph type is calibrated by hand.');
+      expect((await a.call('get_state')).text).not.toMatch(/C1 × R1 at pixel/);
+    } finally {
+      await a.disconnect();
+    }
+  }, 180000);
+
+  // ⚑ v2.8 A11, found by Saluki's drives (2026-11-09): on a calibrated Line chart find_lines said "Calibrate the axes
+  // first" and colour_trace gave the Box Plot refusal, while the card greyed both and said why on hover
+  it('A11: on a Line chart, the tools the card greys are refused in the hover\'s words, and get_state lists them with their reasons', async () => {
+    const a = await connectAgent([['samples/categorical-fibre-modulus.png', 'line.png']]);
+    try {
+      await a.steps([['open_figure', { path: 'line.png' }], ['capture_figure', {}], ['set_graph_type', { type: 'categorical' }], ['detect_axes', {}]]);
+      // the person does what the strip asks: check the points and press Calibrate
+      await expect.poll(() => textOf('agent-strip')).toMatch(/press Calibrate/);
+      await page.getByTestId('run-calibration').click();
+      await expect.poll(async () => (await a.call('get_state')).text).toMatch(/Calibration: done/);
+      const LINES_ONLY = 'Only where lines are the record (XY, Contour).';
+      const LINE_REASON = 'Auto-extract has nothing to trace here - each category is one click, not a curve or a blob. Place points by hand.';
+      expect(await a.call('find_lines', { colour: '#000000' })).toEqual({ isError: true, text: LINES_ONLY });
+      expect(await a.call('colour_trace', { colour: '#000000' })).toEqual({ isError: true, text: LINE_REASON });
+      expect(await a.call('auto_extract')).toEqual({ isError: true, text: 'No tool on this card reads a series of this graph type by its colour.' });
+      // the same words the card gives on hover
+      await page.getByTestId('mode-data-extraction').click();
+      const hover = (m: string) => page.getByTestId(`extract-tool-${m}`).locator('xpath=..').getAttribute('title');
+      expect(await hover('find-lines')).toBe(LINES_ONLY);
+      expect(await hover('color-trace')).toBe(LINE_REASON);
+      const state = (await a.call('get_state')).text;
+      expect(state).toContain(`whose card offers Place points, and greys Auto-extract all series ("No tool on this card reads a series of this graph type by its colour."), Find lines ("${LINES_ONLY}"), Colour trace ("${LINE_REASON}")`);
+    } finally {
+      await a.disconnect();
+    }
+  }, 180000);
+
+  // v2.8 C1 to C9 (docs/v2.8-mcp-cases.md; David 2026-11-29): the agent fits a curve, computes geometry and measures,
+  // and what it is told is what the cards show the person
+  it('C1/C4/C5/C7/C8/C9: the agent\'s curve fit, geometry and measurements land in the cards, in the words the agent is told', async () => {
+    const a = await connectAgent([['samples/xy-multiseries-modulus.png', 'xy.png']]);
+    try {
+      // the person lets it go on by itself, from the strip
+      await a.call('get_state');
+      await page.getByTestId('agent-mode-automatic').click();
+      await a.steps([['open_figure', { path: 'xy.png' }], ['capture_figure', {}], ['set_graph_type', { type: 'xy' }], ['detect_axes', {}]]);
+      await expect.poll(() => textOf('agent-strip')).toMatch(/press Calibrate/);
+      await page.getByTestId('run-calibration').click();
+      await expect.poll(async () => (await a.call('get_state')).text).toMatch(/Calibration: done/);
+      // the rail's fold-out tools are on the list the agent is told, so it can point the person to them (qwen36, 2026-11-29)
+      expect((await a.call('get_state')).text).toMatch(/The user's tools on screen \(the left rail, top to bottom\): .*Curve Fit.*Geometry/);
+      await a.steps([['place_points', { series: 1, points: [{ x: 200, y: 500 }, { x: 300, y: 450 }, { x: 400, y: 410 }, { x: 500, y: 350 }, { x: 600, y: 300 }] }]]);
+
+      // David 2026-11-29: a mark can name a data point and lands on its pixel; get_state gives the size of one pixel
+      const pointed = await a.call('point_out', { marks: [{ point: { series: 1, point: 3 }, say: 'this point' }] });
+      expect(pointed.text).toMatch(/1\. point 3 of series \[1\] "Series 1", at pixel \(40\d, 41\d\): "this point"/);
+      await expect.poll(async () => (await agentMagenta({ px: 400, py: 410, r: 30 })).close).toBeGreaterThan(20);
+      expect((await a.call('get_state')).text).toMatch(/One figure pixel is about [\d.]+ in X and [\d.]+ in Y here/);
+      await page.keyboard.press('Escape');
+
+      // C1: the fit, and the card shows the equation and statistics the agent was told
+      const fit = await a.call('curve_fit', { series: 1, model: 'polynomial', degree: 1 });
+      expect(fit.isError, fit.text).toBe(false);
+      await page.getByTestId('curve-fit-equation').waitFor({ state: 'visible' });
+      const [, equation, stats] = fit.text.split('\n');
+      expect(await textOf('curve-fit-equation')).toBe(equation);
+      expect(await textOf('curve-fit-output')).toContain(stats);
+      // C4: get_state names it
+      expect((await a.call('get_state')).text).toContain(`curve fit ${equation}`);
+      // review 2026-11-30: the card's controls follow the agent's fit, and a refusal the person got goes, as after an
+      // undo; otherwise Run would quietly replace the agent's fit with what the controls still say
+      await page.getByTestId('curve-fit-trigger').click();
+      await page.getByTestId('curve-fit-restrict').check();
+      await page.getByTestId('curve-fit-run').click();
+      await page.getByTestId('curve-fit-error').waitFor({ state: 'visible' });
+      expect((await a.call('curve_fit', { series: 1, model: 'polynomial', degree: 2 })).isError).toBe(false);
+      await expect.poll(() => page.getByTestId('curve-fit-degree').inputValue()).toBe('2');
+      expect(await page.getByTestId('curve-fit-restrict').isChecked()).toBe(false);
+      expect(await page.getByTestId('curve-fit-error').count()).toBe(0);
+      await page.keyboard.press('Escape');
+      await page.getByTestId('curve-fit-run').waitFor({ state: 'hidden' });
+
+      // C8: geometry, and the card's summary
+      const geo = await a.call('geometry', { series: 1 });
+      expect(geo.isError, geo.text).toBe(false);
+      await page.getByTestId('geometry-summary').waitFor({ state: 'visible' });
+      expect((await page.getByTestId('geometry-summary').innerText()).replace(/\s+/g, ' ')).toBe(geo.text.split('\n').slice(1).join(' '));
+
+      // C5: a distance, in pixels until a scale is set, in the Measurements card
+      const d = await a.call('measure', { kind: 'distance', points: [{ x: 100, y: 100 }, { x: 400, y: 100 }] });
+      expect(d.text).toMatch(/^Measured a distance: 300(\.0+)? px/);
+      await expect.poll(() => textOf('measurements-panel')).toMatch(/300(\.0+)? px/);
+      // C7: set_scale, and the distance already taken reads in it
+      const sc = await a.call('set_scale', { from: { x: 100, y: 100 }, to: { x: 400, y: 100 }, distance: 30, unit: 'mm' });
+      expect(sc.text).toBe('Scale set: 1 px = 0.1 mm. Distances and areas now read in it, those already measured included.');
+      await expect.poll(() => textOf('measurements-panel')).toMatch(/30(\.0+)? mm/);
+      // C9: get_state lists them, as the card does
+      const st = (await a.call('get_state')).text;
+      expect(st).toMatch(/Measurements \(1, newest first, as the Measurements card lists them\):\n {2}- distance: 30(\.0+)? mm/);
+      expect(st).toContain('Measure scale: 1 px = 0.1 mm.');
+      // C6: a refusal in the tool's words, nothing recorded
+      expect(await a.call('measure', { kind: 'area', points: [{ x: 1, y: 1 }, { x: 5, y: 5 }] })).toEqual({ isError: true, text: 'Place at least 3 points to close an area.' });
+      // review 2026-11-30: "an angle", not "a angle"
+      expect((await a.call('measure', { kind: 'angle', points: [{ x: 100, y: 100 }, { x: 200, y: 100 }, { x: 100, y: 200 }] })).text).toMatch(/^Measured an angle: 90/);
+      // review 2026-11-30: the agent's pixels snap to a data point as a click does at 100%, whatever the person's zoom;
+      // zoomed out, a click's 12 screen pixels reach much further on the figure
+      await page.getByTestId('zoom-controls-button').click();
+      for (let i = 0; i < 4; i++) await page.getByTestId('zoom-out').click();
+      await page.keyboard.press('Escape');
+      const scale = Number(/scale: ([\d.]+)/.exec(await textOf('view-state'))![1]);
+      expect(scale, 'zoomed out far enough that the snap would reach 18 px').toBeLessThan(12 / 18);
+      // 18 px right of point 1 at (200, 500), to 300 px further right, where no point is
+      expect((await a.call('measure', { kind: 'distance', points: [{ x: 218, y: 500 }, { x: 518, y: 500 }] })).text).toMatch(/^Measured a distance: 30(\.0+)? mm/);
+    } finally {
+      // a card or menu left open by a failing step would block disconnect's own clicks and hide that failure
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await a.disconnect();
+    }
+  }, 180000);
+
+  // v2.8 P1 to P11 (docs/v2.8-mcp-cases.md, "The agent points at things"): numbered magenta marks the person and the
+  // agent can both refer to, which latch like the Alt badges
+  /** The agent's magenta on the overlay: how many pixels, and how many within r CSS pixels of a figure pixel. */
+  async function agentMagenta(near?: { px: number; py: number; r: number }) {
+    const vs = await textOf('view-state');
+    const [, scale, ox, oy] = /scale: ([\d.]+), offset: \(([-\d.]+), ([-\d.]+)\)/.exec(vs)!.map(Number) as number[];
+    const at = near ? { x: ox! + near.px * scale!, y: oy! + near.py * scale!, r: near.r } : null;
+    return page.evaluate((a) => {
+      let all = 0, close = 0;
+      for (const c of Array.from(document.querySelectorAll('.konvajs-content canvas')) as HTMLCanvasElement[]) {
+        const ratio = c.width / Math.max(1, c.clientWidth);
+        const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+        for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+          const i = (y * c.width + x) * 4;
+          if (d[i]! > 220 && d[i + 1]! < 60 && d[i + 2]! > 160 && d[i + 3]! > 200) {
+            all++;
+            if (a && Math.hypot(x / ratio - a.x, y / ratio - a.y) <= a.r) close++;
+          }
+        }
+      }
+      return { all, close };
+    }, at);
+  }
+
+  it('P1/P2/P5/P6/P11: the agent\'s marks show numbered in magenta, stay on their pixel through a zoom and a pan, the strip gives its sentences, and view_figure shows them too', async () => {
+    const a = await connectAgent([['samples/bar-tensile-strength.png', 'bars.png']]);
+    try {
+      await a.steps([['open_figure', { path: 'bars.png' }], ['capture_figure', {}]]);
+      const [, w, h] = /, (\d+) × (\d+) pixels\./.exec((await a.call('get_state')).text)!.map(Number) as number[];
+      const spot = { x: Math.round(w! / 2), y: Math.round(h! / 2) };
+      expect(await page.getByTestId('agent-marks').count()).toBe(0);
+      expect((await agentMagenta()).all).toBe(0);
+      const shown = await a.call('point_out', { marks: [
+        { at: spot, say: 'the middle of the figure' },
+        { region: { x: 10, y: 10, width: 60, height: 40 }, say: 'the top-left corner' },
+      ] });
+      expect(shown.isError).toBe(false);
+      expect(shown.text).toContain(`The person sees 2 marks on the figure, numbered in magenta, and your sentences in the agent strip:\n  1. at pixel (${spot.x}, ${spot.y}): "the middle of the figure"\n  2. x 10 to 70, y 10 to 50: "the top-left corner"`);
+      // P5: the sentences are in the strip, by number
+      await expect.poll(() => textOf('agent-marks-text')).toBe('The agent is pointing at 2 things on the figure. 1. the middle of the figure · 2. the top-left corner A key press or a click takes them down; a pan or a zoom leaves them up.');
+      // P1: magenta at the spot
+      await expect.poll(async () => (await agentMagenta({ px: spot.x, py: spot.y, r: 30 })).close).toBeGreaterThan(20);
+      // P2: a zoom leaves them up, on their figure pixel
+      await page.mouse.move(canvasBox.x + canvasBox.width / 3, canvasBox.y + canvasBox.height / 3);
+      await page.mouse.wheel(0, -300);
+      await page.waitForTimeout(200);
+      expect(await page.getByTestId('agent-marks').count()).toBe(1);
+      expect((await agentMagenta({ px: spot.x, py: spot.y, r: 30 })).close).toBeGreaterThan(20);
+      // P3 (David 2026-11-28): a drag to pan leaves them up too
+      const viewBefore = await textOf('view-state');
+      await page.mouse.move(canvasBox.x + canvasBox.width / 2, canvasBox.y + canvasBox.height / 2);
+      await page.mouse.down({ button: 'middle' });
+      await page.mouse.move(canvasBox.x + canvasBox.width / 2 + 60, canvasBox.y + canvasBox.height / 2 + 40, { steps: 5 });
+      await page.mouse.up({ button: 'middle' });
+      expect(await textOf('view-state')).not.toBe(viewBefore);
+      expect(await page.getByTestId('agent-marks').count()).toBe(1);
+      expect((await agentMagenta({ px: spot.x, py: spot.y, r: 30 })).close).toBeGreaterThan(20);
+      // P11: the agent is told they are up
+      expect((await a.call('get_state')).text).toContain('Your marks on the figure: 2, up.');
+      // P6: the agent sees them in view_figure
+      const png = await a.image('view_figure', { region: { x: spot.x - 40, y: spot.y - 40, width: 80, height: 80 }, zoom: 1 });
+      const magentaInPicture = await page.evaluate(async (data) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${data}`;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.width; c.height = img.height;
+        const ctx = c.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        const d = ctx.getImageData(0, 0, c.width, c.height).data;
+        let n = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i]! > 220 && d[i + 1]! < 60 && d[i + 2]! > 160) n++;
+        return n;
+      }, png!);
+      expect(magentaInPicture).toBeGreaterThan(5);
+    } finally {
+      await a.disconnect();
+    }
+  }, 120000);
+
+  it('P3/P4/P7/P9/P11: a key press or a click takes the agent\'s marks down and the agent is told; a new call replaces them; a refused call shows nothing', async () => {
+    const a = await connectAgent([['samples/bar-tensile-strength.png', 'bars.png']]);
+    try {
+      await a.steps([['open_figure', { path: 'bars.png' }], ['capture_figure', {}]]);
+      const [, w, h] = /, (\d+) × (\d+) pixels\./.exec((await a.call('get_state')).text)!.map(Number) as number[];
+      // P7, P9: refused, and nothing shows
+      expect(await a.call('point_out', { marks: [{ at: { x: w! + 5, y: 5 }, say: 'off the edge' }] }))
+        .toEqual({ isError: true, text: `Mark 1 is outside the figure (x 0 to ${w}, y 0 to ${h}); nothing is shown.` });
+      const ten = Array.from({ length: 10 }, (_, i) => ({ at: { x: 5 + i, y: 5 }, say: `mark ${i + 1}` }));
+      expect(await a.call('point_out', { marks: ten }))
+        .toEqual({ isError: true, text: '10 marks is more than the 9 the person can tell apart; nothing is shown.' });
+      expect(await page.getByTestId('agent-marks').count()).toBe(0);
+      expect((await agentMagenta()).all).toBe(0);
+      expect((await a.call('get_state')).text).not.toContain('Your marks on the figure');
+
+      // P3: a key press takes them down, as the strip says
+      await a.steps([['point_out', { marks: [{ at: { x: 20, y: 20 }, say: 'here' }, { at: { x: 40, y: 40 }, say: 'and here' }] }]]);
+      await expect.poll(() => textOf('agent-marks-text')).toMatch(/A key press or a click takes them down/);
+      await page.keyboard.press('Escape');
+      await page.getByTestId('agent-marks').waitFor({ state: 'detached', timeout: 3000 });
+      expect((await agentMagenta()).all).toBe(0);
+      // P11: and the agent is told
+      expect((await a.call('get_state')).text).toContain('Your marks on the figure: taken down by the person.');
+
+      // P4: a new call replaces, and a click takes them down
+      await a.steps([['point_out', { marks: [{ at: { x: 20, y: 20 }, say: 'here' }, { at: { x: 40, y: 40 }, say: 'and here' }] }]]);
+      await a.steps([['point_out', { marks: [{ at: { x: 30, y: 30 }, say: 'only this one' }] }]]);
+      await expect.poll(() => textOf('agent-marks-text')).toMatch(/^The agent is pointing at 1 thing on the figure\. 1\. only this one /);
+      expect((await a.call('get_state')).text).toContain('Your marks on the figure: 1, up.');
+      await page.getByTestId('agent-marks-text').click();
+      await page.getByTestId('agent-marks').waitFor({ state: 'detached' });
+      expect((await a.call('get_state')).text).toContain('Your marks on the figure: taken down by the person.');
+
+      // code review 2026-11-28: the click that brings the window forward is the person coming to look; the next one
+      // takes them down
+      await a.steps([['point_out', { marks: [{ at: { x: 30, y: 30 }, say: 'look here' }] }]]);
+      await expect.poll(() => textOf('agent-marks-text')).toMatch(/look here/);
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await page.getByTestId('agent-marks-text').click();
+      expect(await page.getByTestId('agent-marks').count()).toBe(1);
+      await page.waitForTimeout(600);
+      await page.getByTestId('agent-marks-text').click();
+      await page.getByTestId('agent-marks').waitFor({ state: 'detached' });
+      // P3: switching to another window takes them down
+      await a.steps([['point_out', { marks: [{ at: { x: 30, y: 30 }, say: 'look here' }] }]]);
+      await expect.poll(() => textOf('agent-marks-text')).toMatch(/look here/);
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      await page.getByTestId('agent-marks').waitFor({ state: 'detached' });
+
+      // code review 2026-11-28: with PlotTracer's marks hidden (the eye button), the agent's still show
+      await page.getByTestId('toggle-marks').click();
+      await a.steps([['point_out', { marks: [{ at: { x: 30, y: 30 }, say: 'look here' }] }]]);
+      await expect.poll(async () => (await agentMagenta({ px: 30, py: 30, r: 30 })).close).toBeGreaterThan(20);
+      await page.getByTestId('toggle-marks').click();
+    } finally {
+      await a.disconnect();
+    }
+  }, 120000);
+
+  // v2.8 A12: on a PDF page with a drawn figure, the agent's Colour trace and Auto-extract read the drawing, exactly as
+  // the user's do (V21 covers Find lines and what get_state says the figure is)
+  const VFIX_REL = path.join('engine', '__tests__', 'fixtures', 'vector');
+  async function agentOnDrawn(file: string) {
+    const a = await connectAgent([[path.join(VFIX_REL, file), file]]);
+    await a.steps([['open_figure', { path: file }], ['capture_figure', {}], ['set_graph_type', { type: 'xy' }], ['detect_axes', {}]]);
+    // the person does what the strip asks
+    await expect.poll(() => textOf('agent-strip')).toMatch(/press Calibrate/);
+    await page.getByTestId('run-calibration').click();
+    await expect.poll(async () => (await a.call('get_state')).text).toMatch(/Calibration: done/);
+    return a;
+  }
+
+  it('A12: on a drawn scatter, the agent\'s colour_trace reads the markers from the drawing, as the card\'s does (V15)', async () => {
+    const a = await agentOnDrawn('markers-scatter.pdf');
+    try {
+      expect((await a.call('get_state')).text).toContain('The calibration card says: "Drawn as vectors in the PDF');
+      const traced = await a.call('colour_trace', { colour: '#d62728', shape: 'scatter' });
+      // the words and the count the card gives the person in V15: 25 red markers and the legend's sample
+      expect(traced).toEqual({ isError: false, text: 'Read from the figure’s drawing: placed 26 points (one per marker).' });
+    } finally {
+      await a.disconnect();
+    }
+  }, 180000);
+
+  it('A12: on a drawn line chart with a legend, the agent\'s auto_extract reads the drawing, as the card\'s does', async () => {
+    const a = await agentOnDrawn('lines-legend-colour.pdf');
+    try {
+      expect((await a.call('detect_legend')).isError).toBe(false);
+      const ext = await a.call('auto_extract');
+      expect(ext.isError, ext.text).toBe(false);
+      // the series named from the drawn legend, each with its line's 80 drawn vertices (the truth file's count), which a
+      // read of the pixels would not give
+      expect(ext.text).toBe('Control: 1 line, 80 points\nTreated: 1 line, 80 points\nUndo takes the whole read back.');
+      // and the agent was told what the card tells the person, line for line
+      const said = await page.getByTestId('auto-extract-said').locator('span').allInnerTexts();
+      expect(ext.text.split('\n')).toEqual(said);
+      expect((await a.call('get_state')).text).toMatch(/\[1\] "Control" - 80 points[\s\S]*\[2\] "Treated" - 80 points/);
+    } finally {
+      await a.disconnect();
+    }
+  }, 180000);
+
+  // v2.8 A18: detection that fixes no point - the card's sentence, nothing placed, and the user calibrates by hand
+  it('A18: where detection fixes no calibration point, detect_axes gives the card\'s sentence, places nothing, and says the user calibrates by hand', async () => {
+    const a = await connectAgent([['samples/xy-multiseries-modulus.png', 'modulus.png']]);
+    try {
+      await a.steps([['open_figure', { path: 'modulus.png' }], ['capture_figure', {}], ['set_graph_type', { type: 'xy' }]]);
+      // the detector finds nothing on this figure, as on a figure it cannot read
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('figdet:detect');
+        ipcMain.handle('figdet:detect', async () => ({ detections: [] }));
+      });
+      const r = await a.call('detect_axes');
+      expect(r.isError).toBe(true);
+      expect(r.text).toBe('The card says: "No calibration points could be fixed on this figure - place them by hand: click a point’s chip, then the figure." No tool places a calibration point: ask the user to calibrate the figure by hand, then call get_state.');
+      // the same sentence on screen, with the warning triangle, and no chip filled
+      expect(await textOf('tips-bar')).toMatch(/No calibration points could be fixed on this figure/);
+      expect(await page.getByTestId('tips-bar-warning').count()).toBe(1);
+      expect((await a.call('get_state')).text).not.toMatch(/Placed so far/);
+    } finally {
+      await a.disconnect();
+    }
+  }, 180000);
+
+  // v2.8 A9: fill_region is Data extraction ▸ Fill a region, at a pixel on the curve, one step
+  it('A9: fill_region fills the curve under a pixel into the series named, read as the card reads it, and one undo takes it back', async () => {
+    const truth = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'samples', 'xy-stress-strain.truth.json'), 'utf8')) as { calibration: { anchors: Record<'x1' | 'x2' | 'y2', { px: number; py: number; value: number }> }; series: { points: { x: number; y: number }[] }[] };
+    const { x1, x2, y2 } = truth.calibration.anchors;
+    const curve = truth.series[0]!.points;
+    // a point on the curve, as a figure pixel through the truth's own anchors
+    const on = curve[Math.floor(curve.length / 3)]!;
+    const at = { x: Math.round(x1.px + ((on.x - x1.value) / (x2.value - x1.value)) * (x2.px - x1.px)), y: Math.round(x1.py + (on.y / y2.value) * (y2.py - x1.py)) };
+    const a = await connectAgent([['samples/xy-stress-strain.png', 'stress.png']]);
+    try {
+      await a.steps([['open_figure', { path: 'stress.png' }], ['capture_figure', {}], ['set_graph_type', { type: 'xy' }], ['detect_axes', {}]]);
+      await expect.poll(() => textOf('agent-strip')).toMatch(/press Calibrate/);
+      await page.getByTestId('run-calibration').click();
+      await expect.poll(async () => (await a.call('get_state')).text).toMatch(/Calibration: done/);
+      const filled = await a.call('fill_region', { series: 1, at });
+      expect(filled.isError, filled.text).toBe(false);
+      expect(filled.text).toMatch(/^Filled the region at pixel \(\d+, \d+\): \d+ points, read as a curve\.\nInto series \[1\]/);
+      const listed = await a.call('list_points', { series: 1, count: 5000 });
+      const pts = [...listed.text.matchAll(/→ \(([-\d.e]+), ([-\d.e]+)\)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+      expect(pts.length).toBeGreaterThan(20);
+      // each filled point lies on the curve: within 2% of the Y span of the truth between its neighbours
+      const truthAt = (x: number) => {
+        const k = Math.max(1, curve.findIndex((q) => q.x >= x));
+        const p0 = curve[k - 1]!, p1 = curve[Math.min(k, curve.length - 1)]!;
+        return p1.x === p0.x ? p0.y : p0.y + ((x - p0.x) / (p1.x - p0.x)) * (p1.y - p0.y);
+      };
+      // ⚠️ Except where this figure's curve runs into the plot's right-hand frame line at x = 15: the fill follows the
+      // frame there, as the card's Fill a region does for a person (the same path), so that column is left out
+      const offCurve = pts.filter(([x, y]) => Math.abs(y - truthAt(x)) >= 0.02 * y2.value);
+      expect(offCurve.every(([x]) => x > 14.95), JSON.stringify(offCurve.slice(0, 5))).toBe(true);
+      expect(pts.length - offCurve.length).toBeGreaterThan(400);
+      const undone = await a.call('undo');
+      expect(undone.text).toMatch(/Undid your last step: Filled a region/);
+      expect((await a.call('list_points', { series: 1 })).text).toMatch(/no points/);
+    } finally {
+      await a.disconnect();
+    }
+  }, 180000);
+
+  // ⚑ v2.8 A17, found by Saluki's drives (2026-11-09): on the stacked sample the value axis is not read, the agent was told
+  // only what was placed, and it said the axis ran 0 to 350
+  it('A17: where detection fixes only some points, detect_axes names the ones it did not place', async () => {
+    const a = await connectAgent([['samples/bar-stacked-cost.png', 'stacked.png']]);
+    try {
+      await a.steps([['open_figure', { path: 'stacked.png' }], ['capture_figure', {}], ['set_graph_type', { type: 'stacked' }]]);
+      const partly = await a.call('detect_axes');
+      expect(partly.isError, partly.text).toBe(false);
+      expect(partly.text).toMatch(/placed: Cat 1 at pixel/);
+      expect(partly.text).toMatch(/Not placed: P1, P2\. Detection could not fix them, and no tool places a calibration point: ask the user to place them and press Calibrate\./);
+      expect(await page.getByTestId('calib-chip-p1').innerText()).toMatch(/click image/); // its chip is still empty
+    } finally {
+      await a.disconnect();
+    }
+  }, 180000);
+
+  it('V21: an agent hears what the figure is, in the card\'s words, and its find_lines reads the drawing as the user\'s does', async () => {
+    const VF = path.join(REPO_ROOT, 'engine', '__tests__', 'fixtures', 'vector');
+    const vt = JSON.parse(fs.readFileSync(path.join(VF, 'lines-cross.truth.json'), 'utf8')) as { box: number[]; lines: { points: [number, number][] }[] };
+    const img = (p: readonly number[]) => [p[0]! * 6, (216 - p[1]!) * 6] as const; // the app renders this page at 6x
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'plottracer-agent-vector-'));
+    fs.copyFileSync(path.join(VF, 'lines-cross.pdf'), path.join(folder, 'lines-cross.pdf'));
+    const imageToLocal = async (x: number, y: number) => {
+      const m = /scale: ([\d.]+), offset: \(([-\d.]+), ([-\d.]+)\)/.exec((await textOf('view-state')) ?? '')!;
+      return { lx: Number(m[2]) + x * Number(m[1]), ly: Number(m[3]) + y * Number(m[1]) };
+    };
+    const clickImagePixel = async (x: number, y: number) => {
+      const { lx, ly } = await imageToLocal(x, y);
+      await clickAt(lx, ly);
+    };
+    await resetWorkspace('xy');
+    await openSettings();
+    await page.getByTestId('setting-agentsEnabled').check();
+    await page.getByTestId('setting-agents-address').waitFor({ state: 'visible', timeout: 10000 });
+    const url = (await textOf('setting-agents-address')).trim();
+    const token = /Bearer ([0-9a-f]+)/.exec(await textOf('setting-agents-config'))![1]!;
+    try {
+      await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, folder);
+      await page.getByTestId('setting-agentFolder-choose').click();
+      await expect.poll(() => textOf('setting-agentFolder')).toBe(folder);
+    } finally {
+      await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, SAMPLE_IMAGE);
+    }
+    await closeSettings();
+    await page.getByTestId('open-image-button').click();
+    await waitForImageFitted();
+    const init = await rpc(url, token, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e-agent', version: '1' } } });
+    const session = init.headers.get('mcp-session-id')!;
+    let id = 10;
+    const call = async (name: string, args: unknown = {}) => {
+      const j = await (await rpc(url, token, { jsonrpc: '2.0', id: id++, method: 'tools/call', params: { name, arguments: args } }, session)).json();
+      const r = j.result as { isError?: boolean; content: { type: string; text?: string }[] };
+      return { isError: !!r.isError, text: r.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n') };
+    };
+    expect((await call('open_figure', { path: 'lines-cross.pdf' })).isError).toBe(false);
+    await waitForImageFitted();
+    // the person captures and calibrates where the prompts say (gate 4)
+    await page.getByTestId('capture-figure').click();
+    await page.waitForTimeout(150);
+    const [bx0, by0, bx1, by1] = vt.box as [number, number, number, number];
+    const o = img([bx0, by0]), xr = img([bx1, by0]), yt = img([bx0, by1]);
+    // the walk starts with the data area, as its prompt says (v2.7)
+    await expect.poll(() => textOf('tips-bar')).toMatch(/Mark the data area/);
+    await markDataAreaImage(o[0], yt[1], xr[0], o[1]);
+    await clickImagePixel(o[0], o[1]);
+    await confirmValue('0');
+    await clickImagePixel(xr[0], xr[1]);
+    await confirmValue('10');
+    await confirmValue('0');
+    await clickImagePixel(yt[0], yt[1]);
+    await confirmValue('10');
+    await page.getByTestId('run-calibration').click();
+    await expect.poll(() => textOf('calibrated-status'), { timeout: 5000 }).toMatch(/Calibrated/);
+    // V21: get_state carries the card's own line
+    await expect.poll(async () => (await call('get_state')).text, { timeout: 10000 }).toContain('The calibration card says: "Drawn as vectors in the PDF: Find lines reads its lines from the drawing."');
+    // and the agent's find_lines reads the drawing, exactly as the person's would
+    const found = await call('find_lines', { colour: '#000000' });
+    expect(found.isError).toBe(false);
+    expect(found.text).toMatch(/The Find lines card says: "Read from the figure’s drawing: 3 lines found, 0 gaps bridged/);
+    await openSettings();
+    await page.getByTestId('setting-agentsEnabled').uncheck();
+    await closeSettings();
+  }, 120000);
+
+  it('M6-M11 an agent opens a figure from the chosen folder, waits while the person calibrates, then places, finds, corrects, undoes and exports - each step on screen and one Undo entry', async () => {
+    const FIG = 'xy-multiseries-modulus';
+    const truth = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'samples', `${FIG}.truth.json`), 'utf8')) as {
+      calibration: { anchors: Record<'x1' | 'x2' | 'y1' | 'y2', { px: number; py: number; value: number }> };
+      series: { name: string; points: { x: number; y: number }[] }[];
+    };
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'plottracer-agent-figures-'));
+    fs.copyFileSync(path.join(REPO_ROOT, 'samples', `${FIG}.png`), path.join(folder, `${FIG}.png`));
+    const realFolder = fs.realpathSync(folder);
+    const imageToLocal = async (x: number, y: number) => {
+      const m = /scale: ([\d.]+), offset: \(([-\d.]+), ([-\d.]+)\)/.exec((await textOf('view-state')) ?? '')!;
+      return { lx: Number(m[2]) + x * Number(m[1]), ly: Number(m[3]) + y * Number(m[1]) };
+    };
+    const clickImagePixel = async (x: number, y: number) => {
+      const { lx, ly } = await imageToLocal(x, y);
+      await clickAt(lx, ly);
+    };
+
+    await resetWorkspace('xy');
+    await openSettings();
+    // S13: the folder and saving rows are not there until agents are on
+    expect(await page.getByTestId('setting-row-agentFolder').count()).toBe(0);
+    await page.getByTestId('setting-agentsEnabled').check();
+    await page.getByTestId('setting-agents-address').waitFor({ state: 'visible', timeout: 10000 });
+    const url = (await textOf('setting-agents-address')).trim();
+    const token = /Bearer ([0-9a-f]+)/.exec(await textOf('setting-agents-config'))![1]!;
+    // M6: the folder is chosen with the system's folder picker, which the button opens
+    expect(await textOf('setting-agentFolder')).toMatch(/None chosen/);
+    try {
+      await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, folder);
+      await page.getByTestId('setting-agentFolder-choose').click();
+      await expect.poll(() => textOf('setting-agentFolder')).toBe(folder);
+    } finally {
+      await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, SAMPLE_IMAGE);
+    }
+    await page.getByTestId('setting-agentMaySave').check();
+    await closeSettings();
+    // a fresh document, so opening one discards nothing
+    await page.getByTestId('open-image-button').click();
+    await waitForImageFitted();
+
+    const init = await rpc(url, token, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e-agent', version: '1' } } });
+    const session = init.headers.get('mcp-session-id')!;
+    let id = 10;
+    const call = async (name: string, args: unknown = {}) => {
+      const j = await (await rpc(url, token, { jsonrpc: '2.0', id: id++, method: 'tools/call', params: { name, arguments: args } }, session)).json();
+      const r = j.result as { isError?: boolean; content: { type: string; text?: string }[] };
+      return { isError: !!r.isError, text: r.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n'), images: r.content.filter((c) => c.type === 'image').length };
+    };
+
+    // M6: the folder, and nothing outside it
+    expect((await call('list_folder')).text).toContain(`${FIG}.png`);
+    const outside = await call('open_figure', { path: '../x.png' });
+    expect(outside.isError).toBe(true);
+    expect(outside.text).toContain(realFolder);
+    const opened = await call('open_figure', { path: `${FIG}.png` });
+    expect(opened.text).toMatch(/Opened xy-multiseries-modulus\.png \(900 × 700 pixels\)/);
+
+    // M7: refused until the person has calibrated, and the screen says an agent waits
+    const early = await call('place_points', { series: 1, points: [{ x: 232, y: 105 }] });
+    expect(early.isError).toBe(true);
+    expect(early.text).toMatch(/not calibrated yet. Run detect_axes/);
+    expect(await textOf('agent-strip-waiting')).toMatch(/waiting for you to calibrate this figure/);
+
+    // the person calibrates where the prompts say (gate 4)
+    expect(await textOf('tips-bar')).toMatch(/then press Capture/);
+    await page.getByTestId('capture-figure').click();
+    await page.waitForTimeout(150);
+    const a = truth.calibration.anchors;
+    // the walk starts with the data area, as its prompt says (v2.7)
+    expect(await textOf('tips-bar')).toMatch(/Mark the data area/);
+    await markDataAreaImage(a.x1.px, a.y2.py, a.x2.px, a.x1.py);
+    expect(await textOf('tips-bar')).toMatch(/X1: Click a labelled tick mark on the X axis/);
+    await clickImagePixel(a.x1.px, a.x1.py);
+    await confirmValue(String(a.x1.value));
+    expect(await textOf('tips-bar')).toMatch(/X2: Click a second labelled tick mark on the X axis/);
+    await clickImagePixel(a.x2.px, a.x2.py);
+    await confirmValue(String(a.x2.value));
+    expect(await textOf('tips-bar')).toMatch(/Y1: the X1 corner again, reused for you/);
+    await confirmValue(String(a.y1.value));
+    expect(await textOf('tips-bar')).toMatch(/Y2: Click a second labelled tick mark on the Y axis/);
+    await clickImagePixel(a.y2.px, a.y2.py);
+    await confirmValue(String(a.y2.value));
+    await page.getByTestId('run-calibration').click();
+    await expect.poll(() => textOf('calibrated-status'), { timeout: 5000 }).toMatch(/Calibrated/);
+    await page.getByTestId('agent-strip-waiting').waitFor({ state: 'detached' });
+    // the agent can point the person to the tools the screen offers (role-play 2026-10-12)
+    expect((await call('get_state')).text).toContain("The user's tools on screen (the left rail, top to bottom): Pan; Edit image (rotate / flip); Calibrate; Legend: mark it, detect it, or mask an area; ");
+    // v2.7: the automatic tools live in the Data extraction card, named as the card names them, in its order (v2.8 A11: Auto-extract all series too)
+    expect((await call('get_state')).text).toContain('Data extraction, whose card offers Auto-extract all series, Find lines, Colour trace, Fill a region, Follow guide points, Place points, Split a line;');
+    // the agent can read back what the person typed, to catch a typo (role-play 2026-10-12)
+    expect((await call('get_state')).text).toMatch(/Calibration: done \(by the user\)\. The points they placed: X1 at pixel \([\d.]+, [\d.]+\), X = 0; X2 at pixel \([\d.]+, [\d.]+\), X = 110; .*Y2 at pixel \([\d.]+, [\d.]+\), Y = 3600\./);
+
+    // M9 / M9a: name the series, place Blend A's markers as clicks, see them ringed
+    expect((await call('rename_series', { series: 1, name: 'Blend A' })).text).toMatch(/Renamed "Series 1" to series \[1\] "Blend A"/);
+    const toPx = (p: { x: number; y: number }) => ({
+      x: a.x1.px + ((p.x - a.x1.value) * (a.x2.px - a.x1.px)) / (a.x2.value - a.x1.value),
+      y: a.y1.py + ((p.y - a.y1.value) * (a.y2.py - a.y1.py)) / (a.y2.value - a.y1.value),
+    });
+    const blendA = truth.series.find((x) => x.name === 'Blend A')!.points.map(toPx);
+    const placed = await call('place_points', { series: 'Blend A', points: blendA });
+    expect(placed.isError).toBe(false);
+    expect(placed.text).toMatch(/Placed 9 points in series \[1\] "Blend A" \(now 9 points\), recorded as clicks/);
+    expect(placed.images).toBe(1);
+    expect(await page.getByTestId('series-select').locator('option').first().textContent()).toBe('Blend A (9)');
+    // M11: the agent's step is on the user's own Undo, as one entry
+    await page.getByTestId('undo').click();
+    await expect.poll(async () => page.getByTestId('series-select').locator('option').first().textContent()).toBe('Blend A (0)');
+    expect((await call('undo')).text).toBe('The user has changed the figure since your last step; call get_state.');
+    await page.getByTestId('redo').click();
+    expect((await call('undo')).text).toMatch(/Undid your last step: Placed 9 points in "Blend A"/);
+    await expect.poll(async () => page.getByTestId('series-select').locator('option').first().textContent()).toBe('Blend A (0)');
+    await call('place_points', { series: 'Blend A', points: blendA });
+
+    // M8: Find lines on Blend B's colour, the legend masked first; the agent hears the card's words
+    expect((await call('add_series', { name: 'Blend B' })).text).toMatch(/Added series \[2\] "Blend B"/);
+    expect((await call('mask_area', { region: { x: 772, y: 45, width: 108, height: 90 } })).isError).toBe(false);
+    const b1 = toPx(truth.series.find((x) => x.name === 'Blend B')!.points[0]!);
+    const b2 = toPx(truth.series.find((x) => x.name === 'Blend B')!.points[1]!);
+    const found = await call('find_lines', { at: { x: Math.round((b1.x + b2.x) / 2), y: Math.round((b1.y + b2.y) / 2) } });
+    expect(found.isError).toBe(false);
+    expect(found.text).toContain(`The Find lines card says: "${await textOf('find-lines-summary')}"`);
+
+    // M10: the record of every series, and saved into the folder only
+    const out = await call('export', { format: 'csv', series: 'Blend A', save_as: 'blend-a.csv' });
+    expect(out.isError).toBe(false);
+    expect(out.text).toMatch(/The record of series \[1\] "Blend A" alone/);
+    expect(fs.readFileSync(path.join(folder, 'blend-a.csv'), 'utf8').trim().split('\n')).toHaveLength(10);
+
+    // Guide points, offered to the agent as the screen offers it (role-play 2026-10-12)
+    await page.getByTestId('agent-mode-automatic').click();
+    expect((await call('add_series', { name: 'Blend C' })).text).toMatch(/Added series \[\d+\] "Blend C"/);
+    const guide = await call('place_guide_points', { series: 'Blend C', points: truth.series.find((x) => x.name === 'Blend C')!.points.map(toPx) });
+    expect(guide.isError).toBe(false);
+    expect(guide.text).toMatch(/^Laid 9 guide points in series \[\d+\] "Blend C" \(now \d+ points\): PlotTracer drew the curve through them/);
+    expect(guide.images).toBe(1);
+
+    // S13: off again, nothing of agents shows but the switch
+    await openSettings();
+    await page.getByTestId('setting-agentsEnabled').uncheck();
+    await page.getByTestId('setting-row-agentFolder').waitFor({ state: 'detached' });
+    expect(await page.getByTestId('setting-row-agentMaySave').count()).toBe(0);
+    await closeSettings();
+    await page.getByTestId('agent-strip').waitFor({ state: 'detached', timeout: 5000 });
+    fs.rmSync(folder, { recursive: true, force: true });
+  }, 180000);
+
+  it('M14 R1-R10 in rounds the agent waits after its round; Approve, Undo this round, Continue automatically and Pause answer it from the strip', async () => {
+    await resetWorkspace('xy');
+    await calibrateXYStandard();
+    await openSettings();
+    await page.getByTestId('setting-agentsEnabled').check();
+    await page.getByTestId('setting-agents-address').waitFor({ state: 'visible', timeout: 10000 });
+    // R10: an agent starts in rounds, and the round size is a setting
+    expect(await page.getByTestId('setting-agentStartMode-rounds').isChecked()).toBe(true);
+    await typeSetting('agentRoundSize', '2');
+    const url = (await textOf('setting-agents-address')).trim();
+    const token = /Bearer ([0-9a-f]+)/.exec(await textOf('setting-agents-config'))![1]!;
+    await closeSettings();
+    const init = await rpc(url, token, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e-agent', version: '1' } } });
+    const session = init.headers.get('mcp-session-id')!;
+    let id = 10;
+    const call = async (name: string, args: unknown = {}) => {
+      const j = await (await rpc(url, token, { jsonrpc: '2.0', id: id++, method: 'tools/call', params: { name, arguments: args } }, session)).json();
+      const r = j.result as { isError?: boolean; content: { type: string; text?: string }[] };
+      return { isError: !!r.isError, text: r.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n') };
+    };
+    const seriesName = async () => (await page.getByTestId('series-select').locator('option').first().textContent()) ?? '';
+    const isHeld = async (p: Promise<unknown>) => {
+      let done = false;
+      void p.then(() => { done = true; });
+      await page.waitForTimeout(600);
+      return !done;
+    };
+
+    // R1: the round's steps go as they come, and the strip counts them
+    await call('rename_series', { series: 1, name: 'A' });
+    expect(await textOf('agent-round-text')).toMatch(/Round: 1 of 2 steps\. 1\. Renamed "Series 1" to "A"/);
+    await call('rename_series', { series: 1, name: 'B' });
+    // R2: a full round waits for the person, and the next step is held
+    expect(await textOf('agent-round-text')).toMatch(/The agent has taken 2 steps and is waiting for you/);
+    expect((await call('get_state')).text).toMatch(/the user checks your steps now and then.*Your next step is waiting for the user to check this round\./);
+    const third = call('rename_series', { series: 1, name: 'C' });
+    expect(await isHeld(third)).toBe(true);
+    expect(await seriesName()).toBe('B (0)');
+    // R7: looking does not wait behind it
+    expect((await call('list_points', { series: 1 })).text).toMatch(/\[1\] "B"/);
+    // R3: Approve and continue runs it, and a new round starts
+    await page.getByTestId('agent-approve').click();
+    expect((await third).text).toMatch(/Renamed "B" to series \[1\] "C"/);
+    expect(await textOf('agent-round-text')).toMatch(/Round: 1 of 2 steps/);
+
+    // R4: Undo this round takes back exactly its steps; the held step does not run
+    await call('rename_series', { series: 1, name: 'D' });
+    const held = call('rename_series', { series: 1, name: 'E' });
+    expect(await isHeld(held)).toBe(true);
+    await page.getByTestId('agent-undo-round').click();
+    const r4 = await held;
+    expect(r4.isError).toBe(true);
+    expect(r4.text).toBe('The user undid your last 2 steps. Call get_state to see the figure as it is now.');
+    await expect.poll(seriesName).toBe('B (0)');
+
+    // R5: Continue automatically - nothing is held any more
+    await call('rename_series', { series: 1, name: 'F' });
+    await call('rename_series', { series: 1, name: 'G' });
+    const h5 = call('rename_series', { series: 1, name: 'H' });
+    expect(await isHeld(h5)).toBe(true);
+    await page.getByTestId('agent-continue-automatically').click();
+    expect((await h5).isError).toBe(false);
+    for (const n of ['I', 'J', 'K']) expect((await call('rename_series', { series: 1, name: n })).isError).toBe(false);
+    expect(await page.getByTestId('agent-mode-automatic').getAttribute('aria-pressed')).toBe('true');
+
+    // R6: Pause holds the next step, Resume lets it go
+    await page.getByTestId('agent-pause').click();
+    expect(await textOf('agent-round-text')).toMatch(/Paused\. The agent's next step waits until you resume/);
+    const h6 = call('rename_series', { series: 1, name: 'L' });
+    expect(await isHeld(h6)).toBe(true);
+    await page.getByTestId('agent-resume').click();
+    expect((await h6).isError).toBe(false);
+    await expect.poll(seriesName).toBe('L (0)');
+
+    await openSettings();
+    await typeSetting('agentRoundSize', '5');
+    await page.getByTestId('setting-agentsEnabled').uncheck();
+    await page.getByTestId('setting-agents-address').waitFor({ state: 'detached' });
+    await closeSettings();
+  }, 120000);
+
+  it('M6 a PDF opens on the page the agent asks for, and the answer says which page of how many', async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'plottracer-agent-pdf-'));
+    fs.copyFileSync(path.join(REPO_ROOT, 'samples', 'multipage-figures.pdf'), path.join(folder, 'paper.pdf'));
+    await resetWorkspace('xy');
+    await openSettings();
+    await page.getByTestId('setting-agentsEnabled').check();
+    await page.getByTestId('setting-agents-address').waitFor({ state: 'visible', timeout: 10000 });
+    const url = (await textOf('setting-agents-address')).trim();
+    const token = /Bearer ([0-9a-f]+)/.exec(await textOf('setting-agents-config'))![1]!;
+    try {
+      await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, folder);
+      await page.getByTestId('setting-agentFolder-choose').click();
+      await expect.poll(() => textOf('setting-agentFolder')).toBe(folder);
+    } finally {
+      await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, SAMPLE_IMAGE);
+    }
+    await closeSettings();
+    await page.getByTestId('open-image-button').click();
+    await waitForImageFitted();
+    const init = await rpc(url, token, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e-agent', version: '1' } } });
+    const session = init.headers.get('mcp-session-id')!;
+    const call = async (name: string, args: unknown) => {
+      const j = await (await rpc(url, token, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }, session)).json();
+      return (j.result.content as { text: string }[]).map((c) => c.text).join('\n');
+    };
+    expect(await call('open_figure', { path: 'paper.pdf', page: 2 })).toMatch(/Opened paper\.pdf, page 2 of 3 \(\d+ × \d+ pixels\)/);
+    expect(await textOf('pdf-page-label')).toBe('Page 2 / 3');
+    expect(await call('open_figure', { path: 'paper.pdf', page: 9 })).toMatch(/has no page 9; it has 3/);
+    await openSettings();
+    await page.getByTestId('setting-agentsEnabled').uncheck();
+    await page.getByTestId('setting-agents-address').waitFor({ state: 'detached' });
+    await closeSettings();
+    fs.rmSync(folder, { recursive: true, force: true });
+  }, 120000);
 });
 
 describe('the graph type suggestion (v2.7)', () => {

@@ -18,7 +18,8 @@ import type { BoxPlotGlyphSegment } from '../../engine/boxPlotGlyph.js';
 import type { CandlestickGlyph } from '../../engine/candlestickGlyph.js';
 import type { GlyphSegment } from '../../engine/histogramGlyph.js';
 import type { AidGlyph } from '../../engine/categoryTickOverlay.js';
-import type { CalibrationPreview } from '../../engine/calibrationPreview.js';
+import { LIVE_STEP_COLOR, type CalibrationPreview } from '../../engine/calibrationPreview.js';
+import type { AgentMark } from './agent/agentMarks.js';
 import { computeWhiskerGlyph } from '../../engine/errorBarGlyph.js';
 import type { WhiskerGlyph } from '../../engine/calibrationSession.js';
 import { pagedDocumentFormat } from '../../engine/pdfDetect.js';
@@ -277,6 +278,8 @@ interface ImageCanvasProps {
    * it exists so a mis-clicked handle stops being invisible, and it must never
    * be a thing you can grab. */
   calibrationPreview?: CalibrationPreview;
+  /** v2.8 P1: the agent's numbered marks, in figure pixels, drawn on top of everything. */
+  agentMarks?: readonly AgentMark[] | null;
   /** Curve Fit overlay polyline, in image-pixel space (already converted
    * from engine/curveFitPanel.ts's data-space sampleCurveFitLine via the
    * axes' own dataToPixel -- see checkpoint 27 in CLAUDE.md). */
@@ -649,7 +652,7 @@ export interface ImageCanvasHandle {
 }
 
 export const ImageCanvas = forwardRef<ImageCanvasHandle, ImageCanvasProps>(function ImageCanvas(
-  { sharpLayer, points, seriesLines, calibrationPreview, boxPlotGlyphs, candlestickGlyphs, tupleGlyphs, aidGlyphs, errorBarGlyphs, curveFitLine, onCurveFitClick, geometryOverlay, challengeReveal, gridOverlay, gridSelection, keyCursor, keySpan, onKeyCursorDrag, onKeyCursorDragEnd, measureOverlays, maskOverlay, onImageClick, onMarkerDragEnd, onMarkerClick, leftButtonPans = false, marksHidden = false, onPointContextMenu, onMeasureContextMenu, onCanvasContextMenu, onMeasureVertexClick, selectedMeasureVertex, cropMode, onCropRect, cropRect, regionMode, onRegionRect, regionRect, heldBackRects, extraSelected, boxMode, onBoxRect, bandMode, onBandRect, selectMode, onSelectRect, onSelectLasso, linkSnap, onLinkDragMove, onLinkDrag, onLinkDragCancel, previewRotationDeg = 0, onStatusChange, beforeOpenImage, onImageOpened, onPdfBytes, crosshairCursor, avoidRect, loupeHideRect },
+  { sharpLayer, points, seriesLines, calibrationPreview, agentMarks, boxPlotGlyphs, candlestickGlyphs, tupleGlyphs, aidGlyphs, errorBarGlyphs, curveFitLine, onCurveFitClick, geometryOverlay, challengeReveal, gridOverlay, gridSelection, keyCursor, keySpan, onKeyCursorDrag, onKeyCursorDragEnd, measureOverlays, maskOverlay, onImageClick, onMarkerDragEnd, onMarkerClick, leftButtonPans = false, marksHidden = false, onPointContextMenu, onMeasureContextMenu, onCanvasContextMenu, onMeasureVertexClick, selectedMeasureVertex, cropMode, onCropRect, cropRect, regionMode, onRegionRect, regionRect, heldBackRects, extraSelected, boxMode, onBoxRect, bandMode, onBandRect, selectMode, onSelectRect, onSelectLasso, linkSnap, onLinkDragMove, onLinkDrag, onLinkDragCancel, previewRotationDeg = 0, onStatusChange, beforeOpenImage, onImageOpened, onPdfBytes, crosshairCursor, avoidRect, loupeHideRect },
   ref
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -736,6 +739,7 @@ export const ImageCanvas = forwardRef<ImageCanvasHandle, ImageCanvasProps>(funct
   const linkDragRef = useRef<{ x: number; y: number } | null>(null);
   /** The Konva overlay layer, so the loupe can show your own points (ckpt 83). */
   const overlayLayerRef = useRef<Konva.Layer>(null);
+  const agentLayerRef = useRef<Konva.Layer>(null);
   /** Handed to the loupe so it resolves the overlay canvas at EFFECT time --
    * refs are attached after render, so reading .current while rendering yields
    * null on the pass the loupe mounts. */
@@ -1145,8 +1149,9 @@ export const ImageCanvas = forwardRef<ImageCanvasHandle, ImageCanvasProps>(funct
       // The overlay lives in screen space at the current view; Konva renders any
       // part of it, on screen or not, at the pixel ratio that turns the view's
       // scale into the one asked for.
-      const layer = overlayLayerRef.current;
-      if (layer && layer.visible() && r.marks !== false) {
+      // v2.8 P6: the agent's own marks too, as the person sees them
+      for (const layer of [overlayLayerRef.current, agentLayerRef.current]) {
+        if (!layer || !layer.visible() || r.marks === false) continue;
         const marks = layer.toCanvas({
           x: view.offsetX + r.x * view.scale,
           y: view.offsetY + r.y * view.scale,
@@ -3013,6 +3018,44 @@ export const ImageCanvas = forwardRef<ImageCanvasHandle, ImageCanvasProps>(funct
                     />
                   );
                 })()}
+              </Layer>
+              {/* v2.8 P1: the agent points at things, on a layer of its own ABOVE
+                  the overlay: never under what it points at, and still shown
+                  when the person hides PlotTracer's marks with the eye button,
+                  since a click on that would take them down (code review,
+                  2026-11-28). Magenta, the app pointing at the image; fixed
+                  screen size, anchored to figure pixels (P2). */}
+              <Layer ref={agentLayerRef} listening={false}>
+                {agentMarks?.map((m) => {
+                  const badge = (x: number, y: number) => (
+                    <Group key={`agent-mark-badge-${m.n}`} x={x} y={y} listening={false}>
+                      <Circle radius={10} fill={LIVE_STEP_COLOR} stroke="#fff" strokeWidth={1.5} listening={false} />
+                      <KonvaText text={String(m.n)} x={-10} y={-7} width={20} align="center" fontSize={14} fontStyle="bold" fill="#fff" listening={false} />
+                    </Group>
+                  );
+                  if (m.at) {
+                    const p = imageToScreen(view, m.at.x, m.at.y);
+                    return (
+                      <Group key={`agent-mark-${m.n}`} name="agent-mark" listening={false}>
+                        <Circle x={p.x} y={p.y} radius={4} stroke={LIVE_STEP_COLOR} strokeWidth={2} listening={false} />
+                        <Line points={[p.x + 3, p.y - 3, p.x + 8, p.y - 8]} stroke={LIVE_STEP_COLOR} strokeWidth={2} listening={false} />
+                        {badge(p.x + 14, p.y - 14)}
+                      </Group>
+                    );
+                  }
+                  const a = imageToScreen(view, m.region.x, m.region.y);
+                  const b = imageToScreen(view, m.region.x + m.region.width, m.region.y + m.region.height);
+                  const arm = Math.min(12, (b.x - a.x) / 2, (b.y - a.y) / 2);
+                  const corners: [number, number, number, number][] = [[a.x, a.y, 1, 1], [b.x, a.y, -1, 1], [a.x, b.y, 1, -1], [b.x, b.y, -1, -1]];
+                  return (
+                    <Group key={`agent-mark-${m.n}`} name="agent-mark" listening={false}>
+                      {corners.map(([x, y, dx, dy], i) => (
+                        <Line key={i} points={[x + dx * arm, y, x, y, x, y + dy * arm]} stroke={LIVE_STEP_COLOR} strokeWidth={2.5} listening={false} />
+                      ))}
+                      {badge(a.x, a.y)}
+                    </Group>
+                  );
+                })}
               </Layer>
             </Stage>
           </div>
