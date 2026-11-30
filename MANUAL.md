@@ -909,7 +909,38 @@ Data extraction card offers **Place points** (and **Split a line** where lines a
 the record). The automatic tools stay in their places, greyed, saying *"The Trace
 Challenge is traced by hand."*, and Auto-extract refuses for the round.
 
+## 14. Working with an AI agent
+
+An AI agent, cloud or local, can work in the PlotTracer window over MCP (the Model
+Context Protocol). It walks the same workflow you do, with the same cards, and every
+step it takes shows on screen. Agents are off until you turn them on.
+
+**Turning it on.** In **Settings** (the gear on the top bar), turn on **Let agents
+use PlotTracer**, choose the **Folder agents may open from**, and turn on **Agents
+may save into the folder** if it should write its exports there. Press **Copy
+settings** and paste the block into your agent's MCP configuration: Claude Code reads
+it from `.mcp.json` in the folder you start it from, and Pi from its `mcp.json` (add
+`"exposure": "direct"` to the entry). The server listens on this computer only, asks
+for the token in that block, and serves one agent at a time.
+
+**Calibrating.** An agent never places a calibration point by hand. After it runs
+Automatic axis detection, the strip says it is waiting for you: check the points and
+press **Calibrate**. With **Agents may calibrate without me** on, it presses
+Calibrate itself, and the strip says no person has checked the calibration.
+
+**The agent strip** along the canvas names the agent and lists its steps. **In
+rounds** (5 steps unless you change **Steps in a round**), it waits after each round
+for **Approve and continue**, **Undo this round** or **Continue automatically**.
+**Automatic**, it goes on until you press **Pause**. **Disconnect** ends its session,
+and no agent can connect again until you press **Let it reconnect**. Undo this round
+takes back only the agent's own steps, never yours.
+
+**When it points at something,** up to nine numbered magenta marks appear on the
+figure, each with its sentence in the strip. A key press, a click or switching window
+takes them down; a pan or a zoom leaves them up.
+
 ---
 
-*PlotTracer is free and open source (AGPL-3.0), fully offline - your figures never
-leave your machine.*
+*PlotTracer is free and open source (AGPL-3.0) and fully offline. PlotTracer itself
+sends nothing anywhere; if you connect a cloud AI agent, what the agent looks at goes
+to its provider.*
