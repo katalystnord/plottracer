@@ -3442,6 +3442,19 @@ export function Workspace() {
   // Re-sync React-held UI state to a session that was just replaced wholesale
   // by an undo/redo restore -- the same shape of resync openProject does after
   // a load. Transient errors and the derived geometry result are cleared;
+  /** Curve Fit's controls read back off the active series' stored fit, and a refusal they showed cleared: after an
+   * undo, a figure switch, and the agent's fit or clear (review 2026-11-30: Run would otherwise replace the agent's
+   * fit with what the controls still said). */
+  const syncCurveFitControls = useCallback((s: CalibrationSession<CalibratedAxes>) => {
+    const cf = getCurveFitState(s.getDataset());
+    setCurveFitDegree(cf ? cf.degree : 1);
+    setCurveFitModel(cf?.model ?? 'polynomial');
+    setCurveFitRestrict(cf ? cf.restrict : false);
+    setCurveFitXMinInput(cf && cf.xMin != null ? String(cf.xMin) : '');
+    setCurveFitXMaxInput(cf && cf.xMax != null ? String(cf.xMax) : '');
+    setCurveFitError(null);
+  }, []);
+
   // Curve Fit's input controls are re-read from the restored active dataset's
   // own metadata; and a point-placing mode is dropped back to calibrate if the
   // restore rolled back past calibration.
@@ -3465,12 +3478,7 @@ export function Workspace() {
     setFindLinesSummary(null);
     setFillLevelsNotice(null);
     setJoinNotice(null);
-    const cf = getCurveFitState(s.getDataset());
-    setCurveFitDegree(cf ? cf.degree : 1);
-    setCurveFitModel(cf?.model ?? 'polynomial');
-    setCurveFitRestrict(cf ? cf.restrict : false);
-    setCurveFitXMinInput(cf && cf.xMin != null ? String(cf.xMin) : '');
-    setCurveFitXMaxInput(cf && cf.xMax != null ? String(cf.xMax) : '');
+    syncCurveFitControls(s);
     // If the restore rolled back past calibration, only the axes-dependent tools
     // (Place Point / Segment Fill) must drop back to Calibrate. Pan and Measure
     // work fine uncalibrated (Measure's Distance/Set-scale need no axes), so a
@@ -3490,7 +3498,7 @@ export function Workspace() {
     // Since v2.7 one rule for every tool in the Data extraction card: a picked tool the restored type greys goes
     // back to the card with nothing picked (Cut too: it exists only where lines are the record, audit D7).
     setMode((m) => (m !== 'extract' && DATA_EXTRACTION_MODES.includes(m) && !dataExtractionToolsFor(s.getConfig()).includes(m) ? 'extract' : m));
-  }, []);
+  }, [syncCurveFitControls]);
 
   // --- Import another digitizer's project ---------------------------------
   // The migration route into this app, and the only level at which interop
@@ -3636,13 +3644,7 @@ export function Workspace() {
       // `commonOrigin` above, for the same reason.
       setMarksHidden(false);
       // Curve Fit's controls are the figure's own, read back off its dataset.
-      const cf = getCurveFitState(s.getDataset());
-      setCurveFitDegree(cf ? cf.degree : 1);
-      setCurveFitModel(cf?.model ?? 'polynomial');
-      setCurveFitRestrict(cf ? cf.restrict : false);
-      setCurveFitXMinInput(cf && cf.xMin != null ? String(cf.xMin) : '');
-      setCurveFitXMaxInput(cf && cf.xMax != null ? String(cf.xMax) : '');
-      setCurveFitError(null);
+      syncCurveFitControls(s);
       // ⚑⚑ THE HEATMAP LAYER IS PER-FIGURE AND USED TO WALK ACROSS A SWITCH.
       // Its grid, its labels and the readings a person took BY HAND live on the
       // session; the first thing that wrote them back - a cell edit, a divider
@@ -3674,7 +3676,7 @@ export function Workspace() {
       setMode(calibrated ? 'pan' : 'calibrate');
       setCalibExpanded(!calibrated); // calibrated -> folded; not -> show the steps
     },
-    [closeFigurePicker, restoreHeatmapGrid, setPending, setScaleDraftPx, setSettingScale, setOcrProposals, setOcrError, setOcrBand, setOcrAngleNotice, setCalibExpanded, dropGraphTypeSuggestion]
+    [closeFigurePicker, restoreHeatmapGrid, setPending, setScaleDraftPx, setSettingScale, setOcrProposals, setOcrError, setOcrBand, setOcrAngleNotice, setCalibExpanded, dropGraphTypeSuggestion, syncCurveFitControls]
   );
 
   const restoreDoc = useCallback(
@@ -9707,6 +9709,7 @@ export function Workspace() {
       commit();
       recordAgentStep(label);
     },
+    curveFitChanged: () => syncCurveFitControls(sessionRef.current),
     undoAgentStep: () => {
       // undo() does nothing while Find lines reads; say so, rather than pop a step that was not undone
       if (findLinesBusyRef.current) return 'busy';
@@ -9751,8 +9754,9 @@ export function Workspace() {
     measure: (kind, points) => {
       const r = measure.measureWhole(kind, points);
       if ('error' in r) return { text: r.error, error: true };
-      recordAgentStep(`Measured a ${kind}`);
-      return { text: `Measured a ${kind}: ${r.value}${r.note ? ` (${r.note})` : ''}. It is in the Measurements card and drawn on the figure.` };
+      const a = /^[aeiou]/.test(kind) ? 'an' : 'a';
+      recordAgentStep(`Measured ${a} ${kind}`);
+      return { text: `Measured ${a} ${kind}: ${r.value}${r.note ? ` (${r.note})` : ''}. It is in the Measurements card and drawn on the figure.` };
     },
     setScale: (from, to, distance, unit) => {
       const r = measure.setScaleFrom(from, to, distance, unit);

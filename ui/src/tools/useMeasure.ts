@@ -244,7 +244,9 @@ export function useMeasure(host: MeasureHost) {
   const measureWhole = useCallback(
     (tool: MeasureToolId, asked: readonly { x: number; y: number }[]): { value: string; note?: string } | { error: string } => {
       const axes = host.axes();
-      const snapped = asked.map((p) => snapToNearestPoint(p.x, p.y, host.session().getDataPoints(), host.canvasScale()));
+      // ⚑ snapped as a click at 100% is (review 2026-11-30): the person's zoom is not the agent's, and at their zoom the
+      // reach would change with it, so one call could measure different pixels at different zooms
+      const snapped = asked.map((p) => snapToNearestPoint(p.x, p.y, host.session().getDataPoints(), 1));
       let m: RecordedMeasurement | null = null;
       if (tool === 'area') {
         if (snapped.length < 3) return { error: AREA_NEEDS_THREE };

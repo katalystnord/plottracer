@@ -106,7 +106,8 @@ const person = (async () => {
   while (!stopPerson && !autonomous) {
     const w = await page.getByTestId('agent-strip-waiting').innerText({ timeout: 200 }).catch(() => '');
     if (/Check them, and press Calibrate/.test(w) && (await page.getByTestId('run-calibration').isVisible().catch(() => false))) {
-      await page.getByTestId('run-calibration').click();
+      // the app may close under this click when the script stops: that ends the loop, never the script before it tidies
+      if (!(await page.getByTestId('run-calibration').click().then(() => true, () => false))) break;
       approvals++;
       say('the person checked nothing and pressed Calibrate, as the strip asked');
       log({ person: 'pressed Calibrate', strip: w });

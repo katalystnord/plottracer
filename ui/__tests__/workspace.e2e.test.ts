@@ -14813,6 +14813,18 @@ describe('Workspace: Settings (v2.7)', () => {
       expect(await textOf('curve-fit-output')).toContain(stats);
       // C4: get_state names it
       expect((await a.call('get_state')).text).toContain(`curve fit ${equation}`);
+      // review 2026-11-30: the card's controls follow the agent's fit, and a refusal the person got goes, as after an
+      // undo; otherwise Run would quietly replace the agent's fit with what the controls still say
+      await page.getByTestId('curve-fit-trigger').click();
+      await page.getByTestId('curve-fit-restrict').check();
+      await page.getByTestId('curve-fit-run').click();
+      await page.getByTestId('curve-fit-error').waitFor({ state: 'visible' });
+      expect((await a.call('curve_fit', { series: 1, model: 'polynomial', degree: 2 })).isError).toBe(false);
+      await expect.poll(() => page.getByTestId('curve-fit-degree').inputValue()).toBe('2');
+      expect(await page.getByTestId('curve-fit-restrict').isChecked()).toBe(false);
+      expect(await page.getByTestId('curve-fit-error').count()).toBe(0);
+      await page.keyboard.press('Escape');
+      await page.getByTestId('curve-fit-run').waitFor({ state: 'hidden' });
 
       // C8: geometry, and the card's summary
       const geo = await a.call('geometry', { series: 1 });
@@ -14834,7 +14846,21 @@ describe('Workspace: Settings (v2.7)', () => {
       expect(st).toContain('Measure scale: 1 px = 0.1 mm.');
       // C6: a refusal in the tool's words, nothing recorded
       expect(await a.call('measure', { kind: 'area', points: [{ x: 1, y: 1 }, { x: 5, y: 5 }] })).toEqual({ isError: true, text: 'Place at least 3 points to close an area.' });
+      // review 2026-11-30: "an angle", not "a angle"
+      expect((await a.call('measure', { kind: 'angle', points: [{ x: 100, y: 100 }, { x: 200, y: 100 }, { x: 100, y: 200 }] })).text).toMatch(/^Measured an angle: 90/);
+      // review 2026-11-30: the agent's pixels snap to a data point as a click does at 100%, whatever the person's zoom;
+      // zoomed out, a click's 12 screen pixels reach much further on the figure
+      await page.getByTestId('zoom-controls-button').click();
+      for (let i = 0; i < 4; i++) await page.getByTestId('zoom-out').click();
+      await page.keyboard.press('Escape');
+      const scale = Number(/scale: ([\d.]+)/.exec(await textOf('view-state'))![1]);
+      expect(scale, 'zoomed out far enough that the snap would reach 18 px').toBeLessThan(12 / 18);
+      // 18 px right of point 1 at (200, 500), to 300 px further right, where no point is
+      expect((await a.call('measure', { kind: 'distance', points: [{ x: 218, y: 500 }, { x: 518, y: 500 }] })).text).toMatch(/^Measured a distance: 30(\.0+)? mm/);
     } finally {
+      // a card or menu left open by a failing step would block disconnect's own clicks and hide that failure
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
       await a.disconnect();
     }
   }, 180000);

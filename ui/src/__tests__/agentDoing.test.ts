@@ -49,7 +49,7 @@ const line = (pts: [number, number][]): LinePoint[] => pts.map(([x, y]) => ({ x,
 function host(session: Session, opts: { calibrated?: boolean; challenge?: boolean; captured?: boolean; mayCalibrate?: boolean } = {}) {
   const history = new History<string>(JSON.stringify(session.captureState()));
   const log = new AgentStepLog<string>();
-  const seen = { commits: 0, waiting: 0, selection: null as null | { series: number; points: readonly number[] }, rendered: 0, scope: '', cards: [] as CardAction[], measured: [] as { kind: string; points: readonly { x: number; y: number }[] }[], scaled: [] as unknown[] };
+  const seen = { commits: 0, waiting: 0, selection: null as null | { series: number; points: readonly number[] }, rendered: 0, scope: '', cards: [] as CardAction[], measured: [] as { kind: string; points: readonly { x: number; y: number }[] }[], scaled: [] as unknown[], curveFitChanged: 0 as number | undefined };
   const userEdit = () => {
     history.commit(JSON.stringify(session.captureState()) + '#user');
   };
@@ -72,6 +72,7 @@ function host(session: Session, opts: { calibrated?: boolean; challenge?: boolea
     renderRegion: () => { seen.rendered++; return 'data:image/png;base64,AAAA'; },
     session: () => session,
     placeLikeClick: (x, y) => { session.addDataPoint(x, y); },
+    curveFitChanged: () => { seen.curveFitChanged = (seen.curveFitChanged ?? 0) + 1; },
     commitStep: (label) => {
       const snap = JSON.stringify(session.captureState()) + `#${seen.commits}`;
       history.commit(snap);
@@ -827,6 +828,9 @@ describe('C1 to C9: the agent fits curves and measures, as the cards do', () => 
     const { h, seen } = host(straight());
     expect(textOf(await doAgentTool('curve_fit', { series: 1, model: 'polynomial', degree: 9 }, h))).toBe('Not enough points for a degree 9 fit - need at least 10, have 9.');
     expect(textOf(await doAgentTool('curve_fit', { series: 1, model: 'polynomial', degree: 1, x_min: 5, x_max: 2 }, h))).toBe('Enter a valid x-range (min less than max).');
+    // review 2026-11-30: one bound alone is said as such, and degree is checked only where it means something
+    expect(textOf(await doAgentTool('curve_fit', { series: 1, model: 'polynomial', degree: 1, x_min: 2 }, h))).toBe('Give both x_min and x_max to fit part of the series, or neither to fit all of it.');
+    expect(textOf(await doAgentTool('curve_fit', { series: 1, model: 'exponential', degree: 0, x_min: 5, x_max: 2 }, h))).toBe('Enter a valid x-range (min less than max).');
     expect(textOf(await doAgentTool('curve_fit', { series: 1, model: 'cubic-spline' }, h))).toMatch(/^model has to be one of polynomial, exponential, power, logarithmic, gaussian, logistic\./);
     expect(seen.commits).toBe(0);
     const bar = host(calibrate(BAR_AXES_CONFIG));

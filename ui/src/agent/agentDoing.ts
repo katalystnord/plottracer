@@ -45,6 +45,8 @@ export interface AgentDoingHost {
   placeLikeClick: (x: number, y: number) => void;
   /** Record the step just made as ONE undo entry, remembered as the agent's. */
   commitStep: (label: string) => void;
+  /** The agent changed the active series' curve fit: the Curve Fit card's controls follow it. */
+  curveFitChanged: () => void;
   /** The agent's own undo (M11). */
   undoAgentStep: () => { undone: string } | 'user-changed' | 'none' | 'busy';
   /** Show these points as the selection on screen, in this series. */
@@ -945,6 +947,7 @@ export async function doAgentTool(name: string, rawArgs: unknown, host: AgentDoi
         if (curve) setCurveFitState(dataset, null);
         else setGeometryState(dataset, null);
         host.commitStep(`Cleared the ${curve ? 'curve fit' : 'geometry'} of "${dataset.name}"`);
+        if (curve) host.curveFitChanged();
         return text(`Cleared the ${curve ? 'curve fit on' : 'geometry of'} ${named(host, s.index)}.`);
       }
       if (name === 'geometry') {
@@ -959,12 +962,15 @@ export async function doAgentTool(name: string, rawArgs: unknown, host: AgentDoi
       if (typeof model !== 'string' || !(CURVE_MODELS as readonly string[]).includes(model)) {
         return refuse(`model has to be one of ${CURVE_MODELS.join(', ')}.`);
       }
-      const degree = args.degree === undefined ? 1 : args.degree;
-      if (typeof degree !== 'number' || !Number.isInteger(degree) || degree < 1 || degree > CURVE_FIT_MAX_DEGREE) {
+      // the degree means something to a polynomial only, as on the card
+      const asked = args.degree === undefined ? 1 : args.degree;
+      if (model === 'polynomial' && (typeof asked !== 'number' || !Number.isInteger(asked) || asked < 1 || asked > CURVE_FIT_MAX_DEGREE)) {
         return refuse(`degree has to be a whole number from 1 to ${CURVE_FIT_MAX_DEGREE}.`);
       }
+      const degree = model === 'polynomial' ? (asked as number) : 1;
       const xMin = num(args.x_min), xMax = num(args.x_max);
-      const restrict = xMin !== undefined || xMax !== undefined;
+      if ((xMin === undefined) !== (xMax === undefined)) return refuse('Give both x_min and x_max to fit part of the series, or neither to fit all of it.');
+      const restrict = xMin !== undefined;
       const result = runCurveFit(dataset, axes as unknown as AnyAxes, {
         model: model as CurveFitModelId,
         degree,
@@ -975,6 +981,7 @@ export async function doAgentTool(name: string, rawArgs: unknown, host: AgentDoi
       if ('error' in result) return refuse(result.error);
       setCurveFitState(dataset, result.curveFit);
       host.commitStep(`Fitted a curve to "${dataset.name}"`);
+      host.curveFitChanged();
       return text(`Curve fit on ${named(host, s.index)}:\n${curveFitReport(result.curveFit)}`);
     }
 
