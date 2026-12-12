@@ -13,304 +13,8 @@
 <link rel="canonical" href="https://plottracer.com/">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23f1f6f7'/%3E%3Cg transform='translate(11,11) scale(1.22)' stroke-linecap='round'%3E%3Ccircle cx='26' cy='27' r='17' fill='none' stroke='%23167782' stroke-width='4.2'/%3E%3Cpath d='M16 35 C 21 33 24 21 36 18.5' fill='none' stroke='%23167782' stroke-width='3.5'/%3E%3Ccircle cx='26.3' cy='25.2' r='3.9' fill='%23fff' stroke='%23167782' stroke-width='2.5'/%3E%3Cline x1='40' y1='41' x2='54' y2='55' stroke='%23167782' stroke-width='5.4'/%3E%3C/g%3E%3C/svg%3E">
-<style>
-  :root {
-    /* The plotting sheet - cool, teal-biased neutrals on graph-paper white. */
-    --paper: #f1f6f7;
-    --card: #ffffff;
-    --ink: #12292e;
-    --ink-soft: #4d666c;
-    --ink-faint: #7c959b;
-    --teal: #167782;
-    /* the foreground that rides ON a teal fill -- see .btn-primary */
-    --on-teal: #ffffff;
-    --teal-deep: #0f5a63;
-    --amber: #cf7a1e;
-    --grid: #d7e4e6;
-    --line: #d8e5e7;
-    --shadow: 20px 20px 60px rgba(18, 60, 68, 0.08);
-    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Roboto Mono", Menlo, Consolas, monospace;
-    --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --paper: #0a191d;
-      --card: #10262b;
-      --ink: #e7f1f2;
-      --ink-soft: #9cb6bb;
-      --ink-faint: #6c8990;
-      --teal: #37b6c3;
-      /* ⛑ dark teal is PALE: #fff on it is 2.43:1 (1.94:1 hovered) and FAILS WCAG.
-         Dark ink on the same fill is 7.39:1. */
-      --on-teal: #0a191d;
-      --teal-deep: #55cad6;
-      --amber: #f0a94a;
-      --grid: rgba(120, 185, 195, 0.10);
-      --line: rgba(140, 195, 205, 0.16);
-      --shadow: 20px 20px 60px rgba(0, 0, 0, 0.35);
-    }
-  }
-  :root[data-theme="light"] {
-    --paper: #f1f6f7; --card: #ffffff; --ink: #12292e; --ink-soft: #4d666c; --ink-faint: #7c959b;
-    --on-teal: #ffffff; --teal: #167782; --teal-deep: #0f5a63; --amber: #cf7a1e; --grid: #d7e4e6; --line: #d8e5e7;
-    --shadow: 20px 20px 60px rgba(18, 60, 68, 0.08);
-  }
-  :root[data-theme="dark"] {
-    --paper: #0a191d; --card: #10262b; --ink: #e7f1f2; --ink-soft: #9cb6bb; --ink-faint: #6c8990;
-    --on-teal: #0a191d; --teal: #37b6c3; --teal-deep: #55cad6; --amber: #f0a94a; --grid: rgba(120,185,195,0.10); --line: rgba(140,195,205,0.16);
-    --shadow: 20px 20px 60px rgba(0,0,0,0.35);
-  }
-
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
-  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-  body {
-    margin: 0;
-    font-family: var(--sans);
-    color: var(--ink);
-    background-color: var(--paper);
-    /* Faint engineering grid, drawn on the paper. */
-    background-image:
-      linear-gradient(var(--grid) 1px, transparent 1px),
-      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-    background-size: 28px 28px;
-    line-height: 1.6;
-    -webkit-font-smoothing: antialiased;
-    overflow-x: hidden;
-  }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
-  a { color: var(--teal-deep); }
-
-  /* ---- typographic system ---- */
-  .eyebrow {
-    font-family: var(--mono);
-    font-size: 0.72rem;
-    letter-spacing: 0.22em;
-    text-transform: uppercase;
-    color: var(--teal-deep);
-    margin: 0 0 14px;
-    display: block;
-  }
-  h1, h2, h3 { text-wrap: balance; letter-spacing: -0.025em; line-height: 1.08; margin: 0; }
-  h1 { font-size: clamp(2.5rem, 6.4vw, 4.6rem); font-weight: 800; }
-  h2 { font-size: clamp(1.7rem, 3.6vw, 2.6rem); font-weight: 780; }
-  h3 { font-size: 1.12rem; font-weight: 720; letter-spacing: -0.01em; }
-  p.lede { font-size: clamp(1.05rem, 1.9vw, 1.28rem); color: var(--ink-soft); max-width: 34em; }
-  .data { font-family: var(--mono); font-variant-numeric: tabular-nums; }
-
-  /* ---- top bar ---- */
-  header.bar {
-    position: sticky; top: 0; z-index: 40;
-    background-color: color-mix(in srgb, var(--paper) 86%, transparent);
-    backdrop-filter: blur(10px);
-    border-bottom: 1px solid var(--line);
-  }
-  .bar .wrap { display: flex; align-items: center; justify-content: space-between; height: 62px; gap: 20px; }
-  .brand { display: flex; align-items: center; gap: 11px; font-weight: 760; letter-spacing: -0.02em; font-size: 1.06rem; text-decoration: none; color: var(--ink); }
-  .brand svg { width: 30px; height: 30px; display: block; }
-  nav.top { display: flex; align-items: center; gap: 26px; }
-  nav.top a { font-family: var(--mono); font-size: 0.8rem; letter-spacing: 0.02em; color: var(--ink-soft); text-decoration: none; }
-  nav.top a:hover { color: var(--teal-deep); }
-  @media (max-width: 720px) { nav.top a.hideable { display: none; } }
-  /* Phone width: four links still overflowed a 390px screen by 133px. GitHub is also in the hero,
-     and Releases in What's new. */
-  @media (max-width: 480px) { nav.top { gap: 14px; } nav.top a.hide-narrow { display: none; } }
-
-  /* ---- buttons ---- */
-  .btn {
-    display: inline-flex; align-items: center; gap: 9px;
-    font-family: var(--sans); font-size: 0.95rem; font-weight: 640;
-    padding: 12px 20px; border-radius: 9px; text-decoration: none;
-    border: 1px solid transparent; cursor: pointer; transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
-  }
-  .btn:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
-  .btn-primary { background: var(--teal); color: var(--on-teal); box-shadow: 0 2px 10px rgba(22, 119, 130, 0.28); }
-  .btn-primary:hover { background: var(--teal-deep); transform: translateY(-1px); }
-  /* ⚑ A button sitting INSIDE the bar lost its colour to the nav's own link rule:
-     `nav.top a` is specificity (0,1,2) and beats `.btn-primary` (0,1,0), so the
-     header's Download drew the nav's dark ink on its teal fill and the label was
-     unreadable -- while the identical button in the hero, outside nav.top, kept
-     its white. The bar may own its typography; a button's COLOURS are the
-     button's own. Hover is listed too, or it would fall back to teal-on-teal. */
-  nav.top a.btn-primary,
-  nav.top a.btn-primary:hover { color: var(--on-teal); }
-  .btn-ghost { background: transparent; color: var(--ink); border-color: var(--line); }
-  .btn-ghost:hover { border-color: var(--teal); color: var(--teal-deep); }
-  @media (prefers-reduced-motion: reduce) { .btn:hover { transform: none; } }
-
-  /* ---- hero ---- */
-  section.hero { padding: clamp(48px, 8vw, 96px) 0 clamp(40px, 6vw, 72px); }
-  .hero-grid { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: clamp(28px, 5vw, 64px); align-items: center; }
-  @media (max-width: 900px) { .hero-grid { grid-template-columns: 1fr; } }
-  .hero-cta { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 30px; }
-  .hero-note { font-family: var(--mono); font-size: 0.76rem; color: var(--ink-faint); margin-top: 18px; letter-spacing: 0.01em; }
-  .hero-figure { position: relative; }
-  .hero-figure svg { width: 100%; height: auto; display: block; filter: drop-shadow(var(--shadow)); }
-
-  /* animated point reveal (respects reduced motion via the media query below) */
-  .pt { opacity: 0; transform-box: fill-box; transform-origin: center; animation: pop 0.5s ease forwards; }
-  @keyframes pop { from { opacity: 0; transform: scale(0.2); } to { opacity: 1; transform: scale(1); } }
-  .trace { stroke-dasharray: 220; stroke-dashoffset: 220; animation: draw 1.5s ease forwards; }
-  @keyframes draw { to { stroke-dashoffset: 0; } }
-  @media (prefers-reduced-motion: reduce) {
-    .pt { opacity: 1; animation: none; }
-    .trace { stroke-dashoffset: 0; animation: none; }
-  }
-
-  /* ---- generic section ---- */
-  section { padding: clamp(52px, 8vw, 92px) 0; }
-  .sec-head { max-width: 40em; margin-bottom: clamp(32px, 5vw, 52px); }
-  .sec-head p { color: var(--ink-soft); font-size: 1.06rem; margin: 16px 0 0; }
-
-  /* ---- thesis band ---- */
-  .thesis { background: var(--card); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-  .thesis .wrap { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(28px, 5vw, 60px); align-items: center; }
-  @media (max-width: 820px) { .thesis .wrap { grid-template-columns: 1fr; } }
-
-  /* ---- what's new ---- */
-  .whatsnew { background: var(--paper); border-top: 1px solid var(--line); }
-  .whatsnew .wrap { padding-top: clamp(48px, 7vw, 76px); padding-bottom: clamp(48px, 7vw, 76px); }
-  .wn-head { max-width: 44em; margin-bottom: clamp(26px, 4vw, 40px); }
-  .wn-head .eyebrow { margin-bottom: 12px; }
-  .wn-head h2 { font-size: clamp(1.5rem, 3vw, 2.2rem); }
-  .wn-head p { color: var(--ink-soft); margin: 12px 0 0; max-width: 42em; }
-  /* Two columns: the section carries four cards, and three left the fourth alone on a row. */
-  .wn-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
-  @media (max-width: 560px) { .wn-grid { grid-template-columns: 1fr; } }
-  .wn { background: var(--card); border: 1px solid var(--line); border-radius: 13px; padding: 20px 19px 18px; }
-  .wn h3 { font-size: 1rem; margin: 0 0 6px; }
-  .wn p { color: var(--ink-soft); font-size: 0.9rem; margin: 0; }
-  .wn-foot { margin-top: clamp(22px, 3vw, 32px); color: var(--ink-soft); font-size: 0.94rem; max-width: 46em; }
-  .wn-foot b { color: var(--ink); }
-
-  /* ---- how it works (Calibrate -> Trace -> Export) ---- */
-  .how { background: var(--card); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-  .how .wrap { padding-top: clamp(48px, 7vw, 76px); padding-bottom: clamp(48px, 7vw, 76px); }
-  .how-head { max-width: 40em; margin-bottom: clamp(30px, 4vw, 46px); }
-  .how-head .eyebrow { margin-bottom: 12px; }
-  .how-head h2 { font-size: clamp(1.5rem, 3vw, 2.2rem); }
-  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
-  @media (max-width: 760px) { .steps { grid-template-columns: 1fr; gap: 14px; } }
-  .step { display: flex; flex-direction: column; gap: 12px; }
-  .step .illus { width: 100%; height: 118px; border: 1px solid var(--line); border-radius: 11px; background: var(--paper); display: block; }
-  .step .num { font-family: var(--mono); font-size: 0.74rem; letter-spacing: 0.14em; color: var(--teal-deep); }
-  .step h3 { font-size: 1.08rem; margin-top: 2px; }
-  .step p { color: var(--ink-soft); font-size: 0.94rem; margin: 0; }
-  .il-axis { stroke: var(--ink-faint); stroke-width: 1.5; fill: none; }
-  .il-teal { stroke: var(--teal); stroke-width: 2.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-  .il-amber { fill: var(--amber); }
-
-  /* ---- graph-type gallery ---- */
-  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 14px; }
-  .glyph {
-    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-    padding: 16px 16px 13px; display: flex; flex-direction: column; gap: 10px;
-    transition: border-color 0.14s ease, transform 0.14s ease;
-  }
-  .glyph:hover { border-color: var(--teal); transform: translateY(-2px); }
-  @media (prefers-reduced-motion: reduce) { .glyph:hover { transform: none; } }
-  .glyph svg { width: 100%; height: 74px; display: block; }
-  .glyph .label { font-family: var(--mono); font-size: 0.74rem; letter-spacing: 0.03em; color: var(--ink-soft); }
-  .g-axis { stroke: var(--ink-faint); stroke-width: 1.4; fill: none; }
-  .g-teal { stroke: var(--teal); stroke-width: 2.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-  .g-teal-f { fill: var(--teal); opacity: 0.85; }
-  .g-amber { fill: var(--amber); }
-
-  /* ---- capability cards ---- */
-  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
-  @media (max-width: 820px) { .features { grid-template-columns: 1fr 1fr; } }
-  @media (max-width: 540px) { .features { grid-template-columns: 1fr; } }
-  .feature {
-    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
-    padding: 28px 22px 26px; text-align: center;
-    display: flex; flex-direction: column; align-items: center; gap: 8px;
-    transition: border-color 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease;
-  }
-  .feature:hover { border-color: var(--teal); transform: translateY(-3px); box-shadow: 0 8px 24px rgba(22, 119, 130, 0.10); }
-  @media (prefers-reduced-motion: reduce) { .feature:hover { transform: none; } }
-  .feature .ico { width: 38px; height: 38px; color: var(--teal); margin-bottom: 4px; }
-  .feature h3 { font-size: 1.04rem; }
-  .feature p { color: var(--ink-soft); font-size: 0.9rem; margin: 0; max-width: 27ch; }
-
-  /* ---- export chips ---- */
-  .export .wrap { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: clamp(28px, 5vw, 56px); align-items: center; }
-  @media (max-width: 820px) { .export .wrap { grid-template-columns: 1fr; } }
-  .chips { display: flex; flex-wrap: wrap; gap: 10px; }
-  .chip { font-family: var(--mono); font-size: 0.86rem; font-weight: 600; padding: 9px 15px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); color: var(--ink); }
-  .chip:hover { border-color: var(--teal); color: var(--teal-deep); }
-
-
-  /* ---- evidence band (v2.0): measured, not asserted ---- */
-  .evidence { background: var(--card); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-  .ev-note { margin-top: 28px; color: var(--ink-soft); font-size: 0.95rem; max-width: 46em; }
-  .ev-note code { font-family: var(--mono); font-size: 0.88em; }
-  /* ⛑ These panels sit ON the .evidence band, which is --card. They are inset
-     with --paper, NOT the `var(--bg)` the first version of this band used --
-     there is no --bg variable on this page, so that declaration was invalid and
-     the panels were falling back to transparent. It only looked right because
-     the band behind them happens to be white in the light scheme. */
-  /* A plain comparative results table with numbered references - the form is
-     a paper's results section, not a pair of marketing cards. */
-  .ev-scroll { overflow-x: auto; margin-top: 30px; }
-  table.ev-results { border-collapse: collapse; min-width: 420px; font-size: 0.95rem; }
-  table.ev-results th, table.ev-results td { text-align: left; padding: 10px 30px 10px 0; border-bottom: 1px solid var(--line); vertical-align: baseline; }
-  table.ev-results thead th { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft); font-weight: 650; border-bottom-width: 2px; }
-  table.ev-results tbody th { font-weight: 600; color: var(--ink); }
-  .ev-val { font-family: var(--mono); font-weight: 700; color: var(--teal); }
-  .ev-n { display: block; font-family: var(--mono); font-size: 0.76rem; color: var(--ink-soft); margin-top: 2px; }
-  .ev-na { color: var(--ink-soft); }
-  .ev-refs { list-style: none; margin: 22px 0 0; padding: 0; max-width: 60em; }
-  .ev-refs li { position: relative; padding-left: 2.4em; margin-bottom: 10px; font-size: 0.85rem; line-height: 1.6; color: var(--ink-soft); }
-  .ev-refnum { position: absolute; left: 0; font-family: var(--mono); color: var(--ink-soft); }
-  /* --ink-soft, not --ink-faint: faint on the card is 3.17:1 in the light
-     scheme, below WCAG AA for text this size. Caught twice in one session. */
-  .ev-refnote { color: var(--ink-soft); }
-  .ev-fail { margin-top: 34px; border-left: 3px solid var(--teal); padding-left: 18px; max-width: 52em; }
-  .ev-fail h3 { font-size: 1.05rem; margin: 0 0 10px; }
-  .ev-fail li { color: var(--ink-soft); font-size: 0.95rem; line-height: 1.6; margin-bottom: 9px; }
-  .ev-stamp { margin-top: 16px; color: var(--ink-soft); font-size: 0.86rem; line-height: 1.6; max-width: 52em; }
-  .ev-stamp .data { font-family: var(--mono); }
-
-  /* ---- download ---- */
-  .download { text-align: center; }
-  .download .wrap { max-width: 760px; }
-  .os-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 30px; }
-  .os { display: flex; flex-direction: column; align-items: center; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 13px; padding: 20px 30px; min-width: 168px; text-decoration: none; color: var(--ink); transition: border-color 0.14s ease, transform 0.14s ease; }
-  .os:hover { border-color: var(--teal); transform: translateY(-2px); }
-  @media (prefers-reduced-motion: reduce) { .os:hover { transform: none; } }
-  .os svg { width: 30px; height: 30px; color: var(--teal); margin-bottom: 6px; }
-  .os b { font-weight: 700; letter-spacing: -0.01em; }
-  .os span { font-family: var(--mono); font-size: 0.72rem; color: var(--ink-faint); }
-  .free-note { font-family: var(--mono); font-size: 0.8rem; color: var(--ink-soft); margin-top: 26px; letter-spacing: 0.02em; }
-
-  /* ---- footer ---- */
-  footer { border-top: 1px solid var(--line); background: var(--card); padding: 40px 0; }
-  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 20px; align-items: flex-start; }
-  footer .col { max-width: 40em; }
-  footer p { color: var(--ink-soft); font-size: 0.86rem; margin: 6px 0 0; }
-  footer .attrib { font-family: var(--mono); font-size: 0.74rem; color: var(--ink-faint); }
-  footer a { color: var(--teal-deep); text-decoration: none; }
-  footer a:hover { text-decoration: underline; }
-
-  /* ---- product screenshots ---- */
-  .shot {
-    display: block; width: 100%; height: auto;
-    border: 1px solid var(--line); border-radius: 14px;
-    box-shadow: var(--shadow); background: var(--card);
-  }
-  .hero-shot { padding-top: 0; padding-bottom: clamp(52px, 8vw, 92px); }
-  .hero-shot .frame { position: relative; }
-  .hero-shot .cap {
-    font-family: var(--mono); font-size: 0.76rem; letter-spacing: 0.04em;
-    color: var(--ink-faint); text-transform: uppercase; margin: 16px 0 0; text-align: center;
-  }
-  .showcase { background: var(--card); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-  .shots { display: grid; grid-template-columns: repeat(2, 1fr); gap: clamp(16px, 2.6vw, 28px); }
-  @media (max-width: 760px) { .shots { grid-template-columns: 1fr; } }
-  .shot-card { display: flex; flex-direction: column; gap: 13px; }
-  .shot-card figcaption { font-family: var(--mono); font-size: 0.82rem; color: var(--ink-soft); letter-spacing: 0.01em; margin: 0; }
-  .shot-card figcaption b { color: var(--ink); font-weight: 700; letter-spacing: -0.01em; }
-</style>
+<link rel="preload" href="assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
 
@@ -348,7 +52,6 @@
 <section class="hero">
   <div class="wrap hero-grid">
     <div>
-      <span class="eyebrow">Open-source desktop digitizer</span>
       <h1>Graph in.<br>Reliable data out.</h1>
       <p class="lede" style="margin-top:22px;">
         Somebody published the chart and kept the numbers. PlotTracer gets them back.
@@ -366,7 +69,7 @@
           View on GitHub
         </a>
       </div>
-      <p class="hero-note">macOS · Windows · Linux&nbsp;&nbsp;-&nbsp;&nbsp;free, offline, no account</p>
+      <p class="hero-note">Open source, for macOS, Windows and Linux. Free, offline, no account.</p>
     </div>
 
     <!-- Hero figure: the brand motif, literalised. A plotted curve, a loupe over
@@ -408,7 +111,7 @@
           <line x1="392" y1="212" x2="440" y2="260" stroke="var(--teal)" stroke-width="10" stroke-linecap="round"/>
         </g>
         <!-- coordinate readout -->
-        <g font-family="ui-monospace, monospace" font-size="15" fill="var(--ink-soft)">
+        <g font-size="15" fill="var(--ink-soft)">
           <rect x="300" y="300" width="150" height="30" rx="7" fill="var(--card)" stroke="var(--line)"/>
           <text x="315" y="320" fill="var(--amber)" font-weight="700">x</text>
           <text x="330" y="320">= 7.42&#160;&#160;</text>
@@ -435,8 +138,7 @@
 <section class="whatsnew">
   <div class="wrap">
     <div class="wn-head">
-      <span class="eyebrow">New in 2.8</span>
-      <h2>Agents can use PlotTracer.</h2>
+      <h2>New in 2.8: agents can use PlotTracer.</h2>
       <p>An AI agent, cloud or local, can work in the PlotTracer window over MCP (the
         Model Context Protocol). It walks the same workflow you do, open, capture,
         calibrate, legend, extract, correct and export, with the same cards and in the
@@ -487,12 +189,11 @@
 <section class="how" id="how">
   <div class="wrap">
     <div class="how-head">
-      <span class="eyebrow">How it works</span>
       <h2>Three steps from figure to numbers.</h2>
     </div>
-    <div class="steps">
+    <ol class="steps">
 
-      <div class="step">
+      <li class="step">
         <svg class="illus" viewBox="0 0 220 118" role="img" aria-label="Calibrating the axes">
           <line class="il-axis" x1="34" y1="18" x2="34" y2="94"/>
           <line class="il-axis" x1="34" y1="94" x2="192" y2="94"/>
@@ -502,16 +203,15 @@
             <g transform="translate(34,30)"><circle r="5.5"/><line x1="-9" x2="9"/><line y1="-9" y2="9"/></g>
           </g>
           <rect x="150" y="24" width="48" height="20" rx="5" fill="var(--card)" stroke="var(--line)"/>
-          <text x="159" y="38" font-family="ui-monospace, monospace" font-size="12" fill="var(--ink-soft)">x=10</text>
+          <text x="159" y="38" font-size="12" fill="var(--ink-soft)">x=10</text>
         </svg>
-        <span class="num">STEP 01</span>
-        <h3>Capture and calibrate</h3>
+        <h3><span class="n">1</span>Capture and calibrate</h3>
         <p>Frame the figure and mark two labelled ticks on each axis, or let automatic
           detection place them. PlotTracer learns the figure's coordinate system:
           linear, log, polar, or dates.</p>
-      </div>
+      </li>
 
-      <div class="step">
+      <li class="step">
         <svg class="illus" viewBox="0 0 220 118" role="img" aria-label="Tracing the curve">
           <line class="il-axis" x1="34" y1="18" x2="34" y2="94"/>
           <line class="il-axis" x1="34" y1="94" x2="192" y2="94"/>
@@ -523,34 +223,32 @@
           </g>
           <circle cx="104" cy="54" r="4" class="il-amber"/>
         </svg>
-        <span class="num">STEP 02</span>
-        <h3>Extract</h3>
+        <h3><span class="n">2</span>Extract</h3>
         <p>Mark the legend and press Auto-extract all series, or take one series at a
           time: by line, by colour, by fill, or by hand with the zoom loupe. Fix
           anything in a click.</p>
-      </div>
+      </li>
 
-      <div class="step">
+      <li class="step">
         <svg class="illus" viewBox="0 0 220 118" role="img" aria-label="Exporting the data">
           <rect x="42" y="24" width="120" height="70" rx="6" fill="var(--card)" stroke="var(--line)"/>
           <line x1="42" y1="43" x2="162" y2="43" stroke="var(--line)"/>
           <line x1="102" y1="24" x2="102" y2="94" stroke="var(--line)"/>
-          <text x="60" y="38" font-family="ui-monospace, monospace" font-size="11" fill="var(--teal-deep)">x</text>
-          <text x="120" y="38" font-family="ui-monospace, monospace" font-size="11" fill="var(--teal-deep)">y</text>
-          <g font-family="ui-monospace, monospace" font-size="11" fill="var(--ink-soft)">
+          <text x="60" y="38" font-size="11" fill="var(--teal-deep)">x</text>
+          <text x="120" y="38" font-size="11" fill="var(--teal-deep)">y</text>
+          <g font-size="11" fill="var(--ink-soft)">
             <text x="54" y="58">1.0</text><text x="114" y="58">3.2</text>
             <text x="54" y="73">2.0</text><text x="114" y="73">6.1</text>
             <text x="54" y="88">3.0</text><text x="114" y="88">9.4</text>
           </g>
           <g stroke="var(--teal)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M182 58 v16 m-6 -6 l6 6 l6 -6"/></g>
         </svg>
-        <span class="num">STEP 03</span>
-        <h3>Export</h3>
+        <h3><span class="n">3</span>Export</h3>
         <p>Send clean numbers to CSV, TSV, JSON, Excel, OpenDocument, LaTeX, MATLAB,
           Python or R, or straight to the clipboard, at the figure's real precision.</p>
-      </div>
+      </li>
 
-    </div>
+    </ol>
   </div>
 </section>
 
@@ -558,7 +256,6 @@
 <section class="showcase">
   <div class="wrap">
     <div class="sec-head">
-      <span class="eyebrow">See it on real figures</span>
       <h2>Built for the graphs papers actually publish.</h2>
       <p>Curves that run together and share a colour, heatmaps read cell by cell, floating
         bars measured end to end, asymmetric error bars, true histogram bins, box
@@ -628,7 +325,6 @@
 <section id="types">
   <div class="wrap">
     <div class="sec-head">
-      <span class="eyebrow">Breadth</span>
       <h2>Every graph your sources use.</h2>
       <p>Sixteen graph types over eight axis systems - XY curves, bar charts,
         histograms, span charts, stacked bars, candlesticks, box plots, categorical
@@ -706,7 +402,6 @@
 <section id="capabilities">
   <div class="wrap">
     <div class="sec-head">
-      <span class="eyebrow">Capabilities</span>
       <h2>Fast on the first figure. Faster on the 200th.</h2>
       <p>The repeated loop - calibrate, trace, correct, export - is tuned to disappear.
         Breadth lives in layers you can reach when you need them, never in the way when you don't.</p>
@@ -846,7 +541,6 @@
 <section id="export" class="export">
   <div class="wrap">
     <div>
-      <span class="eyebrow">Export</span>
       <h2>Take the numbers anywhere.</h2>
       <p style="color:var(--ink-soft);margin-top:16px;max-width:30em;">
         One click to a spreadsheet, a notebook, or a paper. Every value is rounded
@@ -881,7 +575,6 @@
 <section id="evidence" class="evidence">
   <div class="wrap">
     <div class="sec-head">
-      <span class="eyebrow">Measured</span>
       <h2>We publish our accuracy.</h2>
       <p>Scored against two public corpora from the CHART-Infographics competition series,
         with the competition's own metric and someone else's transcriptions: on real
@@ -897,7 +590,6 @@
 <!-- ===================== DOWNLOAD ===================== -->
 <section id="download" class="download">
   <div class="wrap">
-    <span class="eyebrow">Download</span>
     <h2>Free, offline, and yours to keep.</h2>
     <p class="lede" style="margin:16px auto 0;">
       No account, no cloud, and PlotTracer itself sends your figures nowhere. Install the desktop
@@ -918,7 +610,7 @@
       </a>
     </div>
     <p class="lede" style="margin:18px auto 0;">
-      The <a href="manual.pdf"><b>User Guide</b></a> is a 36-page PDF covering every chart
+      The <a href="manual.pdf"><b>User Guide</b></a> is a 40-page PDF covering every chart
       type and every workflow in the app - calibration walk by walk, the automatic and
       manual extraction routes, reading labels off a figure, and what each type records
       and why. Free to read without installing anything.
