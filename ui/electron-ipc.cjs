@@ -53,7 +53,7 @@ const MIME = {
 // nothing decides a file's format from its name, so a renamed project still
 // opens through "All Files".
 const PROJECT_FILTERS = [
-  { name: 'Project files', extensions: ['zip', 'json', 'tar', 'dig'] },
+  { name: 'Project files', extensions: ['zip', 'json', 'tar', 'gz', 'tgz', 'dig'] },
   { name: 'All Files', extensions: ['*'] },
 ]
 

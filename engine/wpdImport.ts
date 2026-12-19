@@ -32,6 +32,7 @@ import type { Dataset } from '../core/dataset.js';
 import { bytesToBase64 } from './base64.js';
 import { IMAGE_IS_A_PDF_NOTE, IMAGE_UNREADABLE_NOTE } from './importNotes.js';
 import { readTar, entryText, type TarEntry } from './tarRead.js';
+import { gunzipIfGzip } from './projectContainer.js';
 
 export type WpdResult<T> = T | { error: string };
 
@@ -87,7 +88,7 @@ function mimeFor(name: string): string {
 export function readWpdArchive(bytes: Uint8Array): WpdResult<WpdArchive> {
   let entries: TarEntry[];
   try {
-    entries = readTar(bytes);
+    entries = readTar(gunzipIfGzip(bytes));
   } catch (e) {
     return { error: `Could not read this .tar - ${e instanceof Error ? e.message : String(e)}` };
   }

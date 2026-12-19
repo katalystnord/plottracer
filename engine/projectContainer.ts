@@ -31,9 +31,9 @@
  * (design blocker #3): a JSON project starts with `{`, not the zip magic.
  */
 
-import { zipSync, strToU8, strFromU8 } from 'fflate';
+import { zipSync, strToU8, strFromU8, Gunzip } from 'fflate';
 import { base64ToBytes, bytesToBase64 } from './base64.js';
-import { unzipBounded, unzipEntry } from './zipRead.js';
+import { unzipBounded, unzipEntry, MAX_TOTAL_UNCOMPRESSED, ZipTooLargeError } from './zipRead.js';
 import {
   deserializeProject,
   deserializeMultiFigureProject,
@@ -143,6 +143,57 @@ export function isZipContainer(bytes: Uint8Array): boolean {
  * Deciding that is the importer's job, and it is the importer that must say so
  * plainly when it cannot read what it found.
  */
+/** A gzip stream (RFC 1952 magic 1f 8b, deflate). WebPlotDigitizer saves its projects as `.tar.gz` (wpdImport.ts). */
+export function isGzip(bytes: Uint8Array): boolean {
+  return bytes.length >= 18 && bytes[0] === 0x1f && bytes[1] === 0x8b && bytes[2] === 0x08;
+}
+
+/**
+ * Inflate a gzip stream, stopping once `limit` bytes are out (`stopAt`) or refusing past it (`refuseOver`).
+ *
+ * ⚑ Bounded for the reason zipRead.ts gives: the archives we open are handed to us, and a gzip bomb declares no
+ * size at all, so the only bound is counting what comes out. It is fed in slices so inflation stops soon after the
+ * limit rather than after the whole stream.
+ */
+export function gunzipBounded(bytes: Uint8Array, limit: number, mode: 'stopAt' | 'refuseOver'): Uint8Array {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const g = new Gunzip((chunk) => {
+    chunks.push(chunk);
+    total += chunk.length;
+  });
+  // deflate expands at most about 1032:1, so a slice bounds what one push can add: about 1 MB for the sniffer's
+  // 1 kB slices, about 66 MB past the budget for a whole read's 64 kB ones
+  const SLICE = mode === 'stopAt' ? 1024 : 64 * 1024;
+  for (let i = 0; i < bytes.length && total <= limit; i += SLICE) {
+    g.push(bytes.subarray(i, i + SLICE), i + SLICE >= bytes.length);
+  }
+  if (total > limit && mode === 'refuseOver') throw new ZipTooLargeError();
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
+  return out;
+}
+
+/** The tar inside a gzip, or the bytes unchanged when they are not gzipped. Throws on a damaged or oversized gzip. */
+export function gunzipIfGzip(bytes: Uint8Array): Uint8Array {
+  return isGzip(bytes) ? gunzipBounded(bytes, MAX_TOTAL_UNCOMPRESSED, 'refuseOver') : bytes;
+}
+
+/** A tar, or a gzipped tar. Must not throw: a damaged gzip is simply not one. Inflates only the first header. */
+export function isTarOrGzippedTar(bytes: Uint8Array): boolean {
+  if (isTarArchive(bytes)) return true;
+  if (!isGzip(bytes)) return false;
+  try {
+    return isTarArchive(gunzipBounded(bytes, 512, 'stopAt'));
+  } catch {
+    return false;
+  }
+}
+
 export function isTarArchive(bytes: Uint8Array): boolean {
   if (bytes.length < 262) return false;
   // 'ustar' - POSIX (followed by "00") and GNU (followed by " \0") both start here.

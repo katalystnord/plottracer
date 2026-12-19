@@ -18,9 +18,10 @@
  *
  * Scope: read-only, and only what a WPD project uses - regular files and
  * directories in USTAR. GNU long names (`@LongLink`), sparse files, PAX
- * extended headers and compression are **not** supported; a `.tar.gz` will not
- * open. WPD writes plain uncompressed tar, so that is sufficient - and
- * unsupported entries are reported rather than silently skipped.
+ * extended headers are **not** supported, and are reported rather than silently
+ * skipped. Compression is not this reader's job: WebPlotDigitizer has saved
+ * `.tar.gz` since upstream c773f1e5 (2026-07-27), and wpdImport.ts inflates it
+ * (projectContainer.ts, `gunzipIfGzip`) before handing the tar here.
  */
 
 /** One entry from the archive. */

@@ -30,7 +30,7 @@
 
 import { Dataset } from '../core/dataset.js';
 import type { AnyAxes } from '../core/plotData.js';
-import { isZipContainer, isTarArchive } from './projectContainer.js';
+import { isZipContainer, isTarOrGzippedTar } from './projectContainer.js';
 import { listWpdProject } from './wpdImport.js';
 import {
   isEngaugeDocument,
@@ -129,8 +129,9 @@ export const IMPORT_FORMATS: readonly ImportFormat[] = [
   {
     id: 'wpd',
     displayName: 'WebPlotDigitizer projects',
-    extensions: ['tar'],
-    sniff: isTarArchive,
+    // WebPlotDigitizer saves `.tar.gz` since upstream c773f1e5 (2026-07-27), and older ones plain `.tar`
+    extensions: ['tar', 'gz', 'tgz'],
+    sniff: isTarOrGzippedTar,
     list: listWpdProject,
   },
   {
