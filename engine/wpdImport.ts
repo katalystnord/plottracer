@@ -27,7 +27,7 @@
  *     for "just this one", not wasted work.
  */
 
-import { PlotData, type AnyAxes } from '../core/plotData.js';
+import { PlotData, DESERIALIZED_AXES_TYPES, type AnyAxes } from '../core/plotData.js';
 import type { Dataset } from '../core/dataset.js';
 import { bytesToBase64 } from './base64.js';
 import { IMAGE_IS_A_PDF_NOTE, IMAGE_UNREADABLE_NOTE } from './importNotes.js';
@@ -38,8 +38,11 @@ export type WpdResult<T> = T | { error: string };
 
 /** One calibrated figure inside a WPD project - a row in the picker. */
 export interface WpdFigure {
-  /** Index into the project's axesColl. */
+  /** Index into the project file's axesColl: the figure's place in the file. */
   index: number;
+  /** Index into the loaded PlotData's axes, or null where PlotTracer does not load this axes type at all. Differs
+   *  from `index` once an earlier figure in the file is of a type we drop (wpdNewAxesTypes.test.ts). */
+  loadedIndex: number | null;
   /** The axes' own name, e.g. "xy axes" - what the user called it in WPD. */
   name: string;
   /** WPD's class-name string, e.g. "XYAxes". */
@@ -159,28 +162,54 @@ export function listWpdFigures(wpdJson: unknown): WpdResult<{ plotData: PlotData
     return { error: 'This WebPlotDigitizer project has no calibrated axes.' };
   }
 
-  const figures: WpdFigure[] = axesColl.map((axes, index) => {
-    const axesType = axes.constructor.name;
+  // ⚑⚑ PAIR EACH LOADED AXES WITH ITS OWN ENTRY IN THE FILE. `deserialize` drops a type it does not build
+  // (DESERIALIZED_AXES_TYPES), so the loaded list is shorter than the file's once WPD saves a type we lack:
+  // RadarAxes since upstream #412. Positions in the two lists then disagree, and looking up a loaded axes's type
+  // by its position listed the next figure under the dropped one's type (wpdNewAxesTypes.test.ts).
+  const raw =
+    (wpdJson as { axesColl?: Record<string, unknown>[] }).axesColl ??
+    (wpdJson as { wpd?: { axesColl?: Record<string, unknown>[] } }).wpd?.axesColl ??
+    [];
+  const entries: { entry: Record<string, unknown> | null; loadedIndex: number | null }[] = [];
+  let loaded = 0;
+  for (const entry of raw) {
+    const builds = typeof entry?.type === 'string' && DESERIALIZED_AXES_TYPES.has(entry.type);
+    entries.push({ entry, loadedIndex: builds && loaded < axesColl.length ? loaded++ : null });
+  }
+  // a file we could not pair (its envelope read differently): every loaded axes in order, as before
+  if (loaded !== axesColl.length) {
+    entries.length = 0;
+    axesColl.forEach((_, i) => entries.push({ entry: null, loadedIndex: i }));
+  }
+
+  const figures: WpdFigure[] = entries.map(({ entry, loadedIndex }, index) => {
+    const axes = loadedIndex === null ? null : axesColl[loadedIndex]!;
     // Read the type from the serialized string where we can rather than trusting
     // constructor.name, which minification can rename (the same reasoning
     // projectFile.ts documents for its own map).
-    const serializedType =
-      (wpdJson as { axesColl?: { type?: string }[] }).axesColl?.[index]?.type ??
-      (wpdJson as { wpd?: { axesColl?: { type?: string }[] } }).wpd?.axesColl?.[index]?.type ??
-      axesType;
-    const configId = WPD_AXES_TO_CONFIG[serializedType] ?? null;
+    const serializedType = typeof entry?.type === 'string' ? entry.type : (axes?.constructor.name ?? 'unknown');
+    const name = axes ? axes.name : typeof entry?.name === 'string' ? entry.name : `Figure ${index + 1}`;
+    // ⚑ AXIS BREAKS (upstream #413) put parts of one axis on different scales. Read as plain XY, every point past a
+    // break would sit on the wrong scale with nothing on screen to say so, so the figure is refused until breaks are
+    // read. An empty list is no break, as WPD itself reads it.
+    const breaks = entry?.breaks as { x?: unknown[]; y?: unknown[] } | undefined;
+    const hasBreaks = !!breaks && ((breaks.x?.length ?? 0) > 0 || (breaks.y?.length ?? 0) > 0);
+    const configId = hasBreaks ? null : (WPD_AXES_TO_CONFIG[serializedType] ?? null);
     return {
       index,
-      name: axes.name,
+      loadedIndex,
+      name,
       axesType: serializedType,
       configId,
       unsupportedReason:
         configId === null
-          ? serializedType === 'ImageAxes'
-            ? "Image (raw pixel) axes aren't supported yet"
-            : `${serializedType} isn't supported yet`
+          ? hasBreaks
+            ? "XY axes with axis breaks aren't supported yet"
+            : serializedType === 'ImageAxes'
+              ? "Image (raw pixel) axes aren't supported yet"
+              : `${serializedType} isn't supported yet`
           : null,
-      datasetNames: datasetsForAxes(plotData, axes).map((d) => d.name),
+      datasetNames: axes ? datasetsForAxes(plotData, axes).map((d) => d.name) : [],
     };
   });
 
@@ -288,7 +317,7 @@ export function importWpdFigure(
   if (figure.configId === null) {
     return { error: `Can't open "${figure.name}" - ${figure.unsupportedReason}.` };
   }
-  const axes = plotData.getAxesColl()[index];
+  const axes = figure.loadedIndex === null ? undefined : plotData.getAxesColl()[figure.loadedIndex];
   if (!axes) return { error: `This project has no figure ${index}.` };
   // ⚑⚑ ASK THE AXES WHETHER IT ACTUALLY CALIBRATED, because `plotData`
   // deliberately does not: `deserialize` calls `calibrate(...)` and pushes the

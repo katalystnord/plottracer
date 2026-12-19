@@ -455,6 +455,23 @@ interface PreV4Data {
   angleMeasurementData?: number[][];
 }
 
+/**
+ * The axes types `PlotData.deserialize` builds (its chain below); any other type in a file is dropped there. An
+ * importer listing a foreign file's figures needs this to pair each loaded axes with its entry in the file
+ * (engine/wpdImport.ts): keep the two in step.
+ */
+export const DESERIALIZED_AXES_TYPES: ReadonlySet<string> = new Set([
+  'XYAxes',
+  'BarAxes',
+  'PolarAxes',
+  'TernaryAxes',
+  'MapAxes',
+  'SpiderAxes',
+  'PieAxes',
+  'ImageAxes',
+  'CircularChartRecorderAxes',
+]);
+
 export class PlotData {
   private _topColors: unknown = null;
   private _axesColl: AnyAxes[] = [];
