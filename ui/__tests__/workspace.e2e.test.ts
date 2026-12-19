@@ -9036,6 +9036,21 @@ describe('Workspace: error capture (checkpoint 79)', () => {
     return (await cell.count()) === 0 ? '' : ((await cell.textContent()) ?? '');
   }
 
+  it('Find error bars is on the card once a point exists, and says what it found and what it did not', async () => {
+    // v2.9, proposed 2026-12-19, not yet agreed with David. The button is offered under the drag's own
+    // preconditions (calibrated, a point on the series), so it is never a control that cannot work; pressing it says
+    // in a sentence what was recorded and what was not.
+    await resetWorkspace('xy');
+    await calibrateXYStandard();
+    expect(await page.getByTestId('error-bars-find').count()).toBe(0);
+    await clickAt(400, 200);
+    await page.getByTestId('mode-error-bars').click();
+    await nameTheError('SD');
+    await page.getByTestId('error-bars-find').click();
+    const said = (await textOf('error-bars-find-summary')) ?? '';
+    expect(said).toMatch(/error bar ends? found/);
+  });
+
   it("records a cap AND its mirror onto the datum's own row", async () => {
     await resetWorkspace('xy');
     await calibrateXYStandard();

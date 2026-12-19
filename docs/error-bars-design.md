@@ -122,3 +122,30 @@ of its own series, and handing them out as data points meant two readings
 exporting as four rows with nothing in the file saying which two were caps - a
 curve fitted downstream would run through the error bars.
 → `engine/__tests__/spiderErrorRows.test.ts` (v2.3 re-audit, F20).
+
+## Find error bars (v2.9): proposed by Claude, 2026-12-19, not yet agreed with David
+
+The drag stays exactly as decided on 2026-07-16. Beside it, the card offers **Find error bars**: the same record,
+measured from the figure for every point of the series at once (`algorithms/errorBarFind.ts`,
+`CalibrationSession.findErrorBars`). Prior art: upstream WebPlotDigitizer added an automatic error-bar finder in
+December 2026 (#407); it mirrors a side it cannot see and marks it. This proposal differs on that point on purpose.
+
+Cases, each a named test (`algorithms/__tests__/errorBarFind.test.ts`, `engine/__tests__/findErrorBars.test.ts`,
+and the e2e walk "Find error bars is on the card once a point exists, and says what it found and what it did not"):
+
+- Given a calibrated series with points, the card shows **Find error bars**; before that, it does not (the drag's
+  own preconditions).
+- Given a capped bar, each end is recorded at the middle of its cap; an uncapped stem, where its ink stops.
+- Given a side with no bar drawn, **nothing is recorded there and nothing is mirrored**; the side is listed in
+  Places to check, saying a drag will add it if the figure has one.
+- Given a stem that runs on into other ink to the edge of the data area, the side is absent ("where it ends cannot
+  be told"), not guessed.
+- Given a cap already placed (dragged, or found before), it is left where it is and counted as kept.
+- Given a hollow marker, a black bar on a colored marker, or a pale gridline across the stem, the bar is still
+  found; given a bar's lower half hidden inside a bar of its own ink, that side is absent.
+- Measured on `errorbar-failure-time-asymmetric`: all 14 ends found, each within 1.5 px of the truth.
+- Sideways bars (an XY datum's x error) are recorded where found; their absence is not reported, since most figures
+  draw none.
+
+Open for David: whether the summary sentence and the Places entries are the right way to say what was not found,
+and whether the button belongs above the drag instruction or below it (built below).

@@ -36,7 +36,11 @@ Ours over the same months: repository public 2026-07-21; 2.5.0 on 2026-09-13, 2.
   agent PR is #372 two days later.
 - No file, commit message, issue or PR anywhere in WPD mentions PlotTracer, Katalyst or any other digitizer.
 
-## Have they taken from us? No evidence of it.
+## Have they taken from us? No evidence of copied code; awareness is established.
+
+**They knew PlotTracer existed.** David wrote to the maintainer asking politely for collaboration and got no
+answer (David, 2026-12-19; the letter's date is not recorded here). So the question is not whether WPD knew of us,
+but whether anything of ours was taken; on that, the code says:
 
 Across heatmap, radar and pie, error bars and box plots, and agents: **nothing at grade A or B.** A handful of weak
 C items, each with an ordinary explanation:
@@ -58,8 +62,8 @@ calibrating, in the window). Our coined terms (places to check, plateau, uniform
 
 **The main confounder:** both codebases are written largely by Claude Opus models in Claude Code, so similar prose,
 commit-subject style and letter-number case IDs are expected without either side reading the other. The timing
-fits David's reading that they saw us catching up, but timing cannot show motive, and only asking would settle
-where the unpublished checklist came from.
+fits David's reading that they saw us catching up; with the letter unanswered, where their unpublished checklist
+came from cannot be settled from outside.
 
 ## Is anything of theirs better than ours? Yes, the automation.
 
@@ -161,6 +165,34 @@ disc a little wider than", ours algorithms/blobDetect.ts:156) do not survive the
 WPD feature against our text. A counter-sign: WPD switched to American spelling on 2026-12-15, while our engine/
 says "colour" about a thousand times. The maintainer's public starred list does not include PlotTracer.
 
-**Verdict of this part:** no evidence of taking code, and no prose evidence that survives the controls. Some
-awareness cannot be excluded, since several December features landed after ours were public; the most likely
-reading is parallel development with the same tools on the same problem list.
+**Verdict of this part:** no evidence of taking code, and no prose evidence that survives the controls. The most
+likely reading of the code is parallel development with the same tools on the same problem list.
+
+## Their own announcements (read 2026-12-19, rendered in a browser)
+
+automeris.io's posts are drawn by JavaScript, so a plain fetch returns only the page title; that is why the first
+pass of this study never read them. Rendered, they say:
+
+- **Version 5.3, dated Aug 9, 2025:** "The WebPlotDigitizer frontend is back to being opensource starting version
+  5.3. The AI assist backend is still under development and continues to be closed source." The repository's
+  open-source drop is dated 2025-05-26 (383c3a62), so the frontend code was public before the post. The AI Assist
+  backend was never published, which is why no study of ours found its source. (No Wayback capture of the post
+  exists, so whether it was edited since cannot be checked.)
+- **Version 5.4, dated Dec 11, 2026:** AI Assist is retired, and with it the sign-in: "You no longer need an
+  account to use WebPlotDigitizer." The stated reason is "a rewrite of WebPlotDigitizer in Rust, with machine
+  learning models that run locally on your own computer instead of on a server", aiming "to read charts
+  automatically (finding the axes, reading the tick labels and so on) without your images ever leaving your
+  computer", with screenshots of automatic axis reading on a photo taken at an angle. It argues that frontier models
+  read charts but "it is hard to tell how accurate those numbers are", and that a tool showing "exactly where every
+  point came from" is still needed. Not released; "it will be released when it is ready".
+- **Self-Hosting and AI Digitization, dated Dec 13, 2026:** self-hosting, a server projects folder, the
+  `/digitize` agent skill ("only been tested with Claude Opus 5.5 in Claude Code"), and the Electron 45 desktop
+  build.
+
+**Against our dates:** local models for automatic reading shipped in PlotTracer 2.5 to 2.7 (2026-09-13 to
+2026-11-09), offline by design (a tenet: "No cloud dependency"); the agent route shipped as an MCP server in 2.8.0
+(2026-11-30); our accuracy page measures real figures because "how accurate are those numbers" is the question.
+Their December direction (local models, automatic axis reading, offline, verifiable, an agent that saves reviewable
+projects) is the direction PlotTracer had already shipped. This shows the same direction, after ours, from a
+maintainer who knew of PlotTracer (David's unanswered letter); it does not show copied code, and the study found
+none.

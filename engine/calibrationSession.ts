@@ -265,6 +265,8 @@ import {
   oppositeRole,
   roleFromDrag,
 } from '../algorithms/errorCapture.js';
+import { findErrorEnd, type RasterImage } from '../algorithms/errorBarFind.js';
+import { paperColour } from '../algorithms/lineStyle.js';
 import {
   getErrorRelation,
   setErrorRelation,
@@ -1853,15 +1855,33 @@ export class CalibrationSession<A extends CalibratedAxes> {
     capPixel: { x: number; y: number };
     baseName: string;
   }): string | null {
+    return this.placeErrorCap({ ...opts, mirror: true, keepExisting: false }).refusal;
+  }
+
+  /**
+   * The drag's write path, shared with `findErrorBars`. `mirror` places the opposite cap as a starting position (the
+   * drag); `keepExisting` leaves a cap already in its slot where it is and reports it kept (the finder: a cap the user
+   * placed is a reading too, and a finder must not move it).
+   */
+  private placeErrorCap(opts: {
+    targetIndex: number;
+    datumPixel: { x: number; y: number };
+    capPixel: { x: number; y: number };
+    baseName: string;
+    mirror: boolean;
+    keepExisting: boolean;
+  }): { refusal: string | null; kept: boolean } {
+    const refusal = (r: string | null) => ({ refusal: r, kept: false });
+    let kept = false;
     const target = this.datasetEntries[opts.targetIndex];
-    if (!target) return 'That series no longer exists.';
-    if (!this.axes) return 'Calibrate the chart first.';
+    if (!target) return refusal('That series no longer exists.');
+    if (!this.axes) return refusal('Calibrate the chart first.');
 
     const role = roleFromDrag(opts.datumPixel, opts.capPixel);
-    if (!role) return 'Drag from a data point out to its error cap.';
+    if (!role) return refusal('Drag from a data point out to its error cap.');
 
     const base = opts.baseName.trim();
-    if (base.length === 0) return 'Name the error first, so its columns can carry that name (e.g. SD).';
+    if (base.length === 0) return refusal('Name the error first, so its columns can carry that name (e.g. SD).');
 
     // The model's one constraint: the cap is pinned to the line its datum's
     // value axis runs along. Null direction -> untouched, which is the right
@@ -1921,11 +1941,11 @@ export class CalibrationSession<A extends CalibratedAxes> {
     if (!errorGoesInTuple) {
       const targetName = ds.name;
       const placed = this.addCapTo(base, role, targetName, cap);
-      const mirror = placed
+      const mirror = placed || !opts.mirror
         ? null
         : this.addCapTo(base, oppositeRole(role), targetName, mirrorCap(opts.datumPixel, cap));
       this.switchActiveDataset(opts.targetIndex);
-      return placed ?? mirror;
+      return refusal(placed ?? mirror);
     }
     if (!hasErrorSlots(ownSlots)) {
       ds.adoptSlots(errorSlotNames(base, ds.hasSlots() ? ownSlots : ['Value'], groupLabels));
@@ -1937,12 +1957,16 @@ export class CalibrationSession<A extends CalibratedAxes> {
     // an unmatched drag is REFUSED rather than inventing a datum to hang the
     // extent off, because an extent with no carrier is not a measurement.
     const { tupleIndex, valueIndex } = this.tupleIndexAtDatum(ds, opts.datumPixel, carriers);
-    if (tupleIndex < 0) return 'Drag from one of this series\' own data points out to its error cap.';
+    if (tupleIndex < 0) return refusal('Drag from one of this series\' own data points out to its error cap.');
 
     const write = (r: ErrorRole, at: { x: number; y: number }): void => {
       const slot = slotForRole(r, slots, valueIndex);
       const existing = ds.getAllTuples()[tupleIndex]?.[slot];
       if (existing !== null && existing !== undefined) {
+        if (opts.keepExisting) {
+          kept = true;
+          return;
+        }
         // Re-capture MOVES the cap. Adding a second pixel would leave the first
         // floating in the series as a stray point that no tuple owns -- the
         // orphan defect, in a new place.
@@ -1964,7 +1988,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
     // on the very feature ("asymmetric error bars") this rework exists to make
     // workable.
     const opposite = oppositeRole(role);
-    if (ds.getAllTuples()[tupleIndex]?.[slotForRole(opposite, slots, valueIndex)] == null) {
+    if (opts.mirror && ds.getAllTuples()[tupleIndex]?.[slotForRole(opposite, slots, valueIndex)] == null) {
       write(opposite, mirrorCap(opts.datumPixel, cap));
     }
 
@@ -1973,7 +1997,68 @@ export class CalibrationSession<A extends CalibratedAxes> {
     // the gesture is documented to leave the user on the series they were
     // working on, and that must not depend on it happening to already be true.
     this.switchActiveDataset(opts.targetIndex);
-    return null;
+    return { refusal: null, kept };
+  }
+
+  /**
+   * Find the error bars of a series from the image (v2.9, proposed 2026-12-19, not yet agreed): for each datum,
+   * walk both ways along its value axis and record each end the figure draws, through the drag's own write path.
+   *
+   * ⚑⚑ Nothing is mirrored and nothing is moved. A side the figure draws no bar on stays empty and is returned in
+   * `absent`, for the caller to say where the user will see it; a cap already in its slot (dragged, or found
+   * before) is a reading too, and is left where it is and counted in `kept`. Sideways bars (an XY datum's x error)
+   * are recorded where found, and their absence is not reported: most figures draw none.
+   */
+  findErrorBars(opts: { targetIndex: number; baseName: string; image: RasterImage }): {
+    refusal: string | null;
+    found: number;
+    kept: number;
+    absent: { at: { x: number; y: number }; side: 'upper' | 'lower'; why: 'no-stem' | 'runs-on' }[];
+  } {
+    const none = (refusal: string) => ({ refusal, found: 0, kept: 0, absent: [] });
+    const entry = this.datasetEntries[opts.targetIndex];
+    if (!entry) return none('That series no longer exists.');
+    if (!this.axes) return none('Calibrate the chart first.');
+    if (opts.baseName.trim().length === 0) return none('Name the error first, so its columns can carry that name (e.g. SD).');
+    const caps = this.getCapPixelRoles(opts.targetIndex);
+    const datums = entry.dataset.getAllPixels().filter((_, i) => caps[i] == null).map((p) => ({ x: p.x, y: p.y }));
+    if (datums.length === 0) return none('Place at least one point on this series first - an error bar hangs off a data point.');
+    const paper = paperColour(opts.image.data, opts.image.width, opts.image.height);
+    const area = this.dataArea ?? { x: 0, y: 0, width: opts.image.width, height: opts.image.height };
+    /** How far from `p` along `d` before leaving the area searched. */
+    const reach = (p: { x: number; y: number }, d: { x: number; y: number }): number => {
+      let t = Infinity;
+      if (d.x > 1e-9) t = Math.min(t, (area.x + area.width - p.x) / d.x);
+      if (d.x < -1e-9) t = Math.min(t, (area.x - p.x) / d.x);
+      if (d.y > 1e-9) t = Math.min(t, (area.y + area.height - p.y) / d.y);
+      if (d.y < -1e-9) t = Math.min(t, (area.y - p.y) / d.y);
+      return Math.max(0, Math.min(t, Math.hypot(opts.image.width, opts.image.height)));
+    };
+    const twoD = Number.isFinite(this.axes.pixelToData(datums[0]!.x, datums[0]!.y)[1]);
+    const result = { refusal: null as string | null, found: 0, kept: 0, absent: [] as { at: { x: number; y: number }; side: 'upper' | 'lower'; why: 'no-stem' | 'runs-on' }[] };
+    for (const datum of datums) {
+      const sides: { role: ErrorRole; sign: 1 | -1; report: 'upper' | 'lower' | null }[] = [
+        { role: 'upper', sign: 1, report: 'upper' },
+        { role: 'lower', sign: -1, report: 'lower' },
+        ...(twoD ? ([{ role: 'right', sign: 1, report: null }, { role: 'left', sign: -1, report: null }] as const) : []),
+      ];
+      for (const side of sides) {
+        const along = capFreeDirection(this.axes, datum, side.role);
+        if (!along) continue;
+        const dir = { x: along.x * side.sign, y: along.y * side.sign };
+        const end = findErrorEnd(opts.image, datum, dir, paper, reach(datum, dir));
+        if (end.kind === 'absent') {
+          if (side.report) result.absent.push({ at: datum, side: side.report, why: end.why });
+          continue;
+        }
+        const placed = this.placeErrorCap({ targetIndex: opts.targetIndex, datumPixel: datum, capPixel: end.end, baseName: opts.baseName, mirror: false, keepExisting: true });
+        if (placed.refusal) return { ...result, refusal: placed.refusal };
+        if (placed.kept) result.kept += 1;
+        else result.found += 1;
+      }
+    }
+    this.switchActiveDataset(opts.targetIndex);
+    return result;
   }
 
   /**

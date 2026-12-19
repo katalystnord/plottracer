@@ -150,6 +150,10 @@ export interface ErrorBarsCardProps {
   onSelectSeries?: (index: number) => void;
   /** Refusal from the last gesture, shown until the next one. */
   notice?: string | null;
+  /** Find error bars (v2.9, proposed, not yet agreed): measure every datum's bar ends from the image. */
+  onFind?: () => void;
+  /** What the last find did, in a sentence. */
+  findSummary?: string | null;
   /** False before calibration: a cap's position has no value to report yet, the
    * same precondition Place Point has. Stated rather than left invisible. */
   calibrated: boolean;
@@ -177,6 +181,8 @@ export function ErrorBarsCard({
   existing,
   onSelectSeries,
   notice = null,
+  onFind,
+  findSummary = null,
   calibrated,
   targetHasPoints,
   valueEnds = [],
@@ -291,6 +297,20 @@ export function ErrorBarsCard({
               )}
             </Hint>
           )}
+
+          {/* Find error bars (v2.9, proposed 2026-12-19, not yet agreed with David): the same record, measured from the
+              figure for every point at once. A plain card button, not the teal one: it is repeatable (find, look, drag
+              what it missed, find again), and it never moves a cap already placed. Shown under the same preconditions
+              the drag has, so it is never a control that cannot work. */}
+          {calibrated && targetHasPoints && onFind && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button type="button" data-testid="error-bars-find" onClick={onFind} style={{ fontSize: 12 }}>
+                Find error bars
+              </button>
+              <Hint>on every point, from the figure</Hint>
+            </div>
+          )}
+          {findSummary && <Hint data-testid="error-bars-find-summary">{findSummary}</Hint>}
 
           {notice && <WarningLine id="error-bars-notice" text={notice} />}
 

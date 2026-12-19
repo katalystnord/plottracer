@@ -1264,6 +1264,8 @@ export function Workspace() {
   );
   const [errorBaseName, setErrorBaseName] = useState('');
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
+  /** What the last Find error bars did, said in the card until the next gesture. */
+  const [errorFindSummary, setErrorFindSummary] = useState<string | null>(null);
   // The in-progress link drag: the datum it snapped to, and where the cursor is
   // now. Drives the live overlay -- the line you drag IS the relationship.
   const [errorDrag, setErrorDrag] = useState<{ from: { x: number; y: number }; to: { x: number; y: number } } | null>(
@@ -4879,12 +4881,41 @@ export function Workspace() {
         baseName: errorBaseName,
       });
       setErrorNotice(refusal);
+      setErrorFindSummary(null);
       if (!refusal) commit();
       else bump();
     },
     [session, errorTargetIndexNow, errorBaseName, commit, bump]
   );
 
+
+  // Find error bars (v2.9, proposed 2026-12-19, not yet agreed with David): the same record the drag makes, measured
+  // by walking the figure from each datum. A side with no bar drawn is said in Places to check, never mirrored.
+  const handleFindErrorBars = useCallback(() => {
+    const img = imageCanvasRef.current?.getImageData();
+    if (!img) return;
+    const r = session.findErrorBars({ targetIndex: errorTargetIndexNow(), baseName: errorBaseName, image: img });
+    if (r.refusal) {
+      setErrorNotice(r.refusal);
+      bump();
+      return;
+    }
+    const places: LinePlace[] = r.absent.map((x) => {
+      const text =
+        x.why === 'runs-on'
+          ? `The ${x.side} error bar here runs on into other ink, so where it ends cannot be told: drag from the point to its cap.`
+          : `No ${x.side} error bar is drawn here, so none is recorded. If the figure has one, drag from the point to its cap.`;
+      return { id: 0, kind: 'errorbars', at: [x.at.x, x.at.y], text };
+    });
+    if (places.length) setLinePlaces((prev) => appendPlaces(prev, places));
+    const parts = [`${r.found} error bar end${r.found === 1 ? '' : 's'} found`];
+    if (r.kept) parts.push(`${r.kept} already placed and left as they were`);
+    if (r.absent.length) parts.push(`${r.absent.length} not drawn or not readable, listed in Places to check`);
+    setErrorFindSummary(parts.join('; ') + '.');
+    setErrorNotice(null);
+    if (r.found) commit();
+    else bump();
+  }, [session, errorTargetIndexNow, errorBaseName, commit, bump]);
 
   /** The live calibration value boxes, in field order - so Enter can hand on to
    * the next one. A ref rather than a query: the boxes are rebuilt whenever the
@@ -11547,11 +11578,13 @@ export function Workspace() {
                 // ⚑ Stored by NAME - see `errorTargetName` (F39).
                 setErrorTargetName(datasetInfos.find((d) => d.index === i)?.name ?? null);
                 setErrorNotice(null);
+                setErrorFindSummary(null);
               }}
               baseName={errorBaseName}
               onBaseNameChange={(n) => {
                 setErrorBaseName(n);
                 setErrorNotice(null);
+                setErrorFindSummary(null);
               }}
               existing={errorSeriesRows}
               // ⚑ The type's own answer, so a fourth end on a later type names
@@ -11565,6 +11598,8 @@ export function Workspace() {
               valueEnds={session.getErrorCarrierNames(activeDatasetIndex)}
               onSelectSeries={handleSelectDataset}
               notice={errorNotice}
+              onFind={handleFindErrorBars}
+              findSummary={errorFindSummary}
               calibrated={axes !== null}
               targetHasPoints={(datasetInfos.find((d) => d.index === errorTargetIndex)?.pointCount ?? 0) > 0}
             />
