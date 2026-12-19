@@ -37,6 +37,9 @@ export class CircularChartRecorderAxes {
   rMaxPx = 0;
   chartToPenDist = 0;
   thetac0 = 0;
+  /** Which side of the line from the chart's center to the pen's pivot the pen's arc lies: +1 clockwise of it on
+   *  screen (y down), -1 the other way. Measured from the T0 clicks at calibrate; see pixelToData. */
+  penSide: 1 | -1 = 1;
   thetaStartOffset = 0;
   timeFormat: string | null = null;
   /** The Chart Start Time exactly as entered -- see getStartTime for why the
@@ -160,6 +163,16 @@ export class CircularChartRecorderAxes {
     this.thetac0 =
       (taninverse(penCircle.y0 - chartCircle.y0, penCircle.x0 - chartCircle.x0) * 180.0) / Math.PI;
 
+    // ⚑⚑ THE PEN'S ARC MAY LIE ON EITHER SIDE OF THE CENTER-TO-PIVOT LINE, and nothing about the rotation direction
+    // says which (core/__tests__/ccrPenSide.test.ts). It is measured from the three T0 clicks, which all lie on that
+    // arc: each one's cross product with the line, summed, so a click lying ON the line (where the pen's angle is
+    // zero and the sides agree) counts for nothing rather than deciding.
+    const side = penArcPts.reduce(
+      (sum, [x, y]) => sum + (penCircle.x0! - chartCircle.x0!) * (y - chartCircle.y0!) - (penCircle.y0! - chartCircle.y0!) * (x - chartCircle.x0!),
+      0
+    );
+    this.penSide = side >= 0 ? 1 : -1;
+
     this.thetaStartOffset = (360.0 * (this.tStart - this.time0)) / (this.timeMax - this.time0);
 
     this.xChart = chartCircle.x0;
@@ -189,21 +202,14 @@ export class CircularChartRecorderAxes {
       (this.chartToPenDist * this.chartToPenDist + rPx * rPx - this.rPen * this.rPen) /
         (2.0 * this.chartToPenDist * rPx)
     );
-    let timeVal = 0;
-    if (this.rotationDirection === 'anticlockwise') {
-      const thetac = thetap + alpha;
-      const thetacDeg = normalizeAngleDeg((thetac * 180.0) / Math.PI);
-      timeVal =
-        ((this.tEnd! - this.tStart!) * normalizeAngleDeg(thetacDeg - this.thetac0 - this.thetaStartOffset)) / 360.0 +
-        this.tStart!;
-    } else if (this.rotationDirection === 'clockwise') {
-      const thetac = thetap - alpha;
-      const thetacDeg = normalizeAngleDeg((thetac * 180.0) / Math.PI);
-      timeVal =
-        ((this.tEnd! - this.tStart!) * normalizeAngleDeg(-(thetacDeg - this.thetac0) - this.thetaStartOffset)) /
-          360.0 +
-        this.tStart!;
-    }
+    // The paper angle the pen was at when it drew this point: the arc crosses this radius alpha round from the
+    // pivot's direction, on the side measured at calibrate. Later ink lies clockwise of earlier ink on screen for a
+    // chart turning anticlockwise, and the other way for one turning clockwise.
+    const thetacDeg = normalizeAngleDeg(((thetap - this.penSide * alpha) * 180.0) / Math.PI);
+    const sense = this.rotationDirection === 'clockwise' ? -1 : 1;
+    const timeVal =
+      ((this.tEnd! - this.tStart!) * normalizeAngleDeg(sense * (thetacDeg - this.thetac0) - this.thetaStartOffset)) / 360.0 +
+      this.tStart!;
 
     return [timeVal, r];
   }
