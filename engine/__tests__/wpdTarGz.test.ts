@@ -72,3 +72,33 @@ describe('a gzip is inflated within a budget, as a zip is (zipRead.ts)', () => {
     expect(gunzipBounded(big, 512, 'stopAt').length).toBeLessThan(1024 * 1024);
   });
 });
+
+/**
+ * ⚑ WPD 5.5 KEEPS EACH IMAGE'S ORIGINAL BYTES (upstream #459, 2026-12-17), where it used to convert every image to PNG
+ * on save. An image is therefore labeled by what its bytes are, not assumed to be PNG.
+ */
+describe('an image WebPlotDigitizer kept in its original format', () => {
+  function archiveWith(name: string, bytes: Uint8Array): Uint8Array {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plottracer-wpdimg-'));
+    const proj = path.join(dir, 'project');
+    fs.mkdirSync(proj);
+    fs.copyFileSync(path.join(REPO, 'engine/__tests__/fixtures/wpd/wpd4.json'), path.join(proj, 'wpd.json'));
+    fs.writeFileSync(path.join(proj, 'info.json'), `{"version":[4,2],"json":"wpd.json","images":["${name}"]}`);
+    fs.writeFileSync(path.join(proj, name), bytes);
+    execFileSync('tar', ['-cf', 'p.tar', 'project/'], { cwd: dir });
+    const out = new Uint8Array(fs.readFileSync(path.join(dir, 'p.tar')));
+    fs.rmSync(dir, { recursive: true, force: true });
+    return out;
+  }
+  const mimeOf = (name: string, head: number[]) => {
+    const r = readWpdArchive(archiveWith(name, new Uint8Array([...head, ...new Array(64).fill(0)])));
+    if ('error' in r) throw new Error(r.error);
+    return r.images[0]!.mime;
+  };
+
+  it('a JPEG is labeled a JPEG', () => expect(mimeOf('figure.jpg', [0xff, 0xd8, 0xff, 0xe0])).toBe('image/jpeg'));
+  it('a GIF is labeled a GIF', () => expect(mimeOf('figure.gif', [0x47, 0x49, 0x46, 0x38, 0x39, 0x61])).toBe('image/gif'));
+  it('a PNG is labeled a PNG', () => expect(mimeOf('figure.png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])).toBe('image/png'));
+  it('a PDF is still labeled a PDF', () => expect(mimeOf('figure.pdf', [0x25, 0x50, 0x44, 0x46, 0x2d])).toBe('application/pdf'));
+  it('the bytes decide, not the name', () => expect(mimeOf('figure.png', [0xff, 0xd8, 0xff, 0xe0])).toBe('image/jpeg'));
+});

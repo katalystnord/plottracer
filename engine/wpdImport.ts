@@ -74,10 +74,17 @@ const WPD_AXES_TO_CONFIG: Record<string, string> = {
   CircularChartRecorderAxes: 'ccr',
 };
 
-/** Mime for a bundled file. WPD passes PDFs through verbatim and converts
- * everything else to PNG on save (`graphicsWidget.js:861-873`), so this mirrors
- * its own read-side rule (`saveResume.js:138-141`). */
-function mimeFor(name: string): string {
+/** Mime for a bundled file, read from its own bytes. WPD used to convert every image to PNG on save; since upstream
+ * #459 (2026-12-17) it keeps each image's original bytes, so a JPEG arrives as a JPEG (wpdTarGz.test.ts). The name
+ * decides only where the bytes say nothing we know, as before: a `.pdf`, else PNG. */
+function mimeFor(name: string, bytes: Uint8Array): string {
+  const starts = (...sig: number[]) => sig.every((b, i) => bytes[i] === b);
+  if (starts(0x25, 0x50, 0x44, 0x46)) return 'application/pdf';
+  if (starts(0x89, 0x50, 0x4e, 0x47)) return 'image/png';
+  if (starts(0xff, 0xd8, 0xff)) return 'image/jpeg';
+  if (starts(0x47, 0x49, 0x46, 0x38)) return 'image/gif';
+  if (starts(0x52, 0x49, 0x46, 0x46) && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp';
+  if (starts(0x42, 0x4d)) return 'image/bmp';
   return name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/png';
 }
 
@@ -126,7 +133,7 @@ export function readWpdArchive(bytes: Uint8Array): WpdResult<WpdArchive> {
       // folder prefix on every bundled image name. (Round-2 audit.)
       name: e.name.startsWith(`${projectName}/`) ? e.name.slice(projectName.length + 1) : e.name,
       bytes: e.data,
-      mime: mimeFor(e.name),
+      mime: mimeFor(e.name, e.data),
     }));
 
   return { wpdJson, images };
@@ -194,7 +201,11 @@ export function listWpdFigures(wpdJson: unknown): WpdResult<{ plotData: PlotData
     // read. An empty list is no break, as WPD itself reads it.
     const breaks = entry?.breaks as { x?: unknown[]; y?: unknown[] } | undefined;
     const hasBreaks = !!breaks && ((breaks.x?.length ?? 0) > 0 || (breaks.y?.length ?? 0) > 0);
-    const configId = hasBreaks ? null : (WPD_AXES_TO_CONFIG[serializedType] ?? null);
+    // ⚑ AN IMAGE CROPPED, ROTATED OR RESHAPED IN WPD 5.5 (wpdNewAxesTypes.test.ts): its points and calibration are in
+    // the edited image's coordinates while the archive holds the original, so opened here the calibration would sit
+    // off the picture. Refused until the edits are replayed. Pixel-only edits (`adjust`, `grid`) move nothing.
+    const reshaped = geometricEditsOn(wpdJson, entry);
+    const configId = hasBreaks || reshaped ? null : (WPD_AXES_TO_CONFIG[serializedType] ?? null);
     return {
       index,
       loadedIndex,
@@ -203,7 +214,9 @@ export function listWpdFigures(wpdJson: unknown): WpdResult<{ plotData: PlotData
       configId,
       unsupportedReason:
         configId === null
-          ? hasBreaks
+          ? reshaped
+            ? "its image was cropped, rotated or otherwise reshaped in WebPlotDigitizer, and opening such a figure isn't supported yet"
+            : hasBreaks
             ? "XY axes with axis breaks aren't supported yet"
             : serializedType === 'ImageAxes'
               ? "Image (raw pixel) axes aren't supported yet"
@@ -214,6 +227,17 @@ export function listWpdFigures(wpdJson: unknown): WpdResult<{ plotData: PlotData
   });
 
   return { plotData, figures };
+}
+
+/** Whether WPD 5.5 saved geometric edits (`misc.imageEdits[file][page].ops`) for the image this axes sits on. An
+ *  axes with no `file` / `page` is on the first file's first page, as WPD keys them ("0", "1"). */
+function geometricEditsOn(wpdJson: unknown, entry: Record<string, unknown> | null): boolean {
+  const edits = (wpdJson as { misc?: { imageEdits?: Record<string, Record<string, { ops?: unknown[] }>> } }).misc?.imageEdits;
+  if (!edits || typeof edits !== 'object') return false;
+  const file = String(entry?.file ?? 0);
+  const page = String(entry?.page ?? 1);
+  const ops = edits[file]?.[page]?.ops;
+  return Array.isArray(ops) && ops.length > 0;
 }
 
 /** The datasets bound to one axes. WPD maps each dataset to its own axes, so a

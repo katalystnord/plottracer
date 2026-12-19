@@ -92,3 +92,61 @@ describe('a WebPlotDigitizer XY figure with axis breaks', () => {
     expect(figures[0]!.configId).toBe('xy');
   });
 });
+
+/**
+ * ⚑⚑ AN IMAGE EDITED IN WEBPLOTDIGITIZER 5.5 (upstream imageEditing.js, `misc.imageEdits[file][page].ops`: crop,
+ * rotate, flip, perspective, resample) moves every point and calibration click into the EDITED image's coordinates,
+ * while the project keeps the ORIGINAL image (#459). Opened over the original, the calibration would sit off the
+ * picture, so such a figure is refused by name until the edits are replayed. Edits that only change pixels
+ * (`adjust`, `grid`) move nothing and open.
+ */
+describe('a WebPlotDigitizer figure whose image was cropped or rotated there', () => {
+  const withEdits = (edits: unknown) => {
+    const d = wpd4() as ReturnType<typeof wpd4> & { misc?: unknown };
+    d.misc = { imageEdits: edits };
+    return d;
+  };
+
+  it('is listed as not supported yet, rather than opened off its picture', () => {
+    const { figures } = ok(listWpdFigures(withEdits({ 0: { 1: { ops: [{ type: 'crop', x: 10, y: 10, w: 400, h: 300 }], grid: null, adjust: null } } })));
+    expect(figures.every((f) => f.configId === null)).toBe(true);
+    expect(figures[0]!.unsupportedReason).toMatch(/cropped, rotated or otherwise reshaped in WebPlotDigitizer/);
+  });
+
+  it('opens when the edits only changed its pixels (brightness, grid removal)', () => {
+    const { figures } = ok(listWpdFigures(withEdits({ 0: { 1: { ops: [], grid: { lines: [] }, adjust: { brightness: 0.2 } } } })));
+    expect(figures[0]!.configId).toBe('xy');
+  });
+
+  it('opens when the edits belong to another image of the project', () => {
+    const { figures } = ok(listWpdFigures(withEdits({ 3: { 1: { ops: [{ type: 'rotate', angle: 90 }], grid: null, adjust: null } } })));
+    expect(figures[0]!.configId).toBe('xy');
+  });
+});
+
+/**
+ * ⚑ WPD 5.5's PieAxes (upstream #406) shares our class's NAME and nothing else: two clicks (center, start) with
+ * `isClockwise`, `ratio`, `tilt`, `inner`, and wedge boundaries as its points, where ours fits an outline of three
+ * or more clicks with `pieTotal` and `pieSweep`. Mapping it straight onto our class would read their numbers through
+ * our model, so it stays refused until it is translated at the boundary.
+ */
+describe('a WebPlotDigitizer 5.5 pie figure', () => {
+  it('is listed as not supported yet, never opened through our own pie model', () => {
+    const d = wpd4();
+    d.axesColl.unshift({
+      name: 'Pie',
+      type: 'PieAxes',
+      isClockwise: true,
+      ratio: 1,
+      tilt: 0,
+      inner: 0,
+      calibrationPoints: [
+        { px: 300, py: 300, dx: '0', dy: '0', dz: null },
+        { px: 300, py: 100, dx: '0', dy: '0', dz: null },
+      ],
+    });
+    const { figures } = ok(listWpdFigures(d));
+    expect(figures[0]).toMatchObject({ name: 'Pie', axesType: 'PieAxes', configId: null });
+    expect(figures[1]).toMatchObject({ axesType: 'XYAxes', configId: 'xy' });
+  });
+});
