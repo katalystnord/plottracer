@@ -147,11 +147,11 @@ question is:
 > yes, keep it. If no, change it. The answer never depends on where the code
 > came from.
 
-### And there is no upstream left to align to
+### And we do not align to an upstream
 
-WPD has effectively stopped open-source development. **We are the arm of that
-lineage that is still moving.** There is nothing upstream to stay aligned with,
-and there has not been for some time.
+WPD is under active open-source development again (v5 was open-sourced on
+2025-05-26). That does not change our direction: we align to our own path, and
+interoperability stays at the file level (tenet 6).
 
 > *"WE are the upstream that we were trying to stay aligned to. We should be
 > aligning to our vision / path. Nothing else."*
