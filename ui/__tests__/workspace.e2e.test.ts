@@ -3264,9 +3264,19 @@ describe('Workspace: project save/load and CSV export (checkpoint 25)', () => {
   // David, 2026-11-08, on the histogram's greyed button: "why no auto callibration here?" Its walk is XY's.
   it('Automatic axis detection on a histogram places X1, X2, Y1 and Y2, and Calibrate takes them', async () => {
     await resetWorkspace('histogram');
+    const asked = Number(await page.getByTestId('axes-type-row').getAttribute('data-suggestion-answered'));
     await stubOpenProjectDialog(path.join(__dirname, '../../samples/histogram-pore-size.png'));
     await page.getByTestId('open-image-button').click();
     await waitForImageFitted();
+    // ⚑ v2.9: the type is suggested on open and switched to; the classifier calls this histogram a bar chart
+    // (figtypeResize.test.ts pins it), so the user picks Histogram again, as the picker lets them.
+    await page.waitForFunction(
+      (n) => Number(document.querySelector('[data-testid="axes-type-row"]')?.getAttribute('data-suggestion-answered')) > n,
+      asked,
+      { timeout: 30000 }
+    );
+    await page.getByTestId('axes-type-trigger').click();
+    await page.getByTestId('axes-option-histogram').click();
     await page.getByTestId('capture-figure').click();
     expect(await page.getByTestId('auto-axis-detect').isEnabled()).toBe(true);
     await page.getByTestId('auto-axis-detect').click();
@@ -8293,7 +8303,8 @@ describe('Workspace: Histogram graph type (checkpoint 66)', () => {
   it('offers Histogram in the graph-type dropdown, beside XY rather than hidden behind Bar', async () => {
     await resetWorkspace('xy');
     await page.getByTestId('axes-type-trigger').click();
-    const labels = await page.locator('[data-testid^="axes-option-"]').allTextContents();
+    // the card's name, without the "Suggested" a classified figure adds under one of them (v2.9: suggested on open)
+    const labels = (await page.locator('[data-testid^="axes-option-"]').allTextContents()).map((t) => t.replace(/Suggested$/, ''));
     await page.keyboard.press('Escape');
     // Adjacency is the point: Bar is the tempting-but-wrong pick for a
     // histogram (it has no numeric x at all), so the right entry has to be
@@ -9049,6 +9060,11 @@ describe('Workspace: error capture (checkpoint 79)', () => {
     await page.getByTestId('error-bars-find').click();
     const said = (await textOf('error-bars-find-summary')) ?? '';
     expect(said).toMatch(/error bar ends? found/);
+    // pressed again, its entries in Places to check are replaced, not listed twice
+    const listed = async () => page.locator('[data-testid^="place-go-"]').count();
+    const once = await listed();
+    await page.getByTestId('error-bars-find').click();
+    expect(await listed()).toBe(once);
   });
 
   it("records a cap AND its mirror onto the datum's own row", async () => {

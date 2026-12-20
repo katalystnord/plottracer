@@ -4083,6 +4083,9 @@ export function Workspace() {
    */
   const changeAxesType = useCallback(
     (id: string) => {
+      // ⚑ Every type change counts as the user's choice (the picker, the agent's set_graph_type, an example), so a
+      // suggestion arriving later never switches it; the suggestion's own switch clears this again (takeSuggestion).
+      typePickedByUserRef.current = true;
       const nextConfig = ALL_AXES_TYPE_CONFIGS.find((c) => c.id === id) ?? XY_AXES_CONFIG;
       const oldSession = sessionRef.current;
       const keep = oldSession.isCalibrated() && calibrationCompatible(oldSession.getConfig(), nextConfig);
@@ -4175,7 +4178,10 @@ export function Workspace() {
     // a clean document while nothing is captured yet; once Capture figure has been pressed (it can be, before the
     // answer to the open arrives), an ordinary change, which keeps the capture
     if (when === 'opened' && !figureCapturedRef.current) resetDocument(type);
-    else changeAxesType(type);
+    else {
+      changeAxesType(type);
+      typePickedByUserRef.current = false; // the suggestion's own switch is not the user's choice
+    }
     setGraphTypeSuggestion(type); // resetDocument drops the suggestion for a new document; this is its own
   };
   useEffect(() => {
@@ -4943,9 +4949,11 @@ export function Workspace() {
         x.why === 'runs-on'
           ? `The ${x.side} error bar here runs on into other ink, so where it ends cannot be told: drag from the point to its cap.`
           : `No ${x.side} error bar is drawn here, so none is recorded. If the figure has one, drag from the point to its cap.`;
-      return { id: 0, kind: 'errorbars', at: [x.at.x, x.at.y], text };
+      return { id: 0, kind: 'errorbars', at: [x.at.x, x.at.y], text, from: 'find-error-bars' };
     });
-    if (places.length) setLinePlaces((prev) => appendPlaces(prev, places));
+    // pressed again, its own entries from the press before are replaced, never left beside a result that has moved on
+    // (David, 2026-12-20: three "runs on" entries stayed listed beside "20 error bar ends found")
+    setLinePlaces((prev) => appendPlaces(prev.filter((pl) => pl.from !== 'find-error-bars'), places));
     const parts = [`${r.found} error bar end${r.found === 1 ? '' : 's'} found`];
     if (r.kept) parts.push(`${r.kept} already placed and left as they were`);
     if (r.absent.length) parts.push(`${r.absent.length} not drawn or not readable, listed in Places to check`);
