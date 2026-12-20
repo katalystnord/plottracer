@@ -112,23 +112,27 @@ files:
   - node_modules/onnxruntime-common/package.json
   - node_modules/onnxruntime-common/dist/cjs/**/*
   # ⚑⚑ v2.9: THE NATIVE RUNTIME, onnxruntime-node (ui/electron-ort.cjs; docs/v2.9-groundwork.md). Its JS needs
-  # only its own `onnxruntime-common` (a different version from onnxruntime-web's, so nested); `adm-zip` and
-  # `global-agent` are its install script's, never loaded at run time. The native files are per platform, below,
-  # and only the ones the binding links: the CUDA and TensorRT providers (285MB on Linux x64) are left out.
+  # only `onnxruntime-common`, shared with onnxruntime-web (kept at the same version so there is one copy);
+  # `adm-zip` and `global-agent` are its install script's, never loaded at run time. The native files: only the
+  # building platform's (`${platform}` is darwin, linux or win32, as onnxruntime names its folders) and only what
+  # the binding links. The CUDA and TensorRT providers (285MB on Linux x64) are left out.
+  # ⚠️ Not in `linux:`/`mac:`/`win:` `files`: tried, and electron-builder dropped them (the exclusion of
+  # node_modules above wins), with the package still building. Names another platform has simply match nothing.
   # Where the native runtime does not load, the app falls back to the wasm build above, slower but complete.
   - node_modules/onnxruntime-node/package.json
   - node_modules/onnxruntime-node/dist/*.js
-  - node_modules/onnxruntime-node/node_modules/onnxruntime-common/package.json
-  - node_modules/onnxruntime-node/node_modules/onnxruntime-common/dist/cjs/**/*
+  - node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/onnxruntime_binding.node
+  - node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/libonnxruntime.so.1
+  - node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/libonnxruntime_providers_shared.so
+  - node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/libonnxruntime.1.dylib
+  - node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/onnxruntime.dll
+  - node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/DirectML.dll
+  - node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/dxcompiler.dll
 
 linux:
   target:
     - AppImage
     - deb
-  files:
-    - node_modules/onnxruntime-node/bin/napi-v6/linux/${arch}/onnxruntime_binding.node
-    - node_modules/onnxruntime-node/bin/napi-v6/linux/${arch}/libonnxruntime.so.1
-    - node_modules/onnxruntime-node/bin/napi-v6/linux/${arch}/libonnxruntime_providers_shared.so
   category: Science
   syncDesktopName: true
   synopsis: Extract quantitative data from scientific plot images
@@ -154,9 +158,6 @@ mac:
     - dmg
     - zip
   # onnxruntime-node 1.31.1 ships macOS arm64 only; an Intel Mac falls back to wasm (ui/electron-ort.cjs).
-  files:
-    - node_modules/onnxruntime-node/bin/napi-v6/darwin/${arch}/onnxruntime_binding.node
-    - node_modules/onnxruntime-node/bin/napi-v6/darwin/${arch}/libonnxruntime.1.dylib
   category: public.app-category.education
   identity: null
   artifactName: ${productName}_${version}_${arch}.${ext}
@@ -170,11 +171,6 @@ win:
   # DirectML and dxcompiler come with onnxruntime.dll (dxcompiler is the WebGPU provider's shader compiler). The
   # binding also needs the Visual C++ runtime (MSVCP140.dll); without it the native runtime does not load and the
   # app falls back to wasm.
-  files:
-    - node_modules/onnxruntime-node/bin/napi-v6/win32/${arch}/onnxruntime_binding.node
-    - node_modules/onnxruntime-node/bin/napi-v6/win32/${arch}/onnxruntime.dll
-    - node_modules/onnxruntime-node/bin/napi-v6/win32/${arch}/DirectML.dll
-    - node_modules/onnxruntime-node/bin/napi-v6/win32/${arch}/dxcompiler.dll
   artifactName: ${productName}_${version}_${arch}.${ext}
 nsis:
   oneClick: false
