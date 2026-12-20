@@ -15476,11 +15476,13 @@ describe('the graph type suggestion (v2.7)', () => {
   const sample = (n: string) => path.join(__dirname, '../../samples', `${n}.png`);
   async function openAndCapture(file: string) {
     await resetWorkspace('xy', { capture: false });
+    await page.waitForTimeout(1500); // an answer for resetWorkspace's own image, still in flight, arrives first
     await app.evaluate(({ dialog }, p) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] });
     }, file);
     await page.getByTestId('open-image-button').click();
     await waitForImageFitted();
+    await settled(); // the answer to the open itself (v2.9: the suggestion runs on open) arrives before Capture's
     await capture();
   }
   /** The cards the picker shows as suggested, read with the picker open, then closed again. */
@@ -15506,33 +15508,86 @@ describe('the graph type suggestion (v2.7)', () => {
     );
   }
 
-  it('given a bar chart captured, the picker shows the Bar card outlined green with "Suggested" under its name, and the type in use does not change', async () => {
-    await openAndCapture(sample('bar-tensile-strength'));
+  // ⚑ David, 2026-12-20: "I think it should run as soon as you open or paste", "and it should switch as a
+  // suggestion". This replaces the v2.7 case "the type in use does not change": the type now switches to the
+  // suggestion while nothing has been done to the figure, the card stays green, and the user's own choice is never
+  // overridden. Opening, dropping and pasting an image all go through the same handler (onImageOpened).
+  /** Let an answer still in flight for the image opened before (resetWorkspace opens one) arrive first. */
+  async function settled(): Promise<number> {
+    let last = await answered();
+    for (;;) {
+      await page.waitForTimeout(1500);
+      const now = await answered();
+      if (now === last) return now;
+      last = now;
+    }
+  }
+  async function openOnly(file: string) {
+    await resetWorkspace('xy', { capture: false });
+    const before = await settled();
+    await app.evaluate(({ dialog }, p) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] });
+    }, file);
+    await page.getByTestId('open-image-button').click();
+    await waitForImageFitted();
+    await page.waitForFunction(
+      (n) => Number(document.querySelector('[data-testid="axes-type-row"]')?.getAttribute('data-suggestion-answered')) > n,
+      before,
+      { timeout: 30000 }
+    );
+  }
+  const typeInUse = async () => (await page.getByTestId('axes-type-row').getAttribute('data-axes-type')) ?? '';
+
+  it('given a bar chart opened, without Capture, the graph type switches to Bar and the Bar card is green with "Suggested"', async () => {
+    await openOnly(sample('bar-tensile-strength'));
+    expect(await typeInUse()).toBe('bar');
     expect(await suggestedCards()).toEqual(['axes-option-bar']);
     await page.getByTestId('axes-type-trigger').click();
     const bar = page.getByTestId('axes-option-bar');
     expect(await bar.innerText()).toContain('Suggested');
     expect(await bar.evaluate((e) => getComputedStyle(e).borderColor)).toBe('rgb(46, 125, 50)');
-    expect(await page.getByTestId('axes-option-xy').getAttribute('aria-pressed')).toBe('true');
+    expect(await bar.getAttribute('aria-pressed')).toBe('true');
     await page.keyboard.press('Escape');
   });
 
-  it('given a figure of a type the classifier cannot name (a spider chart), no card is green', async () => {
-    await openAndCapture(sample('spider-material-profile'));
-    expect(await suggestedCards()).toEqual([]);
+  it('given the user then picks another type, Capture does not switch it back; the suggestion stays green', async () => {
+    await openOnly(sample('bar-tensile-strength'));
+    await page.getByTestId('axes-type-trigger').click();
+    await page.getByTestId('axes-option-xy').click();
+    expect(await typeInUse()).toBe('xy');
+    await capture();
+    expect(await typeInUse()).toBe('xy');
+    expect(await suggestedCards()).toEqual(['axes-option-bar']);
   });
 
-  it('given a suggested type and a new image opened, the suggestion is gone until the next Capture figure', async () => {
-    await openAndCapture(sample('bar-tensile-strength'));
+  it('given a figure of a type the classifier cannot name (a spider chart), no card is green and the type stays', async () => {
+    await openOnly(sample('spider-material-profile'));
+    expect(await suggestedCards()).toEqual([]);
+    expect(await typeInUse()).toBe('xy');
+  });
+
+  it('given a suggested type and a new image opened, its own suggestion replaces it at once', async () => {
+    await openOnly(sample('bar-tensile-strength'));
     expect(await suggestedCards()).toEqual(['axes-option-bar']);
+    const before = await settled();
     await app.evaluate(({ dialog }, p) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] });
     }, sample('pie-filler-composition'));
     await page.getByTestId('open-image-button').click();
     await waitForImageFitted();
-    expect(await suggestedCards()).toEqual([]);
-    await capture();
+    await page.waitForFunction(
+      (n) => Number(document.querySelector('[data-testid="axes-type-row"]')?.getAttribute('data-suggestion-answered')) > n,
+      before,
+      { timeout: 30000 }
+    );
     expect(await suggestedCards()).toEqual(['axes-option-pie']);
+    expect(await typeInUse()).toBe('pie');
+  });
+
+  it('given a captured figure, the suggestion is asked again for the figure as captured', async () => {
+    await openAndCapture(sample('bar-tensile-strength'));
+    expect(await suggestedCards()).toEqual(['axes-option-bar']);
+    expect(await typeInUse()).toBe('bar');
   });
 });
 

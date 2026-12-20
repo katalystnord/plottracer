@@ -1083,6 +1083,14 @@ export function Workspace() {
     suggestionTokenRef.current++;
     setGraphTypeSuggestion(null);
   }, []);
+  // ⚑ The suggestion runs as soon as an image is opened, dropped or pasted, and SWITCHES the type as a suggestion
+  // (David, 2026-12-20: "I think it should run as soon as you open or paste", "and it should switch as a
+  // suggestion"). Set by handleImageOpened, answered once the image is decoded (the effect on imageEpoch below).
+  const suggestOnLoadRef = useRef(false);
+  /** Take a classifier answer (set below, where changeAxesType and resetDocument exist). */
+  const takeSuggestionRef = useRef<((type: string | null, when: 'opened' | 'captured') => void) | null>(null);
+  /** The user picked a type for this image themselves: a suggestion never overrides that. */
+  const typePickedByUserRef = useRef(false);
   // Multi-figure session (checkpoint 110, design §1/§8). `figuresRef` holds every
   // figure IN ORDER when there is more than one; it stays empty while there is a
   // single figure (the live refs simply ARE it), so a single-figure session is
@@ -2405,8 +2413,7 @@ export function Workspace() {
     setGraphTypeSuggestion(null);
     void suggestFigureType(captured).then((type) => {
       if (token !== suggestionTokenRef.current) return;
-      setGraphTypeSuggestion(type);
-      setSuggestionAnswered((n) => n + 1);
+      takeSuggestionRef.current?.(type, 'captured');
     });
     // Hand off to the now-unlocked next step (v1.0 audit B3): if the user prepped
     // the source in Image-edit mode, capturing there would otherwise strand them in
@@ -4150,7 +4157,38 @@ export function Workspace() {
     clearFiguresToSingle(); // a freshly opened image is a new, single-figure document
     resetForNewImage();
     setAgentMarks(null);
+    // an image, not a PDF page (a page is classified at Capture figure: a page is not a chart)
+    typePickedByUserRef.current = false;
+    suggestOnLoadRef.current = true;
   }, [closePdf, resetForNewImage, clearFiguresToSingle, setAgentMarks]);
+
+  // ⚑ The answer is shown green in the picker always, and switches the type in use only while nothing has been done
+  // to the figure: no type picked by hand, no calibration point placed, no data. On open it switches into a clean
+  // document (nothing to undo yet); after Capture, as an ordinary undoable change.
+  takeSuggestionRef.current = (type, when) => {
+    setGraphTypeSuggestion(type);
+    setSuggestionAnswered((n) => n + 1);
+    const s = sessionRef.current;
+    if (!type || typePickedByUserRef.current || type === s.getConfig().id) return;
+    const pristine = !s.isCalibrated() && Object.keys(s.getPlacedPoints()).length === 0 && s.getDatasetInfos().every((d) => d.pointCount === 0);
+    if (!pristine) return;
+    // a clean document while nothing is captured yet; once Capture figure has been pressed (it can be, before the
+    // answer to the open arrives), an ordinary change, which keeps the capture
+    if (when === 'opened' && !figureCapturedRef.current) resetDocument(type);
+    else changeAxesType(type);
+    setGraphTypeSuggestion(type); // resetDocument drops the suggestion for a new document; this is its own
+  };
+  useEffect(() => {
+    if (!suggestOnLoadRef.current || !canvasHasImage) return;
+    const img = imageCanvasRef.current?.getImageData();
+    if (!img) return;
+    suggestOnLoadRef.current = false;
+    const token = ++suggestionTokenRef.current;
+    void suggestFigureType(img).then((type) => {
+      if (token !== suggestionTokenRef.current) return;
+      takeSuggestionRef.current?.(type, 'opened');
+    });
+  }, [imageEpoch, canvasHasImage]);
 
   // The opened image's filename (v0.8), for the default export filename -- a user
   // extracting `figure3.png` gets `figure3.csv`, not a generic `data.csv`. The
@@ -10157,6 +10195,9 @@ export function Workspace() {
             suggested={graphTypeSuggestion}
             suggestionAnswered={suggestionAnswered}
             onChange={(id) => {
+              // a click on a type is the user's choice even when it is the type already in use: a suggestion arriving
+              // a moment later must not switch it
+              typePickedByUserRef.current = true;
               if (id !== axesTypeId && confirmDiscardIfDirty()) changeAxesType(id);
             }}
           />

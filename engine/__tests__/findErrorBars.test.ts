@@ -117,7 +117,12 @@ describe('Find error bars on a bar chart', () => {
   it('and the whiskers are drawn from the middle of each bar\'s top, where the figure draws them', () => {
     const s = barSession();
     s.findErrorBars({ targetIndex: 0, baseName: 'SD', image: img });
-    for (const w of s.getErrorWhiskers()) expect([160, 310]).toContain(Math.round(w.bar.from.x));
+    for (const w of s.getErrorWhiskers()) {
+      expect([160, 310]).toContain(Math.round(w.bar.from.x));
+      // and the cap is ON the error bar, so the whisker is upright, not leaning to the bar's corner (David's grouped
+      // bar chart, 2026-12-20)
+      expect(Math.abs(w.bar.to.x - w.bar.from.x), 'an upright whisker').toBeLessThan(0.01);
+    }
   });
 });
 

@@ -1890,7 +1890,9 @@ export class CalibrationSession<A extends CalibratedAxes> {
     // answer on the axes that genuinely cannot say (polar, ternary, map, ccr,
     // whose dataToPixel is still a stub).
     const direction = capFreeDirection(this.axes, opts.datumPixel, role);
-    const cap = constrainCap(opts.datumPixel, opts.capPixel, direction);
+    let cap = constrainCap(opts.datumPixel, opts.capPixel, direction);
+    /** What a mirrored cap is mirrored across: the datum, or a bar's whisker anchor (below). */
+    let mirrorAbout = opts.datumPixel;
 
     const ds = target.dataset;
 
@@ -1961,6 +1963,18 @@ export class CalibrationSession<A extends CalibratedAxes> {
     const { tupleIndex, valueIndex } = this.tupleIndexAtDatum(ds, opts.datumPixel, carriers);
     if (tupleIndex < 0) return refusal('Drag from one of this series\' own data points out to its error cap.');
 
+    // ⚑⚑ A BAR'S CAP SITS ON THE LINE THROUGH ITS WHISKER'S ANCHOR, not through the corner it was attached from
+    // (David, 2026-12-20: Find error bars on a grouped bar chart stored every cap at the bar's left corner, and the
+    // whisker leaned from the bar's middle to it). `errorCapDragLine` already constrains a cap's drag to the anchor's
+    // line; held to the corner's here, the record and the picture disagreed until the cap was next dragged.
+    if (this.capturedAsCorners(ds)) {
+      const anchor = this.errorAnchorFor(ds, ds.getAllTuples()[tupleIndex]!, cap);
+      if (anchor) {
+        cap = constrainCap(anchor, opts.capPixel, direction);
+        mirrorAbout = anchor;
+      }
+    }
+
     const write = (r: ErrorRole, at: { x: number; y: number }): void => {
       const slot = slotForRole(r, slots, valueIndex);
       const existing = ds.getAllTuples()[tupleIndex]?.[slot];
@@ -1991,7 +2005,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
     // workable.
     const opposite = oppositeRole(role);
     if (opts.mirror && ds.getAllTuples()[tupleIndex]?.[slotForRole(opposite, slots, valueIndex)] == null) {
-      write(opposite, mirrorCap(opts.datumPixel, cap));
+      write(opposite, mirrorCap(mirrorAbout, cap));
     }
 
     // ⚑ No longer needs restoring -- the caps go into the TARGET series itself,

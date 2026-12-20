@@ -97,7 +97,7 @@ export function GraphTypeCardPicker({ options, value, onChange, suggested = null
   const active = options.find((o) => o.id === value);
   const ActiveIcon = active ? GRAPH_TYPE_ICONS[active.id] : undefined;
   return (
-    <LabelledRow data-testid="axes-type-row" data-suggestion-answered={suggestionAnswered}>
+    <LabelledRow data-testid="axes-type-row" data-suggestion-answered={suggestionAnswered} data-axes-type={value}>
       <FieldLabel id="axes-type-label" data-testid="axes-type-label">
         Graph type
       </FieldLabel>
