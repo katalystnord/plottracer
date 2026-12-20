@@ -2030,8 +2030,12 @@ export class CalibrationSession<A extends CalibratedAxes> {
     found: number;
     kept: number;
     absent: { at: { x: number; y: number }; side: 'upper' | 'lower'; why: 'no-stem' | 'runs-on' }[];
+    /** ⚑ Whether every point is expected to carry error bars (David, 2026-12-20: "if one measurement has an error bar,
+     * then the expectation is that ALL have one"): any end found or kept in this run, or any series of the figure
+     * already carrying one. Then an end not found is one NOT DETECTED, never one not drawn. */
+    expected: boolean;
   } {
-    const none = (refusal: string) => ({ refusal, found: 0, kept: 0, absent: [] });
+    const none = (refusal: string) => ({ refusal, found: 0, kept: 0, absent: [], expected: false });
     const entry = this.datasetEntries[opts.targetIndex];
     if (!entry) return none('That series no longer exists.');
     if (!this.axes) return none('Calibrate the chart first.');
@@ -2087,7 +2091,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
       return Math.max(0, Math.min(t, Math.hypot(opts.image.width, opts.image.height)));
     };
     const twoD = Number.isFinite(axes.pixelToData(datums[0]!.from.x, datums[0]!.from.y)[1]);
-    const result = { refusal: null as string | null, found: 0, kept: 0, absent: [] as { at: { x: number; y: number }; side: 'upper' | 'lower'; why: 'no-stem' | 'runs-on' }[] };
+    const result = { refusal: null as string | null, found: 0, kept: 0, absent: [] as { at: { x: number; y: number }; side: 'upper' | 'lower'; why: 'no-stem' | 'runs-on' }[], expected: false };
     for (const { lookup, from } of datums) {
       const pairs: { roles: [ErrorRole, ErrorRole]; report: boolean }[] = [
         { roles: ['upper', 'lower'], report: true },
@@ -2113,6 +2117,9 @@ export class CalibrationSession<A extends CalibratedAxes> {
       }
     }
     this.switchActiveDataset(opts.targetIndex);
+    const carries = (g: ErrorBarPoint) => g.yUpper != null || g.yLower != null || g.xLeft != null || g.xRight != null;
+    result.expected =
+      result.found + result.kept > 0 || this.datasetEntries.some((_, i) => this.getResolvedErrorBars(i).some(carries));
     return result;
   }
 

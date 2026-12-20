@@ -154,6 +154,8 @@ export interface ErrorBarsCardProps {
   onFind?: () => void;
   /** What the last find did, in a sentence. */
   findSummary?: string | null;
+  /** The summary says expected error bars were not detected: drawn as a warning, with the triangle. */
+  findSummaryWarns?: boolean;
   /** False before calibration: a cap's position has no value to report yet, the
    * same precondition Place Point has. Stated rather than left invisible. */
   calibrated: boolean;
@@ -183,6 +185,7 @@ export function ErrorBarsCard({
   notice = null,
   onFind,
   findSummary = null,
+  findSummaryWarns = false,
   calibrated,
   targetHasPoints,
   valueEnds = [],
@@ -310,7 +313,12 @@ export function ErrorBarsCard({
               <Hint>on every point, from the figure</Hint>
             </div>
           )}
-          {findSummary && <Hint data-testid="error-bars-find-summary">{findSummary}</Hint>}
+          {findSummary &&
+            (findSummaryWarns ? (
+              <WarningLine id="error-bars-find-summary" text={findSummary} />
+            ) : (
+              <Hint data-testid="error-bars-find-summary">{findSummary}</Hint>
+            ))}
 
           {notice && <WarningLine id="error-bars-notice" text={notice} />}
 

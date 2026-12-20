@@ -1274,6 +1274,8 @@ export function Workspace() {
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   /** What the last Find error bars did, said in the card until the next gesture. */
   const [errorFindSummary, setErrorFindSummary] = useState<string | null>(null);
+  /** Whether that summary is a warning: expected error bars not detected (shown only while the summary is). */
+  const [errorFindWarns, setErrorFindWarns] = useState(false);
   // The in-progress link drag: the datum it snapped to, and where the cursor is
   // now. Drives the live overlay -- the line you drag IS the relationship.
   const [errorDrag, setErrorDrag] = useState<{ from: { x: number; y: number }; to: { x: number; y: number } } | null>(
@@ -4948,7 +4950,10 @@ export function Workspace() {
       const text =
         x.why === 'runs-on'
           ? `The ${x.side} error bar here runs on into other ink, so where it ends cannot be told: drag from the point to its cap.`
-          : `No ${x.side} error bar is drawn here, so none is recorded. If the figure has one, drag from the point to its cap.`;
+          : r.expected
+            ? // David, 2026-12-20: once any point has error bars, all are expected to; one not found was not detected
+              `The ${x.side} error bar here could not be detected, though the figure has error bars: drag from the point to its cap.`
+            : `No ${x.side} error bar is drawn here, so none is recorded. If the figure has one, drag from the point to its cap.`;
       return { id: 0, kind: 'errorbars', at: [x.at.x, x.at.y], text, from: 'find-error-bars' };
     });
     // pressed again, its own entries from the press before are replaced, never left beside a result that has moved on
@@ -4956,8 +4961,16 @@ export function Workspace() {
     setLinePlaces((prev) => appendPlaces(prev.filter((pl) => pl.from !== 'find-error-bars'), places));
     const parts = [`${r.found} error bar end${r.found === 1 ? '' : 's'} found`];
     if (r.kept) parts.push(`${r.kept} already placed and left as they were`);
-    if (r.absent.length) parts.push(`${r.absent.length} not drawn or not readable, listed in Places to check`);
+    if (r.absent.length) {
+      parts.push(
+        r.expected
+          ? `${r.absent.length} could not be detected, listed in Places to check`
+          : `${r.absent.length} not drawn or not readable, listed in Places to check`
+      );
+    }
     setErrorFindSummary(parts.join('; ') + '.');
+    // an expected error bar not detected is a warning, drawn with the triangle like every other one
+    setErrorFindWarns(r.expected && r.absent.length > 0);
     setErrorNotice(null);
     if (r.found) commit();
     else bump();
@@ -11656,6 +11669,7 @@ export function Workspace() {
               notice={errorNotice}
               onFind={handleFindErrorBars}
               findSummary={errorFindSummary}
+              findSummaryWarns={errorFindWarns}
               calibrated={axes !== null}
               targetHasPoints={(datasetInfos.find((d) => d.index === errorTargetIndex)?.pointCount ?? 0) > 0}
             />

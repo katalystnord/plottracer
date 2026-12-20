@@ -196,5 +196,16 @@ for its color, accepting a stem 40 from the fill (it was 80).
 - Given all four series: Hispanic, Asian and Black, all 18 ends found within half a pixel of the ink, including
   Asian Low and Black High whose whiskers run deep into their bars (to rows 130 and 174).
 - Given White's whiskers (4 px tall at most; on Middle and High the two caps touch on the bar's outline with no stem
-  between), nothing is measured and all six are listed in Places to check. **Open for David:** measure them (each cap's
-  row), or keep listing them. The 3 px stem minimum is what keeps a marker's own edge from reading as an error bar.
+  between), nothing is measured and all six are listed in Places to check.
+
+### Decided by David, 2026-12-20: once one point has error bars, all are expected to
+
+"If one measurement has an error bar, then the expectation is that ALL have one. And if one cannot be detected, then
+that should give a warning message to say that something could not be detected. But the expectation is that it is
+always there." The cases (engine/__tests__/findErrorBars.test.ts, ui/__tests__/workspace.e2e.test.ts):
+- Given any end found or kept in this run, or any series of the figure already carrying error bars, every end not
+  found is listed in Places to check as "could not be detected, though the figure has error bars", never as "not
+  drawn"; the card's summary says how many could not be detected, with the warning triangle.
+- Given no error bar anywhere in the figure, the old wording stays: none is drawn, none recorded.
+- So White's six tiny whiskers on the Stata chart are warned as not detected. Measuring whiskers under 3 px is still
+  not done (the 3 px stem minimum keeps a marker's own edge from reading as an error bar).

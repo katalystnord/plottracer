@@ -276,4 +276,31 @@ describe('Find error bars on David\'s Stata grouped bar chart (2026-12-20: outli
     expect(r.found).toBe(0);
     expect(r.absent.length).toBe(6);
   });
+
+  // David, 2026-12-20: "if one measurement has an error bar, then the expectation is that ALL have one. And if one
+  // cannot be detected, that should give a warning ... the expectation is that it is always there."
+  it('given another series with error bars, White\'s undetected ends are EXPECTED: not detected, never "not drawn"', () => {
+    const s = session();
+    expect(s.findErrorBars({ targetIndex: 0, baseName: 'SD', image: img }).found).toBe(6);
+    const idx = s.addDataset('White');
+    s.setActiveDataset(idx);
+    for (const [x0, top, x1] of [[119, 87, 144], [245, 86, 270], [371, 78, 396]] as const) { s.addDataPoint(x0, top); s.addDataPoint(x1, 198); }
+    const r = s.findErrorBars({ targetIndex: idx, baseName: 'SD', image: img });
+    expect(r.found).toBe(0);
+    expect(r.expected).toBe(true);
+  });
+
+  it('given one end found in a series, every other end of that series is expected', () => {
+    const s = session();
+    const r = s.findErrorBars({ targetIndex: 0, baseName: 'SD', image: img });
+    expect(r.expected).toBe(true);
+  });
+
+  it('given no error bar anywhere in the figure, none is expected', () => {
+    const s = session();
+    const blank = { width: img.width, height: img.height, data: new Uint8ClampedArray(img.width * img.height * 4).fill(255) };
+    const r = s.findErrorBars({ targetIndex: 0, baseName: 'SD', image: blank });
+    expect(r.found).toBe(0);
+    expect(r.expected).toBe(false);
+  });
 });

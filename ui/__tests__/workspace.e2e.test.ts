@@ -9067,6 +9067,25 @@ describe('Workspace: error capture (checkpoint 79)', () => {
     expect(await listed()).toBe(once);
   });
 
+  it('given one point with error bars, a point where none is found is warned as not detected, never as not drawn', async () => {
+    // David, 2026-12-20: "if one measurement has an error bar, then the expectation is that ALL have one. And if one
+    // cannot be detected, that should give a warning ... the expectation is that it is always there."
+    await resetWorkspace('xy');
+    await calibrateXYStandard();
+    await clickAt(400, 200);
+    await clickAt(250, 330);
+    await page.getByTestId('mode-error-bars').click();
+    await nameTheError('SD');
+    await dragMarker(400, 200, 400, 160);
+    await page.getByTestId('error-bars-find').click();
+    const summary = page.getByTestId('error-bars-find-summary');
+    expect(await summary.textContent()).toMatch(/could not be detected, listed in Places to check/);
+    expect(await summary.locator('svg').count()).toBe(1); // the warning triangle
+    const places = (await page.getByTestId('places-to-check').textContent()) ?? '';
+    expect(places).toMatch(/could not be detected, though the figure has error bars/);
+    expect(places).not.toMatch(/is drawn here/);
+  });
+
   it("records a cap AND its mirror onto the datum's own row", async () => {
     await resetWorkspace('xy');
     await calibrateXYStandard();
