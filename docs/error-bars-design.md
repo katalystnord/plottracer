@@ -147,8 +147,8 @@ and the e2e walk "Find error bars is on the card once a point exists, and says w
 - Sideways bars (an XY datum's x error) are recorded where found; their absence is not reported, since most figures
   draw none.
 
-Open for David: whether the summary sentence and the Places entries are the right way to say what was not found,
-and whether the button belongs above the drag instruction or below it (built below).
+The placement and the wording of what was not found were settled by David on 2026-12-20 (the two "Decided"
+sections below).
 
 ### Added 2026-12-20, after David drove the 49df3a5 build (still Claude's proposal)
 
