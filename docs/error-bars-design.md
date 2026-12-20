@@ -178,3 +178,18 @@ corrected now.
   Proposed: the Line (categorical) type gains Bar's horizontal option.
 - Automatic axis detection gave up entirely on it ("No calibration points could be fixed") because one axis is text;
   proposed: keep the axis it could read.
+
+### David's Stata grouped bar chart (2026-12-20)
+
+Fixture: `engine/__tests__/fixtures/errorbars/stata-grouped-bar.png`, the figure as David gave it. Outlined bars,
+thin gray whiskers with 4 px caps, some only 6 px tall across the bar's top outline.
+
+- Given its legend, each series is read as its swatch's FILL, not the swatch's darker outline (before: the outline
+  colors, which the bars carry only as hairlines, so Auto-extract found no bar for any series).
+- Given Hispanic's Middle bar, both caps are found where drawn, 2 rows above and below the outline (before: the
+  upper end at the bar's top, the lower listed as running on).
+- Given all three Hispanic bars, six ends found and nothing listed in Places to check.
+
+The rules changed to get there: a cap counts at two stem widths and the stem plus 2 px (it was three and plus 4);
+the cap search never goes back past where the stem starts; and the walk into a bar takes the stem's strongest pixel
+for its color, accepting a stem 40 from the fill (it was 80).

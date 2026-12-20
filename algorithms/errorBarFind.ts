@@ -167,10 +167,13 @@ function walk(img: RasterImage, datum: Point2D, dir: Point2D, maxLength: number,
   stemWidths.sort((a, b) => a - b);
   const stemWidth = stemWidths[stemWidths.length >> 1]!;
 
-  // the cap: a wide run at the far end, wider than three stems and than the stem plus 4 px
-  const capWide = Math.max(3 * stemWidth, stemWidth + 4);
+  // the cap: a wide run at the far end, at least two stems wide and the stem plus 2 px (Stata draws a 4 px cap on a
+  // 1 px stem; David's grouped bar chart, 2026-12-20)
+  const capWide = Math.max(2 * stemWidth, stemWidth + 2);
   let capHi = -1, capLo = -1;
-  for (let i = lastOn; i >= 0 && (lastOn - i) * STEP <= stemWidth + 4; i--) {
+  // ⚑ never back past where the stem starts: on a whisker shorter than the search (6 px, from a bar's top edge), the
+  // search reached the bar's own outline at the start and recorded the bar's top as the cap
+  for (let i = lastOn; i > firstNarrow && (lastOn - i) * STEP <= stemWidth + 4; i--) {
     if (widths[i]! >= capWide) {
       if (capHi < 0) capHi = i;
       capLo = i;
@@ -241,14 +244,23 @@ export function findErrorEnds(img: RasterImage, datum: Point2D, dir: Point2D, pa
     if (f.kind !== 'found' || ends[missing].kind === 'found') continue;
     // the stem's own ink, 2 px back from its end toward the datum: an uncapped end is where the ink falls through half
     const toward = found === 0 ? fwd : back;
-    const stemInk = sample(img, f.end.x - toward.x * 2, f.end.y - toward.y * 2);
+    // ⚑ the strongest pixel across it, not the bilinear value at the walk's line: a 1 px stem on a pixel boundary
+    // sampled there is half paper (Stata's gray whisker read as [181, 197, 193], too pale to see inside the bar)
+    const across = { x: -toward.y, y: toward.x };
+    let stemInk = sample(img, f.end.x - toward.x * 2, f.end.y - toward.y * 2);
+    for (let o = -2; o <= 2; o += 0.5) {
+      const c = sample(img, f.end.x - toward.x * 2 + across.x * o, f.end.y - toward.y * 2 + across.y * o);
+      const dist = (q: number[]) => Math.hypot(q[0]! - paper[0], q[1]! - paper[1], q[2]! - paper[2]);
+      if (dist(c) > dist(stemInk)) stemInk = c;
+    }
     // the fill beside the stem, not on it: a few px into the walk and 6 px to either side, whichever differs more
     // from the stem's ink
     const side = { x: -d.y, y: d.x };
     const beside = [6, -6].map((o) => sample(img, datum.x + d.x * 3 + side.x * o, datum.y + d.y * 3 + side.y * o));
     const far = (c: number[]) => Math.hypot(c[0]! - stemInk[0], c[1]! - stemInk[1], c[2]! - stemInk[2]);
     const fill = far(beside[0]!) >= far(beside[1]!) ? beside[0]! : beside[1]!;
-    if (Math.hypot(stemInk[0] - fill[0], stemInk[1] - fill[1], stemInk[2] - fill[2]) < 80) continue;
+    // 40, as coverageFn's own floor: Stata's gray whisker is 49 from the blue fill it crosses
+    if (Math.hypot(stemInk[0] - fill[0], stemInk[1] - fill[1], stemInk[2] - fill[2]) < 40) continue;
     const again = walk(img, datum, d, max, coverageFn(img, fill, stemInk));
     if (again.kind === 'found') ends[missing] = again;
   }

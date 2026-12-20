@@ -202,3 +202,45 @@ describe('Find error bars on a real seaborn bar chart (errorbar="sd": uncapped, 
     });
   });
 });
+
+describe('Find error bars on David\'s Stata grouped bar chart (2026-12-20: outlined bars, thin gray whiskers, small caps)', () => {
+  // the figure as he gave it; gridlines measured at y 198 (0) and 28 (80); Hispanic's three bars by their outlines
+  const img = readPng('engine/__tests__/fixtures/errorbars/stata-grouped-bar.png');
+  const session = () => {
+    const s = new CalibrationSession<BarAxes>(BAR_AXES_CONFIG);
+    s.handleCalibrationClick(30, 198);
+    s.confirmCalibrationValues(['0']);
+    s.handleCalibrationClick(30, 28);
+    s.confirmCalibrationValues(['80']);
+    walkCategoryAxis(s, { from: { x: 94, y: 198 }, to: { x: 346, y: 198 }, count: 3 });
+    expect(s.runCalibration()).toBe(true);
+    for (const [c, o] of [[[44, 101], [69, 198]], [[170, 101], [194, 198]], [[295, 96], [320, 198]]] as const) {
+      s.addDataPoint(c[0], c[1]);
+      s.addDataPoint(o[0], o[1]);
+    }
+    return s;
+  };
+  const value = (y: number) => ((198 - y) * 80) / 170;
+
+  it('given the Middle bar\'s whisker, 6 px tall across the bar\'s top outline, both caps are found where they are drawn', () => {
+    const s = session();
+    s.findErrorBars({ targetIndex: 0, baseName: 'SD', image: img });
+    const g = s.getResolvedErrorBars(0)[1]!;
+    // the caps: y 97 and y 103 (4 px wide, 1 px stem through the outline at y 101)
+    expect(Math.abs(g.yUpper! - value(97)), `upper ${g.yUpper}`).toBeLessThan(value(0) - value(1.5));
+    expect(Math.abs(g.yLower! - value(103)), `lower ${g.yLower}`).toBeLessThan(value(0) - value(1.5));
+  });
+
+  it('given all three of Hispanic\'s bars, every end is found and none is listed', () => {
+    const s = session();
+    const r = s.findErrorBars({ targetIndex: 0, baseName: 'SD', image: img });
+    expect(r.absent).toEqual([]);
+    expect(r.found).toBe(6);
+    // the whiskers' ink, measured: Low rows 94 to 106, High rows 72 to 119 (each end's cap row; row centers are +0.5)
+    const bars = s.getResolvedErrorBars(0);
+    for (const [i, top, bottom] of [[0, 94, 106], [2, 72, 119]] as const) {
+      expect(Math.abs(bars[i]!.yUpper! - value(top + 0.5)), `bar ${i + 1} upper`).toBeLessThan(value(0) - value(1.5));
+      expect(Math.abs(bars[i]!.yLower! - value(bottom + 0.5)), `bar ${i + 1} lower`).toBeLessThan(value(0) - value(1.5));
+    }
+  });
+});

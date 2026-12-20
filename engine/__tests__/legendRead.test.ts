@@ -189,3 +189,16 @@ describe('Read legend on a picture: a marker on a sample line read as a characte
     expect(got.map((e) => e.name)).toEqual(['Blend A', 'Blend B', 'Blend C', 'Blend D']);
   });
 });
+
+describe('a filled swatch with a darker outline is read as its fill (v2.9; David\'s Stata grouped bar chart, 2026-12-20)', () => {
+  it('given four outlined swatches, each series is the swatch\'s fill colour, the colour its bars are filled with', () => {
+    const img = readPng('engine/__tests__/fixtures/errorbars/stata-grouped-bar.png');
+    // the names' boxes, measured from the figure's own text
+    const w = (text: string, x0: number, y0: number, x1: number, y1: number) => ({ text, bbox: { x0, y0, x1, y1 }, confidence: 90 });
+    const words = [w('Hispanic', 184, 236, 216, 246), w('Asian', 270, 236, 290, 246), w('Black', 184, 249, 208, 259), w('White', 270, 249, 292, 259)];
+    const got = readLegendFromPixels(words as never, img.data, img.width, img.height, { x0: 138, y0: 230, x1: 300, y1: 265 });
+    expect(got.map((e) => [e.name, e.colour])).toEqual([
+      ['Hispanic', [82, 99, 140]], ['Asian', [165, 90, 99]], ['Black', [115, 148, 90]], ['White', [239, 156, 49]],
+    ]);
+  });
+});
