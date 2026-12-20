@@ -80,7 +80,7 @@ describe('error on each end of a span', () => {
   });
 
   it('still never reads a box plot\'s five own slots as roles', () => {
-    const box = ['Min', 'Q1', 'Median', 'Q3', 'Max'];
+    const box = ['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi'];
     expect(hasErrorSlots(box)).toBe(false);
     expect(errorGroupCount(box)).toBe(0);
     expect(ownSlotNames(box)).toEqual(box);

@@ -128,7 +128,7 @@ export function errorGroupCount(slotNames: readonly string[]): number {
  * ⚑⚑ IT ASKS THE NAMES, NOT THE COUNT, AND A BOX PLOT IS WHY. Counting was the
  * obvious test - "more slots than a type needs means the extras are error
  * slots" - and it is wrong on the type that would have suffered most: a Box Plot
- * has FIVE slots, `['Min', 'Q1', 'Median', 'Q3', 'Max']`, so a count-based check
+ * has FIVE slots, `['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']`, so a count-based check
  * puts the error base at 1 and reads **Q1, Median, Q3 and Max as upper, lower,
  * left and right**. Every box in the figure would then export its quartiles as
  * error bars, silently, with plausible magnitudes.

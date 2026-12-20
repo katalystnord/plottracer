@@ -27,7 +27,7 @@ function ds(slotNames: string[], tuples: (number | null)[][]): Dataset {
 }
 
 const SPIDER = ['Axis 1', 'Axis 2', 'Axis 3', 'Axis 4', 'Axis 5', 'Axis 6'];
-const BOX = ['Min', 'Q1', 'Median', 'Q3', 'Max'];
+const BOX = ['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi'];
 const SECTOR = ['Sector start', 'Sector end'];
 
 describe('where the next click lands', () => {

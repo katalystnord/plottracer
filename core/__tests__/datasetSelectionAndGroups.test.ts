@@ -60,7 +60,7 @@ describe('the slot machinery v2.0 will build the bar record on', () => {
   it('counts the groups it has', () => {
     const ds = new Dataset(1);
     expect(ds.getPointGroupsCount()).toBe(0);
-    ds.setSlotNames(['Min', 'Q1', 'Median', 'Q3', 'Max']);
+    ds.setSlotNames(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']);
     expect(ds.getPointGroupsCount()).toBe(5);
   });
 

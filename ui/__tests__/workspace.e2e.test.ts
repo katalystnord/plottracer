@@ -1999,7 +1999,7 @@ describe('Workspace: Box Plot / Point Groups', () => {
   // by that Konva shape instead of reaching the canvas background (the same
   // trap checkpoint 18's Polar tests hit, see this file's other describe
   // blocks). Five clicks at py = 385,355,325,295,265 read back exactly
-  // 0.5,1.5,2.5,3.5,4.5 -- (400-py)/30*10 -- one per Min/Q1/Median/Q3/Max group.
+  // 0.5,1.5,2.5,3.5,4.5 -- (400-py)/30*10 -- one per Whisker Lo/Q1/Median/Q3/Whisker Hi group.
   async function calibrateBarStandard(categories = 4) {
     await markDataArea(100, 100, 500, 400);
     await clickAt(300, 400);
@@ -2021,7 +2021,7 @@ describe('Workspace: Box Plot / Point Groups', () => {
 
   it('is a first-class dropdown type (checkpoint 107): selecting it auto-carries the groups, no hidden toggle', async () => {
     // The discoverable path David asked for -- pick "Box Plot" in the graph-type
-    // selector and the Min/Q1/Median/Q3/Max capture is already the active shape,
+    // selector and the Whisker Lo/Q1/Median/Q3/Whisker Hi capture is already the active shape,
     // so the legacy "Box Plot Groups" toggle is neither shown nor needed.
     await resetWorkspace('boxplot');
     // The legacy toggle is a top-bar button, gated on config.id==='bar' -- absent
@@ -2032,7 +2032,7 @@ describe('Workspace: Box Plot / Point Groups', () => {
     // The tips bar names the slot once calibrated. That the groups were
     // active from the start is what makes it read "new box" immediately,
     // with no toggle click in between.
-    expect(await textOf('tips-bar')).toMatch(/Min.*new box/);
+    expect(await textOf('tips-bar')).toMatch(/Whisker Lo.*new box/);
     // No refreshCanvasBox: unlike the toggle path, nothing appears/disappears
     // above the canvas here -- the groups were present from the start.
     const pys = [385, 355, 325, 295, 265];
@@ -2046,11 +2046,11 @@ describe('Workspace: Box Plot / Point Groups', () => {
     await resetWorkspace('boxplot');
     await calibrateBarStandard();
 
-    expect(await textOf('tips-bar')).toMatch(/Min.*new box/);
+    expect(await textOf('tips-bar')).toMatch(/Whisker Lo.*new box/);
     expect(await textOf('box-plot-glyph-count')).toBe('0'); // no complete tuple yet
 
     const pys = [385, 355, 325, 295, 265];
-    const nextLabels = ['Q1', 'Median', 'Q3', 'Max', 'Min'];
+    const nextLabels = ['Q1', 'Median', 'Q3', 'Whisker Hi', 'Whisker Lo'];
     for (let i = 0; i < pys.length; i++) {
       await clickAt(300, pys[i]!);
       const status = await textOf('tips-bar');
@@ -2168,7 +2168,7 @@ describe('Workspace: Box Plot / Point Groups', () => {
 
     // The shared table, and its headings are the type's five named values.
     const table = await textOf('points-table');
-    for (const heading of ['Min', 'Q1', 'Median', 'Q3', 'Max']) {
+    for (const heading of ['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']) {
       expect(table, `the table does not name ${heading}`).toContain(heading);
     }
     // (400 - py) / 30 * 10 for the five clicks above.
@@ -4124,7 +4124,7 @@ describe('Workspace: project save/load and CSV export (checkpoint 25)', () => {
     // spacing, so the coordinate is measured rather than being the name-list
     // index in capture order. No extent columns, because a box's five clicks
     // are five values on ONE category and say nothing about a width.
-    expect(lines[0]).toBe('Position,category,Min,Q1,Median,Q3,Max');
+    expect(lines[0]).toBe('Position,category,Whisker Lo,Q1,Median,Q3,Whisker Hi');
     const [, category, ...values] = lines[1]!.split(',');
     // v2.0, 2026-07-30: no more invented "Bar0" default (tenet 9) -- an
     // unnamed category exports as an empty cell, not a fake transcription.

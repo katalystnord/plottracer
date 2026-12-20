@@ -809,7 +809,7 @@ export interface AxesTypeConfig<A extends CalibratedAxes> {
    * 2026-07-27).
    *
    * - `'object'` (default) - the members describe ONE thing, and only together:
-   *   a box's Min/Q1/Median/Q3/Max is a single distribution, a histogram bin's
+   *   a box's Whisker Lo/Q1/Median/Q3/Whisker Hi is a single distribution, a histogram bin's
    *   two corners are a single interval. Half a box is not half the data, it is
    *   nonsense. David calls these **1.5D**: one axis carries arbitrary
    *   categories, only the other does mathematical work.
@@ -864,7 +864,7 @@ export interface AxesTypeConfig<A extends CalibratedAxes> {
    * A per-TUPLE derived value, shown as one column instead of one-per-slot (v1.6).
    *
    * ⚑ For most tuple types each member IS a number the reader wants -- a box plot's
-   * Min/Q1/Median are five real readings. A pie's are not: its two boundaries are
+   * Whisker Lo/Q1/Median are five real readings. A pie's are not: its two boundaries are
    * angles, and the slice's value lives in the DIFFERENCE, so showing the members
    * would put "270" and "61.2" on screen for a slice worth 42.
    */
@@ -1300,7 +1300,7 @@ export interface AxesTypeConfig<A extends CalibratedAxes> {
   /** Slots every dataset under this graph type is created with, so
    * tuple capture is the type's *inherent* shape rather than something the
    * user must first discover and switch on. Histogram's bins are the first
-   * user (['Bin start','Bin end']); Box Plot's Min/Q1/Median/Q3/Max stays an
+   * user (['Bin start','Bin end']); Box Plot's Whisker Lo/Q1/Median/Q3/Whisker Hi stays an
    * opt-in button on Bar until its own promotion lands, which is precisely
    * the hidden-mode problem CLAUDE.md flags. Undefined = plain, ungrouped
    * points (every other type today). */
@@ -2865,7 +2865,7 @@ export const CATEGORICAL_LINE_CONFIG: AxesTypeConfig<BarAxes> = {
 
 /** The five captured points of a box-and-whisker tuple, in click order (the
  * order getBoxPlotGlyphs reads, and the shape applyBoxPlotGroups creates). */
-export const BOX_PLOT_SLOTS = ['Min', 'Q1', 'Median', 'Q3', 'Max'] as const;
+export const BOX_PLOT_SLOTS = ['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi'] as const;
 
 // "Box Plot" as a first-class graph type (checkpoint 107). BarAxes underneath --
 // a box plot is calibrated exactly like a bar chart (two points on the VALUE
@@ -2876,7 +2876,7 @@ export const BOX_PLOT_SLOTS = ['Min', 'Q1', 'Median', 'Q3', 'Max'] as const;
 // a dropdown entry is *correctness*, not polish -- the same promotion Histogram
 // got at checkpoint 66, whose graph-type != axes-class generalization
 // (`defaultSlots`/`tupleNoun`) is exactly what makes this a config object
-// rather than a code path. Datasets are auto-created with the Min/Q1/Median/Q3/Max
+// rather than a code path. Datasets are auto-created with the Whisker Lo/Q1/Median/Q3/Whisker Hi
 // slots, so tuple capture is the type's inherent shape, not something the
 // user must first discover and switch on.
 export const BOX_PLOT_AXES_CONFIG: AxesTypeConfig<BarAxes> = {
@@ -2886,7 +2886,7 @@ export const BOX_PLOT_AXES_CONFIG: AxesTypeConfig<BarAxes> = {
   exportShape: 'tuples',
   autoExtractKind: 'none',
   autoExtractRefusal:
-    'Auto-extract can’t find a box’s five values from its colour - place its Min/Q1/Median/Q3/Max points by hand.',
+    'Auto-extract can’t find a box’s five values from its colour - place its Whisker Lo/Q1/Median/Q3/Whisker Hi points by hand.',
   dataDim: 1,
   valueLabels: ['value'],
   globalFields: [],
@@ -2909,7 +2909,7 @@ export const BOX_PLOT_AXES_CONFIG: AxesTypeConfig<BarAxes> = {
    * along.
    */
   errorBarsRefusal:
-    'A box plot already reports its own spread: it has five measured values (Min, Q1, Median, Q3, Max), so there is no single value for an error bar to be measured from.',
+    'A box plot already reports its own spread: it has five measured values (Whisker Lo, Q1, Median, Q3, Whisker Hi), so there is no single value for an error bar to be measured from.',
   /**
    * ⚑⚑ THE SAME TABLE AS BAR AND SPAN (v2.5). A box plot marks a category axis
    * in the same walk they do, and until now its readings still fell to the

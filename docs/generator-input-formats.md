@@ -91,7 +91,7 @@ our four roles (`upper`/`lower` on y, `left`/`right` on x) under other names.
 | **XY + error** | `errorbar(yerr=deltas)` | `geom_errorbar(ymin,ymax)` | absolutes + deltas | ✅ both forms carried |
 | **Histogram** | ✅ `stairs(values[n], edges[n+1])` - refuses `edges[n]` | `geom_col` / `geom_rect` | `['Bin start','Bin end']` | ✅ true edges, exactly what is demanded |
 | **Bar** | ✅ `bar(x, height, width, bottom)` | ✅ `geom_col(aes(x,y))` | two corner pixels ⇒ extent + height | ✅ supplies x-extent AND height |
-| **Box plot** | ✅ `bxp([{med,q1,q3,whislo,whishi}])` - **KeyError** if any is missing | ✅ `geom_boxplot(stat='identity', aes(lower,middle,upper,ymin,ymax))` | `['Min','Q1','Median','Q3','Max']` | ✅ five named statistics, one-to-one |
+| **Box plot** | ✅ `bxp([{med,q1,q3,whislo,whishi}])` - **KeyError** if any is missing | ✅ `geom_boxplot(stat='identity', aes(lower,middle,upper,ymin,ymax))` | `['Whisker Lo','Q1','Median','Q3','Whisker Hi']` | ✅ five named statistics, one-to-one |
 | **Heatmap** | ✅ `pcolormesh(X,Y,C,shading='flat')` - **refuses centres**, needs n+1 | ✅ `geom_rect(xmin,xmax,ymin,ymax)`; `geom_tile` takes centres+size | per-cell bounds | ✅ bounds, as established |
 | **Pie** | ✅ `pie(x)` - **normalises any sum > 1** | `geom_col + coord_polar` | raw values, closure never forced | ✅ and see below |
 | **Spider / radar** | ⚠️ no native geom; polar line over evenly-spaced θ | ⚠️ no native geom | axis NAME + value per spoke | ✅ θ is presentation, as ruled in v1.4 |

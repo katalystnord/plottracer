@@ -31,7 +31,7 @@
  *   | Bar         | 1 | `Value`                          |
  *   | Span        | 2 | `Min`, `Max`                     |
  *   | Candlestick | 4 | `Open`, `High`, `Low`, `Close`   |
- *   | Box plot    | 5 | `Min`, `Q1`, `Median`, `Q3`, `Max` |
+ *   | Box plot    | 5 | `Whisker Lo`, `Q1`, `Median`, `Q3`, `Whisker Hi` |
  *
  * ⚠️ WHAT THIS REPLACED, and it was mine, made the same evening. The panel grew
  * a two-column MODE to serve Span - `intervalSlots?: [string, string]` - which

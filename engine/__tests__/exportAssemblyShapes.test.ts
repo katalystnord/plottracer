@@ -339,7 +339,7 @@ describe('a file whose series have DIFFERENT shapes', () => {
   function mixedSession(): CalibrationSession<CalibratedAxes> {
     const s = barSession();
     // Series 1 reshaped to a box plot's five named values, measured 1/3/5/7/9.
-    s.getDataset().setSlotNames(['Min', 'Q1', 'Median', 'Q3', 'Max']);
+    s.getDataset().setSlotNames(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']);
     for (const v of [1, 3, 5, 7, 9]) s.addDataPoint(150, 500 - v * 40);
     s.setTupleLabel(0, 'Spread');
     // Series 2 keeps the bar shape, one bar worth 5.
@@ -359,7 +359,7 @@ describe('a file whose series have DIFFERENT shapes', () => {
     // The five it measured, under its OWN names - not one column named by a
     // neighbour that happens to be selected.
     const tuple = spread.tuples[0];
-    for (const [name, value] of [['Min', 1], ['Q1', 3], ['Median', 5], ['Q3', 7], ['Max', 9]] as const) {
+    for (const [name, value] of [['Whisker Lo', 1], ['Q1', 3], ['Median', 5], ['Q3', 7], ['Whisker Hi', 9]] as const) {
       expect(Number(tuple[name]), `${name} survives the export`).toBeCloseTo(value, 6);
     }
   });
@@ -370,7 +370,7 @@ describe('a file whose series have DIFFERENT shapes', () => {
     const sections = buildExportSections(inputFor(s, 'bar', { scope: 'all' }));
     const spread = sections.find((x) => x.title === 'Series 1');
     expect(spread, 'the reshaped series has its own block').toBeTruthy();
-    for (const name of ['Min', 'Q1', 'Median', 'Q3', 'Max']) {
+    for (const name of ['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']) {
       expect(spread!.header, `${name} is a column`).toContain(name);
     }
   });

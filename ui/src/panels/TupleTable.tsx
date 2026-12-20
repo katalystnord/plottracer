@@ -87,7 +87,7 @@ export interface TupleTableProps {
  * ⚑ ONE DERIVED COLUMN where the type's datum is the tuple rather than its
  * members (pie): a slice's two boundaries are angles and neither is the number
  * anyone wants - the value is the DIFFERENCE between them. Every other tuple
- * type keeps its per-slot columns, because a box plot's Min/Q1/Median really
+ * type keeps its per-slot columns, because a box plot's Whisker Lo/Q1/Median really
  * are five separate readings.
  *
  * ⚑ The empty-state hint was MISSING here for a whole release: every slotted
@@ -210,7 +210,7 @@ export function TupleTable({
                 rather than its members (pie): a slice's two boundaries are
                 angles and neither is the number anyone wants -- the value is
                 the difference between them. Every other tuple type keeps its
-                per-slot columns, because a box plot's Min/Q1/Median really
+                per-slot columns, because a box plot's Whisker Lo/Q1/Median really
                 are five separate readings. */}
             {showInterval &&
               intervalSlots!.map((name, gi) => {

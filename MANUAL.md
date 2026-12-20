@@ -355,8 +355,10 @@ a different figure that PlotTracer does not read yet.
 two name more than one value per category, so there is no single extent to drag:
 you click each mark in turn.
 
-- **Box plot** - five marks: the minimum, the lower quartile, the median, the
-  upper quartile and the maximum.
+- **Box plot** - five marks: the lower whisker end (Whisker Lo), the lower
+  quartile, the median, the upper quartile and the upper whisker end (Whisker
+  Hi). A whisker end is where the figure draws it, which is not always the
+  data's minimum or maximum.
 - **Candlestick** - four: the low, the lower body edge, the upper body edge, the
   high.
 

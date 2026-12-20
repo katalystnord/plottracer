@@ -277,7 +277,7 @@ describe('addSpiderTracePoints', () => {
 
   it('does nothing on a graph type whose slots are not axes', () => {
     // Same shape of gate as addSegmentFillPoints' slot check, and for the
-    // stronger reason: a Box Plot's Min/Q1/Median slots are not rays, so there is no
+    // stronger reason: a Box Plot's Whisker Lo/Q1/Median slots are not rays, so there is no
     // sense in which a ray-walk produced them.
     const session = new CalibrationSession(SPIDER_AXES_CONFIG);
     expect(session.addSpiderTracePoints([{ x: 1, y: 1 }])).toBe(0);
@@ -482,7 +482,7 @@ describe('a graph type declares the SHAPE its data takes in a file', () => {
 
   it('answers tuples for a Box Plot - including one reached as a Bar toggle, and for plain Bar\'s own interval record (v2.0)', () => {
     // ⚑ Why this cannot be a static config field alone. Box Plot is two doors: its
-    // own graph type, and a toggle that gives a BAR session Min/Q1/Median/Q3/Max.
+    // own graph type, and a toggle that gives a BAR session Whisker Lo/Q1/Median/Q3/Whisker Hi.
     // The second has a config that says nothing about tuples.
     expect(new CalibrationSession(BOX_PLOT_AXES_CONFIG).getExportShape()).toBe('tuples');
 
@@ -500,7 +500,7 @@ describe('a graph type declares the SHAPE its data takes in a file', () => {
     expect(bar.getSlotNames()).toEqual(['Corner', 'Opposite corner']);
     expect(bar.applyBoxPlotGroups()).toBe(true);
     expect(bar.getExportShape()).toBe('tuples'); // ...the same session, toggled to the 5-slot shape
-    expect(bar.getSlotNames()).toEqual(['Min', 'Q1', 'Median', 'Q3', 'Max']);
+    expect(bar.getSlotNames()).toEqual(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']);
   });
 
   it('answers bins for the type that has its own table', () => {

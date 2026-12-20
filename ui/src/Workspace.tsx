@@ -350,7 +350,7 @@ import { HelpOverlay } from './HelpOverlay.js';
  *
  * Since checkpoint 21 (Box Plot / Point Groups), a dataset can carry
  * calibrationSession.ts's slot cursor. Checkpoint 107 made "Box
- * Plot" a first-class graph type whose datasets get the Min/Q1/Median/Q3/Max
+ * Plot" a first-class graph type whose datasets get the Whisker Lo/Q1/Median/Q3/Whisker Hi
  * groups from the start (BOX_PLOT_AXES_CONFIG.defaultSlots), and
  * checkpoint 109 retired the old hidden "Box Plot Groups" toggle that used to
  * opt a plain Bar chart into them -- one discoverable path now, not two. Once

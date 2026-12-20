@@ -111,7 +111,7 @@ describe('capturing a candlestick', () => {
  *
  * David, having marked a candle bottom-up and got High below Low: *"I marked
  * them from the bottom up like we did for the box plot. Was that wrong?"* It was
- * not - `BOX_PLOT_SLOTS` is Min/Q1/Median/Q3/Max, strictly ascending, so the app
+ * not - `BOX_PLOT_SLOTS` is Whisker Lo/Q1/Median/Q3/Whisker Hi, strictly ascending, so the app
  * itself teaches bottom-up one type along. Candlestick's slots were OHLC, which
  * is not positional at all, and nothing on screen marked the difference.
  *
@@ -166,7 +166,7 @@ describe('the candlestick prompt names a place on the figure', () => {
     // ⚑ The guard is the point: `Median` IS an instruction, so a type without
     // capture labels must be untouched by this mechanism.
     const box = calibratedHealthy('boxplot', BOX_PLOT_AXES_CONFIG);
-    expect(box.getCurrentSlotLabel()).toBe('Min');
+    expect(box.getCurrentSlotLabel()).toBe('Whisker Lo');
   });
 });
 

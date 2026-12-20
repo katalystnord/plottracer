@@ -54,7 +54,7 @@ describe('getBarCategoryTable: gating', () => {
     // `applyBoxPlotGroups` - which is the entrance most likely to be forgotten.
     // Five named values, in the order the record answers them - no bespoke
     // declaration, just the type's own slots (`valueColumnNames`' third case).
-    expect(table.valueColumns).toEqual(['Min', 'Q1', 'Median', 'Q3', 'Max']);
+    expect(table.valueColumns).toEqual(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']);
     // A box plot derives nothing: every one of the five was measured.
     expect(table.derivedColumnIndex).toBeNull();
     expect(table.categoryNames.length).toBeGreaterThan(0);
@@ -69,7 +69,7 @@ describe('getBarCategoryTable: the Box Plot, first-class', () => {
     // one entrance", so both are driven.
     const session = calibratedHealthy('boxplot', BOX_PLOT_AXES_CONFIG);
     const table = session.getBarCategoryTable();
-    expect(table.valueColumns).toEqual(['Min', 'Q1', 'Median', 'Q3', 'Max']);
+    expect(table.valueColumns).toEqual(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']);
     // ⚑ Nothing is DERIVED: a box plot's five values are five measurements, so
     // no cell carries the `[ ]` mark that means "not read off the pixels".
     expect(table.derivedColumnIndex).toBeNull();

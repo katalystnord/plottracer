@@ -57,7 +57,7 @@ offset below is unaffected: it works off position in the slot list.)*
 
 **The offset is derivable from the slot list itself**, so nothing extra is stored
 and nothing can disagree with the thing it describes. The test is the NAMES, not
-the count - a five-slot box plot would otherwise read Q1/Median/Q3/Max as four
+the count - a five-slot box plot would otherwise read Q1/Median/Q3/Whisker Hi as four
 error roles, silently, with plausible magnitudes.
 → `algorithms/errorExtent.ts` (`errorSlotBase`, `hasErrorSlots`).
 

@@ -905,12 +905,12 @@ describe('CalibrationSession (Point Groups / Box Plot)', () => {
     expect(session.getTupleRows()).toEqual([]);
   });
 
-  it('applyBoxPlotGroups sets Min/Q1/Median/Q3/Max, and setSlotNames declines once real data exists', () => {
+  it('applyBoxPlotGroups sets Whisker Lo/Q1/Median/Q3/Whisker Hi, and setSlotNames declines once real data exists', () => {
     const session = new CalibrationSession(BAR_AXES_CONFIG);
     calibrateStandardBar(session);
     session.runCalibration();
     expect(session.applyBoxPlotGroups()).toBe(true);
-    expect(session.getSlotNames()).toEqual(['Min', 'Q1', 'Median', 'Q3', 'Max']);
+    expect(session.getSlotNames()).toEqual(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']);
     expect(session.hasSlots()).toBe(true);
 
     // ⚑ v2.0: relaxed from "declines whenever slots exist" to "declines once a
@@ -921,16 +921,16 @@ describe('CalibrationSession (Point Groups / Box Plot)', () => {
     // structure that already holds real clicks -- still holds once data exists.
     session.addDataPoint(300, 500); // Min -- real captured data now exists
     expect(session.setSlotNames(['A', 'B'])).toBe(false);
-    expect(session.getSlotNames()).toEqual(['Min', 'Q1', 'Median', 'Q3', 'Max']);
+    expect(session.getSlotNames()).toEqual(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']);
   });
 
-  it('files 5 clicks into one tuple, cycling the group cursor Min through Max, then starts a new tuple', () => {
+  it('files 5 clicks into one tuple, cycling the group cursor Whisker Lo through Whisker Hi, then starts a new tuple', () => {
     const session = new CalibrationSession(BAR_AXES_CONFIG);
     calibrateStandardBar(session);
     session.runCalibration();
     session.applyBoxPlotGroups();
 
-    const expectedLabels = ['Min', 'Q1', 'Median', 'Q3', 'Max'];
+    const expectedLabels = ['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi'];
     for (let i = 0; i < 5; i++) {
       expect(session.getCurrentTupleIndex()).toBe(i === 0 ? null : 0);
       expect(session.getCurrentSlotIndex()).toBe(i);
@@ -1052,7 +1052,7 @@ describe('CalibrationSession (Point Groups / Box Plot)', () => {
       const session = new CalibrationSession(XY_AXES_CONFIG);
       calibrateStandardXY(session);
       session.runCalibration();
-      session.setSlotNames(['Min', 'Q1', 'Median', 'Q3', 'Max']);
+      session.setSlotNames(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']);
       for (const [x, y] of [
         [100, 100],
         [150, 100],
@@ -1067,13 +1067,13 @@ describe('CalibrationSession (Point Groups / Box Plot)', () => {
   });
 
   describe('Box Plot as a first-class graph type (checkpoint 107)', () => {
-    it('auto-carries Min/Q1/Median/Q3/Max groups without the legacy toggle', () => {
+    it('auto-carries Whisker Lo/Q1/Median/Q3/Whisker Hi groups without the legacy toggle', () => {
       // The whole point of the promotion: tuple capture is the type's inherent
       // shape, not a mode the user must first discover and switch on. No
       // applyBoxPlotGroups() call here.
       const session = new CalibrationSession<BarAxes>(BOX_PLOT_AXES_CONFIG);
       expect(session.hasSlots()).toBe(true);
-      expect(session.getSlotNames()).toEqual(['Min', 'Q1', 'Median', 'Q3', 'Max']);
+      expect(session.getSlotNames()).toEqual(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']);
     });
 
     it('reads one value per point and renders a glyph for a complete tuple', () => {
@@ -1126,7 +1126,7 @@ describe('CalibrationSession (Point Groups / Box Plot)', () => {
       expect(session.getTupleLabel(0)).toBe('');
       expect(session.getTupleRows()[0]!.label).toBe('');
 
-      for (const py of [460, 420, 380, 340]) session.addDataPoint(150, py); // Q1, Median, Q3, Max
+      for (const py of [460, 420, 380, 340]) session.addDataPoint(150, py); // Q1, Median, Q3, Whisker Hi
       session.addDataPoint(350, 500); // starts tuple 1 (Min), band 2
       expect(session.getTupleLabel(1)).toBe('');
       // Distinct slots, not one shared "" category (see calibrationSession's
@@ -1695,14 +1695,14 @@ describe('CalibrationSession: multi-dataset/series support (checkpoint 30)', () 
     session.runCalibration();
 
     session.applyBoxPlotGroups();
-    session.addDataPoint(300, 500); // Series 1: Min filled, cursor -> Q1
+    session.addDataPoint(300, 500); // Series 1: Whisker Lo filled, cursor -> Q1
     expect(session.getCurrentSlotLabel()).toBe('Q1');
 
     session.addDataset(); // Series 2, active -- starts with Bar's own 2 default slots
     expect(session.hasSlots()).toBe(true);
     expect(session.getSlotNames()).toEqual(['Corner', 'Opposite corner']);
     session.applyBoxPlotGroups();
-    expect(session.getCurrentSlotLabel()).toBe('Min'); // fresh cursor, unaffected by Series 1's
+    expect(session.getCurrentSlotLabel()).toBe('Whisker Lo'); // fresh cursor, unaffected by Series 1's
 
     session.setActiveDataset(0);
     expect(session.hasSlots()).toBe(true);

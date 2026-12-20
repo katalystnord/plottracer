@@ -551,7 +551,7 @@ export function scoreCompletedRound(
       return scoreOrderedRound(items, truthBarValues(ex.truth), truthValueRange(ex.truth), rawSeconds);
     }
     case 'box': {
-      // Complete 5-point tuples only (Min,Q1,Median,Q3,Max order), ranked by px.
+      // Complete 5-point tuples only (Whisker Lo,Q1,Median,Q3,Whisker Hi order), ranked by px.
       const tuples = reader
         .getTupleRows()
         .map((t) =>

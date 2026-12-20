@@ -176,7 +176,7 @@ export const CHALLENGE_META: Record<string, ChallengeMeta> = {
   boxplot: {
     family: 'box',
     grade: 'hard',
-    instruction: 'Trace each box - place Min, Q1, Median, Q3, Max per box (the tips bar shows what’s next).',
+    instruction: 'Trace each box - place Whisker Lo, Q1, Median, Q3, Whisker Hi per box (the tips bar shows what’s next).',
     truth: boxTruth as unknown as ChallengeTruth,
   },
   // ⚑ THE v2.0 BAR VARIANTS, added 2026-08-10. All three score through the

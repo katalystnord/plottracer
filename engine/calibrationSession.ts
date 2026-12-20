@@ -97,7 +97,7 @@
  * per-session state here) and javascript/tools/manualDetectionTools.js's
  * ManualSelectionTool.onMouseClick (the click-dispatch logic). Once
  * core/dataset.ts's `setSlotNames` has named groups (e.g. Box Plot's
- * Min/Q1/Median/Q3/Max -- see applyBoxPlotGroups), `addDataPoint` no
+ * Whisker Lo/Q1/Median/Q3/Whisker Hi -- see applyBoxPlotGroups), `addDataPoint` no
  * longer just appends a pixel: it also files the new pixel into a
  * "tuple" (one category/box) at the current group slot, tracked by
  * `slotCursor`, then advances that cursor to the next open slot
@@ -114,7 +114,7 @@
  * Checkpoint 22 adds the box-and-whisker glyph deferred from checkpoint
  * 21, originally ported from the current app's drawBoxGlyph (commit
  * c0b6021): getBoxPlotGlyphs() recognizes a dataset whose slots
- * are exactly ['min','q1','median','q3','max'] (case-insensitive -- the
+ * are exactly BOX_PLOT_SLOTS (case-insensitive -- the
  * shape applyBoxPlotGroups creates) on a calibrated Bar-axes session,
  * and returns engine/boxPlotGlyph.ts's pure segment geometry for every
  * *complete* tuple (incomplete ones are skipped, same as the original).
@@ -163,7 +163,7 @@
  * addDataPoint for engine/segmentFillRun.ts's flood-fill curve tracer (see
  * that file and CLAUDE.md) -- one Segment Fill click can add hundreds of
  * points at once, and unlike a manual click it never files into point
- * groups (there's no natural Min/Q1/Median/Q3/Max slot for a continuous
+ * groups (there's no natural Whisker Lo/Q1/Median/Q3/Whisker Hi slot for a continuous
  * curve trace), so it writes straight to the dataset rather than going
  * through addDataPoint's per-click, groups-aware path.
  *
@@ -2773,7 +2773,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
    * knows, because it depends on BOTH the graph type and the active series.
    *
    * ⚑ Box Plot is reachable two ways: as its own graph type, and as a toggle that
-   * gives a Bar session Min/Q1/Median/Q3/Max groups. So a static config field
+   * gives a Bar session Whisker Lo/Q1/Median/Q3/Whisker Hi groups. So a static config field
    * cannot answer alone - a bar-with-box-groups series exports as tuples while the
    * type says nothing. That dynamic case is what the UI's old `hasSlots()`
    * test was really catching, mixed in with three identity checks.
@@ -3997,7 +3997,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
    * addDataPoint above handles one click at a time; a trace can add
    * hundreds in one go. Ignored until calibrated, same as addDataPoint.
    * Deliberately not slot-aware, unlike addDataPoint -- a
-   * continuous curve trace has no natural Min/Q1/Median/Q3/Max slot to file
+   * continuous curve trace has no natural Whisker Lo/Q1/Median/Q3/Whisker Hi slot to file
    * into, and the current app's own Segment Fill tool
    * (ui-patches/engauge-algos.js) never interacts with slots either.
    * Returns the number of points actually added (0 if not calibrated or the
@@ -4542,7 +4542,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
    *
    * Adds one anchor and rebuilds the derived curve live. Ignored until calibrated
    * (like addDataPoint -- no axes to convert the pixel through yet) or if the
-   * active dataset has slots (a continuous curve has no Min/Q1/... slot,
+   * active dataset has slots (a continuous curve has no Whisker Lo/Q1/... slot,
    * same reason Segment Fill declines). */
   addAnchorPoint(px: number, py: number): DataPointClickResult {
     if (!this.axes) return 'ignored';
@@ -6573,7 +6573,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
 
   /** Box-and-whisker glyph segments (image-pixel space) for every *complete*
    * tuple of the active dataset -- empty unless calibrated, Bar axes, and
-   * that dataset's slots are exactly Min/Q1/Median/Q3/Max
+   * that dataset's slots are exactly Whisker Lo/Q1/Median/Q3/Whisker Hi
    * (case-insensitive, the shape applyBoxPlotGroups creates). Deliberately
    * still active-dataset-only after checkpoint 30 -- see
    * getAllDatasetsData's own doc comment. See this file's header comment
@@ -6583,12 +6583,12 @@ export class CalibrationSession<A extends CalibratedAxes> {
     // 'bar' config (via the legacy Box Plot Groups toggle) and the first-class
     // 'boxplot' config (checkpoint 107) qualify -- and the orientation cast below
     // stays safe, since only a BarAxes has calculateOrientation(). The exact
-    // Min/Q1/Median/Q3/Max group check next narrows this to real box-plot
+    // Whisker Lo/Q1/Median/Q3/Whisker Hi group check next narrows this to real box-plot
     // datasets, so a plain Bar or Categorical dataset (no groups) still yields [].
     if (!this.axes || this.config.axesKind !== 'bar') return [];
     const dataset = this.activeEntry.dataset;
     const groups = dataset.getSlotNames().map((g) => g.trim().toLowerCase());
-    const expected = ['min', 'q1', 'median', 'q3', 'max'];
+    const expected = BOX_PLOT_SLOTS.map((n) => n.toLowerCase());
     if (groups.length !== expected.length || !groups.every((g, i) => g === expected[i])) return [];
 
     const orientation: BoxPlotOrientation =
@@ -8227,7 +8227,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
     fresh.name = entry.dataset.name;
     fresh.colorRGB = entry.dataset.colorRGB;
     // Only the *graph type's own* groups come back. Clearing a Box Plot still
-    // drops its Min/Q1/Median/Q3/Max entirely -- those are opt-in user state
+    // drops its Whisker Lo/Q1/Median/Q3/Whisker Hi entirely -- those are opt-in user state
     // this deliberately resets (see this file's "reset and clearPoints drop
     // slots" test) -- but a Histogram's bin groups are the type's
     // inherent capture shape, not something the user switched on, so clearing

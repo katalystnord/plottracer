@@ -463,7 +463,7 @@ export function candlestickSlotNotice(
  *
  * ⚑ The candlestick guard above, generalised to the one other type whose
  * overlay gates on EXACT slot names: `getBoxPlotGlyphs` returns nothing unless
- * the slots are Min/Q1/Median/Q3/Max, exactly the silent failure the
+ * the slots are Whisker Lo/Q1/Median/Q3/Whisker Hi, exactly the silent failure the
  * candlestick one exists to announce - and nothing at the load door asked.
  *
  * ⚠️ AND ONLY THOSE TWO TYPES, deliberately. Bar and Span declare
