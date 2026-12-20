@@ -243,4 +243,37 @@ describe('Find error bars on David\'s Stata grouped bar chart (2026-12-20: outli
       expect(Math.abs(bars[i]!.yLower! - value(bottom + 0.5)), `bar ${i + 1} lower`).toBeLessThan(value(0) - value(1.5));
     }
   });
+
+  it('given all four series, every whisker of 3 px or more is found within half a pixel of its ink', () => {
+    // each bar: its outline's left x, top y and right x; its whisker's ink, top row and bottom row (measured; every
+    // whisker the same gray, Asian Low and Black High running deep into their bars)
+    const bars: Record<string, (readonly [number, number, number, number, number])[]> = {
+      Hispanic: [[44, 101, 69, 94, 106], [170, 101, 194, 97, 103], [295, 96, 320, 72, 119]],
+      Asian: [[69, 75, 94, 19, 130], [195, 80, 220, 68, 90], [320, 67, 345, 46, 88]],
+      Black: [[94, 96, 119, 92, 100], [220, 95, 245, 85, 104], [345, 97, 371, 19, 174]],
+    };
+    const s = session();
+    Object.entries(bars).forEach(([name, bs], k) => {
+      const idx = k === 0 ? 0 : s.addDataset(name);
+      s.setActiveDataset(idx);
+      if (k > 0) for (const [x0, top, x1] of bs) { s.addDataPoint(x0, top); s.addDataPoint(x1, 198); }
+      const r = s.findErrorBars({ targetIndex: idx, baseName: 'SD', image: img });
+      expect(r.absent, name).toEqual([]);
+      const got = s.getResolvedErrorBars(idx);
+      bs.forEach(([, , , top, bottom], i) => {
+        expect(Math.abs(got[i]!.yUpper! - value(top + 0.5)), `${name} ${i + 1} upper`).toBeLessThan(value(0) - value(0.5));
+        expect(Math.abs(got[i]!.yLower! - value(bottom + 0.5)), `${name} ${i + 1} lower`).toBeLessThan(value(0) - value(0.5));
+      });
+    });
+  });
+
+  it('given White\'s whiskers, 4 px tall and less (two caps touching on the outline), they are listed in Places to check, not guessed', () => {
+    const s = session();
+    const idx = s.addDataset('White');
+    s.setActiveDataset(idx);
+    for (const [x0, top, x1] of [[119, 87, 144], [245, 86, 270], [371, 78, 396]] as const) { s.addDataPoint(x0, top); s.addDataPoint(x1, 198); }
+    const r = s.findErrorBars({ targetIndex: idx, baseName: 'SD', image: img });
+    expect(r.found).toBe(0);
+    expect(r.absent.length).toBe(6);
+  });
 });

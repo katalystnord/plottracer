@@ -193,3 +193,8 @@ thin gray whiskers with 4 px caps, some only 6 px tall across the bar's top outl
 The rules changed to get there: a cap counts at two stem widths and the stem plus 2 px (it was three and plus 4);
 the cap search never goes back past where the stem starts; and the walk into a bar takes the stem's strongest pixel
 for its color, accepting a stem 40 from the fill (it was 80).
+- Given all four series: Hispanic, Asian and Black, all 18 ends found within half a pixel of the ink, including
+  Asian Low and Black High whose whiskers run deep into their bars (to rows 130 and 174).
+- Given White's whiskers (4 px tall at most; on Middle and High the two caps touch on the bar's outline with no stem
+  between), nothing is measured and all six are listed in Places to check. **Open for David:** measure them (each cap's
+  row), or keep listing them. The 3 px stem minimum is what keeps a marker's own edge from reading as an error bar.
