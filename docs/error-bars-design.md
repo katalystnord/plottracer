@@ -170,7 +170,9 @@ sections below).
 up to about 2 px past the data, ggplot's butt ends exactly at it. That is below what reading a figure can resolve,
 so it is not corrected and not a question: David, 2026-12-20.)
 
-## Proposed next, from David's forest plot (2026-12-20)
+## Forest plots: skipped for now (David, 2026-12-20)
+
+Proposed by Claude, not agreed; set aside for now, not decided either way.
 
 - A forest plot (categories down the side, values along the bottom, a horizontal interval on each point) has no
   type of its own: on XY the user must invent Y values the figure does not print, and the category names are lost.
