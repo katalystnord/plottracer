@@ -10,12 +10,15 @@
 
 const fs = require('fs')
 const path = require('path')
-const { parentPort } = require('worker_threads')
+const { parentPort, workerData } = require('worker_threads')
 const { decodePng } = require('./electron-ocr-png.cjs')
 const { readPixels } = require('./electron-ocr-paddle.cjs')
 const figtype = require('./electron-figtype.cjs')
 const figdet = require('./electron-figdet.cjs')
 const chartdete = require('./electron-chartdete-onnx.cjs')
+const { makeRuntimes } = require('./electron-ort.cjs')
+// ⚑ v2.9: native onnxruntime first, wasm as the last fallback; the GPU only where measured faster (electron-ort.cjs).
+const runtimes = makeRuntimes(workerData && workerData.stateDir)
 // ⚑ RF-DETR for everything since 2026-11-06 (docs/v2.7-workflow-walk.md, "Bars seen whole by the detector"): measured at
 // the input size the app runs it at (768 px), it reads 92.7% of 1,608 real axes right and 2.4% wrong against ChartDete's
 // 75.9% and 2.2%. ChartDete had been preferred on a measurement taken at 384 px. PLOTTRACER_DETECTOR=chartdete asks
@@ -24,9 +27,9 @@ const DETECTOR = process.env.PLOTTRACER_DETECTOR === 'chartdete' && fs.existsSyn
 
 const MODEL_DIR = path.join(__dirname, 'ocr-model')
 
-async function startEngine() {
-  const ort = require('onnxruntime-web')
-  const options = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }
+async function startEngine(ort) {
+  // OCR stays on CPU: its input shapes change from read to read (electron-ort.cjs)
+  const options = { graphOptimizationLevel: 'all', gpu: false }
   const [det, rec] = await Promise.all([
     ort.InferenceSession.create(fs.readFileSync(path.join(MODEL_DIR, 'det.onnx')), options),
     ort.InferenceSession.create(fs.readFileSync(path.join(MODEL_DIR, 'rec.onnx')), options),
@@ -37,39 +40,40 @@ async function startEngine() {
 }
 
 let engine = null
-// ⚑ The graph-type models (v2.7, electron-figtype.cjs) share this thread and its onnxruntime-web:
+// ⚑ The graph-type models (v2.7, electron-figtype.cjs) share this thread and its runtime:
 // one runtime in the app, started only when the graph type is first suggested.
 let models = null
 // ⚑ ONE RF-DETR in the worker, for the axes, the legend and the bars (v2.7): a second copy of the 110 MB model would
 // stay resident beside the first. ChartDete, when asked for, is its own.
 let rfdetr = null
 let chartdeteModels = null
-const startRfdetr = () => rfdetr || (rfdetr = figdet.startDetector(require('onnxruntime-web')))
+const startRfdetr = () => rfdetr || (rfdetr = runtimes.start((rt) => figdet.startDetector(rt).then((d) => ({ ...d, rt }))))
 
 parentPort.on('message', async ({ id, kind, pngBase64, options }) => {
   try {
     const image = decodePng(Buffer.from(String(pngBase64), 'base64'))
     if (kind === 'figtype') {
-      if (!models) models = figtype.startModels(require('onnxruntime-web'))
-      parentPort.postMessage({ id, answer: await figtype.classify(await models, image) })
+      if (!models) models = runtimes.start((rt) => figtype.startModels(rt).then((m) => ({ ...m, rt })))
+      const m = await models
+      parentPort.postMessage({ id, answer: { ...(await figtype.classify(m, image)), runtime: m.rt.describe() } })
       return
     }
     // the chart-element detector (v2.7), loaded on first use, like the classifiers: RF-DETR (electron-figdet.cjs), or
     // ChartDete when PLOTTRACER_DETECTOR=chartdete asks for it (electron-chartdete-onnx.cjs), to compare
     if (kind === 'figdet' && options && options.bars) {
       const found = await figdet.detect(await startRfdetr(), image)
-      parentPort.postMessage({ id, answer: { detections: (found.detections || []).filter((d) => d.cls === 'bar'), detector: 'rfdetr' } })
+      parentPort.postMessage({ id, answer: { detections: (found.detections || []).filter((d) => d.cls === 'bar'), detector: 'rfdetr', runtime: (await startRfdetr()).rt.describe() } })
       return
     }
     if (kind === 'figdet') {
       const found = DETECTOR === 'chartdete'
-        ? await chartdete.detect(await (chartdeteModels || (chartdeteModels = chartdete.startChartDete(require('onnxruntime-web')))), image)
+        ? await chartdete.detect(await (chartdeteModels || (chartdeteModels = runtimes.start((rt) => chartdete.startChartDete(rt)))), image)
         : await figdet.detect(await startRfdetr(), image)
       // the answer says which detector gave it, for the comparison switch and for the packaged-app test
-      parentPort.postMessage({ id, answer: { ...found, detector: DETECTOR } })
+      parentPort.postMessage({ id, answer: { ...found, detector: DETECTOR, ...(DETECTOR === 'rfdetr' ? { runtime: (await startRfdetr()).rt.describe() } : {}) } })
       return
     }
-    if (!engine) engine = startEngine()
+    if (!engine) engine = runtimes.start(startEngine)
     parentPort.postMessage({ id, answer: await readPixels(await engine, image, options) })
   } catch (e) {
     // ⚑ A failed START is forgotten, so the next read tries again cleanly.
