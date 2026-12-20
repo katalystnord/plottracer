@@ -2072,8 +2072,12 @@ export class CalibrationSession<A extends CalibratedAxes> {
     }
     if (datums.length === 0) return none('Place at least one point on this series first - an error bar hangs off a data point.');
     const paper = paperColour(opts.image.data, opts.image.width, opts.image.height);
-    const area = this.dataArea ?? { x: 0, y: 0, width: opts.image.width, height: opts.image.height };
-    /** How far from `p` along `d` before leaving the area searched. */
+    // ⚑ Bounded by the IMAGE, not the data area (David's Sales Forecast Accuracy figure, 2026-12-20: the area's top
+    // sat on the 900 gridline and three error bars rising above it were listed as running on). The data area says
+    // where series are looked for; a bar that starts inside it is its point's wherever it ends, and the walk stops at
+    // the first gap in its ink anyway.
+    const area = { x: 0, y: 0, width: opts.image.width, height: opts.image.height };
+    /** How far from `p` along `d` before leaving the image. */
     const reach = (p: { x: number; y: number }, d: { x: number; y: number }): number => {
       let t = Infinity;
       if (d.x > 1e-9) t = Math.min(t, (area.x + area.width - p.x) / d.x);

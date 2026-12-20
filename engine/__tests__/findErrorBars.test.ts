@@ -114,6 +114,15 @@ describe('Find error bars on a bar chart', () => {
     });
   });
 
+  it('given a data area whose top edge cuts through an error bar, that bar\'s upper end is still found above it', () => {
+    const s = barSession();
+    // the top edge at value 7, below bar 1's upper cap at 7.5 (y 200 = value 7.5; y 220 = value 7)
+    s.setDataArea({ x: 80, y: 220, width: 600, height: 280 });
+    const r = s.findErrorBars({ targetIndex: 0, baseName: 'SD', image: img });
+    expect(r.absent).toEqual([]);
+    expect(s.getResolvedErrorBars(0)[0]!.yUpper).toBeCloseTo(7.5, 1);
+  });
+
   it('and the whiskers are drawn from the middle of each bar\'s top, where the figure draws them', () => {
     const s = barSession();
     s.findErrorBars({ targetIndex: 0, baseName: 'SD', image: img });
