@@ -166,10 +166,9 @@ sections below).
   markers (Colour trace, Scattered points), and its error bars are said in Places to check, naming Find error bars.
   On errorbar-failure-time-asymmetric it used to read "15 lines, 339 points".
 
-**Open for David: the end of an uncapped bar.** It is recorded where the figure's ink ends. matplotlib and seaborn
-draw lines with projecting ends by default, so their ink runs up to half a stem width past the data (seaborn: about
-1.9 px); ggplot draws butt ends, exactly at it. Correcting for one convention misreads the other, so nothing is
-corrected now.
+**The end of an uncapped bar is recorded where the figure's ink ends.** (matplotlib's projecting line ends put it
+up to about 2 px past the data, ggplot's butt ends exactly at it. That is below what reading a figure can resolve,
+so it is not corrected and not a question: David, 2026-12-20.)
 
 ## Proposed next, from David's forest plot (2026-12-20)
 
