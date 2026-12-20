@@ -99,7 +99,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['ui/*.cjs', 'electron/*.js', 'scripts/*.js'],
+    files: ['ui/*.cjs', 'electron/*.js', 'scripts/*.js', 'tools/*.cjs'],
     languageOptions: {
       globals: { ...globals.node },
       sourceType: 'commonjs',
