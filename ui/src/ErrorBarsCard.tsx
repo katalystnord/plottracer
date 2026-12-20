@@ -304,7 +304,7 @@ export function ErrorBarsCard({
               the drag has, so it is never a control that cannot work. */}
           {calibrated && targetHasPoints && onFind && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <button type="button" data-testid="error-bars-find" onClick={onFind} style={{ fontSize: 12 }}>
+              <button type="button" data-testid="error-bars-find" onClick={onFind} style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
                 Find error bars
               </button>
               <Hint>on every point, from the figure</Hint>

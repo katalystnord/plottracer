@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { findErrorEnd, type RasterImage } from '../errorBarFind.js';
+import { findErrorEnd, findErrorEnds, type RasterImage } from '../errorBarFind.js';
 import { paperColour } from '../lineStyle.js';
 import { readPng } from '../../engine/__tests__/helpers/readPng.js';
 
@@ -135,5 +135,39 @@ describe('on a real figure', () => {
         }
       }
     }
+  });
+});
+
+describe('an error bar on a bar chart, walked from the middle of the bar\'s top', () => {
+  /** A blue bar x 40..80, top at y 120, baseline at y 200. */
+  function barChart(bar: RGB) {
+    const img = canvas(120, 220);
+    paint(img, BLUE, (x, y) => x >= 40 && x <= 80 && y >= 120 && y <= 200);
+    paint(img, bar, vbar(60, 80, 150));
+    paint(img, bar, hcap(60, 80));
+    paint(img, bar, hcap(60, 150));
+    return img;
+  }
+
+  it('given a black error bar drawn down into the blue bar, both ends are found at their caps', () => {
+    const [up, down] = findErrorEnds(barChart(BLACK), { x: 60, y: 120 }, UP, WHITE, 110, 80);
+    expect(up).toMatchObject({ kind: 'found', capped: true });
+    expect(down).toMatchObject({ kind: 'found', capped: true });
+    if (up.kind === 'found') expect(Math.abs(up.end.y - 80)).toBeLessThan(0.3);
+    if (down.kind === 'found') expect(Math.abs(down.end.y - 150)).toBeLessThan(0.3);
+  });
+
+  it('given an error bar in the bar\'s own blue, the upper end is found and the lower, hidden in the bar, is absent', () => {
+    const [up, down] = findErrorEnds(barChart(BLUE), { x: 60, y: 120 }, UP, WHITE, 110, 80);
+    expect(up).toMatchObject({ kind: 'found', capped: true });
+    expect(down.kind).toBe('absent');
+  });
+
+  it('given a bar with no error bar at all, both sides are absent', () => {
+    const img = canvas(120, 220);
+    paint(img, BLUE, (x, y) => x >= 40 && x <= 80 && y >= 120 && y <= 200);
+    const [up, down] = findErrorEnds(img, { x: 60, y: 120 }, UP, WHITE, 110, 80);
+    expect(up.kind).toBe('absent');
+    expect(down.kind).toBe('absent');
   });
 });

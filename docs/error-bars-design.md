@@ -149,3 +149,32 @@ and the e2e walk "Find error bars is on the card once a point exists, and says w
 
 Open for David: whether the summary sentence and the Places entries are the right way to say what was not found,
 and whether the button belongs above the drag instruction or below it (built below).
+
+### Added 2026-12-20, after David drove the 49df3a5 build (still Claude's proposal)
+
+- **Bar charts.** A bar is stored as two corners; Find walks from the middle of the bar's value end (the same anchor
+  the whisker is drawn from, `errorAnchorFor`), from the end farther from zero, and names each side it measured
+  rather than reading it from a drag's direction. The 49df3a5 build walked from the corners and listed 40 places on
+  David's Sales Forecast Accuracy figure; that is what this fixes.
+- Given a black error bar drawn down into a colored bar, the lower end is found by the stem's own ink against the
+  bar's fill. Given black outlines on light bars, the same. Given an error bar in the bar's own color, the lower half
+  is hidden in the bar, and that side is listed, not guessed.
+- Given a real seaborn bar chart (`errorbar="sd"`: uncapped, dark gray, half inside the bar;
+  `engine/__tests__/fixtures/errorbars/make.py`), all eight ends are found. A narrow run beyond a bar's fill (the
+  category tick under the baseline) is never taken for a stem: a marker is at most 14 px long.
+- **Auto-extract with no legend:** an ink whose pieces are each a narrow stem with one compact wide part is read as
+  markers (Colour trace, Scattered points), and its error bars are said in Places to check, naming Find error bars.
+  On errorbar-failure-time-asymmetric it used to read "15 lines, 339 points".
+
+**Open for David: the end of an uncapped bar.** It is recorded where the figure's ink ends. matplotlib and seaborn
+draw lines with projecting ends by default, so their ink runs up to half a stem width past the data (seaborn: about
+1.9 px); ggplot draws butt ends, exactly at it. Correcting for one convention misreads the other, so nothing is
+corrected now.
+
+## Proposed next, from David's forest plot (2026-12-20)
+
+- A forest plot (categories down the side, values along the bottom, a horizontal interval on each point) has no
+  type of its own: on XY the user must invent Y values the figure does not print, and the category names are lost.
+  Proposed: the Line (categorical) type gains Bar's horizontal option.
+- Automatic axis detection gave up entirely on it ("No calibration points could be fixed") because one axis is text;
+  proposed: keep the axis it could read.

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { CalibrationSession, XY_AXES_CONFIG } from '../calibrationSession.js';
+import { CalibrationSession, XY_AXES_CONFIG, BAR_AXES_CONFIG } from '../calibrationSession.js';
+import type { BarAxes } from '../../core/axes/bar.js';
+import { walkCategoryAxis } from './helpers/categoryWalk.js';
 import { readPng } from './helpers/readPng.js';
 
 /**
@@ -62,5 +64,127 @@ describe('Find error bars', () => {
   it('given no name yet, it asks for one, as the drag does', () => {
     const s = calibrated();
     expect(s.findErrorBars({ targetIndex: 0, baseName: ' ', image: img }).refusal).toMatch(/Name the error first/);
+  });
+});
+
+describe('Find error bars on a bar chart', () => {
+  /** Value 0 at y 500, 10 at y 100 (40 px a unit); bars 60 px wide; a black error bar on each, its lower half drawn
+   * down into the blue bar. Bar 1: top at value 6, error 7.5 / 5; bar 2: top at value 4, error 5 / 3. */
+  const W = 700, H = 560;
+  const data = new Uint8ClampedArray(W * H * 4).fill(255);
+  const paint = (c: number[], f: (x: number, y: number) => boolean) => {
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (f(x + 0.5, y + 0.5)) data.set([...c, 255], (y * W + x) * 4);
+  };
+  const vy = (v: number) => 500 - 40 * v;
+  const bars = [{ x0: 130, top: 6, hi: 7.5, lo: 5 }, { x0: 280, top: 4, hi: 5, lo: 3 }];
+  for (const b of bars) {
+    const cx = b.x0 + 30;
+    paint([31, 119, 180], (x, y) => x >= b.x0 && x <= b.x0 + 60 && y >= vy(b.top) && y <= 500);
+    paint([20, 20, 20], (x, y) => Math.abs(x - cx) <= 0.75 && y >= vy(b.hi) && y <= vy(b.lo));
+    paint([20, 20, 20], (x, y) => Math.abs(x - cx) <= 8 && (Math.abs(y - vy(b.hi)) <= 0.75 || Math.abs(y - vy(b.lo)) <= 0.75));
+  }
+  const img = { data, width: W, height: H };
+
+  function barSession() {
+    const s = new CalibrationSession<BarAxes>(BAR_AXES_CONFIG);
+    s.handleCalibrationClick(80, 500);
+    s.confirmCalibrationValues(['0']);
+    s.handleCalibrationClick(80, 100);
+    s.confirmCalibrationValues(['10']);
+    walkCategoryAxis(s, { from: { x: 80, y: 500 }, to: { x: 680, y: 500 }, count: 4 });
+    expect(s.runCalibration()).toBe(true);
+    for (const b of bars) {
+      s.addDataPoint(b.x0, 500); // a bar is captured as two opposite corners
+      s.addDataPoint(b.x0 + 60, vy(b.top));
+    }
+    return s;
+  }
+
+  it('given black error bars drawn into blue bars, each bar gets its upper and its lower end, at the caps', () => {
+    const s = barSession();
+    const r = s.findErrorBars({ targetIndex: 0, baseName: 'SD', image: img });
+    expect(r.refusal).toBeNull();
+    expect(r.absent).toEqual([]);
+    expect(r.found).toBe(4);
+    const got = s.getResolvedErrorBars(0);
+    expect(got).toHaveLength(2);
+    got.forEach((g, i) => {
+      expect(g.yUpper, `bar ${i + 1} upper`).toBeCloseTo(bars[i]!.hi, 1);
+      expect(g.yLower, `bar ${i + 1} lower`).toBeCloseTo(bars[i]!.lo, 1);
+    });
+  });
+
+  it('and the whiskers are drawn from the middle of each bar\'s top, where the figure draws them', () => {
+    const s = barSession();
+    s.findErrorBars({ targetIndex: 0, baseName: 'SD', image: img });
+    for (const w of s.getErrorWhiskers()) expect([160, 310]).toContain(Math.round(w.bar.from.x));
+  });
+});
+
+describe('Find error bars on outlined bars (David\'s Sales Forecast Accuracy figure, 2026-12-20)', () => {
+  it('given light-blue bars with black outlines and black error bars, each bar gets both ends, and nothing is listed', () => {
+    const W = 700, H = 560;
+    const data = new Uint8ClampedArray(W * H * 4).fill(255);
+    const paint = (c: number[], f: (x: number, y: number) => boolean) => {
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (f(x + 0.5, y + 0.5)) data.set([...c, 255], (y * W + x) * 4);
+    };
+    const vy = (v: number) => 500 - 40 * v;
+    const bars = [{ x0: 130, top: 6, hi: 6.8, lo: 5.2 }, { x0: 280, top: 2, hi: 2.6, lo: 1.4 }];
+    for (const b of bars) {
+      const cx = b.x0 + 30;
+      paint([20, 20, 20], (x, y) => x >= b.x0 - 1 && x <= b.x0 + 61 && y >= vy(b.top) - 1 && y <= 501);
+      paint([170, 205, 232], (x, y) => x >= b.x0 + 1 && x <= b.x0 + 59 && y >= vy(b.top) + 1 && y <= 499);
+      paint([20, 20, 20], (x, y) => Math.abs(x - cx) <= 0.9 && y >= vy(b.hi) && y <= vy(b.lo));
+      paint([20, 20, 20], (x, y) => Math.abs(x - cx) <= 7 && (Math.abs(y - vy(b.hi)) <= 0.9 || Math.abs(y - vy(b.lo)) <= 0.9));
+    }
+    const s = new CalibrationSession<BarAxes>(BAR_AXES_CONFIG);
+    s.handleCalibrationClick(80, 500);
+    s.confirmCalibrationValues(['0']);
+    s.handleCalibrationClick(80, 100);
+    s.confirmCalibrationValues(['10']);
+    walkCategoryAxis(s, { from: { x: 80, y: 500 }, to: { x: 680, y: 500 }, count: 4 });
+    expect(s.runCalibration()).toBe(true);
+    for (const b of bars) {
+      s.addDataPoint(b.x0, 500);
+      s.addDataPoint(b.x0 + 60, vy(b.top));
+    }
+    const r = s.findErrorBars({ targetIndex: 0, baseName: 'SD', image: { data, width: W, height: H } });
+    expect(r.absent).toEqual([]);
+    expect(r.found).toBe(4);
+    s.getResolvedErrorBars(0).forEach((g, i) => {
+      expect(g.yUpper, `bar ${i + 1} upper`).toBeCloseTo(bars[i]!.hi, 1);
+      expect(g.yLower, `bar ${i + 1} lower`).toBeCloseTo(bars[i]!.lo, 1);
+    });
+  });
+});
+
+describe('Find error bars on a real seaborn bar chart (errorbar="sd": uncapped, dark gray, half inside the bar)', () => {
+  // fixtures/errorbars/make.py renders it with seaborn 0.13 and writes the true pixels from matplotlib's transforms
+  const fx = JSON.parse(readFileSync('engine/__tests__/fixtures/errorbars/sns-bar-sd.json', 'utf8'));
+  const img = readPng('engine/__tests__/fixtures/errorbars/sns-bar-sd.png');
+  // ⚑ An uncapped end is recorded where the figure's ink ends. matplotlib draws lines with PROJECTING ends by default
+  // (rcParams lines.solid_capstyle), so the ink runs up to half a stem width (seaborn's ~3.75 px stem: ~1.9 px) past
+  // the data; ggplot draws butt ends, exactly at it. The record keeps what is drawn; which convention to correct for
+  // is open for David (docs/error-bars-design.md).
+  it('given its four bars, each bar\'s upper and lower end are recorded within 1.5 px plus half a stem width, uncapped as they are', () => {
+    const s = new CalibrationSession<BarAxes>(BAR_AXES_CONFIG);
+    s.handleCalibrationClick(fx.cal.zero[0] - 60, fx.cal.zero[1]);
+    s.confirmCalibrationValues(['0']);
+    s.handleCalibrationClick(fx.cal.twenty[0] - 60, fx.cal.twenty[1]);
+    s.confirmCalibrationValues(['20']);
+    walkCategoryAxis(s, { from: { x: 60, y: fx.cal.zero[1] }, to: { x: 560, y: fx.cal.zero[1] }, count: 4 });
+    expect(s.runCalibration()).toBe(true);
+    for (const b of fx.bars) {
+      s.addDataPoint(b.corner[0], b.corner[1]);
+      s.addDataPoint(b.opposite[0], b.opposite[1]);
+    }
+    const r = s.findErrorBars({ targetIndex: 0, baseName: 'SD', image: img });
+    expect(r.absent).toEqual([]);
+    expect(r.found).toBe(8);
+    const perPx = 20 / (fx.cal.zero[1] - fx.cal.twenty[1]);
+    s.getResolvedErrorBars(0).forEach((g, i) => {
+      expect(Math.abs(g.yUpper! - fx.bars[i].hiV) / perPx, `bar ${i + 1} upper, px`).toBeLessThan(1.5 + 1.9);
+      expect(Math.abs(g.yLower! - fx.bars[i].loV) / perPx, `bar ${i + 1} lower, px`).toBeLessThan(1.5 + 1.9);
+    });
   });
 });

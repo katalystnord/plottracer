@@ -37,7 +37,7 @@ import { CategoriesCard } from './panels/CategoriesCard.js';
 import { OcrReviewCard } from './panels/OcrReviewCard.js';
 import { readBandAtAngle, isOcrFailure, type OcrProposal, readLabelCrop, detectChartElements, detectBars, readPictureAxes, readRegionWords, suggestFigureType } from './ocrClient.js';
 import { readLegendFromDrawing, readLegendFromPixels, type LegendEntry } from '../../engine/legendRead.js';
-import { planAutoExtract, entriesFromBars, entriesFromInks, autoExtractAllGreyed, autoExtractLine, autoExtractFooter, autoExtractNotRead } from '../../engine/autoExtract.js';
+import { planAutoExtract, entriesFromBars, entriesFromInks, autoExtractAllGreyed, autoExtractLine, autoExtractFooter, autoExtractNotRead, errorBarsSeenText } from '../../engine/autoExtract.js';
 import { inkTest, paperColour, styleAlong, styleOfSample } from '../../algorithms/lineStyle.js';
 import { planStyleSeries } from '../../engine/styleSeries.js';
 import { fileMarkerSeries, onDrawnMarkers, readMarkerSeries } from '../../engine/markerSeries.js';
@@ -7823,6 +7823,13 @@ export function Workspace() {
               const shapes = shape === 'tuples' || shape === 'bins' ? { count: wholeShapes(s, into), noun: s.getConfig().tupleNoun ?? 'box' } : undefined;
               saidBy[step.entry] = autoExtractLine(step.name, { points, ...(shapes ? { shapes } : {}) });
               readAny = true;
+              // E1 (David, 2026-10-16): error bars are not read as data, and are always said; v2.9 names the control
+              // that records them
+              const eb = entries[step.entry]!.errorBars;
+              if (eb) {
+                extraPlaces.push({ id: 0, kind: 'errorbars', at: eb.at, text: errorBarsSeenText(step.name, eb.count) });
+                anyPlaces = true;
+              }
             } else notRead(step.entry, `${step.name}: ${colorTraceSaidRef.current}`);
           }
         }

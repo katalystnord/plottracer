@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { autoExtractTools, planAutoExtract, autoExtractLine, autoExtractFooter, autoExtractNotRead, entriesFromInks } from '../autoExtract.js';
+import { autoExtractTools, planAutoExtract, autoExtractLine, autoExtractFooter, autoExtractNotRead, entriesFromInks, errorBarsSeenText } from '../autoExtract.js';
 import { readPng } from './helpers/readPng.js';
+import { readFileSync } from 'node:fs';
 import { ALL_AXES_TYPE_CONFIGS } from '../axesTypeConfigs.js';
 
 const getAxesTypeConfig = (id: string) => ALL_AXES_TYPE_CONFIGS.find((c) => c.id === id)!;
@@ -192,5 +193,33 @@ describe('Auto-extract with no legend: the inks in the data area are the series'
     const got = read('samples/xy-stress-strain.png', area(68, 39, 885, 637));
     const plan = planAutoExtract(getAxesTypeConfig('xy'), got, [{ index: 0, name: 'Series 1', pointCount: 0 }]);
     expect(plan).toEqual([{ entry: 0, name: 'Series 1', colour: got[0]!.colour, tool: 'lines', into: 0 }]);
+  });
+});
+
+describe('Auto-extract with no legend, on markers that carry error bars (v2.9; David, 2026-12-20)', () => {
+  it('given errorbar-failure-time-asymmetric, its ink is read as markers, not lines, and its seven error bars are counted to be said', () => {
+    const img = readPng('samples/errorbar-failure-time-asymmetric.png');
+    const entries = entriesFromInks(img.data, img.width, img.height, { x: 87, y: 60, width: 783, height: 577 });
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.sample).toBe('marker');
+    expect(entries[0]!.errorBars?.count).toBe(7);
+  });
+
+  it('given errorbar-tensile-cure, the same', () => {
+    const img = readPng('samples/errorbar-tensile-cure.png');
+    const t = JSON.parse(readFileSync('samples/errorbar-tensile-cure.truth.json', 'utf8'));
+    expect(t.series[0].points).toHaveLength(7);
+    const entries = entriesFromInks(img.data, img.width, img.height, { x: 90, y: 40, width: 776, height: 594 });
+    expect(entries[0]!.sample).toBe('marker');
+    expect(entries[0]!.errorBars?.count).toBe(7);
+  });
+});
+
+describe('what Auto-extract says about the error bars it saw', () => {
+  it('names the series, the count, that they are not data, and the control that records them', () => {
+    const t = errorBarsSeenText('Series 1', 7);
+    expect(t).toMatch(/^Series 1: 7 of its points have error bars, not read as data\./);
+    expect(t).toContain('press Find error bars');
+    expect(errorBarsSeenText('A', 1)).toContain('has an error bar');
   });
 });

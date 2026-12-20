@@ -265,7 +265,7 @@ import {
   oppositeRole,
   roleFromDrag,
 } from '../algorithms/errorCapture.js';
-import { findErrorEnd, type RasterImage } from '../algorithms/errorBarFind.js';
+import { findErrorEnds, type RasterImage } from '../algorithms/errorBarFind.js';
 import { paperColour } from '../algorithms/lineStyle.js';
 import {
   getErrorRelation,
@@ -1870,6 +1870,8 @@ export class CalibrationSession<A extends CalibratedAxes> {
     baseName: string;
     mirror: boolean;
     keepExisting: boolean;
+    /** The side, when it is known rather than read from the drag's direction (the finder walked it). */
+    role?: ErrorRole;
   }): { refusal: string | null; kept: boolean } {
     const refusal = (r: string | null) => ({ refusal: r, kept: false });
     let kept = false;
@@ -1877,7 +1879,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
     if (!target) return refusal('That series no longer exists.');
     if (!this.axes) return refusal('Calibrate the chart first.');
 
-    const role = roleFromDrag(opts.datumPixel, opts.capPixel);
+    const role = opts.role ?? roleFromDrag(opts.datumPixel, opts.capPixel);
     if (!role) return refusal('Drag from a data point out to its error cap.');
 
     const base = opts.baseName.trim();
@@ -2020,8 +2022,40 @@ export class CalibrationSession<A extends CalibratedAxes> {
     if (!entry) return none('That series no longer exists.');
     if (!this.axes) return none('Calibrate the chart first.');
     if (opts.baseName.trim().length === 0) return none('Name the error first, so its columns can carry that name (e.g. SD).');
-    const caps = this.getCapPixelRoles(opts.targetIndex);
-    const datums = entry.dataset.getAllPixels().filter((_, i) => caps[i] == null).map((p) => ({ x: p.x, y: p.y }));
+    const axes = this.axes;
+    const ds = entry.dataset;
+    const pixels = ds.getAllPixels();
+    // ⚑ Where each bar is walked from, and which stored point says whose bar it is. A bar is stored as two opposite
+    // corners, and its whisker starts at the middle of its value end (`errorAnchorFor`): walked from there, and from
+    // the end farther from the value axis's zero, since that is the end a one-carrier bar's error belongs to. A span
+    // carries error on each end, so each is walked. Every other type: from the point itself.
+    const datums: { lookup: { x: number; y: number }; from: { x: number; y: number } }[] = [];
+    if (this.capturedAsCorners(ds)) {
+      const carriers = this.errorCarrierSlots();
+      const valueOf = (p: { x: number; y: number }) => Math.abs(axes.pixelToData(p.x, p.y)[0] ?? 0);
+      for (const tuple of ds.getAllTuples()) {
+        const a = tuple[0] == null ? undefined : pixels[tuple[0]];
+        const b = tuple[1] == null ? undefined : pixels[tuple[1]];
+        if (!a || !b) continue;
+        if (carriers.length === 1) {
+          const far = valueOf(b) >= valueOf(a) ? b : a;
+          const from = this.errorAnchorFor(ds, tuple, far);
+          const lookup = pixels[tuple[carriers[0]!]!];
+          if (from && lookup) datums.push({ lookup: { x: lookup.x, y: lookup.y }, from });
+        } else {
+          for (const slot of carriers) {
+            const p = tuple[slot] == null ? undefined : pixels[tuple[slot]!];
+            const from = p ? this.errorAnchorFor(ds, tuple, p) : null;
+            if (p && from) datums.push({ lookup: { x: p.x, y: p.y }, from });
+          }
+        }
+      }
+    } else {
+      const caps = this.getCapPixelRoles(opts.targetIndex);
+      pixels.forEach((p, i) => {
+        if (caps[i] == null) datums.push({ lookup: { x: p.x, y: p.y }, from: { x: p.x, y: p.y } });
+      });
+    }
     if (datums.length === 0) return none('Place at least one point on this series first - an error bar hangs off a data point.');
     const paper = paperColour(opts.image.data, opts.image.width, opts.image.height);
     const area = this.dataArea ?? { x: 0, y: 0, width: opts.image.width, height: opts.image.height };
@@ -2034,27 +2068,30 @@ export class CalibrationSession<A extends CalibratedAxes> {
       if (d.y < -1e-9) t = Math.min(t, (area.y - p.y) / d.y);
       return Math.max(0, Math.min(t, Math.hypot(opts.image.width, opts.image.height)));
     };
-    const twoD = Number.isFinite(this.axes.pixelToData(datums[0]!.x, datums[0]!.y)[1]);
+    const twoD = Number.isFinite(axes.pixelToData(datums[0]!.from.x, datums[0]!.from.y)[1]);
     const result = { refusal: null as string | null, found: 0, kept: 0, absent: [] as { at: { x: number; y: number }; side: 'upper' | 'lower'; why: 'no-stem' | 'runs-on' }[] };
-    for (const datum of datums) {
-      const sides: { role: ErrorRole; sign: 1 | -1; report: 'upper' | 'lower' | null }[] = [
-        { role: 'upper', sign: 1, report: 'upper' },
-        { role: 'lower', sign: -1, report: 'lower' },
-        ...(twoD ? ([{ role: 'right', sign: 1, report: null }, { role: 'left', sign: -1, report: null }] as const) : []),
+    for (const { lookup, from } of datums) {
+      const pairs: { roles: [ErrorRole, ErrorRole]; report: boolean }[] = [
+        { roles: ['upper', 'lower'], report: true },
+        ...(twoD ? [{ roles: ['right', 'left'] as [ErrorRole, ErrorRole], report: false }] : []),
       ];
-      for (const side of sides) {
-        const along = capFreeDirection(this.axes, datum, side.role);
+      for (const { roles, report } of pairs) {
+        // toward the larger value: the first role's side
+        const along = capFreeDirection(axes, from, roles[0]);
         if (!along) continue;
-        const dir = { x: along.x * side.sign, y: along.y * side.sign };
-        const end = findErrorEnd(opts.image, datum, dir, paper, reach(datum, dir));
-        if (end.kind === 'absent') {
-          if (side.report) result.absent.push({ at: datum, side: side.report, why: end.why });
-          continue;
+        const back = { x: -along.x, y: -along.y };
+        const ends = findErrorEnds(opts.image, from, along, paper, reach(from, along), reach(from, back));
+        for (const k of [0, 1] as const) {
+          const end = ends[k];
+          if (end.kind === 'absent') {
+            if (report) result.absent.push({ at: from, side: k === 0 ? 'upper' : 'lower', why: end.why });
+            continue;
+          }
+          const placed = this.placeErrorCap({ targetIndex: opts.targetIndex, datumPixel: lookup, capPixel: end.end, baseName: opts.baseName, mirror: false, keepExisting: true, role: roles[k] });
+          if (placed.refusal) return { ...result, refusal: placed.refusal };
+          if (placed.kept) result.kept += 1;
+          else result.found += 1;
         }
-        const placed = this.placeErrorCap({ targetIndex: opts.targetIndex, datumPixel: datum, capPixel: end.end, baseName: opts.baseName, mirror: false, keepExisting: true });
-        if (placed.refusal) return { ...result, refusal: placed.refusal };
-        if (placed.kept) result.kept += 1;
-        else result.found += 1;
       }
     }
     this.switchActiveDataset(opts.targetIndex);

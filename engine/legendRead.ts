@@ -34,6 +34,9 @@ export interface LegendEntry {
   /** Where the sample is: the drawn shape, or on a picture the strip just left of the text its colour is taken from.
    * Its line style is measured there (v2.7, series told apart by their line style). */
   sampleBox: Box | null;
+  /** Read from the inks with no legend (engine/autoExtract.ts): the markers of this ink that carry an error bar of
+   * their own ink, counted, and where the first is. Not data (E1); said, so they can be recorded with Error bars. */
+  errorBars?: { count: number; at: [number, number] };
 }
 export interface OcrWord { text: string; bbox: Box }
 

@@ -57,6 +57,8 @@ const STEP = 0.25;
 const STEM_MAX = 4.5;
 /** The stem must run at least this far, px, to count as one (a marker's own edge is not a bar). */
 const STEM_MIN_LENGTH = 3;
+/** A marker is at most this long along the walk, px. */
+const MARKER_MAX = 14;
 /** The walk's line may drift this far sideways, px, to stay on a stem that is not exactly through the datum. */
 const DRIFT = 2.5;
 
@@ -84,7 +86,11 @@ function coverageFn(img: RasterImage, paper: RGB, ink: RGB | null): (x: number, 
     return (x, y) => {
       const c = sample(img, x, y);
       const t = ((c[0] - paper[0]) * d[0]! + (c[1] - paper[1]) * d[1]! + (c[2] - paper[2]) * d[2]!) / dd;
-      return Math.min(Math.max(t, 0), 1);
+      const k = Math.min(Math.max(t, 0), 1);
+      // only colors on the way from the paper to the ink: a third color that happens to lie in that direction (white
+      // against a bar's fill, read toward a gray stem) is not this ink
+      const off = Math.hypot(c[0] - paper[0] - t * d[0]!, c[1] - paper[1] - t * d[1]!, c[2] - paper[2] - t * d[2]!);
+      return off > 30 ? 0 : k;
     };
   }
   return (x, y) => {
@@ -140,7 +146,14 @@ function walk(img: RasterImage, datum: Point2D, dir: Point2D, maxLength: number,
 
   // the marker: the widest ink near the datum; the stem: a stretch narrower than both STEM_MAX and half the marker
   const markerWidth = Math.max(...widths.slice(0, Math.min(widths.length, Math.round(12 / STEP))));
-  const narrow = Math.min(STEM_MAX, Math.max(markerWidth / 2, 1));
+  // with no marker wider than a stem where the walk starts (a bar's own end, a stem seen inside a bar), any ink up to
+  // STEM_MAX wide is stem
+  const narrow = markerWidth > STEM_MAX ? Math.min(STEM_MAX, Math.max(markerWidth / 2, 1)) : STEM_MAX;
+  // ⚑ The stem starts where the marker ends, and a marker is short: wide ink running on past MARKER_MAX is a bar's
+  // fill (or a line), not a marker, and a narrow run beyond it (a category tick under the baseline, measured on a
+  // seaborn bar chart 2026-12-20) is not this datum's error bar.
+  const firstNarrow = widths.findIndex((wd, i) => i <= lastOn && wd > 0 && wd <= narrow);
+  if (firstNarrow < 0 || firstNarrow * STEP > MARKER_MAX) return { kind: 'absent', why: 'no-stem' };
   let run = 0, stemRun = 0;
   const stemWidths: number[] = [];
   for (let i = 0; i <= lastOn; i++) {
@@ -194,8 +207,50 @@ export function findErrorEnd(img: RasterImage, datum: Point2D, dir: Point2D, pap
   const own = inkAt(img, datum, d, paper);
   const byOwn = own ? walk(img, datum, d, maxLength, coverageFn(img, paper, own)) : null;
   if (byOwn && byOwn.kind === 'found') return byOwn;
-  // a stem in another colour than its marker (a black bar on a coloured bar or marker)
+  // a stem in another color than its marker (a black bar on a colored marker): followed by its own ink, the first
+  // color along the walk that is neither the marker's nor the paper's
+  if (own) {
+    for (let t = 1; t <= MARKER_MAX + 4; t += 0.5) {
+      const c = sample(img, datum.x + d.x * t, datum.y + d.y * t);
+      const far = (q: RGB) => Math.hypot(c[0] - q[0], c[1] - q[1], c[2] - q[2]);
+      if (far(own) < 80 || far(paper) < 80) continue;
+      const byStem = walk(img, datum, d, maxLength, coverageFn(img, paper, [c[0], c[1], c[2]]));
+      if (byStem.kind === 'found') return byStem;
+      break;
+    }
+  }
   const byAny = walk(img, datum, d, maxLength, coverageFn(img, paper, null));
   if (byAny.kind === 'found') return byAny;
   return byOwn ?? byAny;
+}
+
+/**
+ * Both ends of one bar: `dir` and its opposite, each bounded by its own `max`. Where one side is found and the other
+ * is not, the other is walked once more by the found bar's own ink, against the fill its walk starts in: a black
+ * error bar drawn down into a colored bar has a stem of its own color there, which a walk by the bar's color (the
+ * datum's ink) or by any ink (the bar is ink too) cannot see.
+ */
+export function findErrorEnds(img: RasterImage, datum: Point2D, dir: Point2D, paper: RGB, maxForward: number, maxBack: number): [ErrorEnd, ErrorEnd] {
+  const len = Math.hypot(dir.x, dir.y);
+  if (!(len > 0)) return [{ kind: 'absent', why: 'no-stem' }, { kind: 'absent', why: 'no-stem' }];
+  const fwd = { x: dir.x / len, y: dir.y / len };
+  const back = { x: -fwd.x, y: -fwd.y };
+  const ends: [ErrorEnd, ErrorEnd] = [findErrorEnd(img, datum, fwd, paper, maxForward), findErrorEnd(img, datum, back, paper, maxBack)];
+  for (const [found, missing, d, max] of [[0, 1, back, maxBack], [1, 0, fwd, maxForward]] as const) {
+    const f = ends[found];
+    if (f.kind !== 'found' || ends[missing].kind === 'found') continue;
+    // the stem's own ink, 2 px back from its end toward the datum: an uncapped end is where the ink falls through half
+    const toward = found === 0 ? fwd : back;
+    const stemInk = sample(img, f.end.x - toward.x * 2, f.end.y - toward.y * 2);
+    // the fill beside the stem, not on it: a few px into the walk and 6 px to either side, whichever differs more
+    // from the stem's ink
+    const side = { x: -d.y, y: d.x };
+    const beside = [6, -6].map((o) => sample(img, datum.x + d.x * 3 + side.x * o, datum.y + d.y * 3 + side.y * o));
+    const far = (c: number[]) => Math.hypot(c[0]! - stemInk[0], c[1]! - stemInk[1], c[2]! - stemInk[2]);
+    const fill = far(beside[0]!) >= far(beside[1]!) ? beside[0]! : beside[1]!;
+    if (Math.hypot(stemInk[0] - fill[0], stemInk[1] - fill[1], stemInk[2] - fill[2]) < 80) continue;
+    const again = walk(img, datum, d, max, coverageFn(img, fill, stemInk));
+    if (again.kind === 'found') ends[missing] = again;
+  }
+  return ends;
 }
