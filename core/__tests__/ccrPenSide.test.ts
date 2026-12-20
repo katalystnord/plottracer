@@ -59,3 +59,14 @@ describe('a circular chart recorder reads the pen arc on whichever side it lies'
     }
   }
 });
+
+describe('a circular chart recorder point just past the pen\'s reach', () => {
+  // The pen (pivot 150 from the center, radius 50) reaches radii 100 to 200; a point at 201 is one pixel out.
+  it('is read at the end of the pen\'s arc, as WebPlotDigitizer does, not as NaN', () => {
+    const axes = chart('above', 'anticlockwise');
+    const [time, value] = axes.pixelToData(201, 150);
+    expect(Number.isFinite(time)).toBe(true);
+    expect(Number.isFinite(value)).toBe(true);
+    closeOnCircle(turn(axes, 201, 150), turn(axes, 200, 150));
+  });
+});

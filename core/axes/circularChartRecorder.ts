@@ -198,10 +198,11 @@ export class CircularChartRecorderAxes {
     const r = ((this.rMax - this.rMin) * (rPx - this.rMinPx)) / (this.rMaxPx - this.rMinPx) + this.rMin;
 
     const thetap = taninverse(pyi - this.yChart, pxi - this.xChart);
-    const alpha = Math.acos(
-      (this.chartToPenDist * this.chartToPenDist + rPx * rPx - this.rPen * this.rPen) /
-        (2.0 * this.chartToPenDist * rPx)
-    );
+    // A point just out of the pen's reach (by rounding, or a click a little outside) is taken as at the arc's end,
+    // as WebPlotDigitizer does, rather than read as NaN.
+    const cosAlpha =
+      (this.chartToPenDist * this.chartToPenDist + rPx * rPx - this.rPen * this.rPen) / (2.0 * this.chartToPenDist * rPx);
+    const alpha = Math.acos(Math.max(-1, Math.min(1, cosAlpha)));
     // The paper angle the pen was at when it drew this point: the arc crosses this radius alpha round from the
     // pivot's direction, on the side measured at calibrate. Later ink lies clockwise of earlier ink on screen for a
     // chart turning anticlockwise, and the other way for one turning clockwise.
