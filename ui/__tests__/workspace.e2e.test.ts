@@ -9053,9 +9053,25 @@ describe('Workspace: error capture (checkpoint 79)', () => {
     // in a sentence what was recorded and what was not.
     await resetWorkspace('xy');
     await calibrateXYStandard();
-    expect(await page.getByTestId('error-bars-find').count()).toBe(0);
     await clickAt(400, 200);
     await page.getByTestId('mode-error-bars').click();
+    // David, 2026-12-20: in the same place as the other cards' automatic buttons: first on the card, under its header
+    const find = page.getByTestId('error-bars-find');
+    expect(await find.isDisabled()).toBe(false);
+    const header = await page.getByTestId('error-bars-card').locator('strong', { hasText: 'Error bars' }).boundingBox();
+    const target = await page.getByTestId('error-target-select').boundingBox();
+    const btn = await find.boundingBox();
+    expect(btn!.y).toBeGreaterThan(header!.y);
+    expect(btn!.y).toBeLessThan(target!.y);
+    // and greyed in its place, with the reason on hover, for a series with no point yet
+    await addSeries();
+    await page.getByTestId('mode-error-bars').click();
+    const empty = await page.getByTestId('error-target-select').locator('option').last().getAttribute('value');
+    await page.getByTestId('error-target-select').selectOption(empty!);
+    expect(await find.isDisabled()).toBe(true);
+    expect(await find.locator('xpath=..').getAttribute('title')).toMatch(/Place at least one point on .+ first/);
+    await page.getByTestId('error-target-select').selectOption('0');
+    expect(await find.isDisabled()).toBe(false);
     await nameTheError('SD');
     await page.getByTestId('error-bars-find').click();
     const said = (await textOf('error-bars-find-summary')) ?? '';
@@ -9065,7 +9081,7 @@ describe('Workspace: error capture (checkpoint 79)', () => {
     const once = await listed();
     await page.getByTestId('error-bars-find').click();
     expect(await listed()).toBe(once);
-  });
+  }, 45000);
 
   it('given one point with error bars, a point where none is found is warned as not detected, never as not drawn', async () => {
     // David, 2026-12-20: "if one measurement has an error bar, then the expectation is that ALL have one. And if one

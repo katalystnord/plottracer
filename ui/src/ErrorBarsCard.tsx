@@ -191,6 +191,12 @@ export function ErrorBarsCard({
   valueEnds = [],
 }: ErrorBarsCardProps) {
   const [expanded, setExpanded] = useState(true);
+  // the drag's own preconditions, in the words the card already uses for them
+  const findGreyedReason = !calibrated
+    ? 'Calibrate the chart first.'
+    : !targetHasPoints
+      ? `Place at least one point on ${targets.find((t) => t.index === targetIndex)?.name ?? 'the series'} first - an error bar hangs off a data point.`
+      : null;
 
   return (
     <Card data-testid="error-bars-card">
@@ -211,6 +217,30 @@ export function ErrorBarsCard({
 
       {expanded && (
         <>
+          {/* ⚑ Find error bars, just under the card's header, full width, greyed in its place with the reason on hover
+              (David, 2026-12-20: "consistent with the placement of the automatic workflow on all the cards"): the
+              same place, shape and greying as [Automatic axis detection] and [Auto-extract all series]. Its result
+              line directly under it, as Auto-extract's. */}
+          {onFind && (
+            <span title={findGreyedReason ?? undefined} style={{ display: 'flex' }}>
+              <button
+                type="button"
+                data-testid="error-bars-find"
+                onClick={onFind}
+                disabled={findGreyedReason !== null}
+                style={{ fontSize: 12, flex: 1 }}
+              >
+                Find error bars
+              </button>
+            </span>
+          )}
+          {findSummary &&
+            (findSummaryWarns ? (
+              <WarningLine id="error-bars-find-summary" text={findSummary} />
+            ) : (
+              <Hint data-testid="error-bars-find-summary">{findSummary}</Hint>
+            ))}
+
           <Field>
             Error for
             <Select
@@ -300,25 +330,6 @@ export function ErrorBarsCard({
               )}
             </Hint>
           )}
-
-          {/* Find error bars (v2.9, proposed 2026-12-19, not yet agreed with David): the same record, measured from the
-              figure for every point at once. A plain card button, not the teal one: it is repeatable (find, look, drag
-              what it missed, find again), and it never moves a cap already placed. Shown under the same preconditions
-              the drag has, so it is never a control that cannot work. */}
-          {calibrated && targetHasPoints && onFind && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <button type="button" data-testid="error-bars-find" onClick={onFind} style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
-                Find error bars
-              </button>
-              <Hint>on every point, from the figure</Hint>
-            </div>
-          )}
-          {findSummary &&
-            (findSummaryWarns ? (
-              <WarningLine id="error-bars-find-summary" text={findSummary} />
-            ) : (
-              <Hint data-testid="error-bars-find-summary">{findSummary}</Hint>
-            ))}
 
           {notice && <WarningLine id="error-bars-notice" text={notice} />}
 

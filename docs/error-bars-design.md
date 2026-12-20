@@ -209,3 +209,10 @@ always there." The cases (engine/__tests__/findErrorBars.test.ts, ui/__tests__/w
 - Given no error bar anywhere in the figure, the old wording stays: none is drawn, none recorded.
 - So White's six tiny whiskers on the Stata chart are warned as not detected. Measuring whiskers under 3 px is still
   not done (the 3 px stem minimum keeps a marker's own edge from reading as an error bar).
+
+### Decided by David, 2026-12-20: Find error bars sits where the other automatic buttons sit
+
+"We should try to be consistent with the placement of the automatic workflow on all the cards where we have one."
+Find error bars is the first thing on the Error bars card, just under its header, full width, as [Automatic axis
+detection] and [Auto-extract all series] are. It is always there: greyed in its place with the reason on hover
+(calibrate first; a point on the series first) rather than hidden. Its result line sits directly under it.
