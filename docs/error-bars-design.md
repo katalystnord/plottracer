@@ -207,8 +207,9 @@ always there." The cases (engine/__tests__/findErrorBars.test.ts, ui/__tests__/w
   found is listed in Places to check as "could not be detected, though the figure has error bars", never as "not
   drawn"; the card's summary says how many could not be detected, with the warning triangle.
 - Given no error bar anywhere in the figure, the old wording stays: none is drawn, none recorded.
-- So White's six tiny whiskers on the Stata chart are warned as not detected. Measuring whiskers under 3 px is still
-  not done (the 3 px stem minimum keeps a marker's own edge from reading as an error bar).
+- So White's six tiny whiskers on the Stata chart are warned as not detected.
+- **Decided by David, 2026-12-20:** whiskers under 3 px are not measured. They stay in Places to check, warned, and
+  are dragged by hand. (The 3 px stem minimum keeps a marker's own edge from reading as an error bar.)
 
 ### Decided by David, 2026-12-20: Find error bars sits where the other automatic buttons sit
 
