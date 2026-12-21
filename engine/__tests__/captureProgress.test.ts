@@ -144,3 +144,18 @@ describe('what was left unfinished - the part the figure cannot tell you', () =>
     expect(p.text).toBe('Next: Axis 3 - profile 2 (2 of 6 filled) · 1 profile incomplete');
   });
 });
+
+describe('error bar slots are optional, never counted as missing (David\'s R barplot, 2026-12-21)', () => {
+  const BAR_SD = ['Corner', 'Opposite corner', 'SD upper', 'SD lower', 'SD left', 'SD right'];
+  // as a saved project reopens: every bar's tuple at full length, its horizontal error bar slots empty
+  const reopened = ds(BAR_SD, [[0, 1, 4, 5, null, null], [2, 3, 6, 7, null, null], [8, 9, 10, 11, null, null]]);
+  it('given three bars with vertical error bars, reopened from a saved project, no bar is called incomplete', () => {
+    const p = describeCaptureProgress({ slotLabel: 'Corner', tupleIndex: null, tupleNoun: 'bar', dataset: reopened });
+    expect(p.text).toBe('Next: Corner - new bar (0 of 2 filled)');
+  });
+  it('given a bar with only one corner placed, it still is', () => {
+    const half = ds(BAR_SD, [[0, 1, 4, 5, null, null], [2, null, null, null, null, null]]);
+    const p = describeCaptureProgress({ slotLabel: 'Corner', tupleIndex: null, tupleNoun: 'bar', dataset: half });
+    expect(p.text).toBe('Next: Corner - new bar (0 of 2 filled) · 1 bar incomplete');
+  });
+});

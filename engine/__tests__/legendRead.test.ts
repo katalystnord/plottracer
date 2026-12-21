@@ -202,3 +202,14 @@ describe('a filled swatch with a darker outline is read as its fill (v2.9; David
     ]);
   });
 });
+
+describe('a swatch narrower than its text is tall is read as its fill too (David\'s R barplot, 2026-12-21)', () => {
+  it('given base R\'s barplot legend, blue and sky blue swatches in black outlines, sky blue is read as sky blue, not black', () => {
+    // barplot(col = c('blue', 'skyblue')): sorgho's swatch read as its outline, so it found no bar and was not read
+    const img = readPng('engine/__tests__/fixtures/errorbars/r-barplot-skyblue.png');
+    const w = (text: string, x0: number, y0: number, x1: number, y1: number) => ({ text, bbox: { x0, y0, x1, y1 }, confidence: 90 });
+    const words = [w('poacee', 1125, 203, 1228, 232), w('sorgho', 1125, 241, 1222, 271)];
+    const got = readLegendFromPixels(words as never, img.data, img.width, img.height, { x0: 1046, y0: 179, x1: 1242, y1: 290 });
+    expect(got.map((e) => [e.name, e.colour])).toEqual([['poacee', [4, 51, 255]], ['sorgho', [135, 206, 235]]]);
+  });
+});

@@ -1,4 +1,5 @@
 import type { Dataset } from '../core/dataset.js';
+import { ownSlotCount } from '../algorithms/errorExtent.js';
 
 /**
  * The capture-progress sentence - "where you ARE" (which slot is next, how
@@ -61,10 +62,12 @@ export interface CaptureProgress {
  * - **Wholly empty tuples.** Those are unstarted, not abandoned. Nothing was left
  *   behind, so there is nothing to go back to.
  */
-function countIncompleteElsewhere(tuples: (number | null)[][], current: number | null): number {
-  return tuples.filter(
-    (t, i) => i !== current && t.some((v) => v === null) && t.some((v) => v !== null)
-  ).length;
+function countIncompleteElsewhere(tuples: (number | null)[][], current: number | null, own: number): number {
+  return tuples.filter((t, i) => {
+    if (i === current) return false;
+    const mine = Array.from({ length: own }, (_, k) => t[k] ?? null);
+    return mine.some((v) => v === null) && mine.some((v) => v !== null);
+  }).length;
 }
 
 /** Pluralise by count - "2 profiles incomplete" but "1 profile incomplete". */
@@ -78,13 +81,17 @@ export function describeCaptureProgress({
   tupleNoun,
   dataset,
 }: CaptureProgressInput): CaptureProgress {
-  const slots = dataset.getSlotNames().length;
+  // ⚑ Only the series' OWN slots: a bar's two corners, never the error bar slots Find error bars or a cap drag adds
+  // (SD upper, SD lower, SD left, SD right). Those are optional by design, a side the figure does not draw is
+  // recorded as nothing, so counting them read "new bar (0 of 6 filled)" and, once a saved project was reopened
+  // with its tuples at full length, "3 bars incomplete" on bars that were complete (David's R barplot, 2026-12-21).
+  const slots = ownSlotCount(dataset.getSlotNames());
   if (slots === 0) return { text: null, filled: 0, slots: 0, incompleteElsewhere: 0 };
 
   const tuples = dataset.getAllTuples();
   const current = tupleIndex !== null ? tuples[tupleIndex] : undefined;
-  const filled = current ? current.filter((v) => v !== null).length : 0;
-  const incompleteElsewhere = countIncompleteElsewhere(tuples, tupleIndex);
+  const filled = current ? current.slice(0, slots).filter((v) => v !== null && v !== undefined).length : 0;
+  const incompleteElsewhere = countIncompleteElsewhere(tuples, tupleIndex, slots);
 
   // ⚑ "new X" rather than a number, because the tuple does not exist yet. Numbering it
   // ahead of the click would name a row the table does not have.

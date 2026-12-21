@@ -184,8 +184,11 @@ function sampleKind(rgba: Uint8ClampedArray | Uint8Array, width: number, strip: 
  * A filled swatch's colour: its FILL, not its outline (v2.9; David's Stata grouped bar chart, 2026-12-20). Stata draws
  * each swatch, like each bar, as a fill inside a darker 1 px outline; sampleInk's strongest pixels are the outline, a
  * colour the bars carry only as hairlines, so no bar was found for any series. Where one flat colour (each channel
- * within 12) makes most of the strip's ink and fills a patch at least half a text height tall and a text height wide,
- * that colour is the sample's. A sample LINE is a few rows tall and never qualifies, so sampleInk still reads it.
+ * within 12) makes most of the strip's ink and fills a patch at least half a text height tall and half a text height
+ * wide, that colour is the sample's. A sample LINE is a few rows tall and never qualifies, so sampleInk still reads it.
+ * ⚑ Half, not a whole text height wide (David's R barplot, 2026-12-21): R draws a swatch narrower than its text is
+ * tall, so the sky-blue swatch was refused here and sampleInk returned its black outline; the series found no bar.
+ * The dark blue swatch beside it passed only because sampleInk ranks a saturated colour above black.
  */
 export function swatchFill(rgba: Uint8ClampedArray | Uint8Array, width: number, height: number, b: Box, textHeight: number): RGB | null {
   const buckets = new Map<number, { n: number; r: number; g: number; b: number; rows: Set<number>; x0: number; x1: number }>();
@@ -207,7 +210,7 @@ export function swatchFill(rgba: Uint8ClampedArray | Uint8Array, width: number, 
   let best: { n: number; r: number; g: number; b: number; rows: Set<number>; x0: number; x1: number } | null = null;
   for (const k of buckets.values()) if (!best || k.n > best.n) best = k;
   if (!best || best.n < 0.5 * ink) return null;
-  if (best.rows.size < Math.max(4, 0.5 * textHeight) || best.x1 - best.x0 + 1 < textHeight) return null;
+  if (best.rows.size < Math.max(4, 0.5 * textHeight) || best.x1 - best.x0 + 1 < Math.max(4, 0.5 * textHeight)) return null;
   return [Math.round(best.r / best.n), Math.round(best.g / best.n), Math.round(best.b / best.n)];
 }
 
