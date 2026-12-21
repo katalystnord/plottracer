@@ -1,0 +1,14 @@
+[package]
+name = "plottracer-core"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "PlotTracer's calibration, data model and extraction algorithms, in Rust"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+png = "0.17"

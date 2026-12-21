@@ -14,3 +14,4 @@ reports/
 # vision pack, a download; and RF-DETR's detector.onnx (110 MB), put in place by `npm run models` (scripts/models.json)
 # The whole folder, so a link to it in a worktree is ignored too.
 ui/figdet-model
+rust/target/

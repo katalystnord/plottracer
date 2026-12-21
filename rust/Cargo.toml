@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = ["crates/plottracer-core"]
+
+[workspace.package]
+edition = "2021"
+license = "AGPL-3.0-only"
+# beast's system rustc is 1.93; other house projects pin to it too
+rust-version = "1.93"
+
+[profile.test]
+opt-level = 2

@@ -1,0 +1,34 @@
+//! Rust port of `algorithms/`.
+
+pub mod axis_ticks;
+pub mod bar_outline;
+pub mod bar_split;
+pub mod blob_detect;
+pub mod category_axis_from_fragments;
+pub mod category_extent;
+pub mod challenge_score;
+pub mod color_bar;
+pub mod color_filter;
+pub mod color_scale;
+pub mod curve_fit;
+pub mod detected_bars;
+pub mod error_bar;
+pub mod error_bar_find;
+pub mod error_capture;
+pub mod error_extent;
+pub mod find_lines;
+pub mod geometry;
+pub mod grid_detect;
+pub mod grid_removal;
+pub mod hatch_join;
+pub mod heatmap_read;
+pub mod histogram;
+pub mod interpolate;
+pub mod line_style;
+pub mod marker_fit;
+pub mod marker_shape;
+pub mod nonlinear_fit;
+pub mod rule_join;
+pub mod sample_pixel;
+pub mod segment_fill;
+pub mod spider_trace;
