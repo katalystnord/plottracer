@@ -13476,6 +13476,48 @@ describe('Workspace: Find lines, first version (v2.6)', () => {
     expect(await page.getByTestId('series-select').locator('option').allTextContents()).toEqual(['A', 'B']);
   }, 240000);
 
+  // ⚑ David's R barplot (2026-12-21): the sky blue swatch inside its black outline was read as black, so sorgho found
+  // no bar. Through the real text reader on purpose: a unit test with hand-measured word boxes passed while the app,
+  // whose box for "sorgho" reaches its descenders, still failed.
+  it('Auto-extract all series on base R\'s barplot: blue and sky blue bars in black outlines are both read', async () => {
+    await resetWorkspace('bar');
+    try {
+      await app.evaluate(({ dialog }, f) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] });
+      }, path.join(__dirname, '../../engine/__tests__/fixtures/errorbars/r-barplot-skyblue.png'));
+      await page.getByTestId('open-image-button').click();
+      await waitForImageFitted();
+    } finally {
+      await app.evaluate(({ dialog }, f) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] });
+      }, SAMPLE_IMAGE);
+    }
+    await page.getByTestId('axes-type-trigger').click();
+    await page.getByTestId('axes-option-bar').click();
+    await page.getByTestId('capture-figure').click();
+    await page.waitForTimeout(150);
+    await markDataAreaImage(170, 250, 1240, 1148);
+    await clickImagePixel(157, 1148); // the 0 tick
+    await confirmValue('0');
+    await clickImagePixel(157, 282); // the 12 tick
+    await confirmValue('12');
+    await clickImagePixel(326, 1148); // cond_A, then cond_C: the first and last category, then the count
+    await clickImagePixel(1094, 1148);
+    await confirmValue('3');
+    await page.getByTestId('run-calibration').click();
+    await expect.poll(() => textOf('calibrated-status'), { timeout: 5000 }).toMatch(/Calibrated/);
+    await page.getByTestId('mode-legend').click();
+    await page.getByTestId('legend-mark').click();
+    const from = await imageToLocal(1040, 297);
+    const to = await imageToLocal(1250, 172);
+    await dragMarker(from.lx, from.ly, to.lx, to.ly);
+    await page.getByTestId('mode-data-extraction').click();
+    await page.getByTestId('auto-extract-all').click();
+    await page.getByTestId('auto-extract-said').waitFor({ timeout: 120000 });
+    const said = await page.getByTestId('auto-extract-said').locator('[data-testid^="auto-extract-said-"]').allInnerTexts();
+    expect(said.slice(0, 2)).toEqual(['poacee: 3 bars', 'sorgho: 3 bars']);
+  }, 240000);
+
   it('Auto-extract all series on a picture: detected axes, detected legend, and the four blends read by name', async () => {
     await resetWorkspace('xy');
     try {

@@ -147,8 +147,7 @@ export function readLegendFromPixels(words: readonly OcrWord[], rgba: Uint8Clamp
   const out: LegendEntry[] = [];
   for (const l of lines) {
     const { x0, x1, y0, y1 } = stripOf(l);
-    const h = l.box.y1 - l.box.y0;
-    const colour = swatchFill(rgba, width, height, { x0, y0, x1, y1 }, h) ?? sampleInk(rgba, width, height, { x0, y0, x1, y1 });
+    const colour = swatchFill(rgba, width, height, { x0, y0, x1, y1 }) ?? sampleInk(rgba, width, height, { x0, y0, x1, y1 });
     const kind = colour ? sampleKind(rgba, width, { x0, y0, x1, y1 }, colour, l.box.y1 - l.box.y0) : null;
     out.push({ name: l.text, colour, sample: kind?.sample ?? null, textBox: l.box, sampleBox: kind?.box ?? { x0, y0, x1, y1 } });
   }
@@ -181,36 +180,54 @@ function sampleKind(rgba: Uint8ClampedArray | Uint8Array, width: number, strip: 
 }
 
 /**
- * A filled swatch's colour: its FILL, not its outline (v2.9; David's Stata grouped bar chart, 2026-12-20). Stata draws
- * each swatch, like each bar, as a fill inside a darker 1 px outline; sampleInk's strongest pixels are the outline, a
- * colour the bars carry only as hairlines, so no bar was found for any series. Where one flat colour (each channel
- * within 12) makes most of the strip's ink and fills a patch at least half a text height tall and half a text height
- * wide, that colour is the sample's. A sample LINE is a few rows tall and never qualifies, so sampleInk still reads it.
- * ⚑ Half, not a whole text height wide (David's R barplot, 2026-12-21): R draws a swatch narrower than its text is
- * tall, so the sky-blue swatch was refused here and sampleInk returned its black outline; the series found no bar.
- * The dark blue swatch beside it passed only because sampleInk ranks a saturated colour above black.
+ * A filled swatch's colour: its FILL, not its outline (v2.9; David's Stata grouped bar chart, 2026-12-20). Stata and
+ * base R draw each swatch, like each bar, as a fill inside a darker 1 px outline; sampleInk's strongest pixels are the
+ * outline, a colour the bars carry only as hairlines, so no bar was found for that series.
+ *
+ * The flat colour (each channel within 12) with the most INTERIOR pixels (all four neighbours the same colour) is the
+ * sample's, where it is an area: at least 4 interior pixels and a quarter of its own. An area is told from a stroke by
+ * its own shape: a sample line, a dotted line, an outline or the legend's frame is a stroke a few pixels wide with
+ * almost no interior, so strokes never compete with a fill, and a sample with no area is read by sampleInk.
+ *
+ * ⚑⚑ NOTHING HERE IS MEASURED AGAINST THE TEXT (David, 2026-12-21: "We need robust fix"). The first rule asked for a
+ * patch a text height wide and half one tall, and R's swatches are smaller than their text; the reader's box for
+ * "sorgho" also reaches down to its descenders (37 px against a 17-row swatch). Each ratio held for the figure it was
+ * tuned on and failed on the next, so the sky-blue series read as its black outline and found no bar. So did "most of
+ * the strip's ink": an outline and a frame stay 1 px at any scale while a fill shrinks with the square, and at half
+ * the size the fill was half the ink. Interior pixels do not depend on the font, the name or the scale.
  */
-export function swatchFill(rgba: Uint8ClampedArray | Uint8Array, width: number, height: number, b: Box, textHeight: number): RGB | null {
-  const buckets = new Map<number, { n: number; r: number; g: number; b: number; rows: Set<number>; x0: number; x1: number }>();
-  let ink = 0;
-  for (let y = Math.max(0, Math.floor(b.y0)); y <= Math.min(height - 1, Math.ceil(b.y1)); y++) {
-    for (let x = Math.max(0, Math.floor(b.x0)); x <= Math.min(width - 1, Math.ceil(b.x1)); x++) {
+export function swatchFill(rgba: Uint8ClampedArray | Uint8Array, width: number, height: number, b: Box): RGB | null {
+  const bx0 = Math.max(0, Math.floor(b.x0)), bx1 = Math.min(width - 1, Math.ceil(b.x1));
+  const by0 = Math.max(0, Math.floor(b.y0)), by1 = Math.min(height - 1, Math.ceil(b.y1));
+  const w = bx1 - bx0 + 1, h = by1 - by0 + 1;
+  if (w <= 0 || h <= 0) return null;
+  const keyAt = new Int32Array(w * h).fill(-1);
+  const buckets = new Map<number, { n: number; r: number; g: number; b: number }>();
+  for (let y = by0; y <= by1; y++) {
+    for (let x = bx0; x <= bx1; x++) {
       const i = (y * width + x) * 4;
       const r = rgba[i]!, g = rgba[i + 1]!, bl = rgba[i + 2]!;
       if (r > 225 && g > 225 && bl > 225) continue; // the background, as sampleInk
-      ink++;
       const key = ((r / 12) | 0) * 65536 + ((g / 12) | 0) * 256 + ((bl / 12) | 0);
+      keyAt[(y - by0) * w + (x - bx0)] = key;
       let k = buckets.get(key);
-      if (!k) buckets.set(key, (k = { n: 0, r: 0, g: 0, b: 0, rows: new Set(), x0: x, x1: x }));
-      k.n++; k.r += r; k.g += g; k.b += bl; k.rows.add(y);
-      if (x < k.x0) k.x0 = x;
-      if (x > k.x1) k.x1 = x;
+      if (!k) buckets.set(key, (k = { n: 0, r: 0, g: 0, b: 0 }));
+      k.n++; k.r += r; k.g += g; k.b += bl;
     }
   }
-  let best: { n: number; r: number; g: number; b: number; rows: Set<number>; x0: number; x1: number } | null = null;
-  for (const k of buckets.values()) if (!best || k.n > best.n) best = k;
-  if (!best || best.n < 0.5 * ink) return null;
-  if (best.rows.size < Math.max(4, 0.5 * textHeight) || best.x1 - best.x0 + 1 < Math.max(4, 0.5 * textHeight)) return null;
+  const interior = new Map<number, number>();
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const j = y * w + x, key = keyAt[j]!;
+      if (key >= 0 && keyAt[j - 1] === key && keyAt[j + 1] === key && keyAt[j - w] === key && keyAt[j + w] === key) {
+        interior.set(key, (interior.get(key) ?? 0) + 1);
+      }
+    }
+  }
+  let bestKey = -1, bestInterior = 0;
+  for (const [key, n] of interior) if (n > bestInterior) { bestInterior = n; bestKey = key; }
+  const best = buckets.get(bestKey);
+  if (!best || bestInterior < Math.max(4, 0.25 * best.n)) return null;
   return [Math.round(best.r / best.n), Math.round(best.g / best.n), Math.round(best.b / best.n)];
 }
 

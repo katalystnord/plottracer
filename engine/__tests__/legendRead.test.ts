@@ -208,8 +208,25 @@ describe('a swatch narrower than its text is tall is read as its fill too (David
     // barplot(col = c('blue', 'skyblue')): sorgho's swatch read as its outline, so it found no bar and was not read
     const img = readPng('engine/__tests__/fixtures/errorbars/r-barplot-skyblue.png');
     const w = (text: string, x0: number, y0: number, x1: number, y1: number) => ({ text, bbox: { x0, y0, x1, y1 }, confidence: 90 });
-    const words = [w('poacee', 1125, 203, 1228, 232), w('sorgho', 1125, 241, 1222, 271)];
-    const got = readLegendFromPixels(words as never, img.data, img.width, img.height, { x0: 1046, y0: 179, x1: 1242, y1: 290 });
+    // the boxes the text reader gives (PP-OCRv6 on the legend, whitened as the app reads it): "sorgho" reaches down to
+    // its descenders, 37 px for a swatch 17 rows tall
+    const words = [w('poacee', 1132, 203, 1223, 232), w('sorgho', 1131, 236, 1218, 273)];
+    const got = readLegendFromPixels(words as never, img.data, img.width, img.height, { x0: 1040, y0: 172, x1: 1250, y1: 297 });
     expect(got.map((e) => [e.name, e.colour])).toEqual([['poacee', [4, 51, 255]], ['sorgho', [135, 206, 235]]]);
+  });
+  it('and the same at half and at double the size: the rule holds at any scale, nothing is measured against the text', () => {
+    const src = readPng('engine/__tests__/fixtures/errorbars/r-barplot-skyblue.png');
+    for (const k of [0.5, 2]) {
+      const W = Math.round(src.width * k), H = Math.round(src.height * k);
+      const data = new Uint8ClampedArray(W * H * 4);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const from = (Math.min(src.height - 1, Math.floor(y / k)) * src.width + Math.min(src.width - 1, Math.floor(x / k))) * 4;
+        data.set(src.data.subarray(from, from + 4), (y * W + x) * 4);
+      }
+      const w = (text: string, x0: number, y0: number, x1: number, y1: number) => ({ text, bbox: { x0: x0 * k, y0: y0 * k, x1: x1 * k, y1: y1 * k }, confidence: 90 });
+      const words = [w('poacee', 1132, 203, 1223, 232), w('sorgho', 1131, 236, 1218, 273)];
+      const got = readLegendFromPixels(words as never, data, W, H, { x0: 1040 * k, y0: 172 * k, x1: 1250 * k, y1: 297 * k });
+      expect(got.map((e) => [e.name, e.colour]), `at ${k}x`).toEqual([['poacee', [4, 51, 255]], ['sorgho', [135, 206, 235]]]);
+    }
   });
 });
