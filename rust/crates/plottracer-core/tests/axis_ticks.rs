@@ -54,8 +54,8 @@ fn both(src: &PixelSource, i: &Value) -> Value {
 
 #[test]
 fn matches_the_typescript() {
-    // 1e-9 relative: positions are sums and quotients of the same doubles in the same order.
-    replay("axis_ticks", 1e-9, |c| {
+    // Exact: positions are sums and quotients of the same doubles in the same order, and Math.hypot is V8's.
+    replay("axis_ticks", 0.0, |c| {
         let i = &c.input;
         Some(match c.fn_name.as_str() {
             "png" => {

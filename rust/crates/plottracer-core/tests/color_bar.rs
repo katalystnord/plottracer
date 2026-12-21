@@ -86,8 +86,8 @@ fn thickness(v: &Value) -> Option<f64> {
 
 #[test]
 fn matches_the_typescript() {
-    // 1e-9 relative: the same arithmetic in the same order; sampling and plateau indices are exact.
-    replay("color_bar", 1e-9, |c| {
+    // Exact: the same arithmetic in the same order, bit for bit.
+    replay("color_bar", 0.0, |c| {
         let i = &c.input;
         Some(match c.fn_name.as_str() {
             "png" => {
