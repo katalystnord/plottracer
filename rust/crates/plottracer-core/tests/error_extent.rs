@@ -36,7 +36,7 @@ fn bar_json(b: &ErrorBarPoint) -> Value {
 
 #[test]
 fn matches_the_typescript() {
-    replay("error_extent", 1e-9, |c| {
+    replay("error_extent", 0.0, |c| {
         let i = &c.input;
         Some(match c.fn_name.as_str() {
             "ERROR_EXTENT_SLOTS" => json!(error_extent_slots()),

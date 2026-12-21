@@ -56,8 +56,8 @@ impl DataPixelMapping for Axes {
 
 #[test]
 fn matches_the_typescript() {
-    // 1e-9: the log-y test axes go through pow/log10, whose last bit differs between V8 and libm.
-    replay("error_capture", 1e-9, |c| {
+    // exact: even the log-y test axes (pow, log10) agree with V8 to the bit on these cases
+    replay("error_capture", 0.0, |c| {
         let i = &c.input;
         Some(match c.fn_name.as_str() {
             "oppositeRole" => json!(opposite_role(role(&i[0])).as_str()),

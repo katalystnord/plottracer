@@ -33,7 +33,7 @@ pub fn bar_json(b: &ErrorBarPoint) -> Value {
 
 #[test]
 fn matches_the_typescript() {
-    replay("error_bar", 1e-9, |c| {
+    replay("error_bar", 0.0, |c| {
         let i = &c.input;
         Some(match c.fn_name.as_str() {
             "matchCapToDatum" => {
