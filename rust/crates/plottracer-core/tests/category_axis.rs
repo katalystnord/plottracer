@@ -84,8 +84,8 @@ fn apply(c: &mut CategoryAxis, op: &str, a: &[Value]) -> Value {
 
 #[test]
 fn matches_the_typescript() {
-    // 1e-9 for projected and interpolated positions; names, indexes and flags compare exactly.
-    replay("category_axis", 1e-9, |c| {
+    // Exact: projections and interpolations use only + - * /, which round identically in V8 and Rust.
+    replay("category_axis", 0.0, |c| {
         let ops = c.input.as_array().unwrap();
         Some(match c.fn_name.as_str() {
             "sequence" => {

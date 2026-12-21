@@ -44,9 +44,8 @@ fn state(c: &Color) -> Value {
 
 #[test]
 fn matches_the_typescript() {
-    // Number TEXT is compared exactly, as strings. Numeric outputs are echoes of stored channels, so they would be
-    // exact too, but serde_json's default float parser reads an expected value up to one ulp off: 5e-16 allows that.
-    replay("color", 5e-16, |c| {
+    // Exact: number TEXT is compared as strings, and numeric outputs are echoes of stored channels.
+    replay("color", 0.0, |c| {
         Some(match c.fn_name.as_str() {
             "construct" => state(&construct(&c.input)),
             "constructThenDeserialize" => {

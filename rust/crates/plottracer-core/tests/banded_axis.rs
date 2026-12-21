@@ -71,8 +71,8 @@ fn apply(b: &mut BandedAxis, op: &str, a: &[Value]) -> Value {
 
 #[test]
 fn matches_the_typescript() {
-    // 1e-9: projections and interpolations are computed; refusals, indexes and flags compare exactly.
-    replay("banded_axis", 1e-9, |c| {
+    // Exact: projections and interpolations use only + - * /, which round identically in V8 and Rust.
+    replay("banded_axis", 0.0, |c| {
         let i = &c.input;
         Some(match c.fn_name.as_str() {
             "tickCountFor" => json!(tick_count_for(conv(&i[0]), num(&i[1]))),

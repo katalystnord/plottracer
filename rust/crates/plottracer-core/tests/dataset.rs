@@ -183,8 +183,8 @@ fn normalize(expected: &Value, actual: Value) -> Value {
 
 #[test]
 fn matches_the_typescript() {
-    // Coordinates are echoed, never computed: 5e-16 only absorbs serde_json's default float parse (one ulp).
-    replay("dataset", 5e-16, |c| {
+    // Exact: coordinates are echoed, never computed.
+    replay("dataset", 0.0, |c| {
         if c.fn_name != "sequence" {
             return None;
         }

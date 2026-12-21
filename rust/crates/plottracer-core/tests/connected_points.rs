@@ -9,8 +9,8 @@ fn undef() -> Value {
 
 #[test]
 fn matches_the_typescript() {
-    // 1e-9: a distance is computed (sqrt of a sum of squares).
-    replay("connected_points", 1e-9, |c| {
+    // Exact: a distance is only subtraction, squares and sqrt, all correctly rounded on both sides.
+    replay("connected_points", 0.0, |c| {
         if c.fn_name != "container" {
             return None;
         }
