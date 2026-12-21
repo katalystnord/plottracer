@@ -13461,6 +13461,15 @@ describe('Workspace: Find lines, first version (v2.6)', () => {
     await expect
       .poll(async () => ((await page.getByTestId('places-to-check').count()) ? await textOf('places-to-check') : ''), { timeout: 5000 })
       .not.toMatch(/press Find error bars/);
+    // ⚑ and a found cap stays a cap you can drag, as one placed by hand (David, 2026-12-21: "Are the errorbars still
+    // editable?"). Point 1's upper cap is drawn at 1180 (truth file): x 50 is px 185, 1180 is py 93.7.
+    const cell = page.getByTestId('error-cell-0-0-upper');
+    expect(Number(await cell.textContent())).toBeCloseTo(1180, -1);
+    const from = await imageToLocal(185, 93.7);
+    const to = await imageToLocal(185, 140);
+    await dragMarker(from.lx, from.ly, to.lx, to.ly);
+    await expect.poll(async () => Number(await cell.textContent()), { timeout: 5000 }).toBeLessThan(1120);
+    expect(Number(await page.getByTestId('error-cell-0-0-lower').textContent())).toBeCloseTo(610, -1);
   }, 240000);
 
   it('Find this line armed on one figure is put down when another is opened: no banner, and the card asks for the data area first', async () => {
