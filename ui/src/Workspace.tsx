@@ -5457,6 +5457,8 @@ export function Workspace() {
   const renameCategory = useCallback(
     (categoryIndex: number, name: string) => {
       if (!session.renameCategory(categoryIndex, name)) return;
+      // Names written by hand answer what the armed reading asked for, so it ends (David, 2026-12-21)
+      setOcrArmed(false);
       pendingEditRef.current = true;
       bump();
     },
@@ -5705,6 +5707,9 @@ export function Workspace() {
     }
     setOcrProposals(null);
     setOcrError(null);
+    // ⚑ Names are assigned, by whichever route offered them, so an armed reading has nothing left to read: its
+    // banner would keep eating drags over a figure that is already named (David, 2026-12-21).
+    setOcrArmed(false);
     // ⚑ Whatever was offered is settled now: used, so it leaves the figure for the table (David, 2026-11-04)
     setNameOffer(null);
     pendingNameRowRef.current = null;
@@ -9512,6 +9517,7 @@ export function Workspace() {
   const setHeatmapCategoryName = useCallback(
     (axis: 'x' | 'y', bandIndex: number, name: string) => {
       setHeatmapCategoryNames(axis, [{ bandIndex, name }]);
+      setOcrArmed(false);
     },
     [setHeatmapCategoryNames]
   );

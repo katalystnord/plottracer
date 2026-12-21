@@ -144,6 +144,15 @@ describe('OCR: reading category names off the figure', () => {
     await page.getByTestId('ocr-armed-hint').waitFor({ state: 'visible', timeout: 10000 });
     await page.getByTestId('ocr-armed-cancel').click();
     await expect.poll(() => page.getByTestId('ocr-armed-hint').count(), { timeout: 10000 }).toBe(0);
+    // ⚑ Names written another way answer what the reading asked for, so it ends (David, 2026-12-21: the banner
+    // stayed up over a figure whose categories were already named). Typed in the table here; Use them and the
+    // review card's Apply go through the same applyOcrNames.
+    await page.getByTestId('ocr-read-labels').click();
+    await page.getByTestId('ocr-armed-hint').waitFor({ state: 'visible', timeout: 10000 });
+    await page.getByTestId('bar-category-name-0').dblclick();
+    await page.getByTestId('bar-category-name-0').fill('typed');
+    await page.getByTestId('bar-category-name-0').press('Enter');
+    await expect.poll(() => page.getByTestId('ocr-armed-hint').count(), { timeout: 10000 }).toBe(0);
     // Re-arm and carry on: cancelling must leave the button working, not the
     // mode half-off.
     await page.getByTestId('ocr-read-labels').click();
