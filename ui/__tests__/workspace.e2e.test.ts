@@ -13428,6 +13428,41 @@ describe('Workspace: Find lines, first version (v2.6)', () => {
     expect(await page.getByTestId('tips-bar-warning').count()).toBe(0);
   }, 240000);
 
+  // ⚑ David, 2026-12-21: Auto-extract's "press Find error bars" stayed in Places to check after the press had recorded
+  // all 14 ends.
+  it('Auto-extract on markers with error bars asks for Find error bars, and its entry goes once Find error bars has recorded them', async () => {
+    await resetWorkspace('xy');
+    try {
+      await app.evaluate(({ dialog }, f) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] });
+      }, path.join(__dirname, '../../samples/errorbar-failure-time-asymmetric.png'));
+      await page.getByTestId('open-image-button').click();
+      await waitForImageFitted();
+    } finally {
+      await app.evaluate(({ dialog }, f) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] });
+      }, SAMPLE_IMAGE);
+    }
+    await page.getByTestId('axes-type-trigger').click();
+    await page.getByTestId('axes-option-xy').click();
+    await page.getByTestId('capture-figure').click();
+    await page.getByTestId('auto-axis-detect').click();
+    await expect.poll(() => textOf('calib-chip-y2').then((t) => t.replace(/\s/g, '')), { timeout: 60000 }).toMatch(/^Y2\d/);
+    await page.getByTestId('run-calibration').click();
+    await expect.poll(() => textOf('calibrated-status'), { timeout: 5000 }).toMatch(/Calibrated/);
+    await page.getByTestId('mode-data-extraction').click();
+    await page.getByTestId('auto-extract-all').click();
+    await page.getByTestId('auto-extract-said').waitFor({ timeout: 120000 });
+    await expect.poll(() => textOf('places-to-check'), { timeout: 5000 }).toMatch(/7 of its points have error bars, not read as data/);
+    await page.getByTestId('mode-error-bars').click();
+    await page.getByTestId('error-base-name').fill('95% CI');
+    await page.getByTestId('error-bars-find').click();
+    expect(await textOf('error-bars-find-summary')).toMatch(/^Series 1: 14 error bar ends found\.$/);
+    await expect
+      .poll(async () => ((await page.getByTestId('places-to-check').count()) ? await textOf('places-to-check') : ''), { timeout: 5000 })
+      .not.toMatch(/press Find error bars/);
+  }, 240000);
+
   it('Find this line armed on one figure is put down when another is opened: no banner, and the card asks for the data area first', async () => {
     await openDrawnFigure('lines-legend-colour');
     await page.getByTestId('find-lines-one').click();

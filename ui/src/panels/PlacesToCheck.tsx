@@ -20,8 +20,11 @@ export interface LinePlace {
    * as they are NOW - a name closes up when a series is removed, so a name
    * written down when the line was found could point at another line. */
   lineIds?: readonly number[];
-  /** The control that listed it, where pressing that control again replaces its own entries (Find error bars). */
-  from?: 'find-error-bars';
+  /** The control that listed it, where pressing that control again replaces its own entries (Find error bars);
+   * error-bars-seen: Auto-extract's "press Find error bars", taken away when Find error bars records that series'. */
+  from?: 'find-error-bars' | 'error-bars-seen';
+  /** The series the entry is about, held as the series itself so a rename or a removed series cannot misdirect it. */
+  series?: object;
   say?: (names: string) => string;
 }
 

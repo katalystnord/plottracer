@@ -4963,7 +4963,20 @@ export function Workspace() {
     );
     // pressed again, its own entries from the press before are replaced, never left beside a result that has moved on
     // (David, 2026-12-20: three "runs on" entries stayed listed beside "20 error bar ends found")
-    setLinePlaces((prev) => appendPlaces(prev.filter((pl) => pl.from !== 'find-error-bars'), places));
+    // ⚑ and Auto-extract's "press Find error bars" is done for every series whose error bars are now recorded; a series
+    // with none found keeps it, as its job is still undone (David, 2026-12-21)
+    const datasets = session.getDatasets();
+    const recorded = new Set<object>(
+      r.series.filter((sr) => !sr.refusal && sr.found + sr.kept > 0).map((sr) => datasets[sr.index]!)
+    );
+    setLinePlaces((prev) =>
+      appendPlaces(
+        prev.filter(
+          (pl) => pl.from !== 'find-error-bars' && !(pl.from === 'error-bars-seen' && pl.series && recorded.has(pl.series))
+        ),
+        places
+      )
+    );
     setErrorFindSummary(
       r.series.map((sr) => {
         if (sr.refusal) return { text: `${sr.name}: ${sr.refusal}`, warns: true };
@@ -7900,7 +7913,7 @@ export function Workspace() {
               // that records them
               const eb = entries[step.entry]!.errorBars;
               if (eb) {
-                extraPlaces.push({ id: 0, kind: 'errorbars', at: eb.at, text: errorBarsSeenText(step.name, eb.count) });
+                extraPlaces.push({ id: 0, kind: 'errorbars', at: eb.at, text: errorBarsSeenText(step.name, eb.count), from: 'error-bars-seen', series: s.getDatasets()[into]! });
                 anyPlaces = true;
               }
             } else notRead(step.entry, `${step.name}: ${colorTraceSaidRef.current}`);
