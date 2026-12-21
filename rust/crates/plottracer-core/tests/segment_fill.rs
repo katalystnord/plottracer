@@ -51,7 +51,7 @@ fn gap(v: &Value) -> f64 {
 
 #[test]
 fn matches_the_typescript() {
-    replay("segment_fill", 1e-9, |c| {
+    replay("segment_fill", 0.0, |c| {
         let i = &c.input;
         Some(match c.fn_name.as_str() {
             "readPng" => {
