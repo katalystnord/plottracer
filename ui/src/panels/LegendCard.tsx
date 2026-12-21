@@ -3,8 +3,9 @@ import { theme, glassSurface } from '../theme.js';
 
 /**
  * The Legend tool's card, rail 3 (v2.7; David 2026-10-31, docs/v2.7-workflow-walk.md, The Legend tool's card). Only
- * three buttons, top to bottom: Mark legend, Auto detect legend, Mask an area. It replaces the Legend detection card,
- * and Mask an area left the Edit image card for it.
+ * three buttons, top to bottom: Auto detect legend, Mark legend, Mask an area. It replaces the Legend detection card,
+ * and Mask an area left the Edit image card for it. ⚑ The automatic button first, as on every card (David,
+ * 2026-12-20, "consistent with the placement of the automatic workflow on all the cards"; moved 2026-12-21).
  *
  * Nothing read from the legend is shown here ("It will just confuse people"); the only thing on screen is the
  * legend's rectangle on the figure, marked or detected, masked by itself, with corners to move while this card is
@@ -63,8 +64,8 @@ export function LegendCard(p: LegendCardProps): React.ReactElement {
       }}
     >
       <strong style={{ fontSize: theme.font.size.regular }}>Legend</strong>
-      {button('legend-mark', 'Mark legend', p.armed === 'legend', p.onMarkLegend)}
       {button('legend-auto-detect', p.detecting ? 'Detecting…' : 'Auto detect legend', false, p.onAutoDetect, p.detecting)}
+      {button('legend-mark', 'Mark legend', p.armed === 'legend', p.onMarkLegend)}
       {button('legend-mask', 'Mask an area', p.armed === 'mask', p.onMaskArea)}
     </div>
   );

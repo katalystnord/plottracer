@@ -13230,8 +13230,8 @@ describe('Workspace: Find lines, first version (v2.6)', () => {
     await expect.poll(async () => (await recorded()).filter((r) => r.kind === 'legend').length).toBe(1);
     const marked = (await recorded()).find((r) => r.kind === 'legend')!;
     // nothing read from it is shown: the card is its three buttons and nothing else
-    expect(await page.getByTestId('legend-card').locator('button').allInnerTexts()).toEqual(['Mark legend', 'Auto detect legend', 'Mask an area']);
-    expect((await textOf('legend-card')).replace('Mark legendAuto detect legendMask an area', '')).toBe('Legend');
+    expect(await page.getByTestId('legend-card').locator('button').allInnerTexts()).toEqual(['Auto detect legend', 'Mark legend', 'Mask an area']);
+    expect((await textOf('legend-card')).replace('Auto detect legendMark legendMask an area', '')).toBe('Legend');
 
     // the bottom-right corner, dragged out by 20 image pixels while the card is open
     const corner = await imageToLocal(marked.x + marked.width, marked.y + marked.height);
