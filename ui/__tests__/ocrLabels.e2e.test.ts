@@ -133,6 +133,17 @@ describe('OCR: reading category names off the figure', () => {
     await expect
       .poll(() => page.getByTestId('ocr-armed-hint').count(), { timeout: 10000 })
       .toBe(0);
+    // ⚑ The reading is live only on its own card (David, 2026-12-21: the banner followed
+    // him onto the Error bars card, and a drag for his next trace was taken as a band of labels).
+    await page.getByTestId('ocr-read-labels').click();
+    await page.getByTestId('ocr-armed-hint').waitFor({ state: 'visible', timeout: 10000 });
+    await page.getByTestId('mode-data-extraction').click();
+    await expect.poll(() => page.getByTestId('ocr-armed-hint').count(), { timeout: 10000 }).toBe(0);
+    // and on coming back it is armed again, as Mark legend's drag is on the Legend card: live only on its own card
+    await page.getByTestId('mode-calibrate').click();
+    await page.getByTestId('ocr-armed-hint').waitFor({ state: 'visible', timeout: 10000 });
+    await page.getByTestId('ocr-armed-cancel').click();
+    await expect.poll(() => page.getByTestId('ocr-armed-hint').count(), { timeout: 10000 }).toBe(0);
     // Re-arm and carry on: cancelling must leave the button working, not the
     // mode half-off.
     await page.getByTestId('ocr-read-labels').click();

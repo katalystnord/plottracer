@@ -1271,10 +1271,8 @@ export function Workspace() {
   );
   const [errorBaseName, setErrorBaseName] = useState('');
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
-  /** What the last Find error bars did, said in the card until the next gesture. */
-  const [errorFindSummary, setErrorFindSummary] = useState<string | null>(null);
-  /** Whether that summary is a warning: expected error bars not detected (shown only while the summary is). */
-  const [errorFindWarns, setErrorFindWarns] = useState(false);
+  /** What the last Find error bars did, one line per series, said in the card until the next gesture. */
+  const [errorFindSummary, setErrorFindSummary] = useState<readonly { text: string; warns: boolean }[] | null>(null);
   // The in-progress link drag: the datum it snapped to, and where the cursor is
   // now. Drives the live overlay -- the line you drag IS the relationship.
   const [errorDrag, setErrorDrag] = useState<{ from: { x: number; y: number }; to: { x: number; y: number } } | null>(
@@ -1681,6 +1679,11 @@ export function Workspace() {
    * and approved by a person (David, 2026-08-30), so there is nothing to mark.
    */
   const [ocrArmed, setOcrArmed] = useState(false);
+  /** ⚑ The reading is live only on the card that armed it, as Mark legend's drag is (`legendMarking`): both buttons
+   * that arm it (Read labels, a heatmap's read names) sit in the Calibration card. Armed and left, the canvas stayed in
+   * band mode, its banner followed David onto the Error bars card and a drag for his next trace was taken as a band of
+   * labels (2026-12-21). */
+  const ocrReading = ocrArmed && mode === 'calibrate' && calibExpanded;
   /**
    * WHOSE names the armed reader is about to read.
    *
@@ -4934,46 +4937,53 @@ export function Workspace() {
   );
 
 
-  // Find error bars (v2.9, proposed 2026-12-19, not yet agreed with David): the same record the drag makes, measured
-  // by walking the figure from each datum. A side with no bar drawn is said in Places to check, never mirrored.
+  // Find error bars (v2.9): the same record the drag makes, measured by walking the figure from each datum, on EVERY
+  // series at once (David, 2026-12-21), each into its own columns. A side with no bar drawn is said in Places to check,
+  // never mirrored. One line per series on the card, as Auto-extract all series says it.
   const handleFindErrorBars = useCallback(() => {
     const img = imageCanvasRef.current?.getImageData();
     if (!img) return;
-    const r = session.findErrorBars({ targetIndex: errorTargetIndexNow(), baseName: errorBaseName, image: img });
+    const r = session.findErrorBarsEverySeries({ baseName: errorBaseName, image: img });
     if (r.refusal) {
       setErrorNotice(r.refusal);
       bump();
       return;
     }
-    const places: LinePlace[] = r.absent.map((x) => {
-      const text =
-        x.why === 'runs-on'
-          ? `The ${x.side} error bar here runs on into other ink, so where it ends cannot be told: drag from the point to its cap.`
-          : r.expected
-            ? // David, 2026-12-20: once any point has error bars, all are expected to; one not found was not detected
-              `The ${x.side} error bar here could not be detected, though the figure has error bars: drag from the point to its cap.`
-            : `No ${x.side} error bar is drawn here, so none is recorded. If the figure has one, drag from the point to its cap.`;
-      return { id: 0, kind: 'errorbars', at: [x.at.x, x.at.y], text, from: 'find-error-bars' };
-    });
+    const places: LinePlace[] = r.series.flatMap((sr) =>
+      sr.absent.map((x) => {
+        const text =
+          x.why === 'runs-on'
+            ? `${sr.name}: the ${x.side} error bar here runs on into other ink, so where it ends cannot be told: drag from the point to its cap.`
+            : r.expected
+              ? // David, 2026-12-20: once any point has error bars, all are expected to; one not found was not detected
+                `${sr.name}: the ${x.side} error bar here could not be detected, though the figure has error bars: drag from the point to its cap.`
+              : `${sr.name}: no ${x.side} error bar is drawn here, so none is recorded. If the figure has one, drag from the point to its cap.`;
+        return { id: 0, kind: 'errorbars' as const, at: [x.at.x, x.at.y] as [number, number], text, from: 'find-error-bars' };
+      })
+    );
     // pressed again, its own entries from the press before are replaced, never left beside a result that has moved on
     // (David, 2026-12-20: three "runs on" entries stayed listed beside "20 error bar ends found")
     setLinePlaces((prev) => appendPlaces(prev.filter((pl) => pl.from !== 'find-error-bars'), places));
-    const parts = [`${r.found} error bar end${r.found === 1 ? '' : 's'} found`];
-    if (r.kept) parts.push(`${r.kept} already placed and left as they were`);
-    if (r.absent.length) {
-      parts.push(
-        r.expected
-          ? `${r.absent.length} could not be detected, listed in Places to check`
-          : `${r.absent.length} not drawn or not readable, listed in Places to check`
-      );
-    }
-    setErrorFindSummary(parts.join('; ') + '.');
-    // an expected error bar not detected is a warning, drawn with the triangle like every other one
-    setErrorFindWarns(r.expected && r.absent.length > 0);
+    setErrorFindSummary(
+      r.series.map((sr) => {
+        if (sr.refusal) return { text: `${sr.name}: ${sr.refusal}`, warns: true };
+        const parts = [`${sr.found} error bar end${sr.found === 1 ? '' : 's'} found`];
+        if (sr.kept) parts.push(`${sr.kept} already placed and left as they were`);
+        if (sr.absent.length) {
+          parts.push(
+            r.expected
+              ? `${sr.absent.length} could not be detected, listed in Places to check`
+              : `${sr.absent.length} not drawn or not readable, listed in Places to check`
+          );
+        }
+        // an expected error bar not detected is a warning, drawn with the triangle like every other one
+        return { text: `${sr.name}: ${parts.join('; ')}.`, warns: r.expected && sr.absent.length > 0 };
+      })
+    );
     setErrorNotice(null);
-    if (r.found) commit();
+    if (r.series.some((sr) => sr.found > 0)) commit();
     else bump();
-  }, [session, errorTargetIndexNow, errorBaseName, commit, bump]);
+  }, [session, errorBaseName, commit, bump]);
 
   /** The live calibration value boxes, in field order - so Enter can hand on to
    * the next one. A ref rather than a query: the boxes are rebuilt whenever the
@@ -8957,7 +8967,7 @@ export function Workspace() {
         // ⚑ Not while a label read is armed (2026-11-08): the next drag is the read's. Calibrate leaves the card open on
         // the Categories step, and Read labels round the label row starts right beside P1, whose handle took the press
         // and moved the calibration. The handles stay adjustable on the open card otherwise, in either stage.
-        calibrationCardOpen: figureCaptured && calibExpanded && !ocrArmed,
+        calibrationCardOpen: figureCaptured && calibExpanded && !ocrReading,
         labelAway,
         ringClosingIndex,
         mode,
@@ -8967,7 +8977,7 @@ export function Workspace() {
         activeDatasetIndex,
         errorTargetIndex,
       }),
-    [steps, placedPoints, pendingPixel, dataPoints, dataPointRoles, activeCapRoles, axes, mode, config.axesKind, allDatasetsData, datasetInfos, activePointIndex, activeHandleKey, selectedPointIndices, activeDatasetIndex, errorTargetIndex, labelAway, ringClosingIndex, figureCaptured, calibExpanded, ocrArmed]
+    [steps, placedPoints, pendingPixel, dataPoints, dataPointRoles, activeCapRoles, axes, mode, config.axesKind, allDatasetsData, datasetInfos, activePointIndex, activeHandleKey, selectedPointIndices, activeDatasetIndex, errorTargetIndex, labelAway, ringClosingIndex, figureCaptured, calibExpanded, ocrReading]
   );
 
   // ⚑ An aid's marker carries the HIT AREA and draws nothing; the mark and its
@@ -8984,8 +8994,8 @@ export function Workspace() {
   // under every other marker: the origin is often the frame's corner, and a grip on top took the drag meant for the
   // calibration handle there (found by the tests).
   const dataAreaHandles = useMemo<CanvasMarker[]>(
-    () => (mode === 'calibrate' && figureCaptured && calibExpanded && !ocrArmed && dataArea ? dataAreaCornerMarkers(dataArea, DATA_AREA_COLOR, !dataAreaStep) : []),
-    [mode, figureCaptured, calibExpanded, ocrArmed, dataArea, dataAreaStep]
+    () => (mode === 'calibrate' && figureCaptured && calibExpanded && !ocrReading && dataArea ? dataAreaCornerMarkers(dataArea, DATA_AREA_COLOR, !dataAreaStep) : []),
+    [mode, figureCaptured, calibExpanded, ocrReading, dataArea, dataAreaStep]
   );
   const allMarkers = useMemo<CanvasMarker[]>(
     () =>
@@ -11033,7 +11043,7 @@ export function Workspace() {
                   setOcrTarget('category');
                   setOcrArmed((armed) => !armed);
                 }}
-                readingArmed={ocrArmed}
+                readingArmed={ocrReading}
                 // ⚑ The names [Automatic axis detection] read (v2.7), offered on the Names row: nothing is written
                 // until Use them, and Check them opens the review card for correcting them (David, 2026-11-04).
                 nameOffer={
@@ -11142,7 +11152,7 @@ export function Workspace() {
                   setOcrTarget(axis);
                   setOcrArmed((armed) => !(armed && ocrTarget === axis));
                 }}
-                readingNames={ocrArmed && ocrTarget !== 'category' ? ocrTarget : null}
+                readingNames={ocrReading && ocrTarget !== 'category' ? ocrTarget : null}
                 xIsNamed={heatmapKinds().x === 'category'}
                 yIsNamed={heatmapKinds().y === 'category'}
                 regenerateWarning={heatmapRegenerateWarning(heatmapShownGrid)}
@@ -11668,7 +11678,7 @@ export function Workspace() {
               notice={errorNotice}
               onFind={handleFindErrorBars}
               findSummary={errorFindSummary}
-              findSummaryWarns={errorFindWarns}
+              anyHasPoints={datasetInfos.some((d) => d.pointCount > 0)}
               calibrated={axes !== null}
               targetHasPoints={(datasetInfos.find((d) => d.index === errorTargetIndex)?.pointCount ?? 0) > 0}
             />
@@ -11821,7 +11831,7 @@ export function Workspace() {
           // card's own button - but `boxMode` above IS live at the same time on
           // a bar chart, so which one wins is settled by the routing order in
           // ImageCanvas's `endDrag`, where it cannot be got wrong by a caller.
-          bandMode={!legendMarking && ocrArmed}
+          bandMode={!legendMarking && ocrReading}
           onBandRect={(r) => void readCategoryLabels(r)}
           selectMode={!legendMarking && mode === 'select' ? selectSubMode : null}
           // v2.0 pre-launch audit: same consolidated guard as onRegionRect
@@ -12120,7 +12130,7 @@ export function Workspace() {
             modes asking for a gesture ON the figure, so they look and behave
             alike rather than being two things to learn. Click-through, with only
             the Cancel taking a press. */}
-        {ocrArmed && (
+        {ocrReading && (
           <div
             data-testid="ocr-armed-hint"
             style={{
@@ -12175,7 +12185,7 @@ export function Workspace() {
               // ⚑ Clear of the pipette banner when that is armed, rather than
               // under it. Two overlays fighting for one strip is the defect this
               // file already records four times.
-              bottom: 10 + 42 * ((eyedropper !== null ? 1 : 0) + (ocrArmed ? 1 : 0)),
+              bottom: 10 + 42 * ((eyedropper !== null ? 1 : 0) + (ocrReading ? 1 : 0)),
               left: '50%',
               transform: 'translateX(-50%)',
               zIndex: 3,

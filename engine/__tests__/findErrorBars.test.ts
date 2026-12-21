@@ -304,3 +304,86 @@ describe('Find error bars on David\'s Stata grouped bar chart (2026-12-20: outli
     expect(r.expected).toBe(false);
   });
 });
+
+describe('Find error bars on every series at once (David, 2026-12-21)', () => {
+  /** Value 0 at y 500, 10 at y 100 (40 px a unit); three bars, each its own series. The first series' bar has no
+   * error bar drawn; the other two each carry one, its lower half drawn down into the bar. */
+  const W = 700, H = 560;
+  const data = new Uint8ClampedArray(W * H * 4).fill(255);
+  const paint = (c: number[], f: (x: number, y: number) => boolean) => {
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (f(x + 0.5, y + 0.5)) data.set([...c, 255], (y * W + x) * 4);
+  };
+  const vy = (v: number) => 500 - 40 * v;
+  const bars = [{ x0: 130, top: 5, err: null }, { x0: 280, top: 6, err: { hi: 7.5, lo: 5 } }, { x0: 430, top: 4, err: { hi: 5, lo: 3 } }];
+  for (const b of bars) {
+    const cx = b.x0 + 30;
+    paint([31, 119, 180], (x, y) => x >= b.x0 && x <= b.x0 + 60 && y >= vy(b.top) && y <= 500);
+    if (!b.err) continue;
+    const e = b.err;
+    paint([20, 20, 20], (x, y) => Math.abs(x - cx) <= 0.75 && y >= vy(e.hi) && y <= vy(e.lo));
+    paint([20, 20, 20], (x, y) => Math.abs(x - cx) <= 8 && (Math.abs(y - vy(e.hi)) <= 0.75 || Math.abs(y - vy(e.lo)) <= 0.75));
+  }
+  const img = { data, width: W, height: H };
+
+  function threeSeries() {
+    const s = new CalibrationSession<BarAxes>(BAR_AXES_CONFIG);
+    s.handleCalibrationClick(80, 500);
+    s.confirmCalibrationValues(['0']);
+    s.handleCalibrationClick(80, 100);
+    s.confirmCalibrationValues(['10']);
+    walkCategoryAxis(s, { from: { x: 80, y: 500 }, to: { x: 680, y: 500 }, count: 4 });
+    expect(s.runCalibration()).toBe(true);
+    bars.forEach((b, i) => {
+      if (i > 0) s.setActiveDataset(s.addDataset());
+      s.addDataPoint(b.x0, 500);
+      s.addDataPoint(b.x0 + 60, vy(b.top));
+    });
+    s.addDataset(); // a fourth series with no points
+    return s;
+  }
+
+  it('given three series, one press records each series\' error bars into that series\' own columns', () => {
+    const s = threeSeries();
+    const r = s.findErrorBarsEverySeries({ baseName: 'SD', image: img });
+    expect(r.refusal).toBeNull();
+    for (const i of [1, 2]) {
+      const got = s.getResolvedErrorBars(i);
+      expect(got, `series ${i + 1}`).toHaveLength(1);
+      expect(got[0]!.yUpper).toBeCloseTo(bars[i]!.err!.hi, 1);
+      expect(got[0]!.yLower).toBeCloseTo(bars[i]!.err!.lo, 1);
+    }
+    expect(r.series.map((x) => [x.name, x.found])).toEqual([['Series 1', 0], ['Series 2', 2], ['Series 3', 2]]);
+  });
+
+  it('given a series with no points, it is passed over, not refused', () => {
+    const r = threeSeries().findErrorBarsEverySeries({ baseName: 'SD', image: img });
+    expect(r.series.map((x) => x.name)).not.toContain('Series 4');
+  });
+
+  it('given error bars found in a later series, the first series\' missing ends are expected, never "not drawn"', () => {
+    const r = threeSeries().findErrorBarsEverySeries({ baseName: 'SD', image: img });
+    expect(r.expected).toBe(true);
+    expect(r.series[0]!.absent.map((a) => a.side)).toEqual(['upper', 'lower']);
+  });
+
+  it('given a cap the user already dragged in one series, it is left where they put it', () => {
+    const s = threeSeries();
+    const datum = s.getDatasets()[1]!.getAllPixels()[0]!; // the bar's carrier, slot 0, where a cap drag starts
+    expect(s.captureErrorCap({ targetIndex: 1, datumPixel: datum, capPixel: { x: 310, y: vy(8) }, baseName: 'SD' })).toBeNull();
+    const r = s.findErrorBarsEverySeries({ baseName: 'SD', image: img });
+    expect(r.series[1]!.kept).toBe(2); // the dragged upper and its mirrored lower
+    expect(s.getResolvedErrorBars(1)[0]!.yUpper).toBeCloseTo(8, 1);
+  });
+
+  it('given no name for the error, it asks for one, once, as the single-series press does', () => {
+    const r = threeSeries().findErrorBarsEverySeries({ baseName: ' ', image: img });
+    expect(r.refusal).toMatch(/Name the error first/);
+  });
+
+  it('and the series the user was working on stays the active one', () => {
+    const s = threeSeries();
+    s.setActiveDataset(0);
+    s.findErrorBarsEverySeries({ baseName: 'SD', image: img });
+    expect(s.getActiveDatasetIndex()).toBe(0);
+  });
+});

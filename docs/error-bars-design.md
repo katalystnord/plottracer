@@ -218,3 +218,19 @@ always there." The cases (engine/__tests__/findErrorBars.test.ts, ui/__tests__/w
 Find error bars is the first thing on the Error bars card, just under its header, full width, as [Automatic axis
 detection] and [Auto-extract all series] are. It is always there: greyed in its place with the reason on hover
 (calibrate first; a point on the series first) rather than hidden. Its result line sits directly under it.
+
+### Decided by David, 2026-12-21: one press reads every series
+
+Proposed by Claude and agreed by David ("yes please"). The cases, each a named test (engine/__tests__/findErrorBars.test.ts,
+"Find error bars on every series at once"; ui/__tests__/workspace.e2e.test.ts, the base R barplot):
+
+- Given several series with points, one press records each series' error bars into that series' own columns, under
+  the name in the card.
+- The card says one line per series, as Auto-extract all series does: "poacee: 6 error bar ends found."
+- Places to check names the series in each entry.
+- A cap already dragged stays where the user put it.
+- Once any series has error bars, an end not found in any series is "could not be detected", never "not drawn"; this
+  is decided after every series is walked, so the answer does not depend on the order of the series list.
+- A series with no points is passed over, not refused. The series the user was working on stays active.
+- The Error for picker stays for dragging a cap by hand, one series at a time.
+

@@ -150,12 +150,13 @@ export interface ErrorBarsCardProps {
   onSelectSeries?: (index: number) => void;
   /** Refusal from the last gesture, shown until the next one. */
   notice?: string | null;
-  /** Find error bars (v2.9, proposed, not yet agreed): measure every datum's bar ends from the image. */
+  /** Find error bars (v2.9): measure every datum's bar ends from the image, on every series at once (David, 2026-12-21). */
   onFind?: () => void;
-  /** What the last find did, in a sentence. */
-  findSummary?: string | null;
-  /** The summary says expected error bars were not detected: drawn as a warning, with the triangle. */
-  findSummaryWarns?: boolean;
+  /** What the last find did, one line per series as Auto-extract all series says it; a line saying expected error bars
+   * were not detected is drawn as a warning, with the triangle. */
+  findSummary?: readonly { text: string; warns: boolean }[] | null;
+  /** False when no series has a point to hang error off: Find error bars greys. */
+  anyHasPoints: boolean;
   /** False before calibration: a cap's position has no value to report yet, the
    * same precondition Place Point has. Stated rather than left invisible. */
   calibrated: boolean;
@@ -185,7 +186,7 @@ export function ErrorBarsCard({
   notice = null,
   onFind,
   findSummary = null,
-  findSummaryWarns = false,
+  anyHasPoints,
   calibrated,
   targetHasPoints,
   valueEnds = [],
@@ -194,8 +195,8 @@ export function ErrorBarsCard({
   // the drag's own preconditions, in the words the card already uses for them
   const findGreyedReason = !calibrated
     ? 'Calibrate the chart first.'
-    : !targetHasPoints
-      ? `Place at least one point on ${targets.find((t) => t.index === targetIndex)?.name ?? 'the series'} first - an error bar hangs off a data point.`
+    : !anyHasPoints
+      ? 'Place at least one point first - an error bar hangs off a data point.'
       : null;
 
   return (
@@ -234,12 +235,17 @@ export function ErrorBarsCard({
               </button>
             </span>
           )}
-          {findSummary &&
-            (findSummaryWarns ? (
-              <WarningLine id="error-bars-find-summary" text={findSummary} />
-            ) : (
-              <Hint data-testid="error-bars-find-summary">{findSummary}</Hint>
-            ))}
+          {findSummary && findSummary.length > 0 && (
+            <div data-testid="error-bars-find-summary" style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              {findSummary.map((l, i) =>
+                l.warns ? (
+                  <WarningLine key={i} id={`error-bars-find-summary-${i}`} text={l.text} />
+                ) : (
+                  <Hint key={i} data-testid={`error-bars-find-summary-${i}`}>{l.text}</Hint>
+                )
+              )}
+            </div>
+          )}
 
           <Field>
             Error for

@@ -9060,15 +9060,13 @@ describe('Workspace: error capture (checkpoint 79)', () => {
     const btn = await find.boundingBox();
     expect(btn!.y).toBeGreaterThan(header!.y);
     expect(btn!.y).toBeLessThan(target!.y);
-    // and greyed in its place, with the reason on hover, for a series with no point yet
+    // it works on every series at once (David, 2026-12-21), so an empty series picked under Error for does not grey it
     await addSeries();
     await page.getByTestId('mode-error-bars').click();
     const empty = await page.getByTestId('error-target-select').locator('option').last().getAttribute('value');
     await page.getByTestId('error-target-select').selectOption(empty!);
-    expect(await find.isDisabled()).toBe(true);
-    expect(await find.locator('xpath=..').getAttribute('title')).toMatch(/Place at least one point on .+ first/);
-    await page.getByTestId('error-target-select').selectOption('0');
     expect(await find.isDisabled()).toBe(false);
+    await page.getByTestId('error-target-select').selectOption('0');
     await nameTheError('SD');
     await page.getByTestId('error-bars-find').click();
     const said = (await textOf('error-bars-find-summary')) ?? '';
@@ -13516,6 +13514,14 @@ describe('Workspace: Find lines, first version (v2.6)', () => {
     await page.getByTestId('auto-extract-said').waitFor({ timeout: 120000 });
     const said = await page.getByTestId('auto-extract-said').locator('[data-testid^="auto-extract-said-"]').allInnerTexts();
     expect(said.slice(0, 2)).toEqual(['poacee: 3 bars', 'sorgho: 3 bars']);
+    // ⚑ and Find error bars reads every series in one press, one line each (David, 2026-12-21)
+    await page.getByTestId('mode-error-bars').click();
+    await page.getByTestId('error-base-name').fill('SD');
+    await page.getByTestId('error-bars-find').click();
+    expect(await page.getByTestId('error-bars-find-summary').locator('[data-testid^="error-bars-find-summary-"]').allInnerTexts()).toEqual([
+      'poacee: 6 error bar ends found.',
+      'sorgho: 6 error bar ends found.',
+    ]);
   }, 240000);
 
   it('Auto-extract all series on a picture: detected axes, detected legend, and the four blends read by name', async () => {

@@ -2113,6 +2113,38 @@ export class CalibrationSession<A extends CalibratedAxes> {
   }
 
   /**
+   * Find error bars on EVERY series with points, in one press (David, 2026-12-21): `findErrorBars` on each, in the
+   * figure's series order, each into that series' own columns under the one name.
+   *
+   * ⚑ `expected` is decided once, after every series has been walked. Per series, a series walked before the one that
+   * carries error bars would say its missing ends are "not drawn", and the answer would depend on the order of the
+   * series list. David's rule is about the figure: "if one measurement has an error bar, ALL are expected to".
+   * ⚑ A series with no points is passed over, not refused: it has nothing to hang an error bar from. The series the
+   * user was working on stays active.
+   */
+  findErrorBarsEverySeries(opts: { baseName: string; image: RasterImage }): {
+    refusal: string | null;
+    series: { index: number; name: string; found: number; kept: number; absent: { at: { x: number; y: number }; side: 'upper' | 'lower'; why: 'no-stem' | 'runs-on' }[]; refusal: string | null }[];
+    expected: boolean;
+  } {
+    const none = (refusal: string) => ({ refusal, series: [], expected: false });
+    if (!this.axes) return none('Calibrate the chart first.');
+    if (opts.baseName.trim().length === 0) return none('Name the error first, so its columns can carry that name (e.g. SD).');
+    const withPoints = this.getDatasetInfos().filter((d) => d.pointCount > 0);
+    if (withPoints.length === 0) return none('Place at least one point first - an error bar hangs off a data point.');
+    const active = this.activeDatasetIndex;
+    const series = withPoints.map((d) => {
+      const r = this.findErrorBars({ targetIndex: d.index, baseName: opts.baseName, image: opts.image });
+      return { index: d.index, name: d.name, found: r.found, kept: r.kept, absent: r.absent, refusal: r.refusal };
+    });
+    this.switchActiveDataset(active);
+    const carries = (g: ErrorBarPoint) => g.yUpper != null || g.yLower != null || g.xLeft != null || g.xRight != null;
+    const expected =
+      series.some((x) => x.found + x.kept > 0) || this.datasetEntries.some((_, i) => this.getResolvedErrorBars(i).some(carries));
+    return { refusal: null, series, expected };
+  }
+
+  /**
    * The tuple whose DATUM (slot 0) sits at this pixel - the point a cap drag
    * started from.
    *
