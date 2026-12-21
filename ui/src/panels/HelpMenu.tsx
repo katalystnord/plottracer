@@ -207,14 +207,15 @@ export function HelpMenu({ onOpenHelpOverlay, onOpenExample, onStartChallenge, a
                   and leave this text as it is unless David asks:
                   ../policy-on-attribution.md. The WebPlotDigitizer credit was removed at
                   his request (2026-12-21) after the clean-room rewrite left none of its
-                  code (docs/cleanroom/). */}
+                  code (docs/cleanroom/); it is named beside StarryDigitizer only as a
+                  file format PlotTracer reads (David, 2026-12-21). */}
               <div style={{ fontSize: theme.font.size.small, color: theme.color.text.secondary, lineHeight: 1.5 }}>
                 <strong>PlotTracer</strong> <span data-testid="app-version">v{appVersion}</span> - a
                 desktop plot digitizer, distributed under AGPL-3.0. Several algorithms are clean-room reimplementations of{' '}
                 <strong>Engauge Digitizer</strong> ideas (GPL-2.0); the icon set derives
                 from <strong>Ketcher</strong> by EPAM Systems (Apache-2.0). Project files
-                written by <strong>StarryDigitizer</strong> (MIT) are read at the file
-                level. Text is read
+                written by <strong>WebPlotDigitizer</strong> (AGPL-3.0) and{' '}
+                <strong>StarryDigitizer</strong> (MIT) are read at the file level. Text is read
                 off figures with the <strong>PP-OCRv6</strong> models from{' '}
                 <strong>PaddleOCR</strong> (Apache-2.0, converted to ONNX) run by{' '}
                 <strong>ONNX Runtime</strong> (MIT), both bundled so that reading a

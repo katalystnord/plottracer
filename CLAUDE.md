@@ -318,7 +318,9 @@ while every instrument reports green.
   Rohatgi (AGPL-3.0). ⚑ Its code was rewritten clean-room in 2026-12
   (`docs/cleanroom/`) and, at David's request (2026-12-21), its credit was removed
   from the README, the packages and the Help panel: **do not add it back.**
-  Compatibility mentions (reading its files) stay. Some algorithms are **clean-room** reimplementations of
+  Compatibility mentions (reading its files) stay, such as the Help panel's
+  "Project files written by WebPlotDigitizer (AGPL-3.0) and StarryDigitizer (MIT)
+  are read at the file level" (David agreed it, 2026-12-21). Some algorithms are **clean-room** reimplementations of
   **Engauge Digitizer** ideas (written from the algorithm description, never ported
   from its GPL-2.0 C++). UI design language follows **Ketcher**. These
   acknowledgements live in the README and in shipped LICENSE/NOTICE files.
