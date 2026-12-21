@@ -200,12 +200,12 @@ describe('recognising error slots - and NOT mistaking a box plot for them', () =
   it('a BOX PLOT is not read as carrying error slots', () => {
     // ⚑⚑ THE TRAP THAT MADE THIS CHECK ASK THE NAMES. Counting was the obvious
     // test -- "more slots than the type needs means the extras are error slots"
-    // -- and a Box Plot has FIVE: ['Min','Q1','Median','Q3','Max']. Under a
+    // -- and a Box Plot has FIVE: ['Whisker Lo','Q1','Median','Q3','Whisker Hi']. Under a
     // count-based rule the error base lands at 1, so Q1, Median, Q3 and Max are
     // read as upper, lower, left and right, and every box in the figure exports
     // its QUARTILES as error bars. Silently, with plausible magnitudes, on a
     // type where those numbers look exactly like what an error bar would say.
-    expect(hasErrorSlots(['Min', 'Q1', 'Median', 'Q3', 'Max'])).toBe(false);
+    expect(hasErrorSlots(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi'])).toBe(false);
   });
 
   it('the other slotted types are not mistaken either', () => {

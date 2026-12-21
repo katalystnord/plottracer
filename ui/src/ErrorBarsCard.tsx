@@ -150,6 +150,12 @@ export interface ErrorBarsCardProps {
   onSelectSeries?: (index: number) => void;
   /** Refusal from the last gesture, shown until the next one. */
   notice?: string | null;
+  /** Find error bars (v2.9, proposed, not yet agreed): measure every datum's bar ends from the image. */
+  onFind?: () => void;
+  /** What the last find did, in a sentence. */
+  findSummary?: string | null;
+  /** The summary says expected error bars were not detected: drawn as a warning, with the triangle. */
+  findSummaryWarns?: boolean;
   /** False before calibration: a cap's position has no value to report yet, the
    * same precondition Place Point has. Stated rather than left invisible. */
   calibrated: boolean;
@@ -177,11 +183,20 @@ export function ErrorBarsCard({
   existing,
   onSelectSeries,
   notice = null,
+  onFind,
+  findSummary = null,
+  findSummaryWarns = false,
   calibrated,
   targetHasPoints,
   valueEnds = [],
 }: ErrorBarsCardProps) {
   const [expanded, setExpanded] = useState(true);
+  // the drag's own preconditions, in the words the card already uses for them
+  const findGreyedReason = !calibrated
+    ? 'Calibrate the chart first.'
+    : !targetHasPoints
+      ? `Place at least one point on ${targets.find((t) => t.index === targetIndex)?.name ?? 'the series'} first - an error bar hangs off a data point.`
+      : null;
 
   return (
     <Card data-testid="error-bars-card">
@@ -202,6 +217,30 @@ export function ErrorBarsCard({
 
       {expanded && (
         <>
+          {/* ⚑ Find error bars, just under the card's header, full width, greyed in its place with the reason on hover
+              (David, 2026-12-20: "consistent with the placement of the automatic workflow on all the cards"): the
+              same place, shape and greying as [Automatic axis detection] and [Auto-extract all series]. Its result
+              line directly under it, as Auto-extract's. */}
+          {onFind && (
+            <span title={findGreyedReason ?? undefined} style={{ display: 'flex' }}>
+              <button
+                type="button"
+                data-testid="error-bars-find"
+                onClick={onFind}
+                disabled={findGreyedReason !== null}
+                style={{ fontSize: 12, flex: 1 }}
+              >
+                Find error bars
+              </button>
+            </span>
+          )}
+          {findSummary &&
+            (findSummaryWarns ? (
+              <WarningLine id="error-bars-find-summary" text={findSummary} />
+            ) : (
+              <Hint data-testid="error-bars-find-summary">{findSummary}</Hint>
+            ))}
+
           <Field>
             Error for
             <Select

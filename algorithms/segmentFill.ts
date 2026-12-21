@@ -189,70 +189,54 @@ export function pointsFromColumnRuns(
   return points;
 }
 
-/**
- * Re-order points into curve order by a greedy nearest-neighbour walk.
- *
- * **The other half of the doubling-back fix, and it closes parity gap #14.**
- * Per-column runs recover both branches, but they arrive in column order, so a
- * C-shape zigzags upper-lower-upper-lower and is still wrong as a curve.
- * Sorting by x cannot fix that -- for a curve that doubles back, x is not a key.
- * Only walking the curve is.
- *
- * Originally ported from WPD's own connectivity sort
- * (`javascript/widgets/dataTable.js:238-269`, the `isConnectivity` branch),
- * which `core/dataProviders.ts:240` already advertises as `allowConnectivity`
- * with **no implementation behind it** -- the contract was ported at checkpoint
- * 74 and this is the function it was promising. Same greedy rule: from each
- * point, the nearest unused point becomes the next; O(n²), which is fine at our
- * scale (MAX_FILL_PX caps the mask, and a trace is subsampled to 500 before
- * export).
- *
- * ⚑ Distances are measured in PIXEL space, where x and y are the same unit.
- * Comparing in data space would weigh the two axes by whatever the calibration
- * happens to make them worth, so a tall thin chart and a short wide one would
- * trace differently from identical ink. Pixels are isotropic; the axes are not.
- *
- * Starts from `points[0]`, the leftmost column's first run - a defined starting
- * point, rather than whatever order the caller happened to hand over.
- */
-export function orderByNearestNeighbour(points: readonly Point2D[]): Point2D[] {
-  return nearestNeighbourOrder(points).map((i) => ({ x: points[i]!.x, y: points[i]!.y }));
-}
+// Curve ordering by a greedy nearest-neighbor walk, so a traced curve that
+// doubles back (a C shape) comes out in curve order rather than column order.
+// Written from docs/cleanroom/spec/algorithms/segmentFill.connectivity.md
+// (clean-room rewrite, 2026-12-21).
 
 /**
- * The permutation of INDICES that {@link orderByNearestNeighbour} applies -- the
- * same greedy walk, returning `order` such that `order[k]` is the original index
- * of the k-th point in curve order. Split out (checkpoint 130's fix) so a caller
- * that must carry per-point payload through the reorder -- e.g. a Dataset's
- * per-pixel metadata (`label`, `overrides`), which the point-only version would
- * strip -- can permute the payload by the same order instead of rebuilding bare
- * coordinates. Behaviour is identical to the point version by construction: the
- * anchor at position `i` and the swap of positions `i+1`/`nearest` match exactly.
+ * Walk order as original indices: start at point 0, then repeatedly step to
+ * the unvisited point with the smallest squared pixel distance. Ties go to the
+ * point earliest in the candidate pool, whose order is not plain index order:
+ * when a point is taken, the pool's front entry moves into the vacated slot.
+ * A NaN or infinite distance never wins; when nothing can win, the walk stops
+ * and the remaining pool is appended as it stands.
  */
 export function nearestNeighbourOrder(points: readonly Point2D[]): number[] {
-  const px = points.map((p) => p.x);
-  const py = points.map((p) => p.y);
-  const order = points.map((_, i) => i);
-  for (let i = 0; i < order.length - 1; i++) {
-    let nearest = -1;
-    let nearestDist = Infinity;
-    const ax = px[order[i]!]!;
-    const ay = py[order[i]!]!;
-    for (let j = i + 1; j < order.length; j++) {
-      const dx = ax - px[order[j]!]!;
-      const dy = ay - py[order[j]!]!;
-      const dist = dx * dx + dy * dy; // squared: monotonic, so no sqrt needed
-      if (dist < nearestDist) {
-        nearestDist = dist;
-        nearest = j;
+  const n = points.length;
+  if (n === 0) return [];
+  const pool: number[] = [];
+  for (let i = 1; i < n; i++) pool.push(i);
+  let front = 0; // pool[front..] are the unvisited points, in pool order
+  const order = [0];
+  let current = points[0]!;
+  while (front < n - 1) {
+    let bestSlot = -1;
+    let bestDist = Infinity;
+    for (let slot = front; slot < n - 1; slot++) {
+      const p = points[pool[slot]!]!;
+      const dx = p.x - current.x;
+      const dy = p.y - current.y;
+      const d = dx * dx + dy * dy;
+      if (d < bestDist) {
+        bestDist = d;
+        bestSlot = slot;
       }
     }
-    if (nearest === -1) break;
-    const swap = order[i + 1]!;
-    order[i + 1] = order[nearest]!;
-    order[nearest] = swap;
+    if (bestSlot === -1) break;
+    const chosen = pool[bestSlot]!;
+    pool[bestSlot] = pool[front]!;
+    front++;
+    order.push(chosen);
+    current = points[chosen]!;
   }
+  for (let slot = front; slot < n - 1; slot++) order.push(pool[slot]!);
   return order;
+}
+
+/** The points in `nearestNeighbourOrder`, as fresh `{ x, y }` objects. */
+export function orderByNearestNeighbour(points: readonly Point2D[]): Point2D[] {
+  return nearestNeighbourOrder(points).map((i) => ({ x: points[i]!.x, y: points[i]!.y }));
 }
 
 /**

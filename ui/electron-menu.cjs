@@ -8,7 +8,7 @@
 //
 // ⚑ The justification for keeping it had become circular. It was kept so Help ▸
 // About stayed "reachable with Alt" -- but the app carries its own Help panel
-// with the full AGPL / WebPlotDigitizer / Engauge / StarryDigitizer / Ketcher
+// with the full AGPL / Engauge / StarryDigitizer / Ketcher
 // attribution CLAUDE.md requires (ui/src/Workspace.tsx), on a control that is
 // visible on screen. A badge on a visible control beats a hidden bar nobody
 // knows to summon -- which is the keystone's own test, since a hidden menu bar

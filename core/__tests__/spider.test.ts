@@ -90,8 +90,8 @@ describe('SpiderAxes.calibrate', () => {
 
   it('refuses a non-positive value on a LOG spoke, centre included', () => {
     // ⚑ The 0-preselected centre is exactly what makes this reachable: a log radial
-    // axis cannot have 0 at the middle. The faithful WPD polar port did
-    // Math.log(0) -> -Infinity and still reported success.
+    // axis cannot have 0 at the middle. Before this refusal, Math.log(0) gave
+    // -Infinity and calibration still reported success.
     expect(calibrateSpider([[100, 0, '100', '0', 'A']], true).ok).toBe(false);
     expect(calibrateSpider([[100, 0, '0', '1', 'A']], true).ok).toBe(false);
     expect(calibrateSpider([[100, 0, '100', '-1', 'A']], true).ok).toBe(false);

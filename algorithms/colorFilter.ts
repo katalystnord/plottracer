@@ -1,43 +1,13 @@
-/**
- * Colour filter - checkpoint 117, the foundation of v0.6 auto-extraction.
- *
- * The first stage of WebPlotDigitizer's auto-extraction pipeline
- * (region mask -> COLOUR FILTER -> binary mask -> algorithm -> points), adapted
- * rather than clean-roomed: WPD is AGPL-3.0, same as us, so we may take its shape
- * (tenets 5/8 -- take the mechanism, not the DOM param tables and `_wasRun` flags).
- *
- * WHY it earns its place beside Segment Fill: colour-filtering says "the curve is
- * the RED one", so a dashed / marker-only / crossed curve extracts in ONE run.
- * Segment Fill's flood fill needs an unbroken connected path and structurally
- * cannot do that -- and multi-series / broken-line charts are the field's
- * most-corroborated friction (ChartSense, and vectorbyte independently).
- *
- * Output is a Uint8Array mask (1 byte per pixel, 1 = selected) -- the EXACT shape
- * algorithms/segmentFill.ts's `pointsFromColumnRuns` (Averaging Window) and
- * `floodFill` (Blob Detector) already consume. So the tracing algorithms are
- * mostly wiring over code checkpoint 78 shipped; this filter is the new part.
- *
- * ⚑ Tenet 9: this RECORDS which pixels match a colour -- measured off the image,
- * not interpreted. WPD's INTERPOLATING algorithms (X-Step-with-interpolation,
- * custom independents) invent points where the curve was never drawn; they are
- * deliberately NOT in v0.6's first pass and belong downstream of the record (see
- * CLAUDE.md, MAP A's tenet-9 warning). Build the recording algorithms first.
- */
+// First stage of automatic extraction: mark, pixel by pixel, which pixels of
+// an RGBA image are within a Euclidean RGB distance of a target color (or, in
+// background mode, are not), as a one-byte-per-pixel 0/1 mask with a count.
+// Also paints such a mask as a translucent RGBA overlay for the preview.
+// Pure and canvas-free.
+// Written from docs/cleanroom/spec/algorithms/colorFilter.md (clean-room rewrite, 2026-12-21)
 
 export type RGB = readonly [number, number, number];
-
-/**
- * Which pixels to keep, two modes:
- * - `foreground`: pixels NEAR the target colour -- "the curve IS this colour".
- * - `background`: pixels FAR from the target -- "the curve is anything but the
- *   paper/background colour". Useful when the series colours vary but the
- *   background is uniform.
- */
 export type ColorFilterMode = 'foreground' | 'background';
 
-/** An optional rectangle to restrict the filter to (e.g. the plot box, so a
- * legend swatch or axis label of the same colour is not selected). Clamped to the
- * image; omitted => the whole image. */
 export interface FilterRegion {
   x: number;
   y: number;
@@ -46,23 +16,22 @@ export interface FilterRegion {
 }
 
 export interface ColorFilterResult {
-  /** 1 byte per pixel, 1 = selected. Row-major, same layout as an ImageData
-   * alpha plane -- feeds pointsFromColumnRuns / floodFill unchanged. */
   mask: Uint8Array;
-  /** Selected-pixel count. The UI uses it to warn before an algorithm runs: 0 =
-   * nothing matched (raise the tolerance / repick the colour), or an implausibly
-   * large fraction of the image = the tolerance grabbed the gridlines too. Seeing
-   * the mask before committing is the most tenet-1-relevant affordance in the
-   * whole suite (it prevents vectorbyte's "auto-extraction picked up the grid"). */
   count: number;
 }
 
-/**
- * Build a colour-match mask over an RGBA image (`src` is a flat RGBA byte array,
- * 4 bytes per pixel -- ImageData.data's shape). `tolerance` is a Euclidean RGB
- * distance (0..~441), squared internally to avoid a per-pixel sqrt. A fully
- * transparent pixel (alpha 0) never matches: it is not part of the figure.
- */
+/** Integer column and row bounds [x0, x1) by [y0, y1) a region covers, clipped to the image. */
+function regionBounds(width: number, height: number, region?: FilterRegion) {
+  if (!region) return { x0: 0, x1: width, y0: 0, y1: height };
+  // Both ends floor, so a region starting mid-pixel still begins at that pixel's column.
+  return {
+    x0: Math.max(0, Math.floor(region.x)),
+    x1: Math.min(width, Math.floor(region.x + region.width)),
+    y0: Math.max(0, Math.floor(region.y)),
+    y1: Math.min(height, Math.floor(region.y + region.height)),
+  };
+}
+
 export function colorFilter(
   src: Uint8ClampedArray | Uint8Array,
   width: number,
@@ -70,29 +39,27 @@ export function colorFilter(
   target: RGB,
   tolerance: number,
   mode: ColorFilterMode = 'foreground',
-  region?: FilterRegion
+  region?: FilterRegion,
 ): ColorFilterResult {
   const mask = new Uint8Array(width * height);
-  const t2 = tolerance * tolerance;
+  const { x0, x1, y0, y1 } = regionBounds(width, height, region);
+  // Compare squared distances; squaring also makes the tolerance's sign irrelevant,
+  // and a NaN tolerance makes nothing close.
+  const limit = tolerance * tolerance;
+  const wantClose = mode === 'foreground';
   const [tr, tg, tb] = target;
   let count = 0;
-
-  // Clamp the region to the image; no region => the whole image.
-  const x0 = region ? Math.max(0, Math.floor(region.x)) : 0;
-  const y0 = region ? Math.max(0, Math.floor(region.y)) : 0;
-  const x1 = region ? Math.min(width, Math.floor(region.x + region.width)) : width;
-  const y1 = region ? Math.min(height, Math.floor(region.y + region.height)) : height;
-
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
       const p = y * width + x;
-      const i = p * 4;
-      if (src[i + 3] === 0) continue; // fully transparent -> not part of the figure
-      const dr = src[i]! - tr;
-      const dg = src[i + 1]! - tg;
-      const db = src[i + 2]! - tb;
-      const near = dr * dr + dg * dg + db * db <= t2;
-      if (mode === 'foreground' ? near : !near) {
+      const o = p * 4;
+      if (src[o + 3] === 0) continue; // fully transparent pixels never count
+      // Bytes missing from a short `src` read as undefined: never close, never transparent.
+      const dr = src[o]! - tr;
+      const dg = src[o + 1]! - tg;
+      const db = src[o + 2]! - tb;
+      const close = dr * dr + dg * dg + db * db <= limit;
+      if (close === wantClose) {
         mask[p] = 1;
         count++;
       }
@@ -101,35 +68,18 @@ export function colorFilter(
   return { mask, count };
 }
 
-/**
- * Paint a colour-filter mask into an ImageData-ready RGBA byte array for an
- * on-canvas PREVIEW (checkpoint 121): matched pixels get `rgba`, every other
- * pixel stays fully transparent so the base figure shows through unchanged.
- * Row-major, same layout as the mask; length is `width * height * 4`.
- *
- * This is "see the mask before you trace it" -- the single most tenet-1-relevant
- * affordance in the whole auto-extraction suite. It is what lets the user catch,
- * BEFORE trusting a trace, that the tolerance also grabbed the gridlines / axes /
- * a same-colour legend swatch (vectorbyte's documented "auto-extraction picked up
- * the grid" failure). Pure and canvas-free so it is vitest-testable; the UI wraps
- * the result in an offscreen canvas and scales it to the view.
- */
+/** A transparent RGBA image with `rgba` wherever the mask entry is non-zero. */
 export function maskToRGBA(
   mask: Uint8Array,
   width: number,
   height: number,
-  rgba: readonly [number, number, number, number]
+  rgba: readonly [number, number, number, number],
 ): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(width * height * 4);
-  const [r, g, b, a] = rgba;
-  for (let p = 0; p < mask.length; p++) {
-    if (mask[p]) {
-      const i = p * 4;
-      out[i] = r;
-      out[i + 1] = g;
-      out[i + 2] = b;
-      out[i + 3] = a;
-    }
+  const n = width * height;
+  const out = new Uint8ClampedArray(n * 4);
+  const end = Math.min(n, mask.length);
+  for (let p = 0; p < end; p++) {
+    if (mask[p]) out.set(rgba, p * 4);
   }
   return out;
 }

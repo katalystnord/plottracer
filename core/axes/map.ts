@@ -1,77 +1,29 @@
-/**
- * Originally ported from wpd-core's core/axes/map.js.
- * Original: WebPlotDigitizer, Copyright (C) 2025 Ankit Rohatgi, AGPL-3.0.
- * See ../mathFunctions.ts for porting-provenance notes.
- */
+// A uniform scale for maps and micrographs: the two ends of a scale bar are
+// clicked and its real length typed. Pixels then convert to real-world
+// coordinates (origin top-left or bottom-left), distances and areas.
+// Written from docs/cleanroom/spec/core/axes/map.md (clean-room rewrite, 2026-12-21)
 
 import type { Calibration } from '../calibration.js';
-import { InputParser } from '../inputParser.js';
+import { copyMetadata, parsePlainNumber, toPixel } from './axesShared.js';
 import type { AxesMetadata } from './types.js';
 
 export type OriginLocation = 'top-left' | 'bottom-left';
 
+const isOrigin = (v: unknown): v is OriginLocation => v === 'top-left' || v === 'bottom-left';
+
 export class MapAxes {
   calibration: Calibration | null = null;
   name = 'Map';
-
-  private _isCalibrated = false;
-  private metadata: AxesMetadata = {};
+  private calibrated = false;
+  private unitsPerPixel = NaN;
   private scaleLength = 0;
-  private scaleUnits: string | undefined;
-  private dist = 0;
-  private originLocation: OriginLocation = 'top-left';
+  private units: string | undefined = undefined;
+  private origin: OriginLocation = 'top-left';
   private imageHeight = 0;
-
-  private processCalibration(
-    cal: Calibration,
-    scale_length: number | string,
-    scale_units: string | undefined,
-    origin_location: OriginLocation | null | undefined,
-    image_height: number | string
-  ): boolean {
-    // v2.0 pre-launch audit: guard the count before indexing, rather than
-    // relying on PlotData.deserialize's blanket try/catch to turn an
-    // out-of-range getPoint()! into a caught TypeError. A hand-edited or
-    // corrupted file with fewer than 2 calibration points is a real input to
-    // this entrance, not a hypothetical one.
-    if (cal.getCount() < 2) return false;
-    const cp0 = cal.getPoint(0)!;
-    const cp1 = cal.getPoint(1)!;
-    const dist = Math.sqrt(
-      (cp0.px - cp1.px) * (cp0.px - cp1.px) + (cp0.py - cp1.py) * (cp0.py - cp1.py)
-    );
-    // ⚑ InputParser, not parseFloat. `core/inputParser.ts`'s own doc-table
-    // lists "1,000" -> 1 -> "Every value 1000x wrong" as the reason
-    // parseWholeNumber exists, and the map scale length was the last
-    // calibration value in the app still bypassing it -- so a user typing a
-    // thousands separator, or "5 km", got a silent order-of-magnitude error on
-    // the primary map path. (Round-2 audit.)
-    const ip = new InputParser();
-    const parsedLength = ip.parse(String(scale_length));
-    const scaleLength = ip.isValid && !ip.isDate && typeof parsedLength === 'number' ? parsedLength : NaN;
-    // Every reading here is `px * scaleLength / dist`, so neither factor may be
-    // zero and the length must be a real positive distance. Unguarded this
-    // returned true regardless: a reference length of 0 made EVERY measurement
-    // read exactly 0 with no error anywhere, and a non-numeric one made them
-    // all null. Both are reachable by typing, not only by loading a file.
-    if (!(dist > 0)) return false;
-    if (!Number.isFinite(scaleLength) || scaleLength <= 0) return false;
-    this.dist = dist;
-    this.scaleLength = scaleLength;
-    this.scaleUnits = scale_units;
-    this.originLocation = origin_location != null ? origin_location : 'top-left';
-    // ⚑ The height is validated like the length: with a bottom-left origin
-    // every Y reading is `(imageHeight - py - 1) * scale / dist`, so a NaN
-    // here gives a plausible X beside a dead Y. Reachable from a hand-edited
-    // or truncated file via plotData's own parseInt. (Round-2 audit.)
-    const height = parseFloat(String(image_height));
-    if (!Number.isFinite(height)) return false;
-    this.imageHeight = height;
-    return true;
-  }
+  private metadata: AxesMetadata = {};
 
   isCalibrated(): boolean {
-    return this._isCalibrated;
+    return this.calibrated;
   }
 
   calibrate(
@@ -81,30 +33,52 @@ export class MapAxes {
     origin_location: OriginLocation | null | undefined,
     image_height: number | string
   ): boolean {
+    // Every call starts from nothing. What the user typed is kept wherever it
+    // is usable, so a refused axes still saves those entries.
     this.calibration = calib;
-    this._isCalibrated = this.processCalibration(calib, scale_length, scale_units, origin_location, image_height);
-    return this._isCalibrated;
+    this.calibrated = false;
+    this.unitsPerPixel = NaN;
+    this.units = scale_units;
+    const origin: unknown = origin_location ?? 'top-left';
+    this.origin = isOrigin(origin) ? origin : 'top-left';
+    const length = parsePlainNumber(String(scale_length));
+    this.scaleLength = length !== null && length > 0 ? length : 0;
+    const height = parseFloat(String(image_height));
+    this.imageHeight = Number.isFinite(height) ? height : 0;
+
+    const a = calib.getPoint(0);
+    const b = calib.getPoint(1);
+    if (calib.getCount() < 2 || !a || !b) return false;
+    const barPx = Math.hypot(b.px - a.px, b.py - a.py);
+    if (!(barPx > 0)) return false;
+    if (length === null || !(length > 0) || !Number.isFinite(length)) return false;
+    if (!Number.isFinite(height)) return false;
+    // Refused rather than accepted: an unknown origin has no Y reading.
+    if (!isOrigin(origin)) return false;
+
+    this.unitsPerPixel = length / barPx;
+    this.calibrated = true;
+    return true;
   }
 
   pixelToData(pxi: number, pyi: number): number[] {
-    const data: number[] = [];
-    data[0] = (pxi * this.scaleLength) / this.dist;
-    if (this.originLocation === 'top-left') {
-      data[1] = (pyi * this.scaleLength) / this.dist;
-    } else if (this.originLocation === 'bottom-left') {
-      data[1] = ((this.imageHeight - pyi - 1) * this.scaleLength) / this.dist;
-    }
-    return data;
+    const k = this.unitsPerPixel;
+    const px = toPixel(pxi);
+    const py = toPixel(pyi);
+    // The bottom pixel row is Y = 0 when the origin is at the bottom.
+    const y = this.origin === 'bottom-left' ? this.imageHeight - py - 1 : py;
+    return [px * k, y * k];
   }
 
   pixelToDataDistance(distancePx: number): number {
-    return (distancePx * this.scaleLength) / this.dist;
+    return distancePx * this.unitsPerPixel;
   }
 
   pixelToDataArea(areaPx: number): number {
-    return (areaPx * this.scaleLength * this.scaleLength) / (this.dist * this.dist);
+    return areaPx * this.unitsPerPixel * this.unitsPerPixel;
   }
 
+  /** No inverse is offered for a scale bar; kept as a stub. */
   dataToPixel(_a: number, _b: number, _c?: number): { x: number; y: number } {
     return { x: 0, y: 0 };
   }
@@ -114,11 +88,11 @@ export class MapAxes {
   }
 
   getUnits(): string | undefined {
-    return this.scaleUnits;
+    return this.units;
   }
 
   getOriginLocation(): OriginLocation {
-    return this.originLocation;
+    return this.origin;
   }
 
   getImageHeight(): number {
@@ -126,11 +100,11 @@ export class MapAxes {
   }
 
   getMetadata(): AxesMetadata {
-    return JSON.parse(JSON.stringify(this.metadata));
+    return copyMetadata(this.metadata);
   }
 
   setMetadata(obj: AxesMetadata): void {
-    this.metadata = JSON.parse(JSON.stringify(obj));
+    this.metadata = copyMetadata(obj);
   }
 
   numCalibrationPointsRequired(): number {

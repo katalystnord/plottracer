@@ -14,7 +14,7 @@ import { Calibration } from '../calibration.js';
  * ⚑⚑ MEASURED: every one of the six click orders reads correctly, and the
  * handedness makes no difference because the determinant's sign cancels. There
  * is therefore nothing for an orientation setting to correct - the `Orientation:
- * Normal / Reverse` control (inherited with the ternary port) did exactly what
+ * Normal / Reverse` control did exactly what
  * clicking the corners one place round already does, permuting a correct answer
  * into a different correct answer with nothing on screen to say which was
  * wanted. It is gone, and the names are what tell the components apart.

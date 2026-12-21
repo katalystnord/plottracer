@@ -69,22 +69,22 @@ describe('slots are named by value, on an axis that increases downward', () => {
     const s = sessionOn(BOX_PLOT_AXES_CONFIG, '0', '10');
     clickUpward(s, [460, 380, 300, 220, 140]);
     const r = reading(s);
-    expect(r['Min']).toBeCloseTo(1, 6);
-    expect(r['Max']).toBeCloseTo(9, 6);
+    expect(r['Whisker Lo']).toBeCloseTo(1, 6);
+    expect(r['Whisker Hi']).toBeCloseTo(9, 6);
     expect(r['Median']).toBeCloseTo(5, 6);
   });
 
-  it('⚑⚑ a box plot on a DOWNWARD axis puts the smallest value in Min', () => {
+  it('⚑⚑ a box plot on a DOWNWARD axis puts the smallest value in Whisker Lo', () => {
     // 200 at the bottom of the figure, 0 at the top: a depth profile.
     const s = sessionOn(BOX_PLOT_AXES_CONFIG, '200', '0');
     clickUpward(s, [460, 380, 300, 220, 140]);
     const r = reading(s);
-    expect(r['Min']!, 'Min holds the smallest value').toBeLessThan(r['Max']!);
-    expect(r['Min']).toBeCloseTo(20, 6);
+    expect(r['Whisker Lo']!, 'Whisker Lo holds the smallest value').toBeLessThan(r['Whisker Hi']!);
+    expect(r['Whisker Lo']).toBeCloseTo(20, 6);
     expect(r['Q1']).toBeCloseTo(60, 6);
     expect(r['Median']).toBeCloseTo(100, 6);
     expect(r['Q3']).toBeCloseTo(140, 6);
-    expect(r['Max']).toBeCloseTo(180, 6);
+    expect(r['Whisker Hi']).toBeCloseTo(180, 6);
   });
 
   it('⚑⚑ a candlestick on a DOWNWARD axis keeps High above Low', () => {

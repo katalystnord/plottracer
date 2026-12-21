@@ -41,10 +41,10 @@ import { Dataset } from '../../core/dataset.js';
  * Build an XYAxes exactly as the load path does: calibrate() directly, no session.
  *
  * `expectCalibrateOk` states the premise each case rests on, rather than
- * assuming one for all of them: `false` for a log scale the model now refuses
- * outright, `true` for every other degenerate shape - where `calibrate()` is
- * still perfectly happy with input the click path rejects, which is what makes
- * the session's own guard load-bearing.
+ * assuming one for all of them: `false` for a shape the axes class refuses
+ * itself (a log scale through zero; since the 2026-12 clean-room rewrite also
+ * coincident references and parallel axis lines), `true` otherwise. Either way
+ * the session's own guard is what puts the reason on screen.
  */
 function loadedXY(
   points: Array<[number, number, string, string]>,
@@ -80,14 +80,19 @@ describe('A3 - the load path runs the same refusals as the click path', () => {
   });
 
   it('catches coincident calibration points in a LOADED project', () => {
-    // X1 and X2 on one pixel -> singular transform -> every value null, while
-    // calibrate() still returned true.
-    const axes = loadedXY([
-      [100, 300, '0', '0'],
-      [100, 300, '10', '0'],
-      [100, 300, '0', '0'],
-      [100, 0, '0', '10'],
-    ]);
+    // X1 and X2 on one pixel: a singular transform. The axes class refuses it
+    // (clean-room rewrite, docs/cleanroom/differences.md); the session must still
+    // say why.
+    const axes = loadedXY(
+      [
+        [100, 300, '0', '0'],
+        [100, 300, '10', '0'],
+        [100, 300, '0', '0'],
+        [100, 0, '0', '10'],
+      ],
+      false,
+      false
+    );
     const session = new CalibrationSession(XY_AXES_CONFIG);
     session.loadCalibrated(axes, [new Dataset(2)]);
     expect(session.getCalibrationError()).toMatch(/same pixel/i);
@@ -154,12 +159,16 @@ describe('A3 - the load path runs the same refusals as the click path', () => {
   it('stays RECOVERABLE - fixing the calibration clears the error', () => {
     // The escape hatch that makes "surface, don't refuse" honest: the handles
     // can be moved, and Calibrate (runCalibration) re-guards.
-    const axes = loadedXY([
-      [100, 300, '0', '0'],
-      [100, 300, '10', '0'], // X2 coincident with X1
-      [100, 300, '0', '0'],
-      [100, 0, '0', '10'],
-    ]);
+    const axes = loadedXY(
+      [
+        [100, 300, '0', '0'],
+        [100, 300, '10', '0'], // X2 coincident with X1
+        [100, 300, '0', '0'],
+        [100, 0, '0', '10'],
+      ],
+      false,
+      false
+    );
     const session = new CalibrationSession(XY_AXES_CONFIG);
     session.loadCalibrated(axes, [new Dataset(2)]);
     expect(session.getCalibrationError()).toMatch(/same pixel/i);
@@ -228,15 +237,19 @@ describe('A3 - the load path runs the same refusals as the click path', () => {
 
   it('catches distinct-but-collinear calibration points (parallel axes) in a LOADED project', () => {
     // X1->X2 and Y1->Y2 both horizontal: the pixel transform is singular even
-    // though no two points share a pixel, so inv2x2 divides by zero and every
-    // value reads back NaN while calibrate() still returned true. The same-pixel
-    // guard cannot see this - only a determinant/parallel check can.
-    const axes = loadedXY([
-      [100, 300, '0', '0'],
-      [200, 300, '10', '0'],
-      [100, 300, '0', '0'],
-      [300, 300, '0', '10'],
-    ]);
+    // though no two points share a pixel. The axes class refuses it (clean-room
+    // rewrite); the same-pixel guard cannot see it, so the session's parallel
+    // check is what names the reason.
+    const axes = loadedXY(
+      [
+        [100, 300, '0', '0'],
+        [200, 300, '10', '0'],
+        [100, 300, '0', '0'],
+        [300, 300, '0', '10'],
+      ],
+      false,
+      false
+    );
     const session = new CalibrationSession(XY_AXES_CONFIG);
     session.loadCalibrated(axes, [new Dataset(2)]);
     expect(session.getCalibrationError()).toMatch(/parallel/i);
@@ -244,26 +257,29 @@ describe('A3 - the load path runs the same refusals as the click path', () => {
 });
 
 /** Build a PolarAxes the way the load path does. Points: origin, P1, P2. */
-function loadedPolar(points: Array<[number, number, string, string]>): PolarAxes {
+function loadedPolar(points: Array<[number, number, string, string]>, expectCalibrateOk = true): PolarAxes {
   const cal = new Calibration(2);
   for (const [px, py, dx, dy] of points) cal.addPoint(px, py, dx, dy);
   const axes = new PolarAxes();
   const ok = axes.calibrate(cal, true, false, false); // degrees, anticlockwise, linear r
-  expect(ok).toBe(true); // the axes is happy with input the guard refuses
+  expect(ok).toBe(expectCalibrateOk);
   return axes;
 }
 
 describe('Polar equal-radius guard - P1 and P2 must be at different radii (A3)', () => {
   it('catches P1 and P2 the same distance from the origin in a LOADED project', () => {
     // Origin (200,200); P1 (300,200) and P2 (200,100) are BOTH 100px from the
-    // origin -> radial scale dist12 = 0 -> every r reads non-finite, while
-    // calibrate() still returned true. distinctPixelSteps can't see this (no
-    // shared pixel); only the radial-distinct check can.
-    const axes = loadedPolar([
-      [200, 200, '', ''], // origin
-      [300, 200, '5', '0'], // P1: dist 100
-      [200, 100, '10', ''], // P2: dist 100 - equidistant
-    ]);
+    // origin, so no radial scale exists. The axes class refuses it (clean-room
+    // rewrite); distinctPixelSteps can't see it (no shared pixel), so the
+    // session's radial-distinct check is what names the reason.
+    const axes = loadedPolar(
+      [
+        [200, 200, '', ''], // origin
+        [300, 200, '5', '0'], // P1: dist 100
+        [200, 100, '10', ''], // P2: dist 100 - equidistant
+      ],
+      false
+    );
     const session = new CalibrationSession(POLAR_AXES_CONFIG);
     session.loadCalibrated(axes, [new Dataset(2)]);
     expect(session.getCalibrationError()).toMatch(/same distance from the origin/i);
@@ -444,14 +460,17 @@ describe('a foreign import is guarded by the same door as our own files', () => 
   it('⚑ a parallel-axes import arrives with the refusal on screen, not silently NaN', () => {
     // Built the way an importer builds one: a Calibration straight to
     // `calibrate()`, never touching the click walk.
-    const axes = loadedXY([
-      [100, 500, '0', '0'],
-      [600, 500, '10', '0'],
-      [100, 500, '0', '0'],
-      [600, 500, '0', '1'], // the second Y point on the X axis: parallel
-    ]);
-    expect(axes.isCalibrated(), 'the axes class reports success, as it always does').toBe(true);
-    expect(Number.isNaN(axes.pixelToData(350, 300)[0]!), 'and reads NaN').toBe(true);
+    const axes = loadedXY(
+      [
+        [100, 500, '0', '0'],
+        [600, 500, '10', '0'],
+        [100, 500, '0', '0'],
+        [600, 500, '0', '1'], // the second Y point on the X axis: parallel
+      ],
+      false,
+      false
+    );
+    expect(axes.isCalibrated(), 'the axes class refuses it (clean-room rewrite)').toBe(false);
 
     const session = new CalibrationSession(XY_AXES_CONFIG);
     session.loadCalibrated(axes, [new Dataset(2)]);

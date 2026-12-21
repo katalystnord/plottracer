@@ -1,7 +1,7 @@
 /**
  * What a measurement IS, numerically - the fourth "dataProviders" defect
- * (checkpoint 82), and the file `core/exportValues.ts:31` has been pointing at
- * since checkpoint 76 without it existing.
+ * (checkpoint 82), which `core/exportValues.ts` had been pointing at since
+ * checkpoint 76 without it existing.
  *
  * **The defect this closes is tenet 9, not a missing port.** Measurements were
  * recorded as *formatted display strings*: `"45.0°"`, `"slope 1.234"`,

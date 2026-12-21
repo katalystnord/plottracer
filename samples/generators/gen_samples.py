@@ -825,7 +825,7 @@ def gen_ccr():
     fig.tight_layout()
     _save(fig, name)
     _write_truth(name, {
-        "source": {"imagePath": name + ".png", "note": "Synthetic ground truth - (time h, temperature C) samples; time maps to angle over one 24 h rotation. Calibrate with a time-format start (e.g. 0:00) and rotation = day, direction = clockwise, so the extracted Time reads back as a clock time rather than a raw number."},
+        "source": {"imagePath": name + ".png", "note": "Synthetic ground truth - (time h, temperature C) samples; time maps to angle over one 24 h rotation. Calibrate with a time-format start (e.g. 0:00) and rotation = day, direction = anticlockwise (the paper turns anticlockwise, so its times run clockwise), so the extracted Time reads back as a clock time rather than a raw number."},
         "graphType": "ccr",
         "axes": {"time": {"label": "Time", "min": 0, "max": 24, "unit": "h"},
                  "radius": {"label": "Temperature (°C)", "min": 0, "max": 30}},

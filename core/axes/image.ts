@@ -1,10 +1,9 @@
-/**
- * Originally ported from wpd-core's core/axes/image.js.
- * Original: WebPlotDigitizer, Copyright (C) 2025 Ankit Rohatgi, AGPL-3.0.
- * See ../mathFunctions.ts for porting-provenance notes.
- */
+// The "no calibration" axes: data coordinates are the pixel coordinates.
+// It is always calibrated and needs no reference points.
+// Written from docs/cleanroom/spec/core/axes/image.md (clean-room rewrite, 2026-12-21)
 
 import type { Calibration } from '../calibration.js';
+import { copyMetadata } from './axesShared.js';
 import type { AxesMetadata } from './types.js';
 
 export class ImageAxes {
@@ -16,6 +15,7 @@ export class ImageAxes {
     return true;
   }
 
+  /** Nothing to compute; kept so generic code can call it on any axes. */
   calibrate(): boolean {
     return true;
   }
@@ -29,11 +29,11 @@ export class ImageAxes {
   }
 
   getMetadata(): AxesMetadata {
-    return JSON.parse(JSON.stringify(this.metadata));
+    return copyMetadata(this.metadata);
   }
 
   setMetadata(obj: AxesMetadata): void {
-    this.metadata = JSON.parse(JSON.stringify(obj));
+    this.metadata = copyMetadata(obj);
   }
 
   numCalibrationPointsRequired(): number {

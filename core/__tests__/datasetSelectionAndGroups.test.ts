@@ -16,8 +16,8 @@ import { Dataset } from '../dataset.js';
  * result is not a crash, it is a reading silently attached to the wrong slot - the
  * shape of three separate defects already fixed this month.
  *
- * ⚑ This file also used to cover `Dataset`'s SELECTION api - nine methods
- * inherited from upstream. They were deleted on 2026-07-31 as unreachable:
+ * ⚑ This file also used to cover `Dataset`'s SELECTION api, nine methods.
+ * They were deleted on 2026-07-31 as unreachable:
  * the app tracks selection in React state (`selectedPointIndices`) and
  * implements its own marquee in `Workspace.tsx`'s `handleSelectRect`, so
  * nothing ever called them and `_selections` was never serialized. Tests
@@ -60,7 +60,7 @@ describe('the slot machinery v2.0 will build the bar record on', () => {
   it('counts the groups it has', () => {
     const ds = new Dataset(1);
     expect(ds.getPointGroupsCount()).toBe(0);
-    ds.setSlotNames(['Min', 'Q1', 'Median', 'Q3', 'Max']);
+    ds.setSlotNames(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']);
     expect(ds.getPointGroupsCount()).toBe(5);
   });
 

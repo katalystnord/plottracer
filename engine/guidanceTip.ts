@@ -580,7 +580,7 @@ export function guidanceTipBase(input: GuidanceTipInput): string {
     if (mode === 'error-bars') {
       if (dataPointCount === 0)
         return 'Error bars - place the data points first (Data extraction, 4), then drag from a point out to its cap.';
-      return 'Error bars - drag from a data point out to its error cap; a cap is placed on each side, the lower one mirrored as a starting position. To move a cap, pick its series under Recorded, then drag the cap.';
+      return 'Error bars - drag from a data point out to its error cap; a cap is placed on each side, the lower one mirrored as a starting position, and either cap can be dragged where the figure draws it. Or press Find error bars to measure them all from the figure.';
     }
     if (mode === 'pan') return 'Pan and zoom only - pick a tool from the left rail to edit.';
   }

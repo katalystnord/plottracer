@@ -5,24 +5,23 @@ import { fileURLToPath } from 'node:url';
 import { PlotData } from '../plotData.js';
 
 /**
- * The v3 and v4 deserializers, against real upstream project files.
+ * The v3 and v4 deserializers, against project files WebPlotDigitizer wrote.
  *
  * ⚑ WHY THIS FILE EXISTS. After covering PlotData's relationship layer, 287
  * mutants still survived - almost all of them inside the deserializers
  * themselves, which unit-constructed documents cannot reach. Those paths only
- * run against real files, and we hold four of them: genuine WebPlotDigitizer
- * projects, redistributable because WPD is AGPL-3.0 like us (see
+ * run against real files, and we hold four of them: projects written by
+ * WebPlotDigitizer's own serializer (v3.12, v4.0 and v4.2), run on our own
+ * sample figures and ground truth by tools/make-wpd-fixtures.mjs (see
  * engine/__tests__/fixtures/wpd/PROVENANCE.md).
  *
- * ⚑ THE PATTERN IS UPSTREAM'S, AND IT IS THE GOOD IDEA IN THEIR SUITE: every
- * assertion runs TWICE - once on the document as deserialized, and once on
- * `deserialize(serialize(it))`. Reading a file correctly and being able to SAVE
- * what you read are different claims, and only the second one protects a user
- * who opens someone else's project and then presses Save.
+ * ⚑ every assertion runs TWICE - once on the document as deserialized, and once
+ * on `deserialize(serialize(it))`. Reading a file correctly and being able to
+ * SAVE what you read are different claims, and only the second one protects a
+ * user who opens someone else's project and then presses Save.
  *
- * What we assert is deliberately richer than upstream's. WPD's save_tests.js
- * checks `axesCount === 1` for wpd3_xy and stops; the fixture actually carries
- * four datasets and a measurement, all of which must survive too.
+ * What we assert is deliberately more than an axes count: wpd3_xy carries four
+ * datasets and a measurement, all of which must survive too.
  *
  * `engine/__tests__/wpdImport.test.ts` covers the IMPORT path - enumerating
  * figures, mapping them to our graph types, refusing what it cannot read. This
@@ -52,6 +51,9 @@ function bothWays(fixture: string): [PlotData, PlotData] {
   return [loaded, roundTripped];
 }
 
+/** The six figures of wpd4.json and wpd4_2_with_masks.json, one per axes type, in order. */
+const AXES_NAMES = ['Stress-strain', 'Tensile strength', 'Diffusion rate', 'Blend composition', 'Collection sites', 'Marker positions'];
+
 /** Dataset names paired with their point counts, in document order. */
 const shape = (pd: PlotData): [string, number][] =>
   pd.getDatasets().map((d) => [d.name, d.getCount()]);
@@ -62,13 +64,12 @@ describe('PlotData - pre-v4 projects (the legacy deserializer)', () => {
     (_stage, pd) => {
       expect(pd.getAxesCount()).toBe(1);
       expect(pd.getAxesNames()).toEqual(['XY']);
-      // Upstream asserts only the axes count here. The fixture has far more in
-      // it, and a deserializer that dropped a series would pass their test.
+      // An axes count alone would pass a deserializer that dropped a series.
       expect(shape(pd)).toEqual([
-        ['blue', 144],
-        ['yellow', 147],
-        ['red', 56],
-        ['green', 56],
+        ['Blend A', 9],
+        ['Blend B', 9],
+        ['Blend C', 9],
+        ['Blend D', 9],
       ]);
       expect(pd.getMeasurementColl()).toHaveLength(1);
     }
@@ -81,7 +82,7 @@ describe('PlotData - pre-v4 projects (the legacy deserializer)', () => {
       // construction. Both matter: this is the format real old projects are in.
       expect(pd.getAxesCount()).toBe(1);
       expect(pd.getAxesNames()).toEqual(['Bar']);
-      expect(shape(pd)).toEqual([['Default Dataset', 5]]);
+      expect(shape(pd)).toEqual([['Default Dataset', 6]]);
     }
   );
 });
@@ -91,14 +92,14 @@ describe('PlotData - a v4 project with all six axes types', () => {
     'keeps every axes, dataset and binding (%s)',
     (_stage, pd) => {
       expect(pd.getAxesCount()).toBe(6);
-      expect(pd.getAxesNames()).toEqual(['xy axes', 'Bar', 'Polar', 'Ternary', 'Map', 'Image']);
+      expect(pd.getAxesNames()).toEqual(AXES_NAMES);
       expect(shape(pd)).toEqual([
-        ['xy data', 144],
-        ['bar data', 3],
-        ['polar data', 3],
-        ['ternary data', 3],
-        ['map data', 0], // a dataset with NO points is still a dataset
-        ['image data', 57],
+        ['stress', 61],
+        ['tensile strength', 6],
+        ['diffusion', 24],
+        ['blends', 6],
+        ['sites', 0], // a dataset with NO points is still a dataset
+        ['markers', 26],
       ]);
       expect(pd.getMeasurementColl()).toHaveLength(2);
     }
@@ -111,7 +112,7 @@ describe('PlotData - a v4 project with all six axes types', () => {
     // back, which is where it would go wrong.
     const [, resaved] = bothWays('wpd4.json');
     const bound = resaved.getDatasets().map((ds) => resaved.getAxesForDataset(ds)?.name ?? null);
-    expect(bound).toEqual(['xy axes', 'Bar', 'Polar', 'Ternary', 'Map', 'Image']);
+    expect(bound).toEqual(AXES_NAMES);
   });
 });
 
@@ -121,16 +122,17 @@ describe('PlotData - v4.2, with masks and measurements', () => {
   )('keeps the document (%s)', (_stage, pd) => {
     expect(pd.getAxesCount()).toBe(6);
     expect(shape(pd)).toEqual([
-      // ⚑ 143 here against 144 in wpd4.json - the same figure with one point
-      // masked out. Asserted as an exact count precisely because the two
-      // fixtures differ by one: a deserializer that silently reinstated the
-      // masked point would still look plausible.
-      ['xy data', 143],
-      ['bar data', 3],
-      ['polar data', 3],
-      ['ternary data', 3],
-      ['map data', 0],
-      ['image data', 57],
+      // ⚑ The two detected datasets: 89 points from WPD's averaging window
+      // along the masked curve (61 placed by hand in wpd4.json), 26 blobs from
+      // its blob detector on the masked markers. Exact counts, because a
+      // deserializer that dropped or duplicated points would still look
+      // plausible.
+      ['stress', 89],
+      ['tensile strength', 6],
+      ['diffusion', 24],
+      ['blends', 6],
+      ['sites', 0],
+      ['markers', 26],
     ]);
     expect(pd.getMeasurementColl()).toHaveLength(3);
   });
@@ -143,13 +145,14 @@ describe('PlotData - v4.2, with masks and measurements', () => {
     // serialize by a separate map rather than alongside the dataset.
     //
     // ⚑ We store the mask RUN-LENGTH ENCODED - an array of [start, length]
-    // pairs - where upstream expands it into a Set of pixel indices. So the two
-    // codebases hold the same mask in different shapes, and upstream's own test
-    // asserts the EXPANDED counts (264662 and 14710) for this very file. Summing
-    // our runs and checking against those numbers is therefore a cross-check of
-    // the port against upstream ground truth, not merely a self-consistent
-    // snapshot: it would catch a decoder that dropped or doubled a run while
-    // still producing a plausible-looking array.
+    // pairs - where WebPlotDigitizer expands it into a Set of pixel indices. So
+    // the two codebases hold the same mask in different shapes. The EXPANDED
+    // counts (19640 and 16531) are what the current WebPlotDigitizer (v5.5.1)
+    // reports for this very file through its own deserializer
+    // (tools/make-wpd-fixtures.mjs prints them). Summing our runs and checking
+    // against those numbers is therefore a cross-check against the other tool,
+    // not merely a self-consistent snapshot: it would catch a decoder that
+    // dropped or doubled a run while still producing a plausible-looking array.
     const masks = pd.getDatasets().map((ds) => {
       const detection = pd.getAutoDetectionDataForDataset(ds) as
         | { mask?: [number, number][] }
@@ -160,12 +163,12 @@ describe('PlotData - v4.2, with masks and measurements', () => {
     });
 
     expect(masks).toEqual([
-      { runs: 403, pixels: 264662 },
+      { runs: 556, pixels: 19640 },
       null,
       null,
       null,
       null,
-      { runs: 331, pixels: 14710 },
+      { runs: 707, pixels: 16531 },
     ]);
   });
 

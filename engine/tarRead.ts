@@ -3,24 +3,25 @@
  * (checkpoint 74).
  *
  * **Why we read tar at all.** A bare WPD `.json` carries **no image** -
- * confirmed across every upstream fixture (`wpd-core/tests/files/*.json` are
- * all `{version, axesColl, datasetColl, measurementColl}` with no image key).
+ * confirmed across WPD's own test project files (all
+ * `{version, axesColl, datasetColl, measurementColl}` with no image key).
  * WPD's own "Download Project File (.tar)" is the image-bearing format:
  * `<name>/info.json` + `<name>/wpd.json` + the image files
  * (`services/saveResume.js:68-86`). So importing a real user's project means
  * reading tar.
  *
  * **Why not a library.** WPD uses `tarballjs`, declared as a **git URL**
- * (`wpd-core/package.json`: `"https://github.com/ankitrohatgi/tarballjs.git#v1.0"`).
+ * (WPD's `package.json`: `"https://github.com/ankitrohatgi/tarballjs.git#v1.0"`).
  * We only need *read*, tar is a simple fixed-width format, and a pure
  * dependency-free reader is headless and reusable by a future batch pipeline -
  * so this is ~80 lines instead of a git dependency.
  *
  * Scope: read-only, and only what a WPD project uses - regular files and
  * directories in USTAR. GNU long names (`@LongLink`), sparse files, PAX
- * extended headers and compression are **not** supported; a `.tar.gz` will not
- * open. WPD writes plain uncompressed tar, so that is sufficient - and
- * unsupported entries are reported rather than silently skipped.
+ * extended headers are **not** supported, and are reported rather than silently
+ * skipped. Compression is not this reader's job: WebPlotDigitizer has saved
+ * `.tar.gz` since upstream c773f1e5 (2026-07-27), and wpdImport.ts inflates it
+ * (projectContainer.ts, `gunzipIfGzip`) before handing the tar here.
  */
 
 /** One entry from the archive. */

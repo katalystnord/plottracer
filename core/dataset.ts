@@ -1,8 +1,8 @@
-/**
- * Originally ported from wpd-core's core/dataset.js.
- * Original: WebPlotDigitizer, Copyright (C) 2025 Ankit Rohatgi, AGPL-3.0.
- * See core/mathFunctions.ts for porting-provenance notes.
- */
+// One captured series: an ordered list of image-pixel points with optional
+// per-point metadata, series-level properties, and the optional slot/tuple
+// structure that groups several points into one datum (box plots, error bars,
+// bar corners and so on). Pixels only; the bound axes turn them into data.
+// Written from docs/cleanroom/spec/core/dataset.md (clean-room rewrite, 2026-12-21)
 
 import { Color } from './color.js';
 
@@ -19,400 +19,304 @@ export interface Point2D {
   y: number;
 }
 
+type Tuple = (number | null)[];
+
+const DEFAULT_SEARCH_RADIUS = 50;
+
+function carriesMetadata(m: PixelMetadata): boolean {
+  return m !== null && m !== undefined;
+}
+
+function inRange(index: number, length: number): boolean {
+  return index >= 0 && index < length;
+}
 
 export class Dataset {
-  private _dim: number | undefined;
-  private _dataPoints: PixelPoint[] = [];
-  private _connections: unknown[] = [];
-  private _pixelMetadataCount = 0;
-  private _pixelMetadataKeys: string[] = [];
-  private _metadata: Record<string, unknown> = {};
-  private _groupNames: string[] = [];
-  /** Array of arrays; each inner array contains pixel indexes, indexed by group index. */
-  private _tuples: (number | null)[][] = [];
-
   name = 'Default Dataset';
-  variableNames = ['x', 'y'];
-  colorRGB = new Color(200, 0, 0);
+  variableNames: string[] = ['x', 'y'];
+  colorRGB: Color = new Color(200, 0, 0, 255);
+
+  // Kept for the constructor signature; nothing observable depends on it.
+  private readonly dimension: number;
+  private points: PixelPoint[] = [];
+  private pointMetadataKeys: string[] = [];
+  private seriesMetadata: Record<string, unknown> = {};
+  private slotNames: string[] = [];
+  private tuples: Tuple[] = [];
+  // How many current points carry metadata; `hasMetadata` is this above zero,
+  // which stays right through every add, remove, clear and reorder.
+  private metadataCount = 0;
 
   constructor(dim?: number) {
-    this._dim = dim;
+    this.dimension = dim ?? 2;
   }
 
   hasMetadata(): boolean {
-    return this._pixelMetadataCount > 0;
+    return this.metadataCount > 0;
   }
 
   setMetadataKeys(metakeys: string[]): void {
-    this._pixelMetadataKeys = metakeys;
+    this.pointMetadataKeys = metakeys;
   }
 
   getMetadataKeys(): string[] {
-    return this._pixelMetadataKeys;
+    return this.pointMetadataKeys;
   }
 
   addPixel(pxi: number, pyi: number, mdata?: PixelMetadata): number {
-    const dlen = this._dataPoints.length;
-    this._dataPoints[dlen] = { x: pxi, y: pyi, metadata: mdata };
-    if (mdata != null) {
-      this._pixelMetadataCount++;
-    }
-    return dlen;
+    this.points.push({ x: pxi, y: pyi, metadata: mdata });
+    if (carriesMetadata(mdata)) this.metadataCount++;
+    return this.points.length - 1;
   }
 
   getPixel(index: number): PixelPoint {
-    return this._dataPoints[index]!;
+    return this.points[index] as PixelPoint;
   }
 
   getAllPixels(): PixelPoint[] {
-    return this._dataPoints;
+    return this.points;
   }
 
   setPixelAt(index: number, pxi: number, pyi: number): void {
-    // ⚑ BOTH bounds -- the SAME defect removePixelAtIndex documents below, left
-    // in its two siblings when that one was fixed (2026-07-31 sweep). The upper
-    // test alone lets a NEGATIVE index through (`-1 < length` is true) and the
-    // next line dereferences `_dataPoints[-1]`, throwing a TypeError instead of
-    // doing nothing. A found bug is a search query, not a ticket closed.
-    if (index >= 0 && index < this._dataPoints.length) {
-      this._dataPoints[index]!.x = pxi;
-      this._dataPoints[index]!.y = pyi;
-    }
+    const p = inRange(index, this.points.length) ? this.points[index] : undefined;
+    if (!p) return;
+    p.x = pxi;
+    p.y = pyi;
   }
 
   setMetadataAt(index: number, mdata: PixelMetadata): void {
-    // Both bounds, for the same reason as setPixelAt above.
-    if (index >= 0 && index < this._dataPoints.length) {
-      if (mdata != null) {
-        if (this._dataPoints[index]!.metadata == null) {
-          this._pixelMetadataCount++;
-        }
-      } else {
-        if (this._dataPoints[index]!.metadata != null) {
-          this._pixelMetadataCount--;
-        }
-      }
-      this._dataPoints[index]!.metadata = mdata;
-    }
+    const p = inRange(index, this.points.length) ? this.points[index] : undefined;
+    if (!p) return;
+    if (carriesMetadata(p.metadata)) this.metadataCount--;
+    p.metadata = mdata;
+    if (carriesMetadata(mdata)) this.metadataCount++;
   }
 
-  /**
-   * Splice a pixel in at `index`, shifting the rest along.
-   *
-   * ⚑ Shifts the tuples with them. Every index at or past the insertion point
-   * moves by one, and a tuple holding the OLD number would point at its
-   * neighbour -- the same silent re-pointing `reorderPixels` documents, reached
-   * by the other direction. The model had `refreshTuplesAfterPixelRemoval` and no
-   * counterpart for insertion, which is exactly why the insert-in-place path had
-   * to be fenced off from slotted series in the SESSION (`addDataPoint` appends
-   * instead when `hasSlots()`). Done here rather than left to the caller because,
-   * unlike removal -- where the caller must also decide whether a now-empty tuple
-   * should go -- the shift is mechanical and always right.
-   */
   insertPixel(index: number, pxi: number, pyi: number, mdata?: PixelMetadata): void {
-    this._dataPoints.splice(index, 0, { x: pxi, y: pyi, metadata: mdata });
-    if (mdata != null) {
-      this._pixelMetadataCount++;
-    }
-    for (const tuple of this._tuples) {
-      for (let groupIndex = 0; groupIndex < tuple.length; groupIndex++) {
-        const pixelIndex = tuple[groupIndex];
-        if (pixelIndex != null && pixelIndex >= index) {
-          tuple[groupIndex] = pixelIndex + 1;
-        }
+    this.points.splice(index, 0, { x: pxi, y: pyi, metadata: mdata });
+    if (carriesMetadata(mdata)) this.metadataCount++;
+    // Tuples name points by index, so every reference at or past the new
+    // slot moves up with the point it refers to.
+    for (const tuple of this.tuples) {
+      for (let g = 0; g < tuple.length; g++) {
+        const v = tuple[g];
+        if (v !== null && v !== undefined && v >= index) tuple[g] = v + 1;
       }
     }
   }
 
   removePixelAtIndex(index: number): void {
-    // ⚑ BOTH bounds. The upper test alone let a NEGATIVE index through (-1 < 0
-    // is true), and the next line dereferences `_dataPoints[-1]` - so
-    // `removeLastPixel()` on an empty dataset threw a TypeError rather than
-    // doing nothing. No caller can reach it today because
-    // `CalibrationSession.removeLastPoint` checks the count first, but that is
-    // the guard living in the session rather than in the model, and the model
-    // has more than one entrance. Fixed where it belongs.
-    if (index >= 0 && index < this._dataPoints.length) {
-      if (this._dataPoints[index]!.metadata != null) {
-        this._pixelMetadataCount--;
-      }
-      this._dataPoints.splice(index, 1);
-    }
+    if (!inRange(index, this.points.length)) return;
+    this.dropPoint(index);
   }
 
   removeLastPixel(): number {
-    const pIndex = this._dataPoints.length - 1;
-    this.removePixelAtIndex(pIndex);
-    return pIndex;
+    const last = this.points.length - 1;
+    if (last < 0) return -1;
+    this.dropPoint(last);
+    return last;
   }
 
   findNearestPixel(x: number, y: number, threshold?: number | string): number {
-    const thresh = threshold == null ? 50 : parseFloat(String(threshold));
-    let minDist = 0;
-    let minIndex = -1;
-    for (let i = 0; i < this._dataPoints.length; i++) {
-      const dp = this._dataPoints[i]!;
-      const dist = Math.sqrt((x - dp.x) * (x - dp.x) + (y - dp.y) * (y - dp.y));
-      if ((minIndex < 0 && dist <= thresh) || (minIndex >= 0 && dist < minDist)) {
-        minIndex = i;
-        minDist = dist;
+    let radius: number;
+    if (threshold === null || threshold === undefined) radius = DEFAULT_SEARCH_RADIUS;
+    else if (typeof threshold === 'string') radius = parseFloat(threshold);
+    else radius = threshold;
+    // NaN fails every comparison below, so an unparsable radius finds nothing.
+    let best = -1;
+    let bestDistance = Infinity;
+    for (let i = 0; i < this.points.length; i++) {
+      const p = this.points[i] as PixelPoint;
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (d <= radius && d < bestDistance) {
+        best = i;
+        bestDistance = d;
       }
     }
-    return minIndex;
+    return best;
   }
 
   removeNearestPixel(x: number, y: number, threshold?: number): number {
-    const minIndex = this.findNearestPixel(x, y, threshold);
-    if (minIndex >= 0) {
-      this.removePixelAtIndex(minIndex);
-    }
-    return minIndex;
+    const found = this.findNearestPixel(x, y, threshold);
+    if (found >= 0) this.dropPoint(found);
+    return found;
   }
 
   clearAll(): void {
-    this._dataPoints = [];
-    this._pixelMetadataCount = 0;
-    this._pixelMetadataKeys = [];
-    this._metadata = {};
-    this._groupNames = [];
-    this._tuples = [];
+    this.points = [];
+    this.pointMetadataKeys = [];
+    this.seriesMetadata = {};
+    this.slotNames = [];
+    this.tuples = [];
+    this.metadataCount = 0;
   }
 
-  /**
-   * Reorder the pixels, `order` being the new sequence written as OLD indexes
-   * (checkpoint 130's nearest-neighbour sort). Series-level metadata, metadata
-   * keys and group names are untouched -- only the point SEQUENCE changes, and
-   * each pixel travels whole, carrying its own per-pixel metadata.
-   *
-   * ⚑ TUPLES HOLD PIXEL INDEXES, so they are remapped through the same
-   * permutation. The previous shape of this method took the reordered pixels and
-   * left `_tuples` alone, which silently re-pointed every pairing: a slotted
-   * series whose tuple 0 meant (10,20) meant (40,30) after a reverse, with no
-   * error and nothing on screen to see. On a Box Plot, an error bar or a spider
-   * the PAIR *is* the datum, so that is not a reordering, it is a different
-   * record. The session refuses to sort a slotted series
-   * (`canSortByNearestNeighbour`) and no caller can reach it today -- which is
-   * exactly the problem, since that guard lives in the session and the model has
-   * more than one entrance. Same finding, and the same fix, as
-   * `removePixelAtIndex`'s missing lower bound; v2.0's interval record makes
-   * tuple-shaped data the norm rather than the exception.
-   *
-   * Takes the ORDER rather than the pixels so the permutation is a fact this
-   * method can check instead of a promise the caller makes in a comment.
-   * Returns false, changing nothing, for anything that is not a permutation of
-   * 0..count-1.
-   */
   reorderPixels(order: readonly number[]): boolean {
-    const n = this._dataPoints.length;
+    const n = this.points.length;
     if (order.length !== n) return false;
-    const oldToNew = new Array<number>(n).fill(-1);
-    for (let newIndex = 0; newIndex < n; newIndex++) {
-      const oldIndex = order[newIndex]!;
-      if (!Number.isInteger(oldIndex) || oldIndex < 0 || oldIndex >= n || oldToNew[oldIndex] !== -1) {
-        return false; // out of range, or the same pixel twice -- not a permutation
-      }
-      oldToNew[oldIndex] = newIndex;
+    const seen = new Array<boolean>(n).fill(false);
+    for (const old of order) {
+      if (!Number.isInteger(old) || old < 0 || old >= n || seen[old]) return false;
+      seen[old] = true;
     }
-    this._dataPoints = order.map((oldIndex) => this._dataPoints[oldIndex]!);
-    this._tuples = this._tuples.map((tuple) =>
-      tuple.map((pixelIndex) => {
-        if (pixelIndex == null) return null;
-        const moved = oldToNew[pixelIndex];
-        // A tuple slot pointing outside the pixel list was already dangling; it
-        // does not survive the move as a number that now means something else.
-        return moved === undefined || moved < 0 ? null : moved;
-      })
-    );
+    const newIndexOf = new Map<number, number>();
+    order.forEach((old, fresh) => newIndexOf.set(old, fresh));
+    this.points = order.map((old) => this.points[old] as PixelPoint);
+    for (const tuple of this.tuples) {
+      for (let g = 0; g < tuple.length; g++) {
+        const v = tuple[g];
+        if (v === null || v === undefined) continue;
+        tuple[g] = newIndexOf.get(v) ?? null;
+      }
+    }
     return true;
   }
 
   getCount(): number {
-    return this._dataPoints.length;
+    return this.points.length;
   }
 
   getSlotNames(): string[] {
-    return this._groupNames;
+    return this.slotNames;
   }
 
   setSlotNames(pointGroups: string[]): void {
-    this._groupNames = pointGroups;
+    this.slotNames = pointGroups;
   }
 
-  /**
-   * Turn slots ON for a series that may already hold points, wrapping each
-   * existing pixel into a tuple of its own so nothing is stranded.
-   *
-   * ⚑⚑ THIS IS THE LabPlot FAILURE MODE, AND IT IS WHY THE METHOD EXISTS.
-   * David, 2026-08-17: *"points needed to be Errorplots from the beginning, and
-   * if they were not, you lost whatever points you had placed. We want
-   * flexibility - you should be able to place points, and then ADD error bars to
-   * them."*
-   *
-   * ⚠️ `setSlotNames` ALONE DOES EXACTLY WHAT HE DESCRIBES. Measured: seven plain
-   * points, then slot names set, gives `count = 7`, `hasSlots = true`,
-   * `tuples = 0`. The pixels are still in storage, so from the inside nothing
-   * looks wrong - but `hasSlots` is what selects the TUPLE table (zero rows) and
-   * what makes `getExportShape()` return `'tuples'` (an empty CSV). Seven
-   * measured points, present in memory and absent from both the screen and the
-   * file, with nothing reporting it. Worse than losing them, because it is
-   * silent.
-   *
-   * ⚑ ADOPTING IS NOT MEASURING. Every extent slot is left null: turning on the
-   * capability must not invent a cap, because a zero-height error bar is a claim
-   * about the figure and an absent one is not (tenet 9).
-   *
-   * ⚑ A SERIES THAT IS ALREADY SLOTTED IS LEFT ALONE. Its tuples encode a real
-   * pairing whose nulls mean "not captured yet" - rebuilding one-tuple-per-pixel
-   * would tear a two-corner bar into two half bars. That also makes this
-   * idempotent, which it must be: the UI cannot be trusted to ask exactly once
-   * across a second cap, a reload, or an undo round trip.
-   *
-   * ⚑ It lives HERE rather than in the session because guards belong in the
-   * model, and the model has more than one entrance.
-   */
   adoptSlots(pointGroups: string[]): void {
-    const alreadySlotted = this._tuples.length > 0;
-    this._groupNames = pointGroups;
-    if (alreadySlotted) return;
-    this._tuples = this._dataPoints.map((_, pixelIndex) => {
-      const tuple: (number | null)[] = new Array(pointGroups.length).fill(null);
-      tuple[0] = pixelIndex;
-      return tuple;
-    });
+    this.slotNames = pointGroups;
+    // Existing tuples already describe the grouping; only an untupled series
+    // gets one tuple per point so nothing captured is orphaned.
+    if (this.tuples.length > 0) return;
+    this.tuples = this.points.map((_, i) => this.blankTuple(pointGroups.length, i));
   }
 
   hasSlots(): boolean {
-    return this._groupNames.length > 0;
+    return this.slotNames.length > 0;
   }
 
   getPointGroupsCount(): number {
-    return this._groupNames.length;
+    return this.slotNames.length;
   }
 
   getSlotIndexInTuple(tupleIndex: number, pixelIndex: number): number {
-    const tuple = this._tuples[tupleIndex];
-    if (tuple) {
-      return tuple.indexOf(pixelIndex);
-    }
-    return -1;
+    const tuple = this.tuples[tupleIndex];
+    return tuple ? tuple.indexOf(pixelIndex) : -1;
   }
 
   getPixelIndexesInGroup(groupIndex: number): (number | null)[] {
-    if (groupIndex < this._groupNames.length) {
-      return this._tuples.map((tuple) => tuple[groupIndex] ?? null);
-    }
-    return [];
+    if (groupIndex >= this.slotNames.length) return [];
+    return this.tuples.map((t) => t[groupIndex] ?? null);
   }
 
   removeSlotFromTuples(groupIndex: number): void {
-    if (groupIndex < this._groupNames.length) {
-      this._tuples.forEach((tuple) => {
-        tuple.splice(groupIndex, 1);
-      });
-    }
+    if (groupIndex >= this.slotNames.length) return;
+    for (const tuple of this.tuples) tuple.splice(groupIndex, 1);
   }
 
   addTuple(pixelIndex: number): number | null {
-    if (!this._tuples.some((tuple) => tuple[0] === pixelIndex)) {
-      const tuple: (number | null)[] = new Array(this._groupNames.length).fill(null);
-      tuple[0] = pixelIndex;
-      this._tuples.push(tuple);
-      return this._tuples.length - 1;
-    }
-    return null;
+    if (this.tuples.some((t) => t[0] === pixelIndex)) return null;
+    this.tuples.push(this.blankTuple(this.slotNames.length, pixelIndex));
+    return this.tuples.length - 1;
   }
 
   addEmptyTupleAt(tupleIndex: number): void {
-    if (!this._tuples[tupleIndex]) {
-      this._tuples[tupleIndex] = new Array(this._groupNames.length).fill(null);
-    }
+    if (this.tuples[tupleIndex]) return;
+    this.tuples[tupleIndex] = new Array<number | null>(this.slotNames.length).fill(null);
   }
 
   addToTupleAt(tupleIndex: number, groupIndex: number, pixelIndex: number): void {
-    if (!this._tuples[tupleIndex]!.includes(pixelIndex)) {
-      this._tuples[tupleIndex]![groupIndex] = pixelIndex;
-    }
+    const tuple = this.requireTuple(tupleIndex);
+    if (tuple.includes(pixelIndex)) return;
+    tuple[groupIndex] = pixelIndex;
   }
 
-  /**
-   * Exchange the pixels in two of a tuple's slots.
-   *
-   * ⚑ NOT expressible with `addToTupleAt`, which refuses a pixel the tuple
-   * already holds - the guard that stops one click filling two slots is exactly
-   * what a swap has to get past.
-   *
-   * ⚑ Its user is the candlestick, whose two body edges are captured by
-   * POSITION and named Open/Close by the figure's colour: the geometry is
-   * identical either way round, so correcting the direction moves no pixel, it
-   * only exchanges which name each one answers to.
-   */
   swapTupleSlots(tupleIndex: number, groupA: number, groupB: number): void {
-    const tuple = this._tuples[tupleIndex];
+    const tuple = this.tuples[tupleIndex];
     if (!tuple) return;
     const a = tuple[groupA] ?? null;
-    const b = tuple[groupB] ?? null;
-    tuple[groupA] = b;
+    tuple[groupA] = tuple[groupB] ?? null;
     tuple[groupB] = a;
   }
 
   removeTuple(tupleIndex: number): void {
-    if (tupleIndex < this._tuples.length) {
-      this._tuples.splice(tupleIndex, 1);
-    }
+    if (!inRange(tupleIndex, this.tuples.length)) return;
+    this.tuples.splice(tupleIndex, 1);
   }
 
   removeFromTupleAt(tupleIndex: number, pixelIndex: number): void {
-    const groupIndex = this._tuples[tupleIndex]!.indexOf(pixelIndex);
-    if (groupIndex > -1) {
-      this._tuples[tupleIndex]![groupIndex] = null;
-    }
+    const tuple = this.requireTuple(tupleIndex);
+    const g = tuple.indexOf(pixelIndex);
+    if (g >= 0) tuple[g] = null;
   }
 
   getTupleIndex(pixelIndex: number): number {
-    return this._tuples.findIndex((tuple) => tuple.includes(pixelIndex));
+    for (let i = 0; i < this.tuples.length; i++) {
+      // A hole in the list (left by addEmptyTupleAt past the end) throws here,
+      // as documented; the loader never produces one.
+      if ((this.tuples[i] as Tuple).includes(pixelIndex)) return i;
+    }
+    return -1;
   }
 
   getTuple(tupleIndex: number): (number | null)[] {
-    return this._tuples[tupleIndex]!;
+    return this.tuples[tupleIndex] as Tuple;
   }
 
   getTupleCount(): number {
-    return this._tuples.length;
+    return this.tuples.length;
   }
 
   getAllTuples(): (number | null)[][] {
-    return this._tuples;
+    return this.tuples;
   }
 
   isTupleEmpty(tupleIndex: number): boolean {
-    return this._tuples[tupleIndex]!.every((groupIndex) => groupIndex === null);
+    return this.requireTuple(tupleIndex).every((v) => v === null);
   }
 
   refreshTuplesAfterGroupAdd(count: number): void {
-    this._tuples.forEach((tuple) => tuple.push(...new Array(count).fill(null)));
+    for (const tuple of this.tuples) {
+      for (let k = 0; k < count; k++) tuple.push(null);
+    }
   }
 
   refreshTuplesAfterPixelRemoval(removedPixelIndex: number): void {
-    for (let tupleIndex = 0; tupleIndex < this._tuples.length; tupleIndex++) {
-      const tuple = this._tuples[tupleIndex]!;
-      for (let groupIndex = 0; groupIndex < tuple.length; groupIndex++) {
-        const v = tuple[groupIndex];
-        if (v !== null) {
-          if (v === removedPixelIndex) {
-            tuple[groupIndex] = null;
-          } else if (v! > removedPixelIndex) {
-            tuple[groupIndex] = v! - 1;
-          }
-        }
+    for (const tuple of this.tuples) {
+      for (let g = 0; g < tuple.length; g++) {
+        const v = tuple[g];
+        if (v === null || v === undefined) continue;
+        if (v === removedPixelIndex) tuple[g] = null;
+        else if (v > removedPixelIndex) tuple[g] = v - 1;
       }
     }
   }
 
   getMetadata(): Record<string, unknown> {
-    return JSON.parse(JSON.stringify(this._metadata));
+    return JSON.parse(JSON.stringify(this.seriesMetadata)) as Record<string, unknown>;
   }
 
   setMetadata(obj: Record<string, unknown>): void {
-    this._metadata = JSON.parse(JSON.stringify(obj));
+    // A JSON round trip both detaches the stored copy from the caller and
+    // gives the file format's semantics (undefined dropped, NaN as null).
+    this.seriesMetadata = JSON.parse(JSON.stringify(obj)) as Record<string, unknown>;
+  }
+
+  private dropPoint(index: number): void {
+    const [gone] = this.points.splice(index, 1);
+    if (gone && carriesMetadata(gone.metadata)) this.metadataCount--;
+  }
+
+  private blankTuple(width: number, first: number): Tuple {
+    const t = new Array<number | null>(width).fill(null);
+    t[0] = first;
+    return t;
+  }
+
+  private requireTuple(tupleIndex: number): Tuple {
+    const tuple = this.tuples[tupleIndex];
+    if (!tuple) throw new Error(`Dataset: no tuple at index ${tupleIndex}`);
+    return tuple;
   }
 }

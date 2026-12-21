@@ -46,7 +46,7 @@ fi
 # ⚑⚑ TWO GATES, NOT ONE, BECAUSE THE TWO CHECKS COVER DIFFERENT FILES. Only
 # TypeScript can break a typecheck, so a docs-only commit pays nothing for that.
 # But `eslint.config.mjs` applies js.configs.recommended REPO-WIDE - it ignores
-# only wpd-core/, electron/app/, ui-patches/ and dist* - so .cjs, .mjs and .js
+# only build output and dependencies - so .cjs, .mjs and .js
 # are linted by CI too.
 #
 # ⚠️ THIS IS A FIX TO A FIX, and worth reading before touching. The lint step was

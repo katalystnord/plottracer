@@ -154,6 +154,12 @@ export function autoExtractNotRead(name: string): string {
 }
 
 /** Said once under every series' line: where the places to check are, when there are some, and the undo. */
+/** What Auto-extract says where it read markers that carry error bars: not data (E1), and the control that records
+ * them. */
+export function errorBarsSeenText(name: string, count: number): string {
+  return `${name}: ${count} of its points ${count === 1 ? 'has an error bar' : 'have error bars'}, not read as data. To record them, open Error bars (6), name them as the caption does, and press Find error bars.`;
+}
+
 export function autoExtractFooter(anyPlaces: boolean): string {
   return `${anyPlaces ? 'Places to check are listed on the right. ' : ''}Undo takes the whole read back.`;
 }
@@ -209,6 +215,37 @@ export function entriesFromBars(
     colours.push({ colour: c, box: b });
   }
   return colours.map(({ colour, box }) => ({ name: '', colour, sample: 'swatch' as const, textBox: box, sampleBox: null }));
+}
+
+/**
+ * Whether one piece of an ink is a marker on its error bar: along its long side it is a narrow stem (at most 4 px)
+ * for most of its length, with exactly one compact wide stretch (the marker, at least 4 px each way); a cap is wide
+ * but at most 3 px thick, so caps do not count as a second marker. `own` holds the piece's pixels as indices into a
+ * `w`-wide grid.
+ */
+function markerOnBar(own: readonly number[], w: number, box: { across: number; tall: number }, px0: number, py0: number): boolean {
+  const vertical = box.tall >= box.across;
+  const long = vertical ? box.tall : box.across;
+  if (long < 2 * Math.min(box.tall, box.across) || long < 16) return false;
+  const width = new Array<number>(long).fill(0);
+  for (const q of own) {
+    const x = q % w, y = (q - x) / w;
+    width[vertical ? y - py0 : x - px0]! += 1;
+  }
+  const sorted = [...width].sort((a, b) => a - b);
+  const stem = sorted[Math.floor(long / 2)]!;
+  if (stem < 1 || stem > 4) return false;
+  const wide = stem + 3;
+  let runs = 0, run = 0, markerRuns = 0, markerRows = 0;
+  for (let i = 0; i <= long; i++) {
+    if (i < long && width[i]! >= wide) run++;
+    else {
+      if (run > 0) runs++;
+      if (run >= 4) { markerRuns++; markerRows = run; }
+      run = 0;
+    }
+  }
+  return markerRuns === 1 && markerRows * 2 < long && runs <= 3;
 }
 
 /**
@@ -286,17 +323,19 @@ export function entriesFromInks(
     }
     if (bx1 < bx0 || (bx1 - bx0 < w / 5 && by1 - by0 < h / 5)) continue;
     seen.fill(0);
-    const pieces: { across: number; tall: number }[] = [];
+    const pieces: { across: number; tall: number; onBar: [number, number] | null }[] = [];
     const stack: number[] = [];
     for (let p = 0; p < w * h; p++) {
       if (!mine[p] || seen[p]) continue;
       let px0 = Infinity, py0 = Infinity, px1 = -Infinity, py1 = -Infinity, size = 0;
+      const own: number[] = [];
       stack.push(p);
       seen[p] = 1;
       while (stack.length) {
         const q = stack.pop()!;
         const qx = q % w, qy = (q - qx) / w;
         size++;
+        own.push(q);
         if (qx < px0) px0 = qx;
         if (qx > px1) px1 = qx;
         if (qy < py0) py0 = qy;
@@ -313,9 +352,23 @@ export function entriesFromInks(
           }
         }
       }
-      if (size >= 4) pieces.push({ across: px1 - px0 + 1, tall: py1 - py0 + 1 });
+      if (size >= 4) {
+        const piece = { across: px1 - px0 + 1, tall: py1 - py0 + 1 };
+        pieces.push({ ...piece, onBar: markerOnBar(own, w, piece, px0, py0) ? [x0 + (px0 + px1) / 2, y0 + (py0 + py1) / 2] as [number, number] : null });
+      }
     }
     if (!pieces.length) continue;
+    // ⚑⚑ A MARKER AND ITS ERROR BAR ARE ONE PIECE (v2.9; David, 2026-12-20, errorbar-failure-time-asymmetric read as
+    // "15 lines, 339 points"): they touch, so the piece is as long as the bar and passed for a line. A piece that is
+    // a narrow stem with one compact wide part is a marker on its bar; an ink of such pieces, and no other long
+    // piece, is markers, and its bars are counted to be said, not read (E1).
+    const onBar = pieces.filter((q) => q.onBar);
+    const otherLongest = Math.max(0, ...pieces.filter((q) => !q.onBar).map((q) => Math.max(q.across, q.tall)));
+    if (onBar.length >= 2 && onBar.length * 2 >= pieces.filter((q) => Math.max(q.across, q.tall) >= 4).length && otherLongest < longSide / 5) {
+      const box = { x0: bx0, y0: by0, x1: bx1, y1: by1 };
+      out.push({ entry: { name: '', colour: ink.colour, sample: 'marker', textBox: box, sampleBox: null, errorBars: { count: onBar.length, at: onBar[0]!.onBar! } }, n: ink.n });
+      continue;
+    }
     const longest = Math.max(...pieces.map((q) => Math.max(q.across, q.tall)));
     const sizes = pieces.map((q) => Math.max(q.across, q.tall)).sort((a, b) => a - b);
     const median = pieces.slice().sort((a, b) => Math.max(a.across, a.tall) - Math.max(b.across, b.tall))[Math.floor(pieces.length / 2)]!;

@@ -3,86 +3,82 @@ import { MapAxes } from '../axes/map.js';
 import { Calibration } from '../calibration.js';
 
 /**
- * Map calibration - a scale bar, not a pair of axes.
+ * Tests the map (scale bar) calibration: reading positions, distances and areas through the scale, for both origins.
  *
- * ⚑ WHY THIS FILE EXISTS. `core/axes/map.ts` is a faithful port of wpd-core's
- * `core/axes/map.js`, scored 43.55% by mutation testing with 26 mutants no test
- * reaches, and had no test of its own. WPD's `tests/map_axes_tests.js` covers it
- * with 8 assertions and our `calibrate` signature is identical to theirs, so the
- * cases port directly.
- *
- * ADAPTED FROM WebPlotDigitizer's `tests/map_axes_tests.js` (Copyright (C) 2025
- * Ankit Rohatgi, AGPL-3.0 - the same licence as this project).
- *
- * The calibration throughout: two points 10px apart vertically, declared to span
- * 100 m. So the scale is 10 m per pixel, and every expected number below is
+ * The calibration in the first blocks: a reference bar from (30, 50) to (60, 90), a 3-4-5 triangle and so exactly
+ * 50 px long, declared to span 400 um. So the scale is 8 um per pixel, and every expected number below is
  * hand-derivable from that.
  */
 
-/** Two calibration points 10px apart, declared as `length` units. */
+/** A 50 px reference bar, declared as `length` units, in an image `imageHeight` px tall. */
 function calibrated(
   length: string,
   origin: 'top-left' | 'bottom-left',
   imageHeight: number
 ): MapAxes {
   const calib = new Calibration(2);
-  calib.addPoint(10, 10, '', '');
-  calib.addPoint(10, 20, '', '');
+  calib.addPoint(30, 50, '', '');
+  calib.addPoint(60, 90, '', '');
   const axes = new MapAxes();
-  expect(axes.calibrate(calib, length, 'm', origin, imageHeight), 'calibration should succeed').toBe(true);
+  expect(axes.calibrate(calib, length, 'um', origin, imageHeight), 'calibration should succeed').toBe(true);
   return axes;
 }
 
-describe('MapAxes - top-left origin (WPD)', () => {
-  const axes = calibrated('100', 'top-left', 500);
+describe('MapAxes - top-left origin', () => {
+  const axes = calibrated('400', 'top-left', 300);
 
-  it('reads a pixel straight down the scale, y increasing downwards', () => {
-    const data = axes.pixelToData(0, 10);
-    expect(data[0]).toBe(0);
-    expect(data[1]).toBe(100);
+  it('reads a pixel through the scale, y increasing downwards', () => {
+    // (15, 35) px at 8 um/px.
+    const data = axes.pixelToData(15, 35);
+    expect(data[0]).toBe(120);
+    expect(data[1]).toBe(280);
   });
 
   it('converts a distance by the scale', () => {
-    // 20px at 10 m/px.
-    expect(axes.pixelToDataDistance(20)).toBe(200);
+    // 12 px at 8 um/px.
+    expect(axes.pixelToDataDistance(12)).toBe(96);
   });
 
   it('converts an area by the scale SQUARED', () => {
-    // ⚑ The one worth having: area scales with the square, so 20px² is 2000 m²,
-    // not 200. A mutant that reuses the linear factor survives the distance
-    // assertion above and dies here.
-    expect(axes.pixelToDataArea(20)).toBe(2000);
+    // ⚑ The one worth having: area scales with the square, so 12 px² is
+    // 12 * 64 = 768 um², not 96. A mutant that reuses the linear factor
+    // survives the distance assertion above and dies here.
+    expect(axes.pixelToDataArea(12)).toBe(768);
   });
 });
 
-describe('MapAxes - bottom-left origin (WPD)', () => {
-  const axes = calibrated('100', 'bottom-left', 500);
+describe('MapAxes - bottom-left origin', () => {
+  const axes = calibrated('400', 'bottom-left', 300);
 
   it('flips y against the image height', () => {
-    // ⚑ The non-obvious number, and the reason to keep WPD's exact fixture:
-    // (500 - 10 - 1) * 10 = 4890. The `- 1` is the off-by-one that makes the
-    // bottom row of pixels y = 0 rather than y = 10, and it is precisely the
-    // kind of thing a mutant flips silently.
-    const data = axes.pixelToData(0, 10);
-    expect(data[0]).toBe(0);
-    expect(data[1]).toBe(4890);
+    // ⚑ The non-obvious number: (300 - 35 - 1) * 8 = 2112. The `- 1` is what
+    // makes the bottom row of pixels y = 0, and it is precisely the kind of
+    // thing a mutant flips silently.
+    const data = axes.pixelToData(15, 35);
+    expect(data[0]).toBe(120);
+    expect(data[1]).toBe(2112);
+  });
+
+  it('puts the bottom row of pixels at y = 0', () => {
+    // Row 299 is the last row of a 300 px image.
+    expect(axes.pixelToData(5, 299)).toEqual([40, 0]);
   });
 
   it('leaves distance and area unaffected by the origin choice', () => {
     // Origin decides where zero is; it does not change the scale.
-    expect(axes.pixelToDataDistance(20)).toBe(200);
-    expect(axes.pixelToDataArea(20)).toBe(2000);
+    expect(axes.pixelToDataDistance(12)).toBe(96);
+    expect(axes.pixelToDataArea(12)).toBe(768);
   });
 });
 
 describe('MapAxes - what it does NOT provide', () => {
-  it('has no dataToPixel: the port ships WPD\'s unimplemented stub', () => {
+  it('has no dataToPixel: it always answers the origin', () => {
     // Stated rather than left to be discovered. A map calibration is a scale
-    // bar, so there is no inverse mapping to a unique pixel - the same reason
-    // Bar ships an unimplemented dataToPixel. Asserted so that if someone ever
-    // implements it, this test fails and forces the decision to be deliberate.
-    const axes = calibrated('100', 'top-left', 500);
-    expect(axes.dataToPixel(100, 100)).toEqual({ x: 0, y: 0 });
+    // bar, so there is no inverse mapping to a unique pixel. Asserted so that
+    // if someone ever implements it, this test fails and forces the decision
+    // to be deliberate.
+    const axes = calibrated('400', 'top-left', 300);
+    expect(axes.dataToPixel(120, 280)).toEqual({ x: 0, y: 0 });
   });
 });
 

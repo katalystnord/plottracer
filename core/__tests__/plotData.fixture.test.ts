@@ -7,11 +7,11 @@ import { PlotData } from '../plotData.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 /**
- * Real project JSON exported from the live wpd-core app (via a Playwright
- * driver calling wpd.appData.getPlotData().serialize() directly), not
- * hand-written - this is the "done criteria" #2 fixture from CLAUDE.md's
- * Step 1 scope: XY axes with a metadata override, Bar axes with point
- * groups (Error Bar Groups) and a custom label.
+ * A project written by WebPlotDigitizer v4.7's own serializer (format [4, 2]),
+ * not hand-written: tools/make-wpd-fixtures.mjs builds it through WPD's API on
+ * our xy-stress-strain and errorbar-tensile-cure samples. XY axes with a value
+ * override on one point, Bar axes with point groups (error-bar caps) and a
+ * relabeled bar.
  */
 const fixture = JSON.parse(readFileSync(join(__dirname, 'fixtures/real-project.json'), 'utf8'));
 
@@ -20,8 +20,8 @@ describe('PlotData - round-trip against a real exported project', () => {
     const pd = new PlotData();
     const result = pd.deserialize(fixture);
     expect(result).not.toBe(false);
-    expect(pd.getAxesNames()).toEqual(['XY Axes', 'Bar Axes']);
-    expect(pd.getDatasetNames()).toEqual(['Stress-Strain', 'Samples']);
+    expect(pd.getAxesNames()).toEqual(['Stress-strain', 'Tensile strength']);
+    expect(pd.getDatasetNames()).toEqual(['stress', 'cure time']);
   });
 
   it('re-derives the exact same data-space values the live app computed', () => {
@@ -45,7 +45,7 @@ describe('PlotData - round-trip against a real exported project', () => {
     const pd = new PlotData();
     pd.deserialize(fixture);
     const xyDs = pd.getDatasets()[0]!;
-    expect(xyDs.getPixel(0).metadata).toEqual({ overrides: { y: 8.6 } });
+    expect(xyDs.getPixel(2).metadata).toEqual({ overrides: { y: 40 } });
   });
 
   it('preserves the custom label and slot tuples on the Bar dataset', () => {
@@ -53,7 +53,7 @@ describe('PlotData - round-trip against a real exported project', () => {
     pd.deserialize(fixture);
     const barDs = pd.getDatasets()[1]!;
     expect(barDs.getSlotNames()).toEqual(['Value', 'Upper', 'Lower']);
-    expect(barDs.getPixel(0).metadata).toEqual({ label: 'Sample A' });
+    expect(barDs.getPixel(0).metadata).toEqual({ label: '5 min' });
     expect(barDs.getSlotIndexInTuple(0, 0)).toBe(0); // Value
     expect(barDs.getSlotIndexInTuple(0, 1)).toBe(1); // Upper
     expect(barDs.getSlotIndexInTuple(0, 2)).toBe(2); // Lower

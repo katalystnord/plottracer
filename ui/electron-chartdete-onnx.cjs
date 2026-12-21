@@ -45,7 +45,8 @@ const KEEP = 0.05
 
 /** The pieces, loaded once; `dir` only for the tests' full-precision check. */
 async function startChartDete(ort, dir = MODEL_DIR) {
-  const opts = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }
+  // CPU only: a comparison switch, many pieces, and boxes of changing count (electron-ort.cjs)
+  const opts = { executionProviders: ['wasm'], graphOptimizationLevel: 'all', gpu: false }
   const S = {}
   for (const p of PIECES) S[p] = await ort.InferenceSession.create(fs.readFileSync(path.join(dir, `${p}.onnx`)), opts)
   return { ort, S }

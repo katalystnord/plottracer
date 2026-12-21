@@ -2,34 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { Dataset } from '../dataset.js';
 
 /**
- * Removing points from a dataset.
- *
- * ⚑ WHY THIS FILE EXISTS. `removeLastPixel` and `removeNearestPixel` were called
- * by NO test in the suite, and they are the two removals a user actually
- * triggers - Del on the last-placed point, and clicking near a point to take it
- * out. `removePixelAtIndex` (which both delegate to) was covered; the callers
- * were not.
- *
- * ⚑ ADAPTED IN IDEA ONLY from WebPlotDigitizer's `tests/data_set_tests.js`. Their
- * two removal cases test the right behaviour in a way not worth copying:
- *   - both assign `dataset._dataPoints = [a, b, c]` directly, reaching past the
- *     public API into a private field, so the tests would keep passing if
- *     addPixel broke entirely and would break if the internal shape changed;
- *   - `removeNearestPixel` is tested with a sinon stub on `findNearestPixel` -
- *     stubbing a method of the object under test, which verifies the delegation
- *     and nothing about whether the right point is chosen.
- * Written here through the public API instead, and with the search actually
- * doing its work. Their other five cases (initialization, add pixel, metadata,
- * point groups, tuples) are already covered by dataset.test.ts and are not
- * duplicated.
+ * Tests the two point removals a user triggers: `removeLastPixel` (Del on the last-placed point) and
+ * `removeNearestPixel` (clicking near a point to take it out), through the public API only.
  */
 
-/** A dataset with three points at known positions. */
+/**
+ * A dataset with three points at known positions. The last two are 11.2 and
+ * 3.6 px from (70, 30), so both fall inside the default 50 px threshold for
+ * a click there; the first is about 68.6 px away and does not.
+ */
 function threePoints(): Dataset {
   const ds = new Dataset(2);
-  ds.addPixel(0, 1);
-  ds.addPixel(20, 30);
-  ds.addPixel(30, 40);
+  ds.addPixel(5, 8);
+  ds.addPixel(60, 25);
+  ds.addPixel(72, 33);
   return ds;
 }
 
@@ -42,12 +28,12 @@ describe('Dataset.removeLastPixel', () => {
 
     expect(ds.removeLastPixel()).toBe(2);
     expect(positions(ds)).toEqual([
-      [0, 1],
-      [20, 30],
+      [5, 8],
+      [60, 25],
     ]);
 
     expect(ds.removeLastPixel()).toBe(1);
-    expect(positions(ds)).toEqual([[0, 1]]);
+    expect(positions(ds)).toEqual([[5, 8]]);
   });
 
   it('keeps the metadata count honest when the removed point carried some', () => {
@@ -85,18 +71,18 @@ describe('Dataset.removeLastPixel', () => {
 
 describe('Dataset.removeNearestPixel', () => {
   it('removes the point actually nearest the click, not merely the first in range', () => {
-    // ⚑ The case upstream's stub cannot reach. Two points sit within the default
-    // 50px threshold; the search must keep looking after the first candidate and
-    // return the closer one. A mutant that returns on first match removes the
+    // ⚑ Two points sit within the default 50px threshold; the search must keep
+    // looking after the first candidate and return the closer one, so this is
+    // only meaningful with the search really running, not stubbed out. A mutant that returns on first match removes the
     // wrong point - and the user sees A point vanish, so nothing looks broken.
     const ds = threePoints();
 
-    const removed = ds.removeNearestPixel(29, 39);
+    const removed = ds.removeNearestPixel(70, 30);
 
     expect(removed).toBe(2);
     expect(positions(ds)).toEqual([
-      [0, 1],
-      [20, 30],
+      [5, 8],
+      [60, 25],
     ]);
   });
 
@@ -105,9 +91,9 @@ describe('Dataset.removeNearestPixel', () => {
 
     expect(ds.removeNearestPixel(5000, 5000)).toBe(-1);
     expect(positions(ds)).toEqual([
-      [0, 1],
-      [20, 30],
-      [30, 40],
+      [5, 8],
+      [60, 25],
+      [72, 33],
     ]);
   });
 
@@ -115,11 +101,12 @@ describe('Dataset.removeNearestPixel', () => {
     // The threshold is the difference between "nothing happened" and "a point
     // disappeared", so both sides of it are worth pinning.
     const near = threePoints();
-    expect(near.removeNearestPixel(0, 1, 1)).toBe(0);
+    // An exact hit with threshold 1, and a click 2 px away with the same threshold.
+    expect(near.removeNearestPixel(5, 8, 1)).toBe(0);
     expect(near.getCount()).toBe(2);
 
     const far = threePoints();
-    expect(far.removeNearestPixel(10, 11, 1)).toBe(-1);
+    expect(far.removeNearestPixel(7, 8, 1)).toBe(-1);
     expect(far.getCount()).toBe(3);
   });
 });

@@ -350,7 +350,7 @@ describe('deserializeProject', () => {
     const newSession = new CalibrationSession(BAR_AXES_CONFIG);
     newSession.loadCalibrated(result.axes as BarAxes, result.datasets, result.categoryAxis);
     expect(newSession.hasSlots()).toBe(true);
-    expect(newSession.getSlotNames()).toEqual(['Min', 'Q1', 'Median', 'Q3', 'Max']);
+    expect(newSession.getSlotNames()).toEqual(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']);
     const rows = newSession.getTupleRows();
     expect(rows).toHaveLength(1);
     expect(rows[0]!.label).toBe('Sample A');

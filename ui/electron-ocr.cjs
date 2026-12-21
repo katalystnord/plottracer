@@ -44,9 +44,19 @@ function dropWorker(reason) {
   if (w) void w.terminate()
 }
 
+// Where the model runtime keeps its GPU-trial marker (electron-ort.cjs): the app's own folder. Outside Electron (a
+// test in plain node) there is none, and the GPU is not tried.
+function gpuStateDir() {
+  try {
+    return require('electron').app.getPath('userData')
+  } catch {
+    return null
+  }
+}
+
 function getWorker() {
   if (worker) return worker
-  const w = new Worker(path.join(__dirname, 'electron-ocr-worker.cjs'))
+  const w = new Worker(path.join(__dirname, 'electron-ocr-worker.cjs'), { workerData: { stateDir: gpuStateDir() } })
   w.on('message', ({ id, answer, error }) => {
     const settle = pending.get(id)
     if (!settle) return

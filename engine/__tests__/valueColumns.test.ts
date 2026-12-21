@@ -45,12 +45,12 @@ describe('what a datum’s values are called', () => {
   it('⚑⚑ a type that neither derives nor spans falls back to its own SLOTS', () => {
     // ⚑ Which is how a Box Plot's five arrive, and why the slots come from the
     // SESSION: `applyBoxPlotGroups` reshapes them at runtime.
-    expect(valueColumnNames(BOX_PLOT_AXES_CONFIG, ['Min', 'Q1', 'Median', 'Q3', 'Max'])).toEqual([
-      'Min',
+    expect(valueColumnNames(BOX_PLOT_AXES_CONFIG, ['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi'])).toEqual([
+      'Whisker Lo',
       'Q1',
       'Median',
       'Q3',
-      'Max',
+      'Whisker Hi',
     ]);
   });
 });

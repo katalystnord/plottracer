@@ -34,6 +34,9 @@ export interface LegendEntry {
   /** Where the sample is: the drawn shape, or on a picture the strip just left of the text its colour is taken from.
    * Its line style is measured there (v2.7, series told apart by their line style). */
   sampleBox: Box | null;
+  /** Read from the inks with no legend (engine/autoExtract.ts): the markers of this ink that carry an error bar of
+   * their own ink, counted, and where the first is. Not data (E1); said, so they can be recorded with Error bars. */
+  errorBars?: { count: number; at: [number, number] };
 }
 export interface OcrWord { text: string; bbox: Box }
 
@@ -144,7 +147,8 @@ export function readLegendFromPixels(words: readonly OcrWord[], rgba: Uint8Clamp
   const out: LegendEntry[] = [];
   for (const l of lines) {
     const { x0, x1, y0, y1 } = stripOf(l);
-    const colour = sampleInk(rgba, width, height, { x0, y0, x1, y1 });
+    const h = l.box.y1 - l.box.y0;
+    const colour = swatchFill(rgba, width, height, { x0, y0, x1, y1 }, h) ?? sampleInk(rgba, width, height, { x0, y0, x1, y1 });
     const kind = colour ? sampleKind(rgba, width, { x0, y0, x1, y1 }, colour, l.box.y1 - l.box.y0) : null;
     out.push({ name: l.text, colour, sample: kind?.sample ?? null, textBox: l.box, sampleBox: kind?.box ?? { x0, y0, x1, y1 } });
   }
@@ -174,6 +178,37 @@ function sampleKind(rgba: Uint8ClampedArray | Uint8Array, width: number, strip: 
   if (across >= 1.3 * textHeight) return { sample: 'line', box: strip };
   if (across <= textHeight && tall <= textHeight) return { sample: 'marker', box: { x0: x0 - 1, y0: y0 - 1, x1: x1 + 1, y1: y1 + 1 } };
   return null;
+}
+
+/**
+ * A filled swatch's colour: its FILL, not its outline (v2.9; David's Stata grouped bar chart, 2026-12-20). Stata draws
+ * each swatch, like each bar, as a fill inside a darker 1 px outline; sampleInk's strongest pixels are the outline, a
+ * colour the bars carry only as hairlines, so no bar was found for any series. Where one flat colour (each channel
+ * within 12) makes most of the strip's ink and fills a patch at least half a text height tall and a text height wide,
+ * that colour is the sample's. A sample LINE is a few rows tall and never qualifies, so sampleInk still reads it.
+ */
+export function swatchFill(rgba: Uint8ClampedArray | Uint8Array, width: number, height: number, b: Box, textHeight: number): RGB | null {
+  const buckets = new Map<number, { n: number; r: number; g: number; b: number; rows: Set<number>; x0: number; x1: number }>();
+  let ink = 0;
+  for (let y = Math.max(0, Math.floor(b.y0)); y <= Math.min(height - 1, Math.ceil(b.y1)); y++) {
+    for (let x = Math.max(0, Math.floor(b.x0)); x <= Math.min(width - 1, Math.ceil(b.x1)); x++) {
+      const i = (y * width + x) * 4;
+      const r = rgba[i]!, g = rgba[i + 1]!, bl = rgba[i + 2]!;
+      if (r > 225 && g > 225 && bl > 225) continue; // the background, as sampleInk
+      ink++;
+      const key = ((r / 12) | 0) * 65536 + ((g / 12) | 0) * 256 + ((bl / 12) | 0);
+      let k = buckets.get(key);
+      if (!k) buckets.set(key, (k = { n: 0, r: 0, g: 0, b: 0, rows: new Set(), x0: x, x1: x }));
+      k.n++; k.r += r; k.g += g; k.b += bl; k.rows.add(y);
+      if (x < k.x0) k.x0 = x;
+      if (x > k.x1) k.x1 = x;
+    }
+  }
+  let best: { n: number; r: number; g: number; b: number; rows: Set<number>; x0: number; x1: number } | null = null;
+  for (const k of buckets.values()) if (!best || k.n > best.n) best = k;
+  if (!best || best.n < 0.5 * ink) return null;
+  if (best.rows.size < Math.max(4, 0.5 * textHeight) || best.x1 - best.x0 + 1 < textHeight) return null;
+  return [Math.round(best.r / best.n), Math.round(best.g / best.n), Math.round(best.b / best.n)];
 }
 
 /**

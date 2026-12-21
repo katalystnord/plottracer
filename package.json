@@ -1,7 +1,7 @@
 {
   "name": "plottracer",
   "version": "2.8.0",
-  "description": "Offline scientific plot digitizer - calibration engine extracted from WebPlotDigitizer by Ankit Rohatgi (AGPL-3.0)",
+  "description": "Offline scientific plot digitizer",
   "main": "ui/electron-main.cjs",
   "desktopName": "io.katalystnord.plottracer.desktop",
   "scripts": {
@@ -60,7 +60,8 @@
     "fast-xml-parser": "^5.10.1",
     "fflate": "^0.8.3",
     "konva": "^10.3.0",
-    "onnxruntime-web": "^1.30.0",
+    "onnxruntime-node": "^1.31.1",
+    "onnxruntime-web": "^1.31.1",
     "pdfjs-dist": "^4.10.38",
     "react-konva": "^19.2.5",
     "utif2": "^4.1.0"

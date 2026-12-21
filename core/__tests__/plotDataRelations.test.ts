@@ -22,9 +22,8 @@ import { CategoryAxis } from '../categoryAxis.js';
  * And it is where v2.0 lands, since the bar model changes what a datum is and the
  * file format with it.
  *
- * There is nothing to port here. WebPlotDigitizer's `save_tests.js` loads its
- * fixtures and counts what came back; it never deletes anything and never builds
- * a document up from parts. This is new ground.
+ * The cases are our own: they delete from a document and build one up from
+ * parts, which a load-and-count fixture test never does.
  */
 
 function xyAxes(name: string): XYAxes {

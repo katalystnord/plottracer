@@ -1,0 +1,46 @@
+import type { Calibration } from '../calibration.js';
+import type { AxesMetadata } from './types.js';
+export type RotationDirection = 'anticlockwise' | 'clockwise';
+export type RotationTime = 'week' | 'day';
+export declare class CircularChartRecorderAxes {
+    calibration: Calibration | null;
+    name: string;
+    xChart: number;
+    yChart: number;
+    xPen: number;
+    yPen: number;
+    rPen: number;
+    rMax: number;
+    rMin: number;
+    rMinPx: number;
+    rMaxPx: number;
+    chartToPenDist: number;
+    thetac0: number;
+    penSide: 1 | -1;
+    thetaStartOffset: number;
+    timeFormat: string | null;
+    time0: number;
+    timeMax: number;
+    tStart: number | null;
+    tEnd: number | null;
+    rotationDirection: RotationDirection;
+    rotationTime: RotationTime;
+    isCalibrated(): boolean;
+    calibrate(calib: Calibration, startTimeInput: string, rotationTime: RotationTime, rotationDirection: RotationDirection): boolean;
+    pixelToData(pxi: number, pyi: number): number[];
+    dataToPixel(_t: number, _r: number): {
+        x: number;
+        y: number;
+    };
+    getStartTime(): string | null;
+    getRotationTime(): RotationTime;
+    getRotationDirection(): RotationDirection;
+    getTimeFormat(): string | null;
+    getInitialDateFormat(col: number): string | null;
+    isDate(col: number): boolean;
+    getMetadata(): AxesMetadata;
+    setMetadata(obj: AxesMetadata): void;
+    numCalibrationPointsRequired(): number;
+    getDimensions(): number;
+    getAxesLabels(): string[];
+}

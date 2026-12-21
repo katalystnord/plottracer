@@ -45,7 +45,7 @@ describe('buildFlatDataCSV', () => {
 
 describe('buildTupleDataCSV', () => {
   it('writes one row per tuple with one column per slot', () => {
-    const groupNames = ['Min', 'Q1', 'Median', 'Q3', 'Max'];
+    const groupNames = ['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi'];
     const rows: TupleRow[] = [
       {
         tupleIndex: 0,
@@ -60,7 +60,7 @@ describe('buildTupleDataCSV', () => {
         ],
       },
     ];
-    expect(buildTupleDataCSV(groupNames, rows, FULL_PRECISION_ROUNDER)).toBe('category,Min,Q1,Median,Q3,Max\nSample A,1,2,3,4,5');
+    expect(buildTupleDataCSV(groupNames, rows, FULL_PRECISION_ROUNDER)).toBe('category,Whisker Lo,Q1,Median,Q3,Whisker Hi\nSample A,1,2,3,4,5');
   });
 
   it('exports a blank cell for a still-open slot', () => {

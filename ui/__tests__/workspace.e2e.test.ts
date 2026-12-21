@@ -1,8 +1,7 @@
 /**
  * Committed Electron + Playwright regression suite for the ui/ Workspace
- * (checkpoint 14, see CLAUDE.md). Same technique as
- * core/__tests__/crossCheck.test.ts (playwright-core's _electron,
- * launched via vitest) -- but this file replaces the throwaway,
+ * (checkpoint 14, see CLAUDE.md), driven through playwright-core's
+ * _electron and launched via vitest. This file replaces the throwaway,
  * write-it-then-delete-it verification scripts used ad hoc for
  * checkpoints 11-13, so the interaction-level regressions those scripts
  * caught (most notably the shared-origin click-swallowing bug found
@@ -12,8 +11,7 @@
  *
  * Uses vitest's own `expect` throughout (not @playwright/test's, which
  * isn't a dependency here) -- assertions read locator text via
- * `.textContent()`/`.waitFor()` and compare with plain vitest matchers,
- * the same style already established in crossCheck.test.ts.
+ * `.textContent()`/`.waitFor()` and compare with plain vitest matchers.
  *
  * Requires `ui/dist/` to exist (see package.json's "pretest" hook,
  * which runs `npm run ui:build` before `vitest run`) since this drives
@@ -1999,7 +1997,7 @@ describe('Workspace: Box Plot / Point Groups', () => {
   // by that Konva shape instead of reaching the canvas background (the same
   // trap checkpoint 18's Polar tests hit, see this file's other describe
   // blocks). Five clicks at py = 385,355,325,295,265 read back exactly
-  // 0.5,1.5,2.5,3.5,4.5 -- (400-py)/30*10 -- one per Min/Q1/Median/Q3/Max group.
+  // 0.5,1.5,2.5,3.5,4.5 -- (400-py)/30*10 -- one per Whisker Lo/Q1/Median/Q3/Whisker Hi group.
   async function calibrateBarStandard(categories = 4) {
     await markDataArea(100, 100, 500, 400);
     await clickAt(300, 400);
@@ -2021,7 +2019,7 @@ describe('Workspace: Box Plot / Point Groups', () => {
 
   it('is a first-class dropdown type (checkpoint 107): selecting it auto-carries the groups, no hidden toggle', async () => {
     // The discoverable path David asked for -- pick "Box Plot" in the graph-type
-    // selector and the Min/Q1/Median/Q3/Max capture is already the active shape,
+    // selector and the Whisker Lo/Q1/Median/Q3/Whisker Hi capture is already the active shape,
     // so the legacy "Box Plot Groups" toggle is neither shown nor needed.
     await resetWorkspace('boxplot');
     // The legacy toggle is a top-bar button, gated on config.id==='bar' -- absent
@@ -2032,7 +2030,7 @@ describe('Workspace: Box Plot / Point Groups', () => {
     // The tips bar names the slot once calibrated. That the groups were
     // active from the start is what makes it read "new box" immediately,
     // with no toggle click in between.
-    expect(await textOf('tips-bar')).toMatch(/Min.*new box/);
+    expect(await textOf('tips-bar')).toMatch(/Whisker Lo.*new box/);
     // No refreshCanvasBox: unlike the toggle path, nothing appears/disappears
     // above the canvas here -- the groups were present from the start.
     const pys = [385, 355, 325, 295, 265];
@@ -2046,11 +2044,11 @@ describe('Workspace: Box Plot / Point Groups', () => {
     await resetWorkspace('boxplot');
     await calibrateBarStandard();
 
-    expect(await textOf('tips-bar')).toMatch(/Min.*new box/);
+    expect(await textOf('tips-bar')).toMatch(/Whisker Lo.*new box/);
     expect(await textOf('box-plot-glyph-count')).toBe('0'); // no complete tuple yet
 
     const pys = [385, 355, 325, 295, 265];
-    const nextLabels = ['Q1', 'Median', 'Q3', 'Max', 'Min'];
+    const nextLabels = ['Q1', 'Median', 'Q3', 'Whisker Hi', 'Whisker Lo'];
     for (let i = 0; i < pys.length; i++) {
       await clickAt(300, pys[i]!);
       const status = await textOf('tips-bar');
@@ -2117,7 +2115,7 @@ describe('Workspace: Box Plot / Point Groups', () => {
   }
 
   it('leaves a new box unnamed (dash at rest), and lets its category be named inline (v2.0)', async () => {
-    // ⚑ v2.0, 2026-07-30: no more WPD-ported "Bar0" default -- David caught the
+    // ⚑ v2.0, 2026-07-30: no more invented "Bar0" default -- David caught the
     // same fake-name defect live on Pie ("Slice0"/"Slice1") and settled it for
     // every tuple type at once (tenet 9: a name is the user's to type, never
     // invented). The cell is click-to-edit (dash-at-rest span, input only while
@@ -2168,7 +2166,7 @@ describe('Workspace: Box Plot / Point Groups', () => {
 
     // The shared table, and its headings are the type's five named values.
     const table = await textOf('points-table');
-    for (const heading of ['Min', 'Q1', 'Median', 'Q3', 'Max']) {
+    for (const heading of ['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']) {
       expect(table, `the table does not name ${heading}`).toContain(heading);
     }
     // (400 - py) / 30 * 10 for the five clicks above.
@@ -2492,10 +2490,9 @@ describe('Workspace: Circular Chart Recorder axes', () => {
   // Same fixture as engine/__tests__/calibrationSession.test.ts's CCR
   // describe block: (T0,R0)=(200,200) t0/r0=1; (T0,R1)=(400,200) click-only;
   // (T0,R2)=(300,100) r2=10; (T1,R2)=(200,400) click-only; (T2,R2)=(400,400)
-  // click-only. Not hand-verified for exact math here -- that's
-  // core/__tests__/crossCheck.test.ts's job (see calibrationSession.ts's
-  // header comment) -- these tests exercise the click-walk/global-field/
-  // live-recalibration plumbing only.
+  // click-only. Not hand-verified for exact math here -- that is
+  // core/__tests__/circularChartRecorderAxes.test.ts's job -- these tests
+  // exercise the click-walk/global-field/live-recalibration plumbing only.
   // ⚑ The calibration card covers the top of this fixture's walk, and the user pans the figure out from under it
   // (David, 2026-11-01: "a user can always pan or move the graph"). The middle button pans in any tool; every click
   // below is shifted by what the pan moved.
@@ -3264,9 +3261,19 @@ describe('Workspace: project save/load and CSV export (checkpoint 25)', () => {
   // David, 2026-11-08, on the histogram's greyed button: "why no auto callibration here?" Its walk is XY's.
   it('Automatic axis detection on a histogram places X1, X2, Y1 and Y2, and Calibrate takes them', async () => {
     await resetWorkspace('histogram');
+    const asked = Number(await page.getByTestId('axes-type-row').getAttribute('data-suggestion-answered'));
     await stubOpenProjectDialog(path.join(__dirname, '../../samples/histogram-pore-size.png'));
     await page.getByTestId('open-image-button').click();
     await waitForImageFitted();
+    // ⚑ v2.9: the type is suggested on open and switched to; the classifier calls this histogram a bar chart
+    // (figtypeResize.test.ts pins it), so the user picks Histogram again, as the picker lets them.
+    await page.waitForFunction(
+      (n) => Number(document.querySelector('[data-testid="axes-type-row"]')?.getAttribute('data-suggestion-answered')) > n,
+      asked,
+      { timeout: 30000 }
+    );
+    await page.getByTestId('axes-type-trigger').click();
+    await page.getByTestId('axes-option-histogram').click();
     await page.getByTestId('capture-figure').click();
     expect(await page.getByTestId('auto-axis-detect').isEnabled()).toBe(true);
     await page.getByTestId('auto-axis-detect').click();
@@ -4114,7 +4121,7 @@ describe('Workspace: project save/load and CSV export (checkpoint 25)', () => {
     // spacing, so the coordinate is measured rather than being the name-list
     // index in capture order. No extent columns, because a box's five clicks
     // are five values on ONE category and say nothing about a width.
-    expect(lines[0]).toBe('Position,category,Min,Q1,Median,Q3,Max');
+    expect(lines[0]).toBe('Position,category,Whisker Lo,Q1,Median,Q3,Whisker Hi');
     const [, category, ...values] = lines[1]!.split(',');
     // v2.0, 2026-07-30: no more invented "Bar0" default (tenet 9) -- an
     // unnamed category exports as an empty cell, not a fake transcription.
@@ -8293,7 +8300,8 @@ describe('Workspace: Histogram graph type (checkpoint 66)', () => {
   it('offers Histogram in the graph-type dropdown, beside XY rather than hidden behind Bar', async () => {
     await resetWorkspace('xy');
     await page.getByTestId('axes-type-trigger').click();
-    const labels = await page.locator('[data-testid^="axes-option-"]').allTextContents();
+    // the card's name, without the "Suggested" a classified figure adds under one of them (v2.9: suggested on open)
+    const labels = (await page.locator('[data-testid^="axes-option-"]').allTextContents()).map((t) => t.replace(/Suggested$/, ''));
     await page.keyboard.press('Escape');
     // Adjacency is the point: Bar is the tempting-but-wrong pick for a
     // histogram (it has no numeric x at all), so the right entry has to be
@@ -8402,8 +8410,8 @@ describe('Workspace: Histogram graph type (checkpoint 66)', () => {
 
   it('a saved and reopened histogram comes back a Histogram, not a plain XY chart', async () => {
     // The schema-risk test. Histogram serializes as 'XYAxes' (inventing a
-    // 'HistogramAxes' string would write a file neither upstream WPD nor the
-    // old wpd-core app could read), so the graph type rides in the axes
+    // 'HistogramAxes' string would write a file neither WPD nor PlotTracer's
+    // earlier releases could read), so the graph type rides in the axes
     // metadata -- and the class name alone can no longer identify it. If that
     // disambiguation regresses, this project silently reopens as XY and the
     // bins become meaningless loose points.
@@ -9035,6 +9043,61 @@ describe('Workspace: error capture (checkpoint 79)', () => {
     const cell = page.getByTestId(`error-cell-0-${row}-${role}`);
     return (await cell.count()) === 0 ? '' : ((await cell.textContent()) ?? '');
   }
+
+  it('Find error bars is on the card once a point exists, and says what it found and what it did not', async () => {
+    // v2.9, proposed 2026-12-19, not yet agreed with David. The button is offered under the drag's own
+    // preconditions (calibrated, a point on the series), so it is never a control that cannot work; pressing it says
+    // in a sentence what was recorded and what was not.
+    await resetWorkspace('xy');
+    await calibrateXYStandard();
+    await clickAt(400, 200);
+    await page.getByTestId('mode-error-bars').click();
+    // David, 2026-12-20: in the same place as the other cards' automatic buttons: first on the card, under its header
+    const find = page.getByTestId('error-bars-find');
+    expect(await find.isDisabled()).toBe(false);
+    const header = await page.getByTestId('error-bars-card').locator('strong', { hasText: 'Error bars' }).boundingBox();
+    const target = await page.getByTestId('error-target-select').boundingBox();
+    const btn = await find.boundingBox();
+    expect(btn!.y).toBeGreaterThan(header!.y);
+    expect(btn!.y).toBeLessThan(target!.y);
+    // and greyed in its place, with the reason on hover, for a series with no point yet
+    await addSeries();
+    await page.getByTestId('mode-error-bars').click();
+    const empty = await page.getByTestId('error-target-select').locator('option').last().getAttribute('value');
+    await page.getByTestId('error-target-select').selectOption(empty!);
+    expect(await find.isDisabled()).toBe(true);
+    expect(await find.locator('xpath=..').getAttribute('title')).toMatch(/Place at least one point on .+ first/);
+    await page.getByTestId('error-target-select').selectOption('0');
+    expect(await find.isDisabled()).toBe(false);
+    await nameTheError('SD');
+    await page.getByTestId('error-bars-find').click();
+    const said = (await textOf('error-bars-find-summary')) ?? '';
+    expect(said).toMatch(/error bar ends? found/);
+    // pressed again, its entries in Places to check are replaced, not listed twice
+    const listed = async () => page.locator('[data-testid^="place-go-"]').count();
+    const once = await listed();
+    await page.getByTestId('error-bars-find').click();
+    expect(await listed()).toBe(once);
+  }, 45000);
+
+  it('given one point with error bars, a point where none is found is warned as not detected, never as not drawn', async () => {
+    // David, 2026-12-20: "if one measurement has an error bar, then the expectation is that ALL have one. And if one
+    // cannot be detected, that should give a warning ... the expectation is that it is always there."
+    await resetWorkspace('xy');
+    await calibrateXYStandard();
+    await clickAt(400, 200);
+    await clickAt(250, 330);
+    await page.getByTestId('mode-error-bars').click();
+    await nameTheError('SD');
+    await dragMarker(400, 200, 400, 160);
+    await page.getByTestId('error-bars-find').click();
+    const summary = page.getByTestId('error-bars-find-summary');
+    expect(await summary.textContent()).toMatch(/could not be detected, listed in Places to check/);
+    expect(await summary.locator('svg').count()).toBe(1); // the warning triangle
+    const places = (await page.getByTestId('places-to-check').textContent()) ?? '';
+    expect(places).toMatch(/could not be detected, though the figure has error bars/);
+    expect(places).not.toMatch(/is drawn here/);
+  });
 
   it("records a cap AND its mirror onto the datum's own row", async () => {
     await resetWorkspace('xy');
@@ -13736,11 +13799,15 @@ describe('Workspace: Find lines, first version (v2.6)', () => {
     // ⚑ pressed twice: the second press replaces what the first found, and leaves nothing of it behind (the code review
     // of 8816f1e..666ea46, 2026-11-05: a line given to no entry was kept and added to on every press)
     for (const press of [1, 2]) {
+      // ⚑ The second press must clear the first read before giving its own. Waiting for the line to vanish raced a
+      // fast rerun (cleared and back within ~50 ms), so the old line's node is tagged and the line that follows must
+      // be a new one.
+      if (press === 2) await page.getByTestId('auto-extract-said').evaluate((el) => el.setAttribute('data-previous-read', '1'));
       await page.getByTestId('auto-extract-all').click();
       // a press starts by clearing the last report, and is over when the button is pressable again
-      if (press === 2) await page.getByTestId('auto-extract-said').waitFor({ state: 'detached', timeout: 10000 });
       await expect.poll(() => page.getByTestId('auto-extract-all').isEnabled(), { timeout: 120000 }).toBe(true);
       await page.getByTestId('auto-extract-said').waitFor({ timeout: 120000 });
+      if (press === 2) await expect.poll(() => page.locator('[data-testid="auto-extract-said"][data-previous-read]').count(), { timeout: 10000 }).toBe(0);
       const said = await page.getByTestId('auto-extract-said').locator('[data-testid^="auto-extract-said-"]').allInnerTexts();
       // one short line per series, and nothing about a colour that cannot tell them apart
       for (const [i, name] of names.entries()) {
@@ -13852,10 +13919,14 @@ describe('Workspace: Find lines, first version (v2.6)', () => {
     let firstHeads: string[] = [];
     // pressed twice: the second press replaces what the first read
     for (const press of [1, 2]) {
+      // ⚑ The second press must clear the first read before giving its own. Waiting for the line to vanish raced a
+      // fast rerun (cleared and back within ~50 ms), so the old line's node is tagged and the line that follows must
+      // be a new one.
+      if (press === 2) await page.getByTestId('auto-extract-said').evaluate((el) => el.setAttribute('data-previous-read', '1'));
       await page.getByTestId('auto-extract-all').click();
-      if (press === 2) await page.getByTestId('auto-extract-said').waitFor({ state: 'detached', timeout: 10000 });
       await expect.poll(() => page.getByTestId('auto-extract-all').isEnabled(), { timeout: 120000 }).toBe(true);
       await page.getByTestId('auto-extract-said').waitFor({ timeout: 120000 });
+      if (press === 2) await expect.poll(() => page.locator('[data-testid="auto-extract-said"][data-previous-read]').count(), { timeout: 10000 }).toBe(0);
       const said = await page.getByTestId('auto-extract-said').locator('[data-testid^="auto-extract-said-"]').allInnerTexts();
       // one short line per series, and nothing about a colour that cannot tell them apart
       for (const [i, name] of names.entries()) {
@@ -15461,11 +15532,13 @@ describe('the graph type suggestion (v2.7)', () => {
   const sample = (n: string) => path.join(__dirname, '../../samples', `${n}.png`);
   async function openAndCapture(file: string) {
     await resetWorkspace('xy', { capture: false });
+    await page.waitForTimeout(1500); // an answer for resetWorkspace's own image, still in flight, arrives first
     await app.evaluate(({ dialog }, p) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] });
     }, file);
     await page.getByTestId('open-image-button').click();
     await waitForImageFitted();
+    await settled(); // the answer to the open itself (v2.9: the suggestion runs on open) arrives before Capture's
     await capture();
   }
   /** The cards the picker shows as suggested, read with the picker open, then closed again. */
@@ -15491,33 +15564,86 @@ describe('the graph type suggestion (v2.7)', () => {
     );
   }
 
-  it('given a bar chart captured, the picker shows the Bar card outlined green with "Suggested" under its name, and the type in use does not change', async () => {
-    await openAndCapture(sample('bar-tensile-strength'));
+  // ⚑ David, 2026-12-20: "I think it should run as soon as you open or paste", "and it should switch as a
+  // suggestion". This replaces the v2.7 case "the type in use does not change": the type now switches to the
+  // suggestion while nothing has been done to the figure, the card stays green, and the user's own choice is never
+  // overridden. Opening, dropping and pasting an image all go through the same handler (onImageOpened).
+  /** Let an answer still in flight for the image opened before (resetWorkspace opens one) arrive first. */
+  async function settled(): Promise<number> {
+    let last = await answered();
+    for (;;) {
+      await page.waitForTimeout(1500);
+      const now = await answered();
+      if (now === last) return now;
+      last = now;
+    }
+  }
+  async function openOnly(file: string) {
+    await resetWorkspace('xy', { capture: false });
+    const before = await settled();
+    await app.evaluate(({ dialog }, p) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] });
+    }, file);
+    await page.getByTestId('open-image-button').click();
+    await waitForImageFitted();
+    await page.waitForFunction(
+      (n) => Number(document.querySelector('[data-testid="axes-type-row"]')?.getAttribute('data-suggestion-answered')) > n,
+      before,
+      { timeout: 30000 }
+    );
+  }
+  const typeInUse = async () => (await page.getByTestId('axes-type-row').getAttribute('data-axes-type')) ?? '';
+
+  it('given a bar chart opened, without Capture, the graph type switches to Bar and the Bar card is green with "Suggested"', async () => {
+    await openOnly(sample('bar-tensile-strength'));
+    expect(await typeInUse()).toBe('bar');
     expect(await suggestedCards()).toEqual(['axes-option-bar']);
     await page.getByTestId('axes-type-trigger').click();
     const bar = page.getByTestId('axes-option-bar');
     expect(await bar.innerText()).toContain('Suggested');
     expect(await bar.evaluate((e) => getComputedStyle(e).borderColor)).toBe('rgb(46, 125, 50)');
-    expect(await page.getByTestId('axes-option-xy').getAttribute('aria-pressed')).toBe('true');
+    expect(await bar.getAttribute('aria-pressed')).toBe('true');
     await page.keyboard.press('Escape');
   });
 
-  it('given a figure of a type the classifier cannot name (a spider chart), no card is green', async () => {
-    await openAndCapture(sample('spider-material-profile'));
-    expect(await suggestedCards()).toEqual([]);
+  it('given the user then picks another type, Capture does not switch it back; the suggestion stays green', async () => {
+    await openOnly(sample('bar-tensile-strength'));
+    await page.getByTestId('axes-type-trigger').click();
+    await page.getByTestId('axes-option-xy').click();
+    expect(await typeInUse()).toBe('xy');
+    await capture();
+    expect(await typeInUse()).toBe('xy');
+    expect(await suggestedCards()).toEqual(['axes-option-bar']);
   });
 
-  it('given a suggested type and a new image opened, the suggestion is gone until the next Capture figure', async () => {
-    await openAndCapture(sample('bar-tensile-strength'));
+  it('given a figure of a type the classifier cannot name (a spider chart), no card is green and the type stays', async () => {
+    await openOnly(sample('spider-material-profile'));
+    expect(await suggestedCards()).toEqual([]);
+    expect(await typeInUse()).toBe('xy');
+  });
+
+  it('given a suggested type and a new image opened, its own suggestion replaces it at once', async () => {
+    await openOnly(sample('bar-tensile-strength'));
     expect(await suggestedCards()).toEqual(['axes-option-bar']);
+    const before = await settled();
     await app.evaluate(({ dialog }, p) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] });
     }, sample('pie-filler-composition'));
     await page.getByTestId('open-image-button').click();
     await waitForImageFitted();
-    expect(await suggestedCards()).toEqual([]);
-    await capture();
+    await page.waitForFunction(
+      (n) => Number(document.querySelector('[data-testid="axes-type-row"]')?.getAttribute('data-suggestion-answered')) > n,
+      before,
+      { timeout: 30000 }
+    );
     expect(await suggestedCards()).toEqual(['axes-option-pie']);
+    expect(await typeInUse()).toBe('pie');
+  });
+
+  it('given a captured figure, the suggestion is asked again for the figure as captured', async () => {
+    await openAndCapture(sample('bar-tensile-strength'));
+    expect(await suggestedCards()).toEqual(['axes-option-bar']);
+    expect(await typeInUse()).toBe('bar');
   });
 });
 

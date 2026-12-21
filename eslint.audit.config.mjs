@@ -18,9 +18,6 @@ import globals from 'globals';
 export default tseslint.config(
   {
     ignores: [
-      'wpd-core/**',
-      'electron/app/**',
-      'ui-patches/**',
       'ui/dist/**',
       'node_modules/**',
       'dist-core/**',

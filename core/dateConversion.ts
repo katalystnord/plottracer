@@ -1,209 +1,183 @@
+// Date and time text typed as an axis calibration value (`2024/01/01`,
+// `12:30`, ...) to epoch milliseconds and back, in a small token format
+// (`yyyy/mm/dd hh:ii:ss` and relatives), plus inference of the format a typed
+// string was written in. Calendar arithmetic is UTC, proleptic Gregorian,
+// with astronomical year numbering (year 0 exists, two-digit years are literal).
+// Written from docs/cleanroom/spec/core/dateConversion.md (clean-room rewrite, 2026-12-21)
+
+/** Every single `/`, space or `:` splits; adjacent separators leave an empty field. */
+function splitFields(text: string): string[] {
+  return text.split(/[/ :]/);
+}
+
+/** Longest leading base-10 integer (optional whitespace and sign), or null. */
+function leadingInt(field: string): number | null {
+  const m = /^\s*([+-]?\d+)/.exec(field);
+  return m ? Number(m[1]) : null;
+}
+
+/** Longest leading decimal number, or null when none can be read. */
+function leadingDecimal(field: string): number | null {
+  const v = Number.parseFloat(field);
+  return Number.isNaN(v) ? null : v;
+}
+
+function daysInMonth(year: number, month: number): number {
+  if (month === 2) {
+    const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+    return leap ? 29 : 28;
+  }
+  return [4, 6, 9, 11].includes(month) ? 30 : 31;
+}
+
 /**
- * Originally ported from wpd-core's core/dateConversion.js.
- * Original: WebPlotDigitizer, Copyright (C) 2025 Ankit Rohatgi, AGPL-3.0.
- * See core/mathFunctions.ts for porting-provenance notes.
- *
- * Ported in full even though it's not in core/'s primary calibration-math
- * path - inputParser.ts has a hard dependency on it (date-formatted axis
- * values), confirmed while reading the original source. See CLAUDE.md's
- * "Current scoped task" note anticipating exactly this.
+ * Milliseconds carried by a seconds field. Only text with a `.` and a positive
+ * fractional part contributes, read from the digits after the first `.`.
+ * Testing the fractional part against zero (rather than a 0.001 threshold)
+ * keeps a `.001` fraction for every whole second.
  */
-
-function toJD(dateStringInput: string): number | null {
-  const dateString = dateStringInput.toString();
-  const dateParts = dateString.split(/[/ :]/);
-  const hasDatePart = dateString.indexOf('/') >= 0;
-  let year: number, month: number, date: number, timeIdxOffset: number;
-
-  if (dateParts.length <= 0 || dateParts.length > 6) {
-    return null;
-  }
-
-  if (hasDatePart) {
-    year = parseInt(dateParts[0]!, 10);
-    month = parseInt(dateParts[1] === undefined ? '0' : dateParts[1], 10);
-    date = parseInt(dateParts[2] === undefined ? '1' : dateParts[2], 10);
-    timeIdxOffset = 3;
-  } else {
-    const today = new Date();
-    year = today.getFullYear();
-    month = today.getMonth() + 1;
-    date = today.getDate();
-    timeIdxOffset = 0;
-  }
-  const hourPart = dateParts[timeIdxOffset];
-  const minPart = dateParts[timeIdxOffset + 1];
-  const hour = parseInt(hourPart === undefined ? '0' : hourPart, 10);
-  const min = parseInt(minPart === undefined ? '0' : minPart, 10);
-
-  let sec: number, msec: number;
-  const hasSec = dateParts[timeIdxOffset + 2] !== undefined;
-  if (hasSec) {
-    const secPart = dateParts[timeIdxOffset + 2]!;
-    const fval = parseFloat(secPart);
-    sec = parseInt(String(fval), 10);
-    if (fval - sec >= 0.001 && secPart.indexOf('.') >= 0) {
-      msec = parseInt(String(parseFloat('.' + secPart.split('.')[1]) * 1000), 10);
-    } else {
-      msec = 0;
-    }
-  } else {
-    sec = 0;
-    msec = 0;
-  }
-
-  if (isNaN(year) || isNaN(month) || isNaN(date) || isNaN(hour) || isNaN(min) || isNaN(sec)) {
-    return null;
-  }
-  if (month > 12 || month < 1) return null;
-  if (date > 31 || date < 1) return null;
-  if (hour > 23 || hour < 0) return null;
-  if (min > 59 || min < 0) return null;
-  if (sec > 59 || sec < 0) return null;
-  if (msec > 1000 || msec < 0) return null;
-
-  const tempDate = new Date();
-  // Seed the day-of-month to 1 before setting the month. Otherwise, when today's
-  // date-of-month exceeds the target month's length (e.g. run on the 31st,
-  // parsing a February date), setUTCMonth overflows into the next month *before*
-  // setUTCDate corrects it - yielding the wrong day, non-deterministically by run
-  // date. Divergence from the upstream port is deliberate: reliable data out
-  // (Tenet 1) trumps faithfulness here. setUTCFullYear is kept (not Date.UTC) to
-  // preserve literal 2-digit years, which Date.UTC would map to 1900-1999.
-  tempDate.setUTCDate(1);
-  tempDate.setUTCFullYear(year);
-  tempDate.setUTCMonth(month - 1);
-  tempDate.setUTCDate(date);
-  tempDate.setUTCHours(hour, min, sec, msec);
-  // Reject an IMPOSSIBLE calendar date (e.g. 2021/02/31). The field-range checks
-  // above pass it (month 1-12, day 1-31), but setUTCDate then ROLLS it into the
-  // next month -- silently shifting the whole axis scale (2021/02/31 -> Mar 3).
-  // If the constructed date no longer matches the entered month/day, it was
-  // never a real date: return null so the value reads as invalid (the
-  // calibration guard surfaces it) instead of becoming a wrong number. Sibling
-  // of the setUTCDate(1) seeding above -- both serve Tenet 1 over upstream
-  // faithfulness.
-  if (tempDate.getUTCMonth() !== month - 1 || tempDate.getUTCDate() !== date) {
-    return null;
-  }
-  const rtnValue = parseFloat(String(tempDate.getTime()));
-  if (!isNaN(rtnValue)) {
-    return rtnValue;
-  }
-  return null;
+function millisOf(field: string, seconds: number): number {
+  const dot = field.indexOf('.');
+  if (dot === -1 || !(seconds - Math.trunc(seconds) > 0)) return 0;
+  const rest = field.slice(dot + 1).split('.')[0]!;
+  const frac = Number.parseFloat('.' + rest);
+  return Number.isNaN(frac) ? 0 : Math.trunc(frac * 1000);
 }
 
+/** Epoch milliseconds for a UTC calendar instant, or null when out of range. */
+function utcInstant(y: number, mo: number, d: number, h: number, mi: number, s: number, ms: number): number | null {
+  // setUTCFullYear avoids Date.UTC's mapping of years 0..99 onto the 1900s.
+  const date = new Date(0);
+  date.setUTCFullYear(y, mo - 1, d);
+  date.setUTCHours(h, mi, s, ms);
+  const t = date.getTime();
+  return Number.isNaN(t) ? null : t;
+}
+
+/** Epoch milliseconds (UTC) for a typed date or time, or null. Never throws. */
 export function parse(input: unknown): number | null {
-  if (input == null) {
-    return null;
-  }
-  // ⚑ THE "LOOKS LIKE A DATE" GUARD APPLIES WHATEVER THE TYPE (2026-07-28).
-  //
-  // Upstream ran this check only for a `string`, so a NUMBER skipped it and went
-  // straight to toJD -- which stringifies its argument, finds no date part, and
-  // reads the value as an HOUR OF TODAY. `parse(0)` therefore returned a
-  // timestamp for midnight today while `parse('0')` correctly returned null, and
-  // only 0..23 were affected because toJD rejects hour > 23. Ordinary axis
-  // values 0, 1 and 10 silently became ~1.78e12.
-  //
-  // It was reachable from real data, not just in theory: WPD's BarAxes stores
-  // calibration values as INTEGERS and core/plotData.ts hands them straight to
-  // Calibration, where core/axes/bar.ts's `|| ip.isDate` guard then REFUSED to
-  // calibrate a perfectly good figure. The `.dig` and StarryDigitizer importers
-  // hit the same edge until they were made to pass text.
-  //
-  // Fixing it HERE rather than at each caller is deliberate -- guards belong in
-  // the model, and the model has more than one entrance. A date always carries a
-  // `/` or a `:`; a number never can, so nothing legitimate is lost.
+  if (input === null || input === undefined) return null;
   const text = String(input);
-  if (text.indexOf('/') < 0 && text.indexOf(':') < 0) {
-    return null;
+  const isDateForm = text.includes('/');
+  // A bare number is never a date: a separator is required.
+  if (!isDateForm && !text.includes(':')) return null;
+
+  const fields = splitFields(text);
+  if (fields.length > 6) return null;
+
+  let year: number;
+  let month: number;
+  let day: number;
+  let timeFields: string[];
+  if (isDateForm) {
+    const y = leadingInt(fields[0]!);
+    const mo = leadingInt(fields[1]!);
+    const d = fields.length > 2 ? leadingInt(fields[2]!) : 1;
+    if (y === null || mo === null || d === null) return null;
+    year = y;
+    month = mo;
+    day = d;
+    timeFields = fields.slice(3);
+  } else {
+    // A bare time is placed on today's local calendar date (inherited model).
+    const now = new Date();
+    year = now.getFullYear();
+    month = now.getMonth() + 1;
+    day = now.getDate();
+    timeFields = fields.slice(0, 3);
   }
-  return toJD(text);
-}
 
-function formatDate(dateObject: Date, formatString: string): string {
-  const longMonths: string[] = [];
-  const shortMonths: string[] = [];
-  const tmpDate = new Date('1/1/2021');
-
-  for (let i = 0; i < 12; i++) {
-    tmpDate.setUTCMonth(i);
-    longMonths.push(tmpDate.toLocaleString(undefined, { month: 'long' }));
-    shortMonths.push(tmpDate.toLocaleString(undefined, { month: 'short' }));
+  const hour = timeFields.length > 0 ? leadingInt(timeFields[0]!) : 0;
+  const minute = timeFields.length > 1 ? leadingInt(timeFields[1]!) : 0;
+  if (hour === null || minute === null) return null;
+  let second = 0;
+  let millis = 0;
+  if (timeFields.length > 2) {
+    const raw = leadingDecimal(timeFields[2]!);
+    if (raw === null) return null;
+    second = Math.trunc(raw);
+    millis = millisOf(timeFields[2]!, raw);
   }
 
-  let outputString = formatString;
-  outputString = outputString.replace('YYYY', 'yyyy');
-  outputString = outputString.replace('YY', 'yy');
-  outputString = outputString.replace('MMMM', 'mmmm');
-  outputString = outputString.replace('MMM', 'mmm');
-  outputString = outputString.replace('MM', 'mm');
-  outputString = outputString.replace('DD', 'dd');
-  outputString = outputString.replace('HH', 'hh');
-  outputString = outputString.replace('II', 'ii');
-  outputString = outputString.replace('SS', 'ss');
-  outputString = outputString.replace('.FRAC', '.frac');
+  if (month < 1 || month > 12) return null;
+  if (day < 1 || day > daysInMonth(year, month)) return null;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  if (!(second >= 0 && second <= 59)) return null;
 
-  outputString = outputString.replace('yyyy', String(dateObject.getUTCFullYear()));
-
-  const twoDigitYearNum = dateObject.getUTCFullYear() % 100;
-  const twoDigitYear = twoDigitYearNum < 10 ? '0' + twoDigitYearNum : String(twoDigitYearNum);
-  outputString = outputString.replace('yy', twoDigitYear);
-
-  outputString = outputString.replace('mmmm', longMonths[dateObject.getUTCMonth()]!);
-  outputString = outputString.replace('mmm', shortMonths[dateObject.getUTCMonth()]!);
-  outputString = outputString.replace('mm', ('0' + (dateObject.getUTCMonth() + 1)).slice(-2));
-  outputString = outputString.replace('dd', ('0' + dateObject.getUTCDate()).slice(-2));
-
-  outputString = outputString.replace('hh', ('0' + dateObject.getUTCHours()).slice(-2));
-  outputString = outputString.replace('ii', ('0' + dateObject.getUTCMinutes()).slice(-2));
-  const secStr = ('0' + dateObject.getUTCSeconds()).slice(-2);
-  const milliStr = ('00' + dateObject.getUTCMilliseconds()).slice(-3);
-  outputString = outputString.replace('ss.frac', secStr + '.' + milliStr);
-  outputString = outputString.replace('ss', secStr);
-
-  return outputString;
+  return utcInstant(year, month, day, hour, minute, second, millis);
 }
 
-export function formatDateNumber(dateNumber: number, formatString: string): string {
-  let coeff = 1;
-  if (formatString.indexOf('frac') >= 0) coeff = 1.0;
-  else if (formatString.indexOf('s') >= 0) coeff = 1000;
-  else if (formatString.indexOf('i') >= 0) coeff = 1000 * 60;
-  else if (formatString.indexOf('h') >= 0) coeff = 1000 * 60 * 60;
-  else if (formatString.indexOf('d') >= 0) coeff = 1000 * 60 * 60 * 24;
-  else if (formatString.indexOf('m') >= 0) coeff = 1.0;
-  else if (formatString.indexOf('y') >= 0) coeff = 1.0;
-
-  return formatDate(
-    new Date(Math.round(new Date(dateNumber).getTime() / coeff) * coeff),
-    formatString
-  );
-}
-
+/** The format string that would print `dateString` back in the same shape. */
 export function getFormatString(dateString: string): string {
-  const dateParts = dateString.split(/[/ :]/);
-  const hasDatePart = dateString.indexOf('/') >= 0;
-  let formatString = 'yyyy/mm/dd hh:ii:ss';
+  const n = splitFields(dateString).length;
+  const hasDate = dateString.includes('/');
+  let out = hasDate ? 'yyyy' : 'hh';
+  if (n >= 2) out += hasDate ? '/mm' : ':ii';
+  if (n >= 3) out += hasDate ? '/dd' : ':ss';
+  if (n >= 4) out += ' hh';
+  if (n >= 5) out += ':ii';
+  if (n === 6) out += ':ss';
+  return out;
+}
 
-  if (dateParts.length >= 1) {
-    formatString = hasDatePart ? 'yyyy' : 'hh';
+/**
+ * Rounding step in ms, chosen from lowercase letters anywhere in the raw
+ * format, finest first. Uppercase never counts, so uppercase formats truncate.
+ */
+function granularity(format: string): number {
+  if (format.includes('frac')) return 1;
+  if (format.includes('s')) return 1000;
+  if (format.includes('i')) return 60000;
+  if (format.includes('h')) return 3600000;
+  if (format.includes('d')) return 86400000;
+  return 1;
+}
+
+const pad2 = (v: number): string => ('0' + v).slice(-2);
+const pad3 = (v: number): string => ('00' + v).slice(-3);
+
+/** Month name in the host's default locale, built in UTC so the zone cannot shift it. */
+function monthName(monthIndex: number, style: 'long' | 'short'): string {
+  const probe = new Date(Date.UTC(2000, monthIndex, 15));
+  return probe.toLocaleString(undefined, { month: style, timeZone: 'UTC' });
+}
+
+/** Renders epoch milliseconds (UTC) according to a token format string. */
+export function formatDateNumber(dateNumber: number, formatString: string): string {
+  // Whole milliseconds the way a Date stores them, then rounded half up to the
+  // format's finest field so the rounding carries into coarser fields.
+  const step = granularity(formatString);
+  const whole = new Date(dateNumber).getTime();
+  const t = new Date(step * Math.round(whole / step));
+
+  const year = t.getUTCFullYear();
+  const month = t.getUTCMonth();
+  const yearRem = year % 100;
+
+  // Each replacement touches only the first occurrence, in this fixed order.
+  let out = formatString;
+  const caseFolds: [string, string][] = [
+    ['YYYY', 'yyyy'], ['YY', 'yy'], ['MMMM', 'mmmm'], ['MMM', 'mmm'], ['MM', 'mm'],
+    ['DD', 'dd'], ['HH', 'hh'], ['II', 'ii'], ['SS', 'ss'], ['.FRAC', '.frac'],
+  ];
+  for (const [upper, lower] of caseFolds) {
+    out = out.replace(upper, lower);
   }
-  if (dateParts.length >= 2) {
-    formatString += hasDatePart ? '/mm' : ':ii';
+  const fill: [string, () => string][] = [
+    ['yyyy', () => String(year)],
+    ['yy', () => (yearRem < 10 ? '0' : '') + yearRem],
+    ['mmmm', () => monthName(month, 'long')],
+    ['mmm', () => monthName(month, 'short')],
+    ['mm', () => pad2(month + 1)],
+    ['dd', () => pad2(t.getUTCDate())],
+    ['hh', () => pad2(t.getUTCHours())],
+    ['ii', () => pad2(t.getUTCMinutes())],
+    ['ss.frac', () => pad2(t.getUTCSeconds()) + '.' + pad3(t.getUTCMilliseconds())],
+    ['ss', () => pad2(t.getUTCSeconds())],
+  ];
+  for (const [token, value] of fill) {
+    const at = out.indexOf(token);
+    if (at !== -1) out = out.slice(0, at) + value() + out.slice(at + token.length);
   }
-  if (dateParts.length >= 3) {
-    formatString += hasDatePart ? '/dd' : ':ss';
-  }
-  if (dateParts.length >= 4) {
-    formatString += ' hh';
-  }
-  if (dateParts.length >= 5) {
-    formatString += ':ii';
-  }
-  if (dateParts.length === 6) {
-    formatString += ':ss';
-  }
-  return formatString;
+  return out;
 }

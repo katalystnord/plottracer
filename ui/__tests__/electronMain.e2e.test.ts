@@ -352,7 +352,8 @@ describe('ui/electron-main.cjs (production entry point)', () => {
 
 describe('ui/electron-main.cjs - a foreign digitizer\'s .tar, imported through Open Project (checkpoint 88; unified v1.4)', () => {
   // Build a real WPD .tar the way a real project is shaped: info.json + wpd.json
-  // (upstream's own six-figure fixture) + a bundled image. Reading someone
+  // (a six-figure project WPD's own serializer wrote, tools/make-wpd-fixtures.mjs)
+  // + a bundled image. Reading someone
   // else's format is the migration route off the old app (tenet 6); a tar we
   // authored to our own liking would only prove we agree with ourselves.
   function buildWpdTar(): string {

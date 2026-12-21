@@ -21,10 +21,9 @@ import { Calibration } from '../calibration.js';
  * ⚑⚑ ALL THREE CORNERS ARE READ, since 2026-09-10. This file used to say
  * *"corner A at (0,200), corner B at (200,200) - the two calibration points the
  * implementation actually reads. The apex is then implied"*, which was true and
- * was the defect: WPD's own `ternary.js` assigns `x2, y2` from the third click
- * and never reads them again, so the maths assumed the triangle was equilateral
- * however it was actually drawn. Inherited faithfully, and now replaced - a
- * ternary reading is the BARYCENTRIC coordinate of the pixel in the triangle the
+ * was the defect: the third click was stored and never read again, so the
+ * maths assumed the triangle was equilateral however it was actually drawn.
+ * Now replaced: a ternary reading is the BARYCENTRIC coordinate of the pixel in the triangle the
  * user clicked, of which the equilateral case is one instance.
  *
  * Geometry: A at (0,200), B at (200,200), C at the exact equilateral apex, so

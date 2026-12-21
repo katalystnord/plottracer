@@ -65,7 +65,7 @@ describe('a candlestick file that cannot hold a candle says so', () => {
   it('⚑ and says nothing at all about any other type', () => {
     // A box plot's five slots are not this function's business, and a bar that
     // was relabelled to Span must never be told about slots Span has no idea of.
-    expect(candlestickSlotNotice('boxplot', [seriesWith(['Min', 'Q1', 'Median', 'Q3', 'Max'])])).toBeNull();
+    expect(candlestickSlotNotice('boxplot', [seriesWith(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi'])])).toBeNull();
     expect(candlestickSlotNotice('span', [seriesWith(['Corner', 'Opposite corner'])])).toBeNull();
   });
 
@@ -114,7 +114,7 @@ describe('a candlestick file that cannot hold a candle says so', () => {
  * ⚑⚑ THE SAME GUARD, FOR THE OTHER TYPE THAT GATES ON EXACT SLOT NAMES.
  *
  * ⚠️ The candlestick guard was never generalised. `getBoxPlotGlyphs` returns
- * nothing unless the slots are exactly Min/Q1/Median/Q3/Max - the identical
+ * nothing unless the slots are exactly Whisker Lo/Q1/Median/Q3/Whisker Hi - the identical
  * silent failure - and nothing at the load door asked. Measured: a box plot
  * whose `groupNames` were renamed loaded with all five readings intact and no
  * box that could ever draw, `notice=undefined`.
@@ -133,13 +133,13 @@ describe('a box plot that cannot draw a box says so', () => {
   });
 
   it('⚑ stays quiet for a real box plot - the companion assertion', () => {
-    expect(boxPlotSlotNotice('boxplot', [seriesWith(['Min', 'Q1', 'Median', 'Q3', 'Max'])])).toBeNull();
+    expect(boxPlotSlotNotice('boxplot', [seriesWith(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi'])])).toBeNull();
   });
 
   it('⚑ and says nothing about a BAR reshaped to those same five slots', () => {
     // The false alarm this guard must not raise: a reshaped bar is a record the
     // app itself produces, through `applyBoxPlotGroups`.
-    expect(boxPlotSlotNotice('bar', [seriesWith(['Min', 'Q1', 'Median', 'Q3', 'Max'])])).toBeNull();
+    expect(boxPlotSlotNotice('bar', [seriesWith(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi'])])).toBeNull();
     expect(boxPlotSlotNotice('span', [seriesWith(['Corner', 'Opposite corner'])])).toBeNull();
   });
 });

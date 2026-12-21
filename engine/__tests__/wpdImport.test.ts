@@ -18,10 +18,12 @@ function ok<T>(r: T | { error: string }): T {
 /**
  * Checkpoint 74 - importing a real WebPlotDigitizer project.
  *
- * Everything here runs against **upstream's own fixtures**
- * (`engine/__tests__/fixtures/wpd/*.json`), not files we wrote. The whole point of an
+ * Everything here runs against files **WebPlotDigitizer itself wrote**
+ * (`engine/__tests__/fixtures/wpd/*.json`), not files we typed. The whole point of an
  * importer is reading someone else's bytes; a fixture we authored would only
- * prove we agree with ourselves.
+ * prove we agree with ourselves. Each was written by WPD's own serializer, run on
+ * our sample figures and their ground truth (`tools/make-wpd-fixtures.mjs`, see
+ * PROVENANCE.md there).
  *
  * `wpd4.json` is a six-figure project (XY, Bar, Polar, Ternary, Map, Image) -
  * which is what real WPD projects look like, and why the picker exists.
@@ -31,13 +33,13 @@ const fixture = (f: string): unknown => JSON.parse(fs.readFileSync(path.join(REP
 
 describe('wpdImport - reading real WPD projects (checkpoint 74)', () => {
   describe('listWpdFigures', () => {
-    it('lists every figure in upstream\'s own multi-figure fixture', () => {
+    it('lists every figure in a multi-figure project WPD wrote', () => {
       const { figures } = ok(listWpdFigures(fixture('wpd4.json')));
       expect(figures.map((f) => f.axesType)).toEqual([
         'XYAxes', 'BarAxes', 'PolarAxes', 'TernaryAxes', 'MapAxes', 'ImageAxes',
       ]);
       expect(figures.map((f) => f.name)).toEqual([
-        'xy axes', 'Bar', 'Polar', 'Ternary', 'Map', 'Image',
+        'Stress-strain', 'Tensile strength', 'Diffusion rate', 'Blend composition', 'Collection sites', 'Marker positions',
       ]);
     });
 
@@ -52,14 +54,13 @@ describe('wpdImport - reading real WPD projects (checkpoint 74)', () => {
     it('binds each dataset to its OWN figure - not all datasets to the first', () => {
       // The bug a naive import would have: taking getDatasets() wholesale.
       const { figures } = ok(listWpdFigures(fixture('wpd4.json')));
-      expect(figures[0]!.datasetNames).toEqual(['xy data']);
-      expect(figures[1]!.datasetNames).toEqual(['bar data']);
-      expect(figures[3]!.datasetNames).toEqual(['ternary data']);
+      expect(figures[0]!.datasetNames).toEqual(['stress']);
+      expect(figures[1]!.datasetNames).toEqual(['tensile strength']);
+      expect(figures[3]!.datasetNames).toEqual(['blends']);
     });
 
     it('reads a PRE-v4 project - the legacy deserializer nobody could reach', () => {
-      // ~100 lines of carefully-ported legacy handling in core/plotData.ts that
-      // was 100% unreachable behind the old gate. wpd3_xy.json's envelope is
+      // core/plotData.ts's version 3 reader was unreachable behind the old gate. wpd3_xy.json's envelope is
       // {wpd: ...}, not {version: ...}.
       const { figures } = ok(listWpdFigures(fixture('wpd3_xy.json')));
       expect(figures.length).toBeGreaterThan(0);
@@ -82,8 +83,8 @@ describe('wpdImport - reading real WPD projects (checkpoint 74)', () => {
       const { plotData, figures } = ok(listWpdFigures(fixture('wpd4.json')));
       const fig = ok(importWpdFigure(plotData, figures, 0));
       expect(fig.configId).toBe('xy');
-      expect(fig.datasets.map((d) => d.name)).toEqual(['xy data']);
-      expect(fig.datasets[0]!.getCount()).toBe(144); // real traced points
+      expect(fig.datasets.map((d) => d.name)).toEqual(['stress']);
+      expect(fig.datasets[0]!.getCount()).toBe(61); // every point placed in WPD
       // The axes must arrive calibrated, or the figure is useless.
       expect(fig.axes.pixelToData(100, 100).length).toBeGreaterThan(0);
     });
@@ -92,13 +93,13 @@ describe('wpdImport - reading real WPD projects (checkpoint 74)', () => {
       const { plotData, figures } = ok(listWpdFigures(fixture('wpd4.json')));
       const fig = ok(importWpdFigure(plotData, figures, 3));
       expect(fig.configId).toBe('ternary');
-      expect(fig.datasets.map((d) => d.name)).toEqual(['ternary data']);
+      expect(fig.datasets.map((d) => d.name)).toEqual(['blends']);
     });
 
     it('refuses an unsupported figure by name instead of importing something else', () => {
       const { plotData, figures } = ok(listWpdFigures(fixture('wpd4.json')));
       const r = importWpdFigure(plotData, figures, 5) as { error: string };
-      expect(r.error).toMatch(/Can't open "Image"/);
+      expect(r.error).toMatch(/Can't open "Marker positions"/);
       expect(r.error).toMatch(/Image \(raw pixel\) axes/);
     });
   });
@@ -260,8 +261,8 @@ describe('⚑⚑ an imported bar chart can still be given a category axis', () =
  * answers `[0, 0]`: finite, so the non-finite sanitiser in `exportValues` never
  * fires, and the user gets a full CSV of zeros with nothing on screen wrong.
  *
- * ⚑⚑ IT IS REACHABLE FROM REAL UPSTREAM FILES BECAUSE OUR PORT DELIBERATELY
- * DIVERGED. WPD's own `processCalibration` always returned true (the
+ * ⚑⚑ IT IS REACHABLE FROM REAL WPD FILES BECAUSE OUR MODEL REFUSES WHAT WPD
+ * ACCEPTS. WPD's own `processCalibration` always returned true (the
  * checkpoint-81 defect class), so that tool happily saves projects whose two X
  * ticks carry the same value, or whose log axis passes through zero - both of
  * which `core/axes/xy.ts` now refuses by name.

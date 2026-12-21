@@ -29,8 +29,9 @@ describe('parse - valid dates round-trip', () => {
  * 0..23 were affected because toJD rejects hour > 23. That is why 100 behaved
  * and 10 did not.
  *
- * It reached real data: WPD's BarAxes stores its calibration values as INTEGERS
- * (engine/__tests__/fixtures/wpd/wpd4.json) and core/plotData.ts passes them
+ * It reached real data: WPD stores some calibration values as NUMBERS (a BarAxes'
+ * unused `dx` is the integer 0, a PolarAxes' r and theta are numbers; see
+ * engine/__tests__/fixtures/wpd/wpd4.json) and core/plotData.ts passes them
  * straight through, and the .dig/StarryDigitizer importers hit it too until they
  * were made to pass text. A number carries no separator and so can never look
  * like a date; the guard simply has to apply whatever the type.

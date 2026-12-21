@@ -13,9 +13,8 @@
  * each, both populate dy, dx stays a dummy). Checkpoint 13's CalibStepInfo
  * assumed exactly one value per step to match this.
  *
- * core/axes/polar.ts breaks that assumption: real WPD's own Polar
- * calibration form (wpd-core/javascript/controllers/axesCalibration.js,
- * PolarAxesCalibrator) collects r AND theta for its second click in one
+ * core/axes/polar.ts breaks that assumption: WebPlotDigitizer's Polar
+ * calibration form collects r AND theta for its second click in one
  * go, and a third value-less click for the origin (r=0 is implicit, never
  * asked for). So CalibStepInfo.field (a single 'dx' | 'dy') became
  * `valueFields: readonly CalibValueField[]` -- zero entries for a step
@@ -92,29 +91,21 @@
  * once in CalibrationSession.
  *
  * Checkpoint 21 (Box Plot / Point Groups): a second, orthogonal state
- * machine layered on top of the above, ported from wpd-core's own
- * javascript/widgets/pointGroups.js (a module-global cursor there;
- * per-session state here) and javascript/tools/manualDetectionTools.js's
- * ManualSelectionTool.onMouseClick (the click-dispatch logic). Once
+ * machine layered on top of the above, with one cursor per dataset. Once
  * core/dataset.ts's `setSlotNames` has named groups (e.g. Box Plot's
- * Min/Q1/Median/Q3/Max -- see applyBoxPlotGroups), `addDataPoint` no
+ * Whisker Lo/Q1/Median/Q3/Whisker Hi -- see applyBoxPlotGroups), `addDataPoint` no
  * longer just appends a pixel: it also files the new pixel into a
  * "tuple" (one category/box) at the current group slot, tracked by
  * `slotCursor`, then advances that cursor to the next open slot
- * (nextSlot, a direct port of pointGroups.js's nextGroup -- search
- * the current tuple past the current group, then later tuples, then fall
- * back to "start a new tuple" if nothing open is found). `removeLastPoint`
- * mirrors DeleteDataPointTool's single-point removal path (not its
- * whole-tuple-deletion popup, which real WPD gates behind a confirm
- * dialog and this checkpoint doesn't add): cleans the pixel out of
- * whichever tuple held it, drops the tuple if it's now empty, and walks
- * the cursor back with previousSlot (nextGroup's mirror image).
+ * (nextSlot, docs/cleanroom/spec/engine/calibrationSession.slotCursor.md).
+ * `removeLastPoint` removes one point (never a whole tuple): it cleans the
+ * pixel out of whichever tuple held it, drops the tuple if it's now empty,
+ * and walks the cursor back with previousSlot.
  * Checkpoint 21 was the interaction-model half of Box Plot support only.
  *
  * Checkpoint 22 adds the box-and-whisker glyph deferred from checkpoint
- * 21, originally ported from the current app's drawBoxGlyph (commit
- * c0b6021): getBoxPlotGlyphs() recognizes a dataset whose slots
- * are exactly ['min','q1','median','q3','max'] (case-insensitive -- the
+ * 21, first written in our earlier app (commit c0b6021): getBoxPlotGlyphs() recognizes a dataset whose slots
+ * are exactly BOX_PLOT_SLOTS (case-insensitive -- the
  * shape applyBoxPlotGroups creates) on a calibrated Bar-axes session,
  * and returns engine/boxPlotGlyph.ts's pure segment geometry for every
  * *complete* tuple (incomplete ones are skipped, same as the original).
@@ -131,10 +122,8 @@
  * checkpoint 21: a tuple's category name (real WPD calls this a data
  * point's "label") is stored the same way WPD stores it -- as
  * `metadata.label` on the tuple's first (primary group) pixel, per
- * core/dataset.ts's already-ported per-pixel metadata. Starting a new
- * tuple used to auto-label it with WPD's own default
- * (axes.dataPointsLabelPrefix + tuple index --
- * ManualSelectionTool.onMouseClick, manualDetectionTools.js); v2.0 (2026-07-30)
+ * core/dataset.ts's per-pixel metadata. Starting a new
+ * tuple used to auto-label it with a prefix plus the tuple index; v2.0 (2026-07-30)
  * dropped that default GENERALLY, not just for Bar -- see autoLabelTuple's own
  * comment. Real WPD lets a user override the (now-gone) default through a
  * shift-click popup (wpd.dataPointLabelEditor, controllers/manualDetection.js)
@@ -163,7 +152,7 @@
  * addDataPoint for engine/segmentFillRun.ts's flood-fill curve tracer (see
  * that file and CLAUDE.md) -- one Segment Fill click can add hundreds of
  * points at once, and unlike a manual click it never files into point
- * groups (there's no natural Min/Q1/Median/Q3/Max slot for a continuous
+ * groups (there's no natural Whisker Lo/Q1/Median/Q3/Whisker Hi slot for a continuous
  * curve trace), so it writes straight to the dataset rather than going
  * through addDataPoint's per-click, groups-aware path.
  *
@@ -265,6 +254,8 @@ import {
   oppositeRole,
   roleFromDrag,
 } from '../algorithms/errorCapture.js';
+import { findErrorEnds, type RasterImage } from '../algorithms/errorBarFind.js';
+import { paperColour } from '../algorithms/lineStyle.js';
 import {
   getErrorRelation,
   setErrorRelation,
@@ -439,7 +430,7 @@ export interface SessionSnapshot {
 }
 
 /** Where the next Place Point click will file its pixel: `tupleIndex: null` means
- * "starts a new tuple at group 0" (mirrors pointGroups.js's own null-as-sentinel). */
+ * "starts a new tuple at group 0". */
 export interface SlotCursor {
   tupleIndex: number | null;
   groupIndex: number;
@@ -1853,22 +1844,44 @@ export class CalibrationSession<A extends CalibratedAxes> {
     capPixel: { x: number; y: number };
     baseName: string;
   }): string | null {
-    const target = this.datasetEntries[opts.targetIndex];
-    if (!target) return 'That series no longer exists.';
-    if (!this.axes) return 'Calibrate the chart first.';
+    return this.placeErrorCap({ ...opts, mirror: true, keepExisting: false }).refusal;
+  }
 
-    const role = roleFromDrag(opts.datumPixel, opts.capPixel);
-    if (!role) return 'Drag from a data point out to its error cap.';
+  /**
+   * The drag's write path, shared with `findErrorBars`. `mirror` places the opposite cap as a starting position (the
+   * drag); `keepExisting` leaves a cap already in its slot where it is and reports it kept (the finder: a cap the user
+   * placed is a reading too, and a finder must not move it).
+   */
+  private placeErrorCap(opts: {
+    targetIndex: number;
+    datumPixel: { x: number; y: number };
+    capPixel: { x: number; y: number };
+    baseName: string;
+    mirror: boolean;
+    keepExisting: boolean;
+    /** The side, when it is known rather than read from the drag's direction (the finder walked it). */
+    role?: ErrorRole;
+  }): { refusal: string | null; kept: boolean } {
+    const refusal = (r: string | null) => ({ refusal: r, kept: false });
+    let kept = false;
+    const target = this.datasetEntries[opts.targetIndex];
+    if (!target) return refusal('That series no longer exists.');
+    if (!this.axes) return refusal('Calibrate the chart first.');
+
+    const role = opts.role ?? roleFromDrag(opts.datumPixel, opts.capPixel);
+    if (!role) return refusal('Drag from a data point out to its error cap.');
 
     const base = opts.baseName.trim();
-    if (base.length === 0) return 'Name the error first, so its columns can carry that name (e.g. SD).';
+    if (base.length === 0) return refusal('Name the error first, so its columns can carry that name (e.g. SD).');
 
     // The model's one constraint: the cap is pinned to the line its datum's
     // value axis runs along. Null direction -> untouched, which is the right
     // answer on the axes that genuinely cannot say (polar, ternary, map, ccr,
     // whose dataToPixel is still a stub).
     const direction = capFreeDirection(this.axes, opts.datumPixel, role);
-    const cap = constrainCap(opts.datumPixel, opts.capPixel, direction);
+    let cap = constrainCap(opts.datumPixel, opts.capPixel, direction);
+    /** What a mirrored cap is mirrored across: the datum, or a bar's whisker anchor (below). */
+    let mirrorAbout = opts.datumPixel;
 
     const ds = target.dataset;
 
@@ -1921,11 +1934,11 @@ export class CalibrationSession<A extends CalibratedAxes> {
     if (!errorGoesInTuple) {
       const targetName = ds.name;
       const placed = this.addCapTo(base, role, targetName, cap);
-      const mirror = placed
+      const mirror = placed || !opts.mirror
         ? null
         : this.addCapTo(base, oppositeRole(role), targetName, mirrorCap(opts.datumPixel, cap));
       this.switchActiveDataset(opts.targetIndex);
-      return placed ?? mirror;
+      return refusal(placed ?? mirror);
     }
     if (!hasErrorSlots(ownSlots)) {
       ds.adoptSlots(errorSlotNames(base, ds.hasSlots() ? ownSlots : ['Value'], groupLabels));
@@ -1937,12 +1950,28 @@ export class CalibrationSession<A extends CalibratedAxes> {
     // an unmatched drag is REFUSED rather than inventing a datum to hang the
     // extent off, because an extent with no carrier is not a measurement.
     const { tupleIndex, valueIndex } = this.tupleIndexAtDatum(ds, opts.datumPixel, carriers);
-    if (tupleIndex < 0) return 'Drag from one of this series\' own data points out to its error cap.';
+    if (tupleIndex < 0) return refusal('Drag from one of this series\' own data points out to its error cap.');
+
+    // ⚑⚑ A BAR'S CAP SITS ON THE LINE THROUGH ITS WHISKER'S ANCHOR, not through the corner it was attached from
+    // (David, 2026-12-20: Find error bars on a grouped bar chart stored every cap at the bar's left corner, and the
+    // whisker leaned from the bar's middle to it). `errorCapDragLine` already constrains a cap's drag to the anchor's
+    // line; held to the corner's here, the record and the picture disagreed until the cap was next dragged.
+    if (this.capturedAsCorners(ds)) {
+      const anchor = this.errorAnchorFor(ds, ds.getAllTuples()[tupleIndex]!, cap);
+      if (anchor) {
+        cap = constrainCap(anchor, opts.capPixel, direction);
+        mirrorAbout = anchor;
+      }
+    }
 
     const write = (r: ErrorRole, at: { x: number; y: number }): void => {
       const slot = slotForRole(r, slots, valueIndex);
       const existing = ds.getAllTuples()[tupleIndex]?.[slot];
       if (existing !== null && existing !== undefined) {
+        if (opts.keepExisting) {
+          kept = true;
+          return;
+        }
         // Re-capture MOVES the cap. Adding a second pixel would leave the first
         // floating in the series as a stray point that no tuple owns -- the
         // orphan defect, in a new place.
@@ -1964,8 +1993,8 @@ export class CalibrationSession<A extends CalibratedAxes> {
     // on the very feature ("asymmetric error bars") this rework exists to make
     // workable.
     const opposite = oppositeRole(role);
-    if (ds.getAllTuples()[tupleIndex]?.[slotForRole(opposite, slots, valueIndex)] == null) {
-      write(opposite, mirrorCap(opts.datumPixel, cap));
+    if (opts.mirror && ds.getAllTuples()[tupleIndex]?.[slotForRole(opposite, slots, valueIndex)] == null) {
+      write(opposite, mirrorCap(mirrorAbout, cap));
     }
 
     // ⚑ No longer needs restoring -- the caps go into the TARGET series itself,
@@ -1973,7 +2002,114 @@ export class CalibrationSession<A extends CalibratedAxes> {
     // the gesture is documented to leave the user on the series they were
     // working on, and that must not depend on it happening to already be true.
     this.switchActiveDataset(opts.targetIndex);
-    return null;
+    return { refusal: null, kept };
+  }
+
+  /**
+   * Find the error bars of a series from the image (v2.9, proposed 2026-12-19, not yet agreed): for each datum,
+   * walk both ways along its value axis and record each end the figure draws, through the drag's own write path.
+   *
+   * ⚑⚑ Nothing is mirrored and nothing is moved. A side the figure draws no bar on stays empty and is returned in
+   * `absent`, for the caller to say where the user will see it; a cap already in its slot (dragged, or found
+   * before) is a reading too, and is left where it is and counted in `kept`. Sideways bars (an XY datum's x error)
+   * are recorded where found, and their absence is not reported: most figures draw none.
+   */
+  findErrorBars(opts: { targetIndex: number; baseName: string; image: RasterImage }): {
+    refusal: string | null;
+    found: number;
+    kept: number;
+    absent: { at: { x: number; y: number }; side: 'upper' | 'lower'; why: 'no-stem' | 'runs-on' }[];
+    /** ⚑ Whether every point is expected to carry error bars (David, 2026-12-20: "if one measurement has an error bar,
+     * then the expectation is that ALL have one"): any end found or kept in this run, or any series of the figure
+     * already carrying one. Then an end not found is one NOT DETECTED, never one not drawn. */
+    expected: boolean;
+  } {
+    const none = (refusal: string) => ({ refusal, found: 0, kept: 0, absent: [], expected: false });
+    const entry = this.datasetEntries[opts.targetIndex];
+    if (!entry) return none('That series no longer exists.');
+    if (!this.axes) return none('Calibrate the chart first.');
+    if (opts.baseName.trim().length === 0) return none('Name the error first, so its columns can carry that name (e.g. SD).');
+    const axes = this.axes;
+    const ds = entry.dataset;
+    const pixels = ds.getAllPixels();
+    // ⚑ Where each bar is walked from, and which stored point says whose bar it is. A bar is stored as two opposite
+    // corners, and its whisker starts at the middle of its value end (`errorAnchorFor`): walked from there, and from
+    // the end farther from the value axis's zero, since that is the end a one-carrier bar's error belongs to. A span
+    // carries error on each end, so each is walked. Every other type: from the point itself.
+    const datums: { lookup: { x: number; y: number }; from: { x: number; y: number } }[] = [];
+    if (this.capturedAsCorners(ds)) {
+      const carriers = this.errorCarrierSlots();
+      const valueOf = (p: { x: number; y: number }) => Math.abs(axes.pixelToData(p.x, p.y)[0] ?? 0);
+      for (const tuple of ds.getAllTuples()) {
+        const a = tuple[0] == null ? undefined : pixels[tuple[0]];
+        const b = tuple[1] == null ? undefined : pixels[tuple[1]];
+        if (!a || !b) continue;
+        if (carriers.length === 1) {
+          const far = valueOf(b) >= valueOf(a) ? b : a;
+          const from = this.errorAnchorFor(ds, tuple, far);
+          const lookup = pixels[tuple[carriers[0]!]!];
+          if (from && lookup) datums.push({ lookup: { x: lookup.x, y: lookup.y }, from });
+        } else {
+          for (const slot of carriers) {
+            const p = tuple[slot] == null ? undefined : pixels[tuple[slot]!];
+            const from = p ? this.errorAnchorFor(ds, tuple, p) : null;
+            if (p && from) datums.push({ lookup: { x: p.x, y: p.y }, from });
+          }
+        }
+      }
+    } else {
+      const caps = this.getCapPixelRoles(opts.targetIndex);
+      pixels.forEach((p, i) => {
+        if (caps[i] == null) datums.push({ lookup: { x: p.x, y: p.y }, from: { x: p.x, y: p.y } });
+      });
+    }
+    if (datums.length === 0) return none('Place at least one point on this series first - an error bar hangs off a data point.');
+    const paper = paperColour(opts.image.data, opts.image.width, opts.image.height);
+    // ⚑ Bounded by the IMAGE, not the data area (David's Sales Forecast Accuracy figure, 2026-12-20: the area's top
+    // sat on the 900 gridline and three error bars rising above it were listed as running on). The data area says
+    // where series are looked for; a bar that starts inside it is its point's wherever it ends, and the walk stops at
+    // the first gap in its ink anyway.
+    const area = { x: 0, y: 0, width: opts.image.width, height: opts.image.height };
+    /** How far from `p` along `d` before leaving the image. */
+    const reach = (p: { x: number; y: number }, d: { x: number; y: number }): number => {
+      let t = Infinity;
+      if (d.x > 1e-9) t = Math.min(t, (area.x + area.width - p.x) / d.x);
+      if (d.x < -1e-9) t = Math.min(t, (area.x - p.x) / d.x);
+      if (d.y > 1e-9) t = Math.min(t, (area.y + area.height - p.y) / d.y);
+      if (d.y < -1e-9) t = Math.min(t, (area.y - p.y) / d.y);
+      return Math.max(0, Math.min(t, Math.hypot(opts.image.width, opts.image.height)));
+    };
+    const twoD = Number.isFinite(axes.pixelToData(datums[0]!.from.x, datums[0]!.from.y)[1]);
+    const result = { refusal: null as string | null, found: 0, kept: 0, absent: [] as { at: { x: number; y: number }; side: 'upper' | 'lower'; why: 'no-stem' | 'runs-on' }[], expected: false };
+    for (const { lookup, from } of datums) {
+      const pairs: { roles: [ErrorRole, ErrorRole]; report: boolean }[] = [
+        { roles: ['upper', 'lower'], report: true },
+        ...(twoD ? [{ roles: ['right', 'left'] as [ErrorRole, ErrorRole], report: false }] : []),
+      ];
+      for (const { roles, report } of pairs) {
+        // toward the larger value: the first role's side
+        const along = capFreeDirection(axes, from, roles[0]);
+        if (!along) continue;
+        const back = { x: -along.x, y: -along.y };
+        const ends = findErrorEnds(opts.image, from, along, paper, reach(from, along), reach(from, back));
+        for (const k of [0, 1] as const) {
+          const end = ends[k];
+          if (end.kind === 'absent') {
+            if (report) result.absent.push({ at: from, side: k === 0 ? 'upper' : 'lower', why: end.why });
+            continue;
+          }
+          const placed = this.placeErrorCap({ targetIndex: opts.targetIndex, datumPixel: lookup, capPixel: end.end, baseName: opts.baseName, mirror: false, keepExisting: true, role: roles[k] });
+          if (placed.refusal) return { ...result, refusal: placed.refusal };
+          if (placed.kept) result.kept += 1;
+          else result.found += 1;
+        }
+      }
+    }
+    this.switchActiveDataset(opts.targetIndex);
+    const carries = (g: ErrorBarPoint) => g.yUpper != null || g.yLower != null || g.xLeft != null || g.xRight != null;
+    result.expected =
+      result.found + result.kept > 0 || this.datasetEntries.some((_, i) => this.getResolvedErrorBars(i).some(carries));
+    return result;
   }
 
   /**
@@ -2530,7 +2666,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
     // variable a reader actually wants, so it rides out as a Category column.
     //
     // ⚑ Order is Position, Category, VALUE -- independent variables first, then the
-    // dependent one, which is what Bar's own inherited contract does (`Label`
+    // dependent one, which is what Bar's own contract does (`Label`
     // before the value) and what the on-screen table already showed. The first cut
     // put Category last, reasoning that "reordering columns would break every
     // consumer of the files already in the wild". That reason was hollow: this
@@ -2582,9 +2718,8 @@ export class CalibrationSession<A extends CalibratedAxes> {
    * every other type's labels already equal its `dataDim`, so the slice is a
    * no-op there.
    *
-   * Not `core/dataProviders.ts`: that is WPD's *single-dataset* table contract
-   * and our table is multi-series -- a genuine model mismatch, not a wiring the
-   * tenets say we owe just because it is ported (tenet 5). The user-facing job
+   * Not WPD's *single-dataset* table contract (its dataProviders.js): our table
+   * is multi-series, a genuine model mismatch (tenet 5). The user-facing job
    * was "screen == file", and the axes' labels deliver it directly. */
   getTableValueLabels(): string[] {
     // Categorical line: the table shows the measured Value; Position is a
@@ -2626,7 +2761,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
    * knows, because it depends on BOTH the graph type and the active series.
    *
    * ⚑ Box Plot is reachable two ways: as its own graph type, and as a toggle that
-   * gives a Bar session Min/Q1/Median/Q3/Max groups. So a static config field
+   * gives a Bar session Whisker Lo/Q1/Median/Q3/Whisker Hi groups. So a static config field
    * cannot answer alone - a bar-with-box-groups series exports as tuples while the
    * type says nothing. That dynamic case is what the UI's old `hasSlots()`
    * test was really catching, mixed in with three identity checks.
@@ -2745,7 +2880,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
         // Position, Category, Value -- independent first, dependent last, matching
         // getExportFields() and the on-screen table. An unnamed point in a figure
         // that HAS names exports a BLANK cell, so a reader can see which ticks were
-        // actually transcribed. (Bar's own Label column carried WPD's inherited
+        // actually transcribed. (Bar's own Label column carried an invented
         // `Bar<i>` fallback too, in core/exportValues.ts's valueAtPixel -- fixed
         // 2026-07-30, the same tenet-9 pass that found it via this exact comment.)
         const values: ExportValue[] = withCategory ? [position, label, value] : [position, value];
@@ -3850,7 +3985,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
    * addDataPoint above handles one click at a time; a trace can add
    * hundreds in one go. Ignored until calibrated, same as addDataPoint.
    * Deliberately not slot-aware, unlike addDataPoint -- a
-   * continuous curve trace has no natural Min/Q1/Median/Q3/Max slot to file
+   * continuous curve trace has no natural Whisker Lo/Q1/Median/Q3/Whisker Hi slot to file
    * into, and the current app's own Segment Fill tool
    * (ui-patches/engauge-algos.js) never interacts with slots either.
    * Returns the number of points actually added (0 if not calibrated or the
@@ -4395,7 +4530,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
    *
    * Adds one anchor and rebuilds the derived curve live. Ignored until calibrated
    * (like addDataPoint -- no axes to convert the pixel through yet) or if the
-   * active dataset has slots (a continuous curve has no Min/Q1/... slot,
+   * active dataset has slots (a continuous curve has no Whisker Lo/Q1/... slot,
    * same reason Segment Fill declines). */
   addAnchorPoint(px: number, py: number): DataPointClickResult {
     if (!this.axes) return 'ignored';
@@ -5358,8 +5493,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
   }
 
   /** Configure named slots for tuple-based data entry on the active
-   * dataset (WPD's Point Groups feature, wpd-core's
-   * javascript/widgets/pointGroups.js). Declines (returns false, no
+   * dataset (what WebPlotDigitizer calls Point Groups). Declines (returns false, no
    * mutation) if the active dataset already has CAPTURED DATA under its
    * current slots -- safely diffing an in-use tuple structure is the
    * current app's separate "Edit Point Groups" popup, not this convenience.
@@ -5493,8 +5627,8 @@ export class CalibrationSession<A extends CalibratedAxes> {
     return true;
   }
 
-  /** Label for the group the next Place Point click will fill -- mirrors
-   * wpd.pointGroups.refreshControls()'s fallback naming for an unnamed group. */
+  /** Label for the group the next Place Point click will fill; an unnamed group
+   * reads 'Primary group' or 'Group N', the names WebPlotDigitizer shows too. */
   getCurrentSlotLabel(): string {
     const entry = this.activeEntry;
     const index = entry.slotCursor.groupIndex;
@@ -5518,10 +5652,6 @@ export class CalibrationSession<A extends CalibratedAxes> {
     return index === 0 ? 'Primary group' : `Group ${index}`;
   }
 
-  /** Advance the active dataset's cursor to the next open group slot: the
-   * current tuple past the current group, then later tuples' first open
-   * slot, else "new tuple" (tupleIndex null, groupIndex 0). Direct port of
-   * pointGroups.js's nextGroup(). */
   /**
    * Seed the NEXT tuple's first slot with a pixel that has just completed one.
    *
@@ -5729,78 +5859,61 @@ export class CalibrationSession<A extends CalibratedAxes> {
     }
   }
 
+  /**
+   * Clean-room rewrite (docs/cleanroom/spec/engine/calibrationSession.slotCursor.md): implemented from the spec.
+   */
   nextSlot(): void {
     const cursor = this.activeEntry.slotCursor;
-    if (cursor.tupleIndex === null) return;
-    // ⚑ Name by value as soon as the tuple is whole. Done here rather than at
-    // each click because a half-filled tuple has nothing to order, and done
-    // before the cursor moves on so the record is right the instant it is
-    // complete rather than at display time.
-    this.orderTupleSlotsByValue(this.activeDatasetIndex, cursor.tupleIndex);
-    const tuples = this.activeEntry.dataset.getAllTuples();
-    // ⚑⚑ THE SAME BOUND AS computeSlotCursorFor, AND THE SECOND ENTRANCE.
-    // That one is the LOAD path; this one advances the cursor as you capture,
-    // and it had the identical whole-tuple scan. Measured on four datums each
-    // given a cap: the THIRD data point was filed into 'SD left' of the second
-    // datum's tuple, and the fourth capture then refused because the point it
-    // was dragged from was no longer a datum. An error slot is filled by
-    // DRAGGING a cap; it is never a click destination.
-    const ownWidth = this.ownSlots(this.activeEntry.dataset).length;
-    let nextTupleIndex = -1;
-    let nextGroupIndex = -1;
-    for (let tupleIndex = cursor.tupleIndex; tupleIndex < tuples.length; tupleIndex++) {
-      const tuple = tuples[tupleIndex]!.slice(0, ownWidth);
-      const startGroupIndex = tupleIndex === cursor.tupleIndex ? cursor.groupIndex + 1 : 0;
-      const groupIndex = tuple.indexOf(null, startGroupIndex);
-      if (groupIndex > -1) {
-        nextTupleIndex = tupleIndex;
-        nextGroupIndex = groupIndex;
-        break;
+    const start = cursor.tupleIndex;
+    if (start === null) return;
+    this.orderTupleSlotsByValue(this.activeDatasetIndex, start);
+    const dataset = this.activeEntry.dataset;
+    const ownCount = this.ownSlots(dataset).length;
+    const tuples = dataset.getAllTuples();
+    // Search forward from the slot after the cursor; later tuples from slot 0.
+    // Error slots (at or beyond ownCount) are never a destination.
+    let from = cursor.groupIndex + 1;
+    for (let t = start; t < tuples.length; t += 1, from = 0) {
+      const tuple = tuples[t]!;
+      const end = Math.min(ownCount, tuple.length);
+      for (let g = from; g < end; g += 1) {
+        if (tuple[g] === null) {
+          cursor.tupleIndex = t;
+          cursor.groupIndex = g;
+          return;
+        }
       }
     }
-    if (nextTupleIndex === -1 && nextGroupIndex === -1) {
-      cursor.tupleIndex = null;
-      cursor.groupIndex = 0;
-    } else {
-      cursor.tupleIndex = nextTupleIndex;
-      cursor.groupIndex = nextGroupIndex;
-    }
+    cursor.tupleIndex = null;
+    cursor.groupIndex = 0;
   }
 
-  /** Walk the active dataset's cursor back to the previous open group slot --
-   * nextSlot's mirror image, direct port of pointGroups.js's
-   * previousGroup(). Used for manual navigation and to keep the cursor sane
-   * after removeLastPoint. */
+  /**
+   * Clean-room rewrite (docs/cleanroom/spec/engine/calibrationSession.slotCursor.md): implemented from the spec.
+   */
   previousSlot(): void {
     const cursor = this.activeEntry.slotCursor;
     if (cursor.tupleIndex === 0 && cursor.groupIndex === 0) return;
     const tuples = this.activeEntry.dataset.getAllTuples();
-    let previousTupleIndex: number | null = -1;
-    let previousGroupIndex = -1;
-    const startTupleIndex = cursor.tupleIndex === null ? tuples.length - 1 : cursor.tupleIndex;
-    for (let tupleIndex = startTupleIndex; tupleIndex >= 0; tupleIndex--) {
-      const tuple = tuples[tupleIndex];
-      if (tuple === undefined) {
-        previousTupleIndex = null;
-        previousGroupIndex = 0;
-        break;
+    const inTuple = cursor.tupleIndex !== null;
+    const start = cursor.tupleIndex ?? tuples.length - 1;
+    // Search backward, every slot counting (error slots included). In the
+    // cursor's own tuple only the slots before it; elsewhere from the last.
+    for (let t = start; t >= 0; t -= 1) {
+      const tuple = tuples[t];
+      if (!tuple) {
+        cursor.tupleIndex = null;
+        cursor.groupIndex = 0;
+        return;
       }
-      let startGroupIndex = tuple.length - 1;
-      if (tupleIndex === cursor.tupleIndex) {
-        startGroupIndex = cursor.groupIndex - 1;
-      }
-      if (startGroupIndex > -1) {
-        const groupIndex = tuple.lastIndexOf(null, startGroupIndex);
-        if (groupIndex > -1) {
-          previousTupleIndex = tupleIndex;
-          previousGroupIndex = groupIndex;
-          break;
+      const from = inTuple && t === start ? cursor.groupIndex - 1 : tuple.length - 1;
+      for (let g = from; g >= 0; g -= 1) {
+        if (tuple[g] === null) {
+          cursor.tupleIndex = t;
+          cursor.groupIndex = g;
+          return;
         }
       }
-    }
-    if (previousTupleIndex !== -1 && previousGroupIndex !== -1) {
-      cursor.tupleIndex = previousTupleIndex;
-      cursor.groupIndex = previousGroupIndex;
     }
   }
 
@@ -6426,7 +6539,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
 
   /** Box-and-whisker glyph segments (image-pixel space) for every *complete*
    * tuple of the active dataset -- empty unless calibrated, Bar axes, and
-   * that dataset's slots are exactly Min/Q1/Median/Q3/Max
+   * that dataset's slots are exactly Whisker Lo/Q1/Median/Q3/Whisker Hi
    * (case-insensitive, the shape applyBoxPlotGroups creates). Deliberately
    * still active-dataset-only after checkpoint 30 -- see
    * getAllDatasetsData's own doc comment. See this file's header comment
@@ -6436,12 +6549,12 @@ export class CalibrationSession<A extends CalibratedAxes> {
     // 'bar' config (via the legacy Box Plot Groups toggle) and the first-class
     // 'boxplot' config (checkpoint 107) qualify -- and the orientation cast below
     // stays safe, since only a BarAxes has calculateOrientation(). The exact
-    // Min/Q1/Median/Q3/Max group check next narrows this to real box-plot
+    // Whisker Lo/Q1/Median/Q3/Whisker Hi group check next narrows this to real box-plot
     // datasets, so a plain Bar or Categorical dataset (no groups) still yields [].
     if (!this.axes || this.config.axesKind !== 'bar') return [];
     const dataset = this.activeEntry.dataset;
     const groups = dataset.getSlotNames().map((g) => g.trim().toLowerCase());
-    const expected = ['min', 'q1', 'median', 'q3', 'max'];
+    const expected = BOX_PLOT_SLOTS.map((n) => n.toLowerCase());
     if (groups.length !== expected.length || !groups.every((g, i) => g === expected[i])) return [];
 
     const orientation: BoxPlotOrientation =
@@ -7335,9 +7448,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
   /** Removes the most recently placed data point from the active dataset.
    * When slots are configured, also cleans up its tuple slot
    * (dropping the tuple entirely if it's now empty) and walks the cursor
-   * back -- mirrors DeleteDataPointTool's single-point removal path in
-   * manualDetectionTools.js (not its whole-tuple-deletion popup, which this
-   * checkpoint doesn't add). */
+   * back. Removes one point only, never a whole tuple. */
   /**
    * Fix up the pending exploded-slice state after a tuple has been spliced out.
    *
@@ -7654,8 +7765,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
 
   /** Reorder the active series' points into a continuous nearest-neighbour path
    *  (checkpoint 130, v0.7 "NN sort") -- the manual counterpart to the ordering
-   *  Segment Fill / colour-trace already apply internally (ckpt 78, WPD's
-   *  dataTable.js connectivity branch). Useful when points were placed out of
+   *  Segment Fill / colour-trace already apply internally (ckpt 78). Useful when points were placed out of
    *  order, or came from the Blob Detector (marker-discovery order is arbitrary):
    *  the connecting line, CSV row order and geometry all follow point order.
    *
@@ -8080,7 +8190,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
     fresh.name = entry.dataset.name;
     fresh.colorRGB = entry.dataset.colorRGB;
     // Only the *graph type's own* groups come back. Clearing a Box Plot still
-    // drops its Min/Q1/Median/Q3/Max entirely -- those are opt-in user state
+    // drops its Whisker Lo/Q1/Median/Q3/Whisker Hi entirely -- those are opt-in user state
     // this deliberately resets (see this file's "reset and clearPoints drop
     // slots" test) -- but a Histogram's bin groups are the type's
     // inherent capture shape, not something the user switched on, so clearing

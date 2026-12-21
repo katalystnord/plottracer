@@ -20,6 +20,8 @@ export interface LinePlace {
    * as they are NOW - a name closes up when a series is removed, so a name
    * written down when the line was found could point at another line. */
   lineIds?: readonly number[];
+  /** The control that listed it, where pressing that control again replaces its own entries (Find error bars). */
+  from?: 'find-error-bars';
   say?: (names: string) => string;
 }
 

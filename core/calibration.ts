@@ -1,8 +1,8 @@
-/**
- * Originally ported from wpd-core's core/calibration.js.
- * Original: WebPlotDigitizer, Copyright (C) 2025 Ankit Rohatgi, AGPL-3.0.
- * See core/mathFunctions.ts for porting-provenance notes.
- */
+// An ordered list of calibration points, each pairing a pixel position with
+// two or three values exactly as the user entered them (nothing is parsed
+// here), plus a set of selected point indices for the UI. Every axes class
+// reads its reference points from one of these.
+// Written from docs/cleanroom/spec/core/calibration.md (clean-room rewrite, 2026-12-21)
 
 export interface CalibrationPoint {
   px: number;
@@ -12,110 +12,113 @@ export interface CalibrationPoint {
   dz: number | string | null;
 }
 
+type Value = number | string | null | undefined;
+
+interface StoredPoint {
+  px: number;
+  py: number;
+  // One entry per value slot; the third exists only for 3-slot calibrations.
+  values: Value[];
+}
+
+/** Search radius, in pixels, when the caller gives none. */
+const DEFAULT_PICK_RADIUS = 50;
+
 export class Calibration {
-  private _dim: number | undefined;
-  private _px: number[] = [];
-  private _py: number[] = [];
-  private _dimensions: number;
-  private _dp: (number | string)[] = [];
-  private _selections: number[] = [];
+  private readonly slots: number;
+  private readonly points: StoredPoint[] = [];
+  private selected: number[] = [];
 
   constructor(dim?: number) {
-    this._dim = dim;
-    this._dimensions = dim == null ? 2 : dim;
+    this.slots = dim ?? 2;
   }
 
   getCount(): number {
-    return this._px.length;
+    return this.points.length;
   }
 
   getDimensions(): number {
-    return this._dimensions;
+    return this.slots;
   }
 
   addPoint(pxi: number, pyi: number, dxi: number | string, dyi: number | string, dzi?: number | string): void {
-    const plen = this._px.length;
-    const dlen = this._dp.length;
-    this._px[plen] = pxi;
-    this._py[plen] = pyi;
-    this._dp[dlen] = dxi;
-    this._dp[dlen + 1] = dyi;
-    if (this._dimensions === 3) {
-      this._dp[dlen + 2] = dzi!;
-    }
+    this.points.push({ px: pxi, py: pyi, values: this.slotValues(dxi, dyi, dzi) });
   }
 
   getPoint(index: number): CalibrationPoint | null {
-    if (index < 0 || index >= this._px.length) {
-      return null;
-    }
+    const p = this.at(index);
+    if (!p) return null;
     return {
-      px: this._px[index]!,
-      py: this._py[index]!,
-      dx: this._dp[this._dimensions * index] ?? null,
-      dy: this._dp[this._dimensions * index + 1] ?? null,
-      dz: this._dimensions === 2 ? null : (this._dp[this._dimensions * index + 2] ?? null),
+      px: p.px,
+      py: p.py,
+      dx: p.values[0] ?? null,
+      dy: p.values[1] ?? null,
+      dz: this.slots >= 3 ? (p.values[2] ?? null) : null,
     };
   }
 
   changePointPx(index: number, npx: number, npy: number): void {
-    if (index < 0 || index >= this._px.length) {
-      return;
-    }
-    this._px[index] = npx;
-    this._py[index] = npy;
+    const p = this.at(index);
+    if (!p) return;
+    p.px = npx;
+    p.py = npy;
   }
 
   setDataAt(index: number, dxi: number | string, dyi: number | string, dzi?: number | string): void {
-    if (index < 0 || index >= this._px.length) {
-      return;
-    }
-    this._dp[this._dimensions * index] = dxi;
-    this._dp[this._dimensions * index + 1] = dyi;
-    if (this._dimensions === 3) {
-      this._dp[this._dimensions * index + 2] = dzi!;
-    }
+    const p = this.at(index);
+    if (!p) return;
+    p.values = this.slotValues(dxi, dyi, dzi);
   }
 
+  /**
+   * Index of the closest point within `threshold` pixels (inclusive), or -1.
+   * Only a strictly closer point displaces an earlier one, so ties go to the
+   * lowest index; a NaN distance never passes the comparisons.
+   */
   findNearestPoint(x: number, y: number, threshold?: number): number {
-    const thresh = threshold == null ? 50 : threshold;
-    let minDist = 0;
-    let minIndex = -1;
-
-    for (let i = 0; i < this._px.length; i++) {
-      const dist = Math.sqrt(
-        (x - this._px[i]!) * (x - this._px[i]!) + (y - this._py[i]!) * (y - this._py[i]!)
-      );
-      if ((minIndex < 0 && dist <= thresh) || (minIndex >= 0 && dist < minDist)) {
-        minIndex = i;
-        minDist = dist;
+    const limit = threshold ?? DEFAULT_PICK_RADIUS;
+    let best = -1;
+    let bestDist = Infinity;
+    this.points.forEach((p, i) => {
+      const dx = p.px - x;
+      const dy = p.py - y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d <= limit && (best === -1 || d < bestDist)) {
+        best = i;
+        bestDist = d;
       }
-    }
-    return minIndex;
+    });
+    return best;
   }
 
   selectPoint(index: number): void {
-    if (this._selections.indexOf(index) < 0) {
-      this._selections.push(index);
-    }
+    if (!this.selected.includes(index)) this.selected.push(index);
   }
 
   selectNearestPoint(x: number, y: number, threshold?: number): void {
-    const minIndex = this.findNearestPoint(x, y, threshold);
-    if (minIndex >= 0) {
-      this.selectPoint(minIndex);
-    }
+    const i = this.findNearestPoint(x, y, threshold);
+    if (i !== -1) this.selectPoint(i);
   }
 
   getSelectedPoints(): number[] {
-    return this._selections;
+    return [...this.selected];
   }
 
   unselectAll(): void {
-    this._selections = [];
+    this.selected = [];
   }
 
   isPointSelected(index: number): boolean {
-    return this._selections.indexOf(index) >= 0;
+    return this.selected.includes(index);
+  }
+
+  private at(index: number): StoredPoint | undefined {
+    return index >= 0 && index < this.points.length ? this.points[index] : undefined;
+  }
+
+  // A third value is kept only when the calibration has a third slot, so it
+  // can never end up anywhere else.
+  private slotValues(dx: Value, dy: Value, dz: Value): Value[] {
+    return this.slots >= 3 ? [dx, dy, dz] : [dx, dy];
   }
 }

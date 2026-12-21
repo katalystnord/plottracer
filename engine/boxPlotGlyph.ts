@@ -22,7 +22,7 @@ export interface Point2D {
 }
 
 /** Pixel positions of a completed box-plot tuple's 5 points, one per
- * Min/Q1/Median/Q3/Max group in that order. */
+ * Whisker Lo/Q1/Median/Q3/Whisker Hi group in that order. */
 export interface BoxPlotPoints {
   min: Point2D;
   q1: Point2D;

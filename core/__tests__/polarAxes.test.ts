@@ -5,12 +5,10 @@ import { Calibration } from '../calibration.js';
 /**
  * Polar calibration.
  *
- * ⚑ WHY THIS FILE EXISTS. `core/axes/polar.ts` scored 34.69% - the lowest of any
- * real axes class - and unlike XY and Map there is nothing upstream to port:
- * WebPlotDigitizer has NO polar test, and neither does Engauge (verified against
- * the live remote, not a stale clone). This maths has never been checked by
- * anyone, here or upstream. So these cases are derived from the coordinate
- * system itself rather than from a lineage.
+ * ⚑ WHY THIS FILE EXISTS. Polar once scored 34.69% under mutation testing, the
+ * lowest of any real axes class, and neither WebPlotDigitizer nor Engauge has a
+ * polar test to compare against. So these cases are derived from the
+ * coordinate system itself.
  *
  * `calibrate` takes three independent flags - degrees, clockwise, log radial -
  * so eight behavioural combinations run through one `pixelToData`. Flag
@@ -240,9 +238,9 @@ describe('a log radial scale needs positive radii', () => {
  * ⚑⚑ THE FIGURE'S OWN SHAPE, MEASURED - polar's half of the ternary correction
  * (2026-09-10).
  *
- * ⚠️ INHERITED WHOLE FROM WPD, and the two halves are one defect. Upstream asks
- * for P2's θ and never reads it (`_theta2r`, *"a dead computation"*), and its
- * reading is Euclidean distance from the origin with the raw pixel angle - i.e.
+ * ⚠️ THE OLD READING HAD TWO HALVES, and they were one defect. The walk asked
+ * for P2's θ and never read it (*"a dead computation"*), and the reading was
+ * Euclidean distance from the origin with the raw pixel angle - i.e.
  * the drawing is ASSUMED to be a circle. A polar plot that is tilted, squashed
  * by a two-column layout, or photographed is an ELLIPSE, and every radius and
  * angle then reads wrong with nothing on screen amiss.

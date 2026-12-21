@@ -10,35 +10,39 @@
  * Until now the new app **could not open a WPD project at all**: the v4 *and*
  * pre-v4 deserializers were ported into `core/plotData.ts` and 100% unreachable
  * behind `engine/projectFile.ts`'s `plotTracerProject !== 1` gate. Verified by
- * probe: `core/` reads every upstream fixture perfectly (`wpd4.json` → 6 axes,
- * 6 datasets, 144 XY points). So this module is mostly *enumeration and honest
- * reporting*, not parsing.
+ * probe: `core/` read every WPD-written project file it was given (then
+ * `wpd4.json`: 6 axes, 6 datasets). So this module is mostly *enumeration and
+ * honest reporting*, not parsing.
  *
  * **Two facts about real WPD files that shape everything here:**
- *  1. **A bare `.json` carries no image** - every upstream fixture is
+ *  1. **A bare `.json` carries no image** - a v4 project file WPD writes is
  *     `{version, axesColl, datasetColl, measurementColl}` with no image key.
  *     WPD's image-bearing format is `.tar` (`info.json` + `wpd.json` + images,
  *     `services/saveResume.js:68-86`).
- *  2. **Real projects are multi-figure.** `wpd4.json` - upstream's own fixture
- *     - has six axes and six datasets. We render one figure at a time, so the
- *     user picks. Silently importing `axesColl[0]` and dropping five figures is
+ *  2. **Real projects are multi-figure.** `wpd4.json` - written by WPD's own
+ *     serializer (`tools/make-wpd-fixtures.mjs`) - has six axes and six
+ *     datasets. We render one figure at a time, so the user picks. Silently importing `axesColl[0]` and dropping five figures is
  *     exactly the class of failure this project killed twice on 2026-07-15.
  *     When multi-figure lands (parity gap #5) the picker becomes the fallback
  *     for "just this one", not wasted work.
  */
 
-import { PlotData, type AnyAxes } from '../core/plotData.js';
+import { PlotData, DESERIALIZED_AXES_TYPES, type AnyAxes } from '../core/plotData.js';
 import type { Dataset } from '../core/dataset.js';
 import { bytesToBase64 } from './base64.js';
 import { IMAGE_IS_A_PDF_NOTE, IMAGE_UNREADABLE_NOTE } from './importNotes.js';
 import { readTar, entryText, type TarEntry } from './tarRead.js';
+import { gunzipIfGzip } from './projectContainer.js';
 
 export type WpdResult<T> = T | { error: string };
 
 /** One calibrated figure inside a WPD project - a row in the picker. */
 export interface WpdFigure {
-  /** Index into the project's axesColl. */
+  /** Index into the project file's axesColl: the figure's place in the file. */
   index: number;
+  /** Index into the loaded PlotData's axes, or null where PlotTracer does not load this axes type at all. Differs
+   *  from `index` once an earlier figure in the file is of a type we drop (wpdNewAxesTypes.test.ts). */
+  loadedIndex: number | null;
   /** The axes' own name, e.g. "xy axes" - what the user called it in WPD. */
   name: string;
   /** WPD's class-name string, e.g. "XYAxes". */
@@ -70,10 +74,17 @@ const WPD_AXES_TO_CONFIG: Record<string, string> = {
   CircularChartRecorderAxes: 'ccr',
 };
 
-/** Mime for a bundled file. WPD passes PDFs through verbatim and converts
- * everything else to PNG on save (`graphicsWidget.js:861-873`), so this mirrors
- * its own read-side rule (`saveResume.js:138-141`). */
-function mimeFor(name: string): string {
+/** Mime for a bundled file, read from its own bytes. WPD used to convert every image to PNG on save; since upstream
+ * #459 (2026-12-17) it keeps each image's original bytes, so a JPEG arrives as a JPEG (wpdTarGz.test.ts). The name
+ * decides only where the bytes say nothing we know, as before: a `.pdf`, else PNG. */
+function mimeFor(name: string, bytes: Uint8Array): string {
+  const starts = (...sig: number[]) => sig.every((b, i) => bytes[i] === b);
+  if (starts(0x25, 0x50, 0x44, 0x46)) return 'application/pdf';
+  if (starts(0x89, 0x50, 0x4e, 0x47)) return 'image/png';
+  if (starts(0xff, 0xd8, 0xff)) return 'image/jpeg';
+  if (starts(0x47, 0x49, 0x46, 0x38)) return 'image/gif';
+  if (starts(0x52, 0x49, 0x46, 0x46) && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp';
+  if (starts(0x42, 0x4d)) return 'image/bmp';
   return name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/png';
 }
 
@@ -87,7 +98,7 @@ function mimeFor(name: string): string {
 export function readWpdArchive(bytes: Uint8Array): WpdResult<WpdArchive> {
   let entries: TarEntry[];
   try {
-    entries = readTar(bytes);
+    entries = readTar(gunzipIfGzip(bytes));
   } catch (e) {
     return { error: `Could not read this .tar - ${e instanceof Error ? e.message : String(e)}` };
   }
@@ -122,7 +133,7 @@ export function readWpdArchive(bytes: Uint8Array): WpdResult<WpdArchive> {
       // folder prefix on every bundled image name. (Round-2 audit.)
       name: e.name.startsWith(`${projectName}/`) ? e.name.slice(projectName.length + 1) : e.name,
       bytes: e.data,
-      mime: mimeFor(e.name),
+      mime: mimeFor(e.name, e.data),
     }));
 
   return { wpdJson, images };
@@ -132,8 +143,8 @@ export function readWpdArchive(bytes: Uint8Array): WpdResult<WpdArchive> {
  * Read a WPD project's JSON and list the figures inside it.
  *
  * Handles both envelopes: v4 (`{version, axesColl, …}`) and pre-v4
- * (`{wpd: …}`) - `core/plotData.ts` ports both deserializers, and both are
- * verified against upstream's own fixtures.
+ * (`{wpd: …}`) - `core/plotData.ts` reads both, and both are checked
+ * against project files written by WPD itself.
  *
  * Returns the live `PlotData` alongside, so the caller can import a chosen
  * figure without parsing twice.
@@ -158,32 +169,75 @@ export function listWpdFigures(wpdJson: unknown): WpdResult<{ plotData: PlotData
     return { error: 'This WebPlotDigitizer project has no calibrated axes.' };
   }
 
-  const figures: WpdFigure[] = axesColl.map((axes, index) => {
-    const axesType = axes.constructor.name;
+  // ⚑⚑ PAIR EACH LOADED AXES WITH ITS OWN ENTRY IN THE FILE. `deserialize` drops a type it does not build
+  // (DESERIALIZED_AXES_TYPES), so the loaded list is shorter than the file's once WPD saves a type we lack:
+  // RadarAxes since upstream #412. Positions in the two lists then disagree, and looking up a loaded axes's type
+  // by its position listed the next figure under the dropped one's type (wpdNewAxesTypes.test.ts).
+  const raw =
+    (wpdJson as { axesColl?: Record<string, unknown>[] }).axesColl ??
+    (wpdJson as { wpd?: { axesColl?: Record<string, unknown>[] } }).wpd?.axesColl ??
+    [];
+  const entries: { entry: Record<string, unknown> | null; loadedIndex: number | null }[] = [];
+  let loaded = 0;
+  for (const entry of raw) {
+    const builds = typeof entry?.type === 'string' && DESERIALIZED_AXES_TYPES.has(entry.type);
+    entries.push({ entry, loadedIndex: builds && loaded < axesColl.length ? loaded++ : null });
+  }
+  // a file we could not pair (its envelope read differently): every loaded axes in order, as before
+  if (loaded !== axesColl.length) {
+    entries.length = 0;
+    axesColl.forEach((_, i) => entries.push({ entry: null, loadedIndex: i }));
+  }
+
+  const figures: WpdFigure[] = entries.map(({ entry, loadedIndex }, index) => {
+    const axes = loadedIndex === null ? null : axesColl[loadedIndex]!;
     // Read the type from the serialized string where we can rather than trusting
     // constructor.name, which minification can rename (the same reasoning
     // projectFile.ts documents for its own map).
-    const serializedType =
-      (wpdJson as { axesColl?: { type?: string }[] }).axesColl?.[index]?.type ??
-      (wpdJson as { wpd?: { axesColl?: { type?: string }[] } }).wpd?.axesColl?.[index]?.type ??
-      axesType;
-    const configId = WPD_AXES_TO_CONFIG[serializedType] ?? null;
+    const serializedType = typeof entry?.type === 'string' ? entry.type : (axes?.constructor.name ?? 'unknown');
+    const name = axes ? axes.name : typeof entry?.name === 'string' ? entry.name : `Figure ${index + 1}`;
+    // ⚑ AXIS BREAKS (upstream #413) put parts of one axis on different scales. Read as plain XY, every point past a
+    // break would sit on the wrong scale with nothing on screen to say so, so the figure is refused until breaks are
+    // read. An empty list is no break, as WPD itself reads it.
+    const breaks = entry?.breaks as { x?: unknown[]; y?: unknown[] } | undefined;
+    const hasBreaks = !!breaks && ((breaks.x?.length ?? 0) > 0 || (breaks.y?.length ?? 0) > 0);
+    // ⚑ AN IMAGE CROPPED, ROTATED OR RESHAPED IN WPD 5.5 (wpdNewAxesTypes.test.ts): its points and calibration are in
+    // the edited image's coordinates while the archive holds the original, so opened here the calibration would sit
+    // off the picture. Refused until the edits are replayed. Pixel-only edits (`adjust`, `grid`) move nothing.
+    const reshaped = geometricEditsOn(wpdJson, entry);
+    const configId = hasBreaks || reshaped ? null : (WPD_AXES_TO_CONFIG[serializedType] ?? null);
     return {
       index,
-      name: axes.name,
+      loadedIndex,
+      name,
       axesType: serializedType,
       configId,
       unsupportedReason:
         configId === null
-          ? serializedType === 'ImageAxes'
-            ? "Image (raw pixel) axes aren't supported yet"
-            : `${serializedType} isn't supported yet`
+          ? reshaped
+            ? "its image was cropped, rotated or otherwise reshaped in WebPlotDigitizer, and opening such a figure isn't supported yet"
+            : hasBreaks
+            ? "XY axes with axis breaks aren't supported yet"
+            : serializedType === 'ImageAxes'
+              ? "Image (raw pixel) axes aren't supported yet"
+              : `${serializedType} isn't supported yet`
           : null,
-      datasetNames: datasetsForAxes(plotData, axes).map((d) => d.name),
+      datasetNames: axes ? datasetsForAxes(plotData, axes).map((d) => d.name) : [],
     };
   });
 
   return { plotData, figures };
+}
+
+/** Whether WPD 5.5 saved geometric edits (`misc.imageEdits[file][page].ops`) for the image this axes sits on. An
+ *  axes with no `file` / `page` is on the first file's first page, as WPD keys them ("0", "1"). */
+function geometricEditsOn(wpdJson: unknown, entry: Record<string, unknown> | null): boolean {
+  const edits = (wpdJson as { misc?: { imageEdits?: Record<string, Record<string, { ops?: unknown[] }>> } }).misc?.imageEdits;
+  if (!edits || typeof edits !== 'object') return false;
+  const file = String(entry?.file ?? 0);
+  const page = String(entry?.page ?? 1);
+  const ops = edits[file]?.[page]?.ops;
+  return Array.isArray(ops) && ops.length > 0;
 }
 
 /** The datasets bound to one axes. WPD maps each dataset to its own axes, so a
@@ -287,7 +341,7 @@ export function importWpdFigure(
   if (figure.configId === null) {
     return { error: `Can't open "${figure.name}" - ${figure.unsupportedReason}.` };
   }
-  const axes = plotData.getAxesColl()[index];
+  const axes = figure.loadedIndex === null ? undefined : plotData.getAxesColl()[figure.loadedIndex];
   if (!axes) return { error: `This project has no figure ${index}.` };
   // ⚑⚑ ASK THE AXES WHETHER IT ACTUALLY CALIBRATED, because `plotData`
   // deliberately does not: `deserialize` calls `calibrate(...)` and pushes the
@@ -299,7 +353,7 @@ export function importWpdFigure(
   // wrong. Measured before this guard: `isCalibrated=false`, `pixelToData(300,
   // 300) = [0, 0]`, no error anywhere.
   //
-  // ⚑⚑ REACHABLE FROM REAL UPSTREAM FILES PRECISELY BECAUSE OUR PORT DIVERGED.
+  // ⚑⚑ REACHABLE FROM REAL WPD FILES BECAUSE THE TWO TOOLS REFUSE DIFFERENT THINGS.
   // WPD's own `processCalibration` always returned true (the checkpoint-81
   // class), so it happily saves projects whose two X ticks carry the same value,
   // or whose log axis passes through zero - both of which `core/axes/xy.ts` now

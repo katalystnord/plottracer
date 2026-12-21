@@ -76,7 +76,7 @@ describe('capFreeDirection / constrainCap - the one constraint', () => {
     dataToPixel: (x: number, y: number) => ({ x: x * 10, y: 300 - y * 10 }),
   };
 
-  /** The stub every non-XY axes ships (core/axes/bar.ts:93). */
+  /** The stub several non-XY axes ship (Map's, for one: core/axes/map.ts). */
   const stubbed = {
     pixelToData: (px: number, py: number) => [px / 10, (300 - py) / 10],
     dataToPixel: () => ({ x: 0, y: 0 }),

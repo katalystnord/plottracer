@@ -1,7 +1,7 @@
 /**
  * Icon-only toolbar buttons (checkpoint 24, see CLAUDE.md), sourced from
- * the top-level icons/ directory -- a straight copy of ui-patches/icons/
- * (Ketcher, Apache-2.0, plus Katalyst Nord's own custom/ originals; see
+ * the top-level icons/ directory (Ketcher, Apache-2.0, plus Katalyst
+ * Nord's own custom/ originals; see
  * icons/NOTICE and icons/LICENSE) per the target module structure in
  * CLAUDE.md's "Product #1 - rebuild design". Imported with Vite's `?raw`
  * suffix (raw string content, declared by vite/client -- see
@@ -20,7 +20,7 @@
  *
  * "Segment Fill" (checkpoint 26) is a second new original,
  * icons/custom/segment-fill.svg -- a paint bucket with a pouring drop.
- * The old (now-deleted) wpd-core/ui-patches app's Segment Fill button used
+ * PlotTracer's earlier (pre-2026-07) Segment Fill button used
  * Ketcher's select-lasso.svg as a placeholder, flagged as not really
  * communicating "flood-fill trace a curve" -- rather than reuse that
  * known-weak placeholder here
@@ -89,7 +89,7 @@ import settingsSvg from '../../icons/settings.svg?raw';
 import measureSvg from '../../icons/custom/measure.svg?raw';
 import imageEditSvg from '../../icons/custom/image-edit.svg?raw';
 // "Error Bars" (checkpoint 79) is another new original, icons/custom/error-bars.svg
-// -- a datum with a cap above and below. Neither Ketcher's set nor wpd-core has
+// -- a datum with a cap above and below. Neither Ketcher's set nor WPD has
 // anything for it: WPD reaches error bars through generic Point Groups, which has
 // no icon at all (it is a popup), which is a large part of why its own author
 // called the mechanism confusing. Same 24x24 / currentColor / flat style as the

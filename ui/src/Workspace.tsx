@@ -37,7 +37,7 @@ import { CategoriesCard } from './panels/CategoriesCard.js';
 import { OcrReviewCard } from './panels/OcrReviewCard.js';
 import { readBandAtAngle, isOcrFailure, type OcrProposal, readLabelCrop, detectChartElements, detectBars, readPictureAxes, readRegionWords, suggestFigureType } from './ocrClient.js';
 import { readLegendFromDrawing, readLegendFromPixels, type LegendEntry } from '../../engine/legendRead.js';
-import { planAutoExtract, entriesFromBars, entriesFromInks, autoExtractAllGreyed, autoExtractLine, autoExtractFooter, autoExtractNotRead } from '../../engine/autoExtract.js';
+import { planAutoExtract, entriesFromBars, entriesFromInks, autoExtractAllGreyed, autoExtractLine, autoExtractFooter, autoExtractNotRead, errorBarsSeenText } from '../../engine/autoExtract.js';
 import { inkTest, paperColour, styleAlong, styleOfSample } from '../../algorithms/lineStyle.js';
 import { planStyleSeries } from '../../engine/styleSeries.js';
 import { fileMarkerSeries, onDrawnMarkers, readMarkerSeries } from '../../engine/markerSeries.js';
@@ -350,7 +350,7 @@ import { HelpOverlay } from './HelpOverlay.js';
  *
  * Since checkpoint 21 (Box Plot / Point Groups), a dataset can carry
  * calibrationSession.ts's slot cursor. Checkpoint 107 made "Box
- * Plot" a first-class graph type whose datasets get the Min/Q1/Median/Q3/Max
+ * Plot" a first-class graph type whose datasets get the Whisker Lo/Q1/Median/Q3/Whisker Hi
  * groups from the start (BOX_PLOT_AXES_CONFIG.defaultSlots), and
  * checkpoint 109 retired the old hidden "Box Plot Groups" toggle that used to
  * opt a plain Bar chart into them -- one discoverable path now, not two. Once
@@ -454,11 +454,10 @@ import { HelpOverlay } from './HelpOverlay.js';
  * no image loaded, is a one-line check identical in shape to Segment
  * Fill's own), matching the precedent already set by importing
  * formatPolynomial straight from algorithms/curveFit.ts above. The
- * replacement color is hardcoded to white -- the current app uses the
- * auto-detector's stored background color when available, but
- * AutoDetectionData was explicitly out of Step 1's port scope (see
- * core/plotData.ts's header comment), so there's no smarter color to read
- * yet; white is that function's own fallback path, and it is kept because a
+ * replacement color is hardcoded to white -- the earlier app used the
+ * auto-detector's stored background color when available, but nothing in
+ * this app measures a background color yet, so there's no smarter color to
+ * read; white is that function's own fallback path, and it is kept because a
  * fallback has to be SOME colour and nothing here measures a better one.
  * ImageCanvas's new applyImageTransform (see its own header comment)
  * replaces the loaded image in place, preserving the current zoom/pan.
@@ -1083,6 +1082,14 @@ export function Workspace() {
     suggestionTokenRef.current++;
     setGraphTypeSuggestion(null);
   }, []);
+  // ⚑ The suggestion runs as soon as an image is opened, dropped or pasted, and SWITCHES the type as a suggestion
+  // (David, 2026-12-20: "I think it should run as soon as you open or paste", "and it should switch as a
+  // suggestion"). Set by handleImageOpened, answered once the image is decoded (the effect on imageEpoch below).
+  const suggestOnLoadRef = useRef(false);
+  /** Take a classifier answer (set below, where changeAxesType and resetDocument exist). */
+  const takeSuggestionRef = useRef<((type: string | null, when: 'opened' | 'captured') => void) | null>(null);
+  /** The user picked a type for this image themselves: a suggestion never overrides that. */
+  const typePickedByUserRef = useRef(false);
   // Multi-figure session (checkpoint 110, design §1/§8). `figuresRef` holds every
   // figure IN ORDER when there is more than one; it stays empty while there is a
   // single figure (the live refs simply ARE it), so a single-figure session is
@@ -1264,6 +1271,10 @@ export function Workspace() {
   );
   const [errorBaseName, setErrorBaseName] = useState('');
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
+  /** What the last Find error bars did, said in the card until the next gesture. */
+  const [errorFindSummary, setErrorFindSummary] = useState<string | null>(null);
+  /** Whether that summary is a warning: expected error bars not detected (shown only while the summary is). */
+  const [errorFindWarns, setErrorFindWarns] = useState(false);
   // The in-progress link drag: the datum it snapped to, and where the cursor is
   // now. Drives the live overlay -- the line you drag IS the relationship.
   const [errorDrag, setErrorDrag] = useState<{ from: { x: number; y: number }; to: { x: number; y: number } } | null>(
@@ -2403,8 +2414,7 @@ export function Workspace() {
     setGraphTypeSuggestion(null);
     void suggestFigureType(captured).then((type) => {
       if (token !== suggestionTokenRef.current) return;
-      setGraphTypeSuggestion(type);
-      setSuggestionAnswered((n) => n + 1);
+      takeSuggestionRef.current?.(type, 'captured');
     });
     // Hand off to the now-unlocked next step (v1.0 audit B3): if the user prepped
     // the source in Image-edit mode, capturing there would otherwise strand them in
@@ -4074,6 +4084,9 @@ export function Workspace() {
    */
   const changeAxesType = useCallback(
     (id: string) => {
+      // ⚑ Every type change counts as the user's choice (the picker, the agent's set_graph_type, an example), so a
+      // suggestion arriving later never switches it; the suggestion's own switch clears this again (takeSuggestion).
+      typePickedByUserRef.current = true;
       const nextConfig = ALL_AXES_TYPE_CONFIGS.find((c) => c.id === id) ?? XY_AXES_CONFIG;
       const oldSession = sessionRef.current;
       const keep = oldSession.isCalibrated() && calibrationCompatible(oldSession.getConfig(), nextConfig);
@@ -4148,7 +4161,41 @@ export function Workspace() {
     clearFiguresToSingle(); // a freshly opened image is a new, single-figure document
     resetForNewImage();
     setAgentMarks(null);
+    // an image, not a PDF page (a page is classified at Capture figure: a page is not a chart)
+    typePickedByUserRef.current = false;
+    suggestOnLoadRef.current = true;
   }, [closePdf, resetForNewImage, clearFiguresToSingle, setAgentMarks]);
+
+  // ⚑ The answer is shown green in the picker always, and switches the type in use only while nothing has been done
+  // to the figure: no type picked by hand, no calibration point placed, no data. On open it switches into a clean
+  // document (nothing to undo yet); after Capture, as an ordinary undoable change.
+  takeSuggestionRef.current = (type, when) => {
+    setGraphTypeSuggestion(type);
+    setSuggestionAnswered((n) => n + 1);
+    const s = sessionRef.current;
+    if (!type || typePickedByUserRef.current || type === s.getConfig().id) return;
+    const pristine = !s.isCalibrated() && Object.keys(s.getPlacedPoints()).length === 0 && s.getDatasetInfos().every((d) => d.pointCount === 0);
+    if (!pristine) return;
+    // a clean document while nothing is captured yet; once Capture figure has been pressed (it can be, before the
+    // answer to the open arrives), an ordinary change, which keeps the capture
+    if (when === 'opened' && !figureCapturedRef.current) resetDocument(type);
+    else {
+      changeAxesType(type);
+      typePickedByUserRef.current = false; // the suggestion's own switch is not the user's choice
+    }
+    setGraphTypeSuggestion(type); // resetDocument drops the suggestion for a new document; this is its own
+  };
+  useEffect(() => {
+    if (!suggestOnLoadRef.current || !canvasHasImage) return;
+    const img = imageCanvasRef.current?.getImageData();
+    if (!img) return;
+    suggestOnLoadRef.current = false;
+    const token = ++suggestionTokenRef.current;
+    void suggestFigureType(img).then((type) => {
+      if (token !== suggestionTokenRef.current) return;
+      takeSuggestionRef.current?.(type, 'opened');
+    });
+  }, [imageEpoch, canvasHasImage]);
 
   // The opened image's filename (v0.8), for the default export filename -- a user
   // extracting `figure3.png` gets `figure3.csv`, not a generic `data.csv`. The
@@ -4879,12 +4926,54 @@ export function Workspace() {
         baseName: errorBaseName,
       });
       setErrorNotice(refusal);
+      setErrorFindSummary(null);
       if (!refusal) commit();
       else bump();
     },
     [session, errorTargetIndexNow, errorBaseName, commit, bump]
   );
 
+
+  // Find error bars (v2.9, proposed 2026-12-19, not yet agreed with David): the same record the drag makes, measured
+  // by walking the figure from each datum. A side with no bar drawn is said in Places to check, never mirrored.
+  const handleFindErrorBars = useCallback(() => {
+    const img = imageCanvasRef.current?.getImageData();
+    if (!img) return;
+    const r = session.findErrorBars({ targetIndex: errorTargetIndexNow(), baseName: errorBaseName, image: img });
+    if (r.refusal) {
+      setErrorNotice(r.refusal);
+      bump();
+      return;
+    }
+    const places: LinePlace[] = r.absent.map((x) => {
+      const text =
+        x.why === 'runs-on'
+          ? `The ${x.side} error bar here runs on into other ink, so where it ends cannot be told: drag from the point to its cap.`
+          : r.expected
+            ? // David, 2026-12-20: once any point has error bars, all are expected to; one not found was not detected
+              `The ${x.side} error bar here could not be detected, though the figure has error bars: drag from the point to its cap.`
+            : `No ${x.side} error bar is drawn here, so none is recorded. If the figure has one, drag from the point to its cap.`;
+      return { id: 0, kind: 'errorbars', at: [x.at.x, x.at.y], text, from: 'find-error-bars' };
+    });
+    // pressed again, its own entries from the press before are replaced, never left beside a result that has moved on
+    // (David, 2026-12-20: three "runs on" entries stayed listed beside "20 error bar ends found")
+    setLinePlaces((prev) => appendPlaces(prev.filter((pl) => pl.from !== 'find-error-bars'), places));
+    const parts = [`${r.found} error bar end${r.found === 1 ? '' : 's'} found`];
+    if (r.kept) parts.push(`${r.kept} already placed and left as they were`);
+    if (r.absent.length) {
+      parts.push(
+        r.expected
+          ? `${r.absent.length} could not be detected, listed in Places to check`
+          : `${r.absent.length} not drawn or not readable, listed in Places to check`
+      );
+    }
+    setErrorFindSummary(parts.join('; ') + '.');
+    // an expected error bar not detected is a warning, drawn with the triangle like every other one
+    setErrorFindWarns(r.expected && r.absent.length > 0);
+    setErrorNotice(null);
+    if (r.found) commit();
+    else bump();
+  }, [session, errorTargetIndexNow, errorBaseName, commit, bump]);
 
   /** The live calibration value boxes, in field order - so Enter can hand on to
    * the next one. A ref rather than a query: the boxes are rebuilt whenever the
@@ -7792,6 +7881,13 @@ export function Workspace() {
               const shapes = shape === 'tuples' || shape === 'bins' ? { count: wholeShapes(s, into), noun: s.getConfig().tupleNoun ?? 'box' } : undefined;
               saidBy[step.entry] = autoExtractLine(step.name, { points, ...(shapes ? { shapes } : {}) });
               readAny = true;
+              // E1 (David, 2026-10-16): error bars are not read as data, and are always said; v2.9 names the control
+              // that records them
+              const eb = entries[step.entry]!.errorBars;
+              if (eb) {
+                extraPlaces.push({ id: 0, kind: 'errorbars', at: eb.at, text: errorBarsSeenText(step.name, eb.count) });
+                anyPlaces = true;
+              }
             } else notRead(step.entry, `${step.name}: ${colorTraceSaidRef.current}`);
           }
         }
@@ -10119,6 +10215,9 @@ export function Workspace() {
             suggested={graphTypeSuggestion}
             suggestionAnswered={suggestionAnswered}
             onChange={(id) => {
+              // a click on a type is the user's choice even when it is the type already in use: a suggestion arriving
+              // a moment later must not switch it
+              typePickedByUserRef.current = true;
               if (id !== axesTypeId && confirmDiscardIfDirty()) changeAxesType(id);
             }}
           />
@@ -11547,11 +11646,13 @@ export function Workspace() {
                 // ⚑ Stored by NAME - see `errorTargetName` (F39).
                 setErrorTargetName(datasetInfos.find((d) => d.index === i)?.name ?? null);
                 setErrorNotice(null);
+                setErrorFindSummary(null);
               }}
               baseName={errorBaseName}
               onBaseNameChange={(n) => {
                 setErrorBaseName(n);
                 setErrorNotice(null);
+                setErrorFindSummary(null);
               }}
               existing={errorSeriesRows}
               // ⚑ The type's own answer, so a fourth end on a later type names
@@ -11565,6 +11666,9 @@ export function Workspace() {
               valueEnds={session.getErrorCarrierNames(activeDatasetIndex)}
               onSelectSeries={handleSelectDataset}
               notice={errorNotice}
+              onFind={handleFindErrorBars}
+              findSummary={errorFindSummary}
+              findSummaryWarns={errorFindWarns}
               calibrated={axes !== null}
               targetHasPoints={(datasetInfos.find((d) => d.index === errorTargetIndex)?.pointCount ?? 0) > 0}
             />

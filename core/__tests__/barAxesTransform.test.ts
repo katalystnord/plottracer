@@ -103,15 +103,17 @@ describe('a bar axes reads and inverts its own scale', () => {
     expect(axes.isLog()).toBe(false);
   });
 
-  it('⚑⚑ refuses to invert a scale with no span - the guard nothing had reached', () => {
-    // A calibration whose two values are equal is refused by `calibrate`, so
-    // the only way here is a scale whose span collapses after the fact. Both
-    // doors matter: the refusal exists because `t = (v - p1) / 0` is Infinity,
-    // and an infinite pixel is a datum dragged off the image with no complaint.
-    const axes = verticalBar('0', '400');
-    (axes as unknown as { p2: number; p1: number }).p2 = (axes as unknown as { p1: number }).p1;
-    const at = axes.dataToPixel(42);
-    expect(Number.isNaN(at.x) && Number.isNaN(at.y), `answered ${JSON.stringify(at)}`).toBe(true);
+  it('⚑⚑ refuses a scale with no span - both clicks on one pixel', () => {
+    // A scale with no pixel span would place every value at an infinite pixel:
+    // a datum dragged off the image with no complaint. Since the clean-room
+    // rewrite the axes refuses such a calibration outright, so no reading or
+    // inverse can ever be taken from one (docs/cleanroom/differences.md).
+    const cal = new Calibration(2);
+    cal.addPoint(100, 300, '0', '0');
+    cal.addPoint(100, 300, '0', '400');
+    const axes = new BarAxes();
+    expect(axes.calibrate(cal, false, false)).toBe(false);
+    expect(axes.isCalibrated()).toBe(false);
   });
 
   it('⚑ and a non-positive value has no place on a log scale', () => {

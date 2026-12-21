@@ -204,6 +204,22 @@ describe.runIf(RUN)('the packaged app is complete', () => {
     expect(sure.filter((d) => d.cls === 'x_tick_label').length).toBeGreaterThanOrEqual(5);
   }, 120000);
 
+  it('runs the detector on the native runtime, its library in the package and the CUDA providers not (v2.9)', async () => {
+    // ⚑ ui/electron-ort.cjs falls back to wasm when onnxruntime-node does not load, so a dropped native file would
+    // cost speed with every answer still right; only this says which runtime the BUILT app actually used.
+    const app = path.join(path.dirname(BINARY), 'resources/app');
+    const bin = path.join(app, 'node_modules/onnxruntime-node/bin/napi-v6', process.platform, process.arch);
+    expect(fs.existsSync(path.join(bin, 'onnxruntime_binding.node')), `${bin}/onnxruntime_binding.node is missing from the package`).toBe(true);
+    expect(fs.existsSync(path.join(bin, 'libonnxruntime_providers_cuda.so')), 'the CUDA provider (285MB) is in the package').toBe(false);
+    const png = fs.readFileSync(path.join(REPO_ROOT, 'samples/xy-stress-strain.png')).toString('base64');
+    const answer = await page.evaluate(
+      (b64) => (window as unknown as { electronAPI: { detectChartElements: (s: string) => Promise<{ runtime?: string; error?: string }> } }).electronAPI.detectChartElements(b64),
+      png
+    );
+    expect(answer.error, 'the packaged app could not run the detector').toBeUndefined();
+    expect(answer.runtime ?? '', 'the detector ran on wasm: the native runtime did not load from the package').toMatch(/^native-/);
+  }, 120000);
+
   it('sees each bar of a hatched figure whole, with the detector in the package (v2.7)', async () => {
     // the bars path at the worker boundary (ui/electron-ocr-worker.cjs, `options.bars`): only bar boxes come back
     const png = fs.readFileSync(path.join(REPO_ROOT, 'samples/bar-hatched-extraction-yield.png')).toString('base64');

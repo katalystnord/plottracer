@@ -2,16 +2,12 @@
 # (== `npm run ui:start`): ui/electron-main.cjs + ui/dist. Builds linux + mac
 # (.dmg) + win (.exe) in CI (.github/workflows/build.yml).
 #
-# Historical note: this was once one of two builder configs during the
-# strangler-fig migration; the old build/electron-builder.yml and the
-# wpd-core/ui-patches app it packaged were deleted 2026-07-19. `extraMetadata.main`
-# is now redundant with package.json's `main` (both ui/electron-main.cjs) -- kept
-# harmlessly explicit.
+# `extraMetadata.main` is redundant with package.json's `main` (both
+# ui/electron-main.cjs), kept harmlessly explicit.
 appId: io.katalystnord.plottracer
 productName: plottracer
 executableName: plottracer
 copyright: >
-  PlotTracer is based on WebPlotDigitizer © Ankit Rohatgi (AGPL-3.0).
   Packaged by Katalyst Nord AB, Stockholm.
 
 extraMetadata:
@@ -82,7 +78,8 @@ files:
   #     including pdf.js's worker (`?worker`, whose own comment in
   #     ui/src/pdfRender.ts says "there is no runtime path to guess").
   #   · the MAIN process and the PRELOAD require, in total: `electron`, `path`,
-  #     `fs`, `worker_threads`, `zlib`, each other, and `onnxruntime-web`. That is
+  #     `fs`, `worker_threads`, `zlib`, each other, `onnxruntime-web` and (v2.9)
+  #     `onnxruntime-node`. That is
   #     the whole list, and it is checkable by grepping `require(` across the
   #     shipped `.cjs` files.
   #
@@ -110,6 +107,23 @@ files:
   - node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm
   - node_modules/onnxruntime-common/package.json
   - node_modules/onnxruntime-common/dist/cjs/**/*
+  # ⚑⚑ v2.9: THE NATIVE RUNTIME, onnxruntime-node (ui/electron-ort.cjs; docs/v2.9-groundwork.md). Its JS needs
+  # only `onnxruntime-common`, shared with onnxruntime-web (kept at the same version so there is one copy);
+  # `adm-zip` and `global-agent` are its install script's, never loaded at run time. The native files: only the
+  # building platform's (`${platform}` is darwin, linux or win32, as onnxruntime names its folders) and only what
+  # the binding links. The CUDA and TensorRT providers (285MB on Linux x64) are left out.
+  # ⚠️ Not in `linux:`/`mac:`/`win:` `files`: tried, and electron-builder dropped them (the exclusion of
+  # node_modules above wins), with the package still building. Names another platform has simply match nothing.
+  # Where the native runtime does not load, the app falls back to the wasm build above, slower but complete.
+  - node_modules/onnxruntime-node/package.json
+  - node_modules/onnxruntime-node/dist/*.js
+  - node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/onnxruntime_binding.node
+  - node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/libonnxruntime.so.1
+  - node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/libonnxruntime_providers_shared.so
+  - node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/libonnxruntime.1.dylib
+  - node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/onnxruntime.dll
+  - node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/DirectML.dll
+  - node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/dxcompiler.dll
 
 linux:
   target:
@@ -120,8 +134,7 @@ linux:
   synopsis: Extract quantitative data from scientific plot images
   description: >
     PlotTracer is an offline desktop tool for digitising data from
-    scientific figures. Based on WebPlotDigitizer by Ankit Rohatgi,
-    distributed under AGPL-3.0.
+    scientific figures, distributed under AGPL-3.0.
   artifactName: ${productName}_${version}_${arch}.${ext}
   maintainer: David Sandquist <david@katalystnord.com>
   vendor: Katalyst Nord AB
@@ -139,6 +152,7 @@ mac:
   target:
     - dmg
     - zip
+  # onnxruntime-node 1.31.1 ships macOS arm64 only; an Intel Mac falls back to wasm (ui/electron-ort.cjs).
   category: public.app-category.education
   identity: null
   artifactName: ${productName}_${version}_${arch}.${ext}
@@ -149,6 +163,9 @@ mac:
 win:
   target:
     - nsis
+  # DirectML and dxcompiler come with onnxruntime.dll (dxcompiler is the WebGPU provider's shader compiler). The
+  # binding also needs the Visual C++ runtime (MSVCP140.dll); without it the native runtime does not load and the
+  # app falls back to wasm.
   artifactName: ${productName}_${version}_${arch}.${ext}
 nsis:
   oneClick: false

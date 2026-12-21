@@ -118,7 +118,7 @@ function makeEngauge(systems: number): Uint8Array {
 
 
 /**
- * A WebPlotDigitizer `.tar` holding upstream's own six-figure project, bundling
+ * A WebPlotDigitizer `.tar` holding a six-figure project WPD itself wrote, bundling
  * whichever image file is named - or none at all, which is what a truncated or
  * hand-assembled archive arrives as.
  */

@@ -905,12 +905,12 @@ describe('CalibrationSession (Point Groups / Box Plot)', () => {
     expect(session.getTupleRows()).toEqual([]);
   });
 
-  it('applyBoxPlotGroups sets Min/Q1/Median/Q3/Max, and setSlotNames declines once real data exists', () => {
+  it('applyBoxPlotGroups sets Whisker Lo/Q1/Median/Q3/Whisker Hi, and setSlotNames declines once real data exists', () => {
     const session = new CalibrationSession(BAR_AXES_CONFIG);
     calibrateStandardBar(session);
     session.runCalibration();
     expect(session.applyBoxPlotGroups()).toBe(true);
-    expect(session.getSlotNames()).toEqual(['Min', 'Q1', 'Median', 'Q3', 'Max']);
+    expect(session.getSlotNames()).toEqual(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']);
     expect(session.hasSlots()).toBe(true);
 
     // ⚑ v2.0: relaxed from "declines whenever slots exist" to "declines once a
@@ -921,16 +921,16 @@ describe('CalibrationSession (Point Groups / Box Plot)', () => {
     // structure that already holds real clicks -- still holds once data exists.
     session.addDataPoint(300, 500); // Min -- real captured data now exists
     expect(session.setSlotNames(['A', 'B'])).toBe(false);
-    expect(session.getSlotNames()).toEqual(['Min', 'Q1', 'Median', 'Q3', 'Max']);
+    expect(session.getSlotNames()).toEqual(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']);
   });
 
-  it('files 5 clicks into one tuple, cycling the group cursor Min through Max, then starts a new tuple', () => {
+  it('files 5 clicks into one tuple, cycling the group cursor Whisker Lo through Whisker Hi, then starts a new tuple', () => {
     const session = new CalibrationSession(BAR_AXES_CONFIG);
     calibrateStandardBar(session);
     session.runCalibration();
     session.applyBoxPlotGroups();
 
-    const expectedLabels = ['Min', 'Q1', 'Median', 'Q3', 'Max'];
+    const expectedLabels = ['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi'];
     for (let i = 0; i < 5; i++) {
       expect(session.getCurrentTupleIndex()).toBe(i === 0 ? null : 0);
       expect(session.getCurrentSlotIndex()).toBe(i);
@@ -1052,7 +1052,7 @@ describe('CalibrationSession (Point Groups / Box Plot)', () => {
       const session = new CalibrationSession(XY_AXES_CONFIG);
       calibrateStandardXY(session);
       session.runCalibration();
-      session.setSlotNames(['Min', 'Q1', 'Median', 'Q3', 'Max']);
+      session.setSlotNames(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']);
       for (const [x, y] of [
         [100, 100],
         [150, 100],
@@ -1067,13 +1067,13 @@ describe('CalibrationSession (Point Groups / Box Plot)', () => {
   });
 
   describe('Box Plot as a first-class graph type (checkpoint 107)', () => {
-    it('auto-carries Min/Q1/Median/Q3/Max groups without the legacy toggle', () => {
+    it('auto-carries Whisker Lo/Q1/Median/Q3/Whisker Hi groups without the legacy toggle', () => {
       // The whole point of the promotion: tuple capture is the type's inherent
       // shape, not a mode the user must first discover and switch on. No
       // applyBoxPlotGroups() call here.
       const session = new CalibrationSession<BarAxes>(BOX_PLOT_AXES_CONFIG);
       expect(session.hasSlots()).toBe(true);
-      expect(session.getSlotNames()).toEqual(['Min', 'Q1', 'Median', 'Q3', 'Max']);
+      expect(session.getSlotNames()).toEqual(['Whisker Lo', 'Q1', 'Median', 'Q3', 'Whisker Hi']);
     });
 
     it('reads one value per point and renders a glyph for a complete tuple', () => {
@@ -1126,7 +1126,7 @@ describe('CalibrationSession (Point Groups / Box Plot)', () => {
       expect(session.getTupleLabel(0)).toBe('');
       expect(session.getTupleRows()[0]!.label).toBe('');
 
-      for (const py of [460, 420, 380, 340]) session.addDataPoint(150, py); // Q1, Median, Q3, Max
+      for (const py of [460, 420, 380, 340]) session.addDataPoint(150, py); // Q1, Median, Q3, Whisker Hi
       session.addDataPoint(350, 500); // starts tuple 1 (Min), band 2
       expect(session.getTupleLabel(1)).toBe('');
       // Distinct slots, not one shared "" category (see calibrationSession's
@@ -1485,9 +1485,8 @@ describe('CalibrationSession (Map axes)', () => {
 // for the chart circle) are non-collinear -- getCircleFrom3Pts needs that to
 // produce a real circle, not a divide-by-zero. This fixture is for exercising
 // the click-walk/global-field plumbing only, not for verifying the circle-fit
-// + angle math itself -- that needs an independent oracle (the live wpd-core
-// app), which is what core/__tests__/crossCheck.test.ts is for; see this
-// file's own header comment and CLAUDE.md's checkpoint 20 notes for why.
+// + angle math itself -- that is pinned by hand-derived geometry in
+// core/__tests__/circularChartRecorderAxes.test.ts and ccrPenSide.test.ts.
 function calibrateStandardCCR(session: CalibrationSession<CircularChartRecorderAxes>) {
   expect(session.handleCalibrationClick(200, 200)).toBe('awaiting-value'); // (T0,R0)
   expect(session.confirmCalibrationValues(['2024/01/01 00:00', '1'])).toBe(true);
@@ -1533,7 +1532,7 @@ describe('CalibrationSession (Circular Chart Recorder axes)', () => {
     expect(session.addDataPoint(200, 200)).toBe('point-added');
     const points = session.getDataPoints();
     expect(points[0]!.data).toHaveLength(2);
-    expect(Number.isFinite(points[0]!.data![0])).toBe(true); // time -- see crossCheck.test.ts for exact verification
+    expect(Number.isFinite(points[0]!.data![0])).toBe(true); // time -- see circularChartRecorderAxes.test.ts for exact verification
     expect(points[0]!.data![1]).toBeCloseTo(1, 6); // r
   });
 
@@ -1695,14 +1694,14 @@ describe('CalibrationSession: multi-dataset/series support (checkpoint 30)', () 
     session.runCalibration();
 
     session.applyBoxPlotGroups();
-    session.addDataPoint(300, 500); // Series 1: Min filled, cursor -> Q1
+    session.addDataPoint(300, 500); // Series 1: Whisker Lo filled, cursor -> Q1
     expect(session.getCurrentSlotLabel()).toBe('Q1');
 
     session.addDataset(); // Series 2, active -- starts with Bar's own 2 default slots
     expect(session.hasSlots()).toBe(true);
     expect(session.getSlotNames()).toEqual(['Corner', 'Opposite corner']);
     session.applyBoxPlotGroups();
-    expect(session.getCurrentSlotLabel()).toBe('Min'); // fresh cursor, unaffected by Series 1's
+    expect(session.getCurrentSlotLabel()).toBe('Whisker Lo'); // fresh cursor, unaffected by Series 1's
 
     session.setActiveDataset(0);
     expect(session.hasSlots()).toBe(true);
@@ -1732,7 +1731,7 @@ describe('CalibrationSession: multi-dataset/series support (checkpoint 30)', () 
  * Checkpoint 68 - per-axes calibration options.
  *
  * WPD exposes every one of these on its calibration sidebar
- * (`wpd-core/templates/_sidebars.html:251-527`); we hardcoded them to literals
+ * (its `templates/_sidebars.html`); we hardcoded them to literals
  * across 6 of 7 axes types until now, which the 2026-07-15 parity re-audit
  * ranked as its biggest finding - log axes, table stakes for scientific
  * figures, were unreachable. See CLAUDE.md.
@@ -1862,9 +1861,9 @@ describe('CalibrationSession - calibration guardrails (third-pass audit)', () =>
   }
 
   it('refuses a log X axis through zero instead of silently reading back null', () => {
-    // WPD refuses this in its controller (axesCalibration.js:79-86); the guard
-    // never came across because core/ ports the axes classes only, and
-    // XYAxes.processCalibration does Math.log(0) and still returns true.
+    // WPD refuses this in its controller (axesCalibration.js:79-86). Here the
+    // config's log-scale guard refuses it with a reason, before XYAxes (which
+    // also refuses it, with a bare false) is reached.
     const session = new CalibrationSession(XY_AXES_CONFIG);
     session.setOption('isLogX', 'true');
     calibrateXY(session, '0', '100', '0', '100');
@@ -2595,8 +2594,8 @@ describe('checkValues - the refusals a LOADED file must meet too (CCR / Polar / 
     /**
      * ⚑⚑ THE WALK DEPENDS ON THE DECLARED SHAPE (2026-09-10). A CIRCULAR polar
      * figure is fully described by the origin and two radii on one spoke, so
-     * that walk asks for no angle at P2 and no value at the origin - upstream's
-     * dead θ field is simply not offered. Pass `circular: false` to get the
+     * that walk asks for no angle at P2 and no value at the origin - WPD's
+     * unused θ field is simply not offered. Pass `circular: false` to get the
      * distorted walk, which asks for both and requires them.
      */
     function polarReadyToCalibrate(
