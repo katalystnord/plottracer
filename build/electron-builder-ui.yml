@@ -8,7 +8,6 @@ appId: io.katalystnord.plottracer
 productName: plottracer
 executableName: plottracer
 copyright: >
-  PlotTracer is based on WebPlotDigitizer © Ankit Rohatgi (AGPL-3.0).
   Packaged by Katalyst Nord AB, Stockholm.
 
 extraMetadata:
@@ -135,8 +134,7 @@ linux:
   synopsis: Extract quantitative data from scientific plot images
   description: >
     PlotTracer is an offline desktop tool for digitising data from
-    scientific figures. Based on WebPlotDigitizer by Ankit Rohatgi,
-    distributed under AGPL-3.0.
+    scientific figures, distributed under AGPL-3.0.
   artifactName: ${productName}_${version}_${arch}.${ext}
   maintainer: David Sandquist <david@katalystnord.com>
   vendor: Katalyst Nord AB

@@ -202,16 +202,15 @@ export function HelpMenu({ onOpenHelpOverlay, onOpenExample, onStartChallenge, a
                   wrapping to seven lines inside a card twice that wide, with the
                   right half of every line empty. It should read as a paragraph
                   rather than a ransom note.
-                  ⚑ The credits here are NOT required by any licence (checked
-                  2026-11-07: WebPlotDigitizer's LICENSE is the standard AGPL with no
-                  section 7(b) term; Apache-2.0 and MIT are met by shipped NOTICE and
-                  LICENSE files). Do not add credits here, and leave this text as it
-                  is unless David asks: ../policy-on-attribution.md. */}
+                  ⚑ The credits here are NOT required by any licence (Apache-2.0 and MIT
+                  are met by shipped NOTICE and LICENSE files). Do not add credits here,
+                  and leave this text as it is unless David asks:
+                  ../policy-on-attribution.md. The WebPlotDigitizer credit was removed at
+                  his request (2026-12-21) after the clean-room rewrite left none of its
+                  code (docs/cleanroom/). */}
               <div style={{ fontSize: theme.font.size.small, color: theme.color.text.secondary, lineHeight: 1.5 }}>
                 <strong>PlotTracer</strong> <span data-testid="app-version">v{appVersion}</span> - a
-                desktop plot digitizer based on{' '}
-                <strong>WebPlotDigitizer</strong> by Ankit Rohatgi, distributed under
-                AGPL-3.0. Several algorithms are clean-room reimplementations of{' '}
+                desktop plot digitizer, distributed under AGPL-3.0. Several algorithms are clean-room reimplementations of{' '}
                 <strong>Engauge Digitizer</strong> ideas (GPL-2.0); the icon set derives
                 from <strong>Ketcher</strong> by EPAM Systems (Apache-2.0). Project files
                 written by <strong>StarryDigitizer</strong> (MIT) are read at the file

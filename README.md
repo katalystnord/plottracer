@@ -4,8 +4,6 @@
 
 A fully offline, cross-platform desktop application for extracting quantitative data from charts and graphs. Load a figure, calibrate the axes, place or auto-trace points, export to CSV / JSON / Excel / LaTeX / MATLAB / Python / R - no account, no internet connection, no browser required.
 
-PlotTracer's calibration engine began as an extraction of [WebPlotDigitizer](https://github.com/automeris-io/WebPlotDigitizer) by Ankit Rohatgi (AGPL-3.0); the application - its interface, interaction model, and workflow - is a ground-up rebuild in TypeScript + React + Electron.
-
 ![PlotTracer screenshot](docs/assets/shot-hero.png)
 
 ---
@@ -179,7 +177,7 @@ PlotTracer is a single Electron application built from four framework-independen
 ```
 plottracer/
 ├── core/        ← calibration math + data model (the axes classes, Dataset,
-│                  the WebPlotDigitizer project-format reader), ported to TypeScript
+│                  the WebPlotDigitizer project-format reader)
 ├── algorithms/  ← pure functions: segment fill, colour trace, blob detect,
 │                  interpolation, grid removal, curve fit, geometry, histogram, error bars
 ├── engine/      ← canvas/Konva rendering, the tool state machine, sessions,
@@ -195,12 +193,6 @@ plottracer/
 ---
 
 ## Attribution
-
-PlotTracer's calibration engine is a TypeScript port of **WebPlotDigitizer** by Ankit Rohatgi, and the whole project is distributed under the same licence.
-
-> WebPlotDigitizer - Copyright 2010-2025 Ankit Rohatgi
-> Licensed under the GNU Affero General Public License v3.0
-> <https://github.com/automeris-io/WebPlotDigitizer>
 
 The import filters are verified against project files **the other tools themselves wrote** - a fixture we authored ourselves would only prove that we agree with ourselves.
 
@@ -251,4 +243,4 @@ Issues and pull requests are welcome. Please note:
 
 ## License
 
-GNU Affero General Public License v3.0 - see [LICENSE](LICENSE) for the full text. This licence is inherited from WebPlotDigitizer upstream and must be preserved in all distributions.
+GNU Affero General Public License v3.0 - see [LICENSE](LICENSE) for the full text.
