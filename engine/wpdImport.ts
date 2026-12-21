@@ -10,18 +10,18 @@
  * Until now the new app **could not open a WPD project at all**: the v4 *and*
  * pre-v4 deserializers were ported into `core/plotData.ts` and 100% unreachable
  * behind `engine/projectFile.ts`'s `plotTracerProject !== 1` gate. Verified by
- * probe: `core/` reads every upstream fixture perfectly (`wpd4.json` → 6 axes,
- * 6 datasets, 144 XY points). So this module is mostly *enumeration and honest
- * reporting*, not parsing.
+ * probe: `core/` read every WPD-written project file it was given (then
+ * `wpd4.json`: 6 axes, 6 datasets). So this module is mostly *enumeration and
+ * honest reporting*, not parsing.
  *
  * **Two facts about real WPD files that shape everything here:**
- *  1. **A bare `.json` carries no image** - every upstream fixture is
+ *  1. **A bare `.json` carries no image** - a v4 project file WPD writes is
  *     `{version, axesColl, datasetColl, measurementColl}` with no image key.
  *     WPD's image-bearing format is `.tar` (`info.json` + `wpd.json` + images,
  *     `services/saveResume.js:68-86`).
- *  2. **Real projects are multi-figure.** `wpd4.json` - upstream's own fixture
- *     - has six axes and six datasets. We render one figure at a time, so the
- *     user picks. Silently importing `axesColl[0]` and dropping five figures is
+ *  2. **Real projects are multi-figure.** `wpd4.json` - written by WPD's own
+ *     serializer (`tools/make-wpd-fixtures.mjs`) - has six axes and six
+ *     datasets. We render one figure at a time, so the user picks. Silently importing `axesColl[0]` and dropping five figures is
  *     exactly the class of failure this project killed twice on 2026-07-15.
  *     When multi-figure lands (parity gap #5) the picker becomes the fallback
  *     for "just this one", not wasted work.
@@ -143,8 +143,8 @@ export function readWpdArchive(bytes: Uint8Array): WpdResult<WpdArchive> {
  * Read a WPD project's JSON and list the figures inside it.
  *
  * Handles both envelopes: v4 (`{version, axesColl, …}`) and pre-v4
- * (`{wpd: …}`) - `core/plotData.ts` ports both deserializers, and both are
- * verified against upstream's own fixtures.
+ * (`{wpd: …}`) - `core/plotData.ts` reads both, and both are checked
+ * against project files written by WPD itself.
  *
  * Returns the live `PlotData` alongside, so the caller can import a chosen
  * figure without parsing twice.
@@ -353,7 +353,7 @@ export function importWpdFigure(
   // wrong. Measured before this guard: `isCalibrated=false`, `pixelToData(300,
   // 300) = [0, 0]`, no error anywhere.
   //
-  // ⚑⚑ REACHABLE FROM REAL UPSTREAM FILES PRECISELY BECAUSE OUR PORT DIVERGED.
+  // ⚑⚑ REACHABLE FROM REAL WPD FILES BECAUSE THE TWO TOOLS REFUSE DIFFERENT THINGS.
   // WPD's own `processCalibration` always returned true (the checkpoint-81
   // class), so it happily saves projects whose two X ticks carry the same value,
   // or whose log axis passes through zero - both of which `core/axes/xy.ts` now

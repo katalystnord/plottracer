@@ -2,12 +2,8 @@
 // `npm run ui:start`). Always loads the built static output (ui/dist/index.html,
 // via `npm run ui:build`), never the Vite dev server, and drops every dev-only
 // convenience electron-dev.cjs keeps (devtools auto-open, the dev-server/--built
-// toggle, the "dev preview" window title).
-//
-// History (harmless to know): this began at checkpoint 29 as an *additional*
-// entry point alongside the old wpd-core/ui-patches app during the strangler-fig
-// migration. That old app was deleted 2026-07-19 -- this is now simply the entry
-// point, and it packages via build/electron-builder-ui.yml (linux/mac/win in CI).
+// toggle, the "dev preview" window title). It packages via
+// build/electron-builder-ui.yml (linux/mac/win in CI).
 'use strict'
 
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron')

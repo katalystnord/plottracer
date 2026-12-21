@@ -4,11 +4,11 @@
  * updates every bound series' table cell from one place instead of N copies
  * of a free-text string.
  *
- * ⚑ NOT a port, and NOT a `CalibratedAxes`. Every other axes class in
- * `core/axes/` traces back to wpd-core and satisfies the shared
- * `calibrate`/`pixelToData`/`dataToPixel` contract (`core/axes/types.ts`) -
- * a category axis has no pixel transform at all: it is a plain ordered name
- * list, deliberately kept separate from the value axis it stands beside.
+ * ⚑ NOT a `CalibratedAxes`. Every axes class in `core/axes/` satisfies the
+ * shared `calibrate`/`pixelToData`/`dataToPixel` contract
+ * (`core/axes/types.ts`); a category axis has no pixel transform at all: it
+ * is a plain ordered name list, deliberately kept separate from the value
+ * axis it stands beside.
  * This is a genuinely new class for v2.0's bar model, unwired from any
  * session or `PlotData` binding yet (that lands in a later v2.0 phase).
  *

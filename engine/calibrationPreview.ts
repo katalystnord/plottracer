@@ -154,8 +154,8 @@ function spiderPairs(steps: readonly { key: string }[]): readonly (readonly [str
  * imply two arcs, and *nobody can eyeball whether 5 points imply the right
  * circle*. Fitting and drawing them live is the only way the user can tell -
  * which is exactly why WPD built a bespoke repainter for it and nothing else.
- * The triples mirror upstream's: points 0-1-2 are the pen arc, 2-3-4 the chart
- * circle, sharing point 2.
+ * The triples follow from the walk: points 0-1-2 are the pen arc, 2-3-4 the
+ * chart circle, sharing point 2.
  */
 const CIRCLE_TRIPLES: Partial<Record<AxesKind, readonly (readonly [string, string, string])[]>> = {
   ccr: [

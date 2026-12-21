@@ -16,8 +16,8 @@ import { Dataset } from '../dataset.js';
  * result is not a crash, it is a reading silently attached to the wrong slot - the
  * shape of three separate defects already fixed this month.
  *
- * ⚑ This file also used to cover `Dataset`'s SELECTION api - nine methods
- * inherited from upstream. They were deleted on 2026-07-31 as unreachable:
+ * ⚑ This file also used to cover `Dataset`'s SELECTION api, nine methods.
+ * They were deleted on 2026-07-31 as unreachable:
  * the app tracks selection in React state (`selectedPointIndices`) and
  * implements its own marquee in `Workspace.tsx`'s `handleSelectRect`, so
  * nothing ever called them and `_selections` was never serialized. Tests

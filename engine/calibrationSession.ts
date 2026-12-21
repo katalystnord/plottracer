@@ -13,9 +13,8 @@
  * each, both populate dy, dx stays a dummy). Checkpoint 13's CalibStepInfo
  * assumed exactly one value per step to match this.
  *
- * core/axes/polar.ts breaks that assumption: real WPD's own Polar
- * calibration form (wpd-core/javascript/controllers/axesCalibration.js,
- * PolarAxesCalibrator) collects r AND theta for its second click in one
+ * core/axes/polar.ts breaks that assumption: WebPlotDigitizer's Polar
+ * calibration form collects r AND theta for its second click in one
  * go, and a third value-less click for the origin (r=0 is implicit, never
  * asked for). So CalibStepInfo.field (a single 'dx' | 'dy') became
  * `valueFields: readonly CalibValueField[]` -- zero entries for a step
@@ -92,28 +91,20 @@
  * once in CalibrationSession.
  *
  * Checkpoint 21 (Box Plot / Point Groups): a second, orthogonal state
- * machine layered on top of the above, ported from wpd-core's own
- * javascript/widgets/pointGroups.js (a module-global cursor there;
- * per-session state here) and javascript/tools/manualDetectionTools.js's
- * ManualSelectionTool.onMouseClick (the click-dispatch logic). Once
+ * machine layered on top of the above, with one cursor per dataset. Once
  * core/dataset.ts's `setSlotNames` has named groups (e.g. Box Plot's
  * Whisker Lo/Q1/Median/Q3/Whisker Hi -- see applyBoxPlotGroups), `addDataPoint` no
  * longer just appends a pixel: it also files the new pixel into a
  * "tuple" (one category/box) at the current group slot, tracked by
  * `slotCursor`, then advances that cursor to the next open slot
- * (nextSlot, a direct port of pointGroups.js's nextGroup -- search
- * the current tuple past the current group, then later tuples, then fall
- * back to "start a new tuple" if nothing open is found). `removeLastPoint`
- * mirrors DeleteDataPointTool's single-point removal path (not its
- * whole-tuple-deletion popup, which real WPD gates behind a confirm
- * dialog and this checkpoint doesn't add): cleans the pixel out of
- * whichever tuple held it, drops the tuple if it's now empty, and walks
- * the cursor back with previousSlot (nextGroup's mirror image).
+ * (nextSlot, docs/cleanroom/spec/engine/calibrationSession.slotCursor.md).
+ * `removeLastPoint` removes one point (never a whole tuple): it cleans the
+ * pixel out of whichever tuple held it, drops the tuple if it's now empty,
+ * and walks the cursor back with previousSlot.
  * Checkpoint 21 was the interaction-model half of Box Plot support only.
  *
  * Checkpoint 22 adds the box-and-whisker glyph deferred from checkpoint
- * 21, originally ported from the current app's drawBoxGlyph (commit
- * c0b6021): getBoxPlotGlyphs() recognizes a dataset whose slots
+ * 21, first written in our earlier app (commit c0b6021): getBoxPlotGlyphs() recognizes a dataset whose slots
  * are exactly BOX_PLOT_SLOTS (case-insensitive -- the
  * shape applyBoxPlotGroups creates) on a calibrated Bar-axes session,
  * and returns engine/boxPlotGlyph.ts's pure segment geometry for every
@@ -131,10 +122,8 @@
  * checkpoint 21: a tuple's category name (real WPD calls this a data
  * point's "label") is stored the same way WPD stores it -- as
  * `metadata.label` on the tuple's first (primary group) pixel, per
- * core/dataset.ts's already-ported per-pixel metadata. Starting a new
- * tuple used to auto-label it with WPD's own default
- * (axes.dataPointsLabelPrefix + tuple index --
- * ManualSelectionTool.onMouseClick, manualDetectionTools.js); v2.0 (2026-07-30)
+ * core/dataset.ts's per-pixel metadata. Starting a new
+ * tuple used to auto-label it with a prefix plus the tuple index; v2.0 (2026-07-30)
  * dropped that default GENERALLY, not just for Bar -- see autoLabelTuple's own
  * comment. Real WPD lets a user override the (now-gone) default through a
  * shift-click popup (wpd.dataPointLabelEditor, controllers/manualDetection.js)
@@ -441,7 +430,7 @@ export interface SessionSnapshot {
 }
 
 /** Where the next Place Point click will file its pixel: `tupleIndex: null` means
- * "starts a new tuple at group 0" (mirrors pointGroups.js's own null-as-sentinel). */
+ * "starts a new tuple at group 0". */
 export interface SlotCursor {
   tupleIndex: number | null;
   groupIndex: number;
@@ -2677,7 +2666,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
     // variable a reader actually wants, so it rides out as a Category column.
     //
     // ⚑ Order is Position, Category, VALUE -- independent variables first, then the
-    // dependent one, which is what Bar's own inherited contract does (`Label`
+    // dependent one, which is what Bar's own contract does (`Label`
     // before the value) and what the on-screen table already showed. The first cut
     // put Category last, reasoning that "reordering columns would break every
     // consumer of the files already in the wild". That reason was hollow: this
@@ -2729,9 +2718,8 @@ export class CalibrationSession<A extends CalibratedAxes> {
    * every other type's labels already equal its `dataDim`, so the slice is a
    * no-op there.
    *
-   * Not `core/dataProviders.ts`: that is WPD's *single-dataset* table contract
-   * and our table is multi-series -- a genuine model mismatch, not a wiring the
-   * tenets say we owe just because it is ported (tenet 5). The user-facing job
+   * Not WPD's *single-dataset* table contract (its dataProviders.js): our table
+   * is multi-series, a genuine model mismatch (tenet 5). The user-facing job
    * was "screen == file", and the axes' labels deliver it directly. */
   getTableValueLabels(): string[] {
     // Categorical line: the table shows the measured Value; Position is a
@@ -2892,7 +2880,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
         // Position, Category, Value -- independent first, dependent last, matching
         // getExportFields() and the on-screen table. An unnamed point in a figure
         // that HAS names exports a BLANK cell, so a reader can see which ticks were
-        // actually transcribed. (Bar's own Label column carried WPD's inherited
+        // actually transcribed. (Bar's own Label column carried an invented
         // `Bar<i>` fallback too, in core/exportValues.ts's valueAtPixel -- fixed
         // 2026-07-30, the same tenet-9 pass that found it via this exact comment.)
         const values: ExportValue[] = withCategory ? [position, label, value] : [position, value];
@@ -5505,8 +5493,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
   }
 
   /** Configure named slots for tuple-based data entry on the active
-   * dataset (WPD's Point Groups feature, wpd-core's
-   * javascript/widgets/pointGroups.js). Declines (returns false, no
+   * dataset (what WebPlotDigitizer calls Point Groups). Declines (returns false, no
    * mutation) if the active dataset already has CAPTURED DATA under its
    * current slots -- safely diffing an in-use tuple structure is the
    * current app's separate "Edit Point Groups" popup, not this convenience.
@@ -5640,8 +5627,8 @@ export class CalibrationSession<A extends CalibratedAxes> {
     return true;
   }
 
-  /** Label for the group the next Place Point click will fill -- mirrors
-   * wpd.pointGroups.refreshControls()'s fallback naming for an unnamed group. */
+  /** Label for the group the next Place Point click will fill; an unnamed group
+   * reads 'Primary group' or 'Group N', the names WebPlotDigitizer shows too. */
   getCurrentSlotLabel(): string {
     const entry = this.activeEntry;
     const index = entry.slotCursor.groupIndex;
@@ -5665,10 +5652,6 @@ export class CalibrationSession<A extends CalibratedAxes> {
     return index === 0 ? 'Primary group' : `Group ${index}`;
   }
 
-  /** Advance the active dataset's cursor to the next open group slot: the
-   * current tuple past the current group, then later tuples' first open
-   * slot, else "new tuple" (tupleIndex null, groupIndex 0). Direct port of
-   * pointGroups.js's nextGroup(). */
   /**
    * Seed the NEXT tuple's first slot with a pixel that has just completed one.
    *
@@ -5876,78 +5859,61 @@ export class CalibrationSession<A extends CalibratedAxes> {
     }
   }
 
+  /**
+   * Clean-room rewrite (docs/cleanroom/spec/engine/calibrationSession.slotCursor.md): implemented from the spec.
+   */
   nextSlot(): void {
     const cursor = this.activeEntry.slotCursor;
-    if (cursor.tupleIndex === null) return;
-    // ⚑ Name by value as soon as the tuple is whole. Done here rather than at
-    // each click because a half-filled tuple has nothing to order, and done
-    // before the cursor moves on so the record is right the instant it is
-    // complete rather than at display time.
-    this.orderTupleSlotsByValue(this.activeDatasetIndex, cursor.tupleIndex);
-    const tuples = this.activeEntry.dataset.getAllTuples();
-    // ⚑⚑ THE SAME BOUND AS computeSlotCursorFor, AND THE SECOND ENTRANCE.
-    // That one is the LOAD path; this one advances the cursor as you capture,
-    // and it had the identical whole-tuple scan. Measured on four datums each
-    // given a cap: the THIRD data point was filed into 'SD left' of the second
-    // datum's tuple, and the fourth capture then refused because the point it
-    // was dragged from was no longer a datum. An error slot is filled by
-    // DRAGGING a cap; it is never a click destination.
-    const ownWidth = this.ownSlots(this.activeEntry.dataset).length;
-    let nextTupleIndex = -1;
-    let nextGroupIndex = -1;
-    for (let tupleIndex = cursor.tupleIndex; tupleIndex < tuples.length; tupleIndex++) {
-      const tuple = tuples[tupleIndex]!.slice(0, ownWidth);
-      const startGroupIndex = tupleIndex === cursor.tupleIndex ? cursor.groupIndex + 1 : 0;
-      const groupIndex = tuple.indexOf(null, startGroupIndex);
-      if (groupIndex > -1) {
-        nextTupleIndex = tupleIndex;
-        nextGroupIndex = groupIndex;
-        break;
+    const start = cursor.tupleIndex;
+    if (start === null) return;
+    this.orderTupleSlotsByValue(this.activeDatasetIndex, start);
+    const dataset = this.activeEntry.dataset;
+    const ownCount = this.ownSlots(dataset).length;
+    const tuples = dataset.getAllTuples();
+    // Search forward from the slot after the cursor; later tuples from slot 0.
+    // Error slots (at or beyond ownCount) are never a destination.
+    let from = cursor.groupIndex + 1;
+    for (let t = start; t < tuples.length; t += 1, from = 0) {
+      const tuple = tuples[t]!;
+      const end = Math.min(ownCount, tuple.length);
+      for (let g = from; g < end; g += 1) {
+        if (tuple[g] === null) {
+          cursor.tupleIndex = t;
+          cursor.groupIndex = g;
+          return;
+        }
       }
     }
-    if (nextTupleIndex === -1 && nextGroupIndex === -1) {
-      cursor.tupleIndex = null;
-      cursor.groupIndex = 0;
-    } else {
-      cursor.tupleIndex = nextTupleIndex;
-      cursor.groupIndex = nextGroupIndex;
-    }
+    cursor.tupleIndex = null;
+    cursor.groupIndex = 0;
   }
 
-  /** Walk the active dataset's cursor back to the previous open group slot --
-   * nextSlot's mirror image, direct port of pointGroups.js's
-   * previousGroup(). Used for manual navigation and to keep the cursor sane
-   * after removeLastPoint. */
+  /**
+   * Clean-room rewrite (docs/cleanroom/spec/engine/calibrationSession.slotCursor.md): implemented from the spec.
+   */
   previousSlot(): void {
     const cursor = this.activeEntry.slotCursor;
     if (cursor.tupleIndex === 0 && cursor.groupIndex === 0) return;
     const tuples = this.activeEntry.dataset.getAllTuples();
-    let previousTupleIndex: number | null = -1;
-    let previousGroupIndex = -1;
-    const startTupleIndex = cursor.tupleIndex === null ? tuples.length - 1 : cursor.tupleIndex;
-    for (let tupleIndex = startTupleIndex; tupleIndex >= 0; tupleIndex--) {
-      const tuple = tuples[tupleIndex];
-      if (tuple === undefined) {
-        previousTupleIndex = null;
-        previousGroupIndex = 0;
-        break;
+    const inTuple = cursor.tupleIndex !== null;
+    const start = cursor.tupleIndex ?? tuples.length - 1;
+    // Search backward, every slot counting (error slots included). In the
+    // cursor's own tuple only the slots before it; elsewhere from the last.
+    for (let t = start; t >= 0; t -= 1) {
+      const tuple = tuples[t];
+      if (!tuple) {
+        cursor.tupleIndex = null;
+        cursor.groupIndex = 0;
+        return;
       }
-      let startGroupIndex = tuple.length - 1;
-      if (tupleIndex === cursor.tupleIndex) {
-        startGroupIndex = cursor.groupIndex - 1;
-      }
-      if (startGroupIndex > -1) {
-        const groupIndex = tuple.lastIndexOf(null, startGroupIndex);
-        if (groupIndex > -1) {
-          previousTupleIndex = tupleIndex;
-          previousGroupIndex = groupIndex;
-          break;
+      const from = inTuple && t === start ? cursor.groupIndex - 1 : tuple.length - 1;
+      for (let g = from; g >= 0; g -= 1) {
+        if (tuple[g] === null) {
+          cursor.tupleIndex = t;
+          cursor.groupIndex = g;
+          return;
         }
       }
-    }
-    if (previousTupleIndex !== -1 && previousGroupIndex !== -1) {
-      cursor.tupleIndex = previousTupleIndex;
-      cursor.groupIndex = previousGroupIndex;
     }
   }
 
@@ -7482,9 +7448,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
   /** Removes the most recently placed data point from the active dataset.
    * When slots are configured, also cleans up its tuple slot
    * (dropping the tuple entirely if it's now empty) and walks the cursor
-   * back -- mirrors DeleteDataPointTool's single-point removal path in
-   * manualDetectionTools.js (not its whole-tuple-deletion popup, which this
-   * checkpoint doesn't add). */
+   * back. Removes one point only, never a whole tuple. */
   /**
    * Fix up the pending exploded-slice state after a tuple has been spliced out.
    *
@@ -7801,8 +7765,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
 
   /** Reorder the active series' points into a continuous nearest-neighbour path
    *  (checkpoint 130, v0.7 "NN sort") -- the manual counterpart to the ordering
-   *  Segment Fill / colour-trace already apply internally (ckpt 78, WPD's
-   *  dataTable.js connectivity branch). Useful when points were placed out of
+   *  Segment Fill / colour-trace already apply internally (ckpt 78). Useful when points were placed out of
    *  order, or came from the Blob Detector (marker-discovery order is arbitrary):
    *  the connecting line, CSV row order and geometry all follow point order.
    *

@@ -1,10 +1,7 @@
 // Flat ESLint config (checkpoint 16, see CLAUDE.md). Scoped to the
 // actively-maintained TypeScript/React rebuild (core/, algorithms/,
 // engine/, ui/) plus the small, hand-written Electron main-process
-// files -- deliberately NOT wpd-core/ (git subtree, never edit
-// directly), electron/app/ (built vendor output incl. pdf.js), or
-// ui-patches/ (legacy runtime-injected code for the current shipping
-// app, a different style/pattern than the rebuild).
+// files. Build output and dependencies are ignored below.
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
@@ -18,9 +15,6 @@ import { plottracer } from './tools/eslint-rules/index.mjs';
 export default tseslint.config(
   {
     ignores: [
-      'wpd-core/**',
-      'electron/app/**',
-      'ui-patches/**',
       'ui/dist/**',
       'node_modules/**',
       'dist-core/**',
@@ -60,16 +54,6 @@ export default tseslint.config(
     files: ['core/**/*.ts', 'algorithms/**/*.ts', 'engine/**/*.ts'],
     languageOptions: {
       globals: { ...globals.node },
-    },
-  },
-  {
-    // crossCheck.test.ts talks to the live app's untyped legacy global
-    // (window.wpd) inside page.evaluate() specifically to compare it
-    // against this port -- `any` there is the deliberate interop
-    // boundary the rule exists to permit, not an oversight.
-    files: ['core/__tests__/crossCheck.test.ts'],
-    rules: {
-      '@typescript-eslint/no-explicit-any': 'off',
     },
   },
   {

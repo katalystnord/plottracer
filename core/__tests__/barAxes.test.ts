@@ -265,7 +265,7 @@ describe('what it declares itself to be', () => {
   });
 
   it('labels its columns Category and Y', () => {
-    // ⚑ `Category`, not WPD's inherited `Label` - renamed on David's call so the
+    // ⚑ `Category`, not `Label` (WPD's name for it) - renamed on David's call so the
     // table, the Box Plot tuple field and the categorical export all use one word.
     // It is a breaking header change for anything parsing a v1.0-v1.2 Bar export by
     // column NAME, which is why it is pinned rather than left to drift back.

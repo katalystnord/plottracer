@@ -112,9 +112,9 @@ describe('InputParser refuses input it used to silently truncate', () => {
  *   • BarAxes guards with `|| ip.isDate` and so REFUSED to calibrate;
  *   • XYAxes has no such guard and would have taken the timestamp as the value.
  *
- * ⚑ Scope, stated honestly: this is NOT demonstrated on any upstream file we
- * hold - wpd4.json's BarAxes stores `dy` as the string '-2', and only its unused
- * `dx` is an integer. It bit the .dig and StarryDigitizer importers (fixed there
+ * ⚑ Scope, stated honestly: this is NOT demonstrated on any WPD-written file we
+ * hold - wpd4.json's BarAxes stores `dy` as the strings '0' and '450' (typed into
+ * WPD's calibration form), and only its unused `dx` is an integer. It bit the .dig and StarryDigitizer importers (fixed there
  * by passing text) and it bites any file, hand-edited or third-party-written,
  * that stores a plain number. The guard belongs in the model regardless: the
  * model has more than one entrance, and passing text at each caller is a rule

@@ -28,13 +28,11 @@ function xyAxes(): XYAxes {
 
 /** X calibrated with dates, Y numeric - the half-working date-axis case.
  *
- * SLASHES, not ISO dashes, and that is not a stylistic choice: WPD's date
- * parser returns null for any string containing neither `/` nor `:`
- * (`dateConversion.js:30-32`, ported verbatim), so "2024-01-01" is not a date
- * to it - it falls through to parseFloat and silently becomes the NUMBER 2024.
- * Verified by execution 2026-07-16. Inherited from upstream, not ours, and
- * logged separately; these fixtures use the format that actually builds a date
- * axis, because the point here is the export contract, not the parser. */
+ * SLASHES, not ISO dashes, and that is not a stylistic choice: the date
+ * parser declines any string containing neither `/` nor `:` (the same rule
+ * WPD uses), so "2024-01-01" is not a date to it. These fixtures use the
+ * format that actually builds a date axis, because the point here is the
+ * export contract, not the parser. */
 function xyDateAxes(): XYAxes {
   const cal = new Calibration(2);
   cal.addPoint(100, 300, '2024/01/01', '');
@@ -55,14 +53,12 @@ function barAxes(): BarAxes {
   return axes;
 }
 
-/** The same 5-point walk the e2e drives, but with a date the parser accepts.
+/** The same 5-point walk the e2e drives, with a date the parser accepts.
  *
- * The e2e's CCR block feeds "2024-01-01 00:00", which is NOT a date to WPD's
- * parser (see xyDateAxes above) - so our CCR e2e has been calibrating a chart
- * whose "time" is the number 2024. It passes because those tests deliberately
- * assert plumbing, not math ("Not hand-verified for exact math here -- that's
- * crossCheck's job"). Worth knowing, and logged; using a real date here is what
- * makes the julian-float defect observable at all. */
+ * The e2e's CCR block once fed "2024-01-01 00:00", which is NOT a date to the
+ * parser (see xyDateAxes above), so it calibrated a chart whose "time" was the
+ * number 2024 and passed because it asserts plumbing, not math. Using a real
+ * date here is what makes the julian-float defect observable at all. */
 function ccrAxes(): CircularChartRecorderAxes {
   const cal = new Calibration(2);
   cal.addPoint(200, 200, '2024/01/01 00:00', '1'); // (T0,R0)
@@ -105,7 +101,7 @@ describe('valueAtPixel - Bar', () => {
   });
 
   it('exports a blank cell for an unnamed bar, not an invented "Bar<i>" (v2.0, 2026-07-30)', () => {
-    // ⚑ Used to fall back to upstream's own `Bar<i>` -- the identical fake-name
+    // ⚑ Used to fall back to an invented `Bar<i>` -- the identical fake-name
     // defect fixed everywhere else this session (engine/calibrationSession.ts's
     // autoLabelTuple), found still here by grepping for its own leftover test.
     // A name that looks transcribed but wasn't is worse than an empty cell

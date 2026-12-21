@@ -75,7 +75,7 @@ export interface CalibratedAxes {
   /**
    * The axes' own metadata bag - declared here on exactly the grounds
    * `getAxesLabels` above was: all ten classes have always implemented it
-   * (`core/axes/types.ts:17`), it was simply never named as a requirement.
+   * (`core/axes/types.ts`), it was simply never named as a requirement.
    *
    * ⚑ Naming it matters because part of the RECORD lives here for types whose
    * data has no pixel to ride on - a heatmap's grid, its axis names, and the
@@ -228,7 +228,7 @@ export interface GlobalFieldInfo {
  * Distinct from GlobalFieldInfo, which collects a *measured value* (CCR's chart
  * start time). These configure how the axes interpret the values instead: WPD
  * exposes every one as an ordinary control on its calibration sidebar
- * (`wpd-core/templates/_sidebars.html:251-527`).
+ * (WPD's `templates/_sidebars.html`).
  *
  * Every one of these was hardcoded to a literal in buildAxes until now, across
  * 6 of the 7 axes types - the single biggest finding of the 2026-07-15 parity
@@ -314,9 +314,8 @@ export interface BuildAxesContext {
  * A declarative guard: "when `option` is on, these calibration values may not
  * be zero" (checkpoint 72).
  *
- * Checkpoint 69 ported WPD's log-zero refusal
- * (`controllers/axesCalibration.js:79-86`) as a hardcoded XY-only function --
- * fixing the *instance* and leaving the *class* open. An adversarial review of
+ * Checkpoint 69 added a log-zero refusal (WPD refuses the same input before
+ * calibrating) as a hardcoded XY-only function -- fixing the *instance* and leaving the *class* open. An adversarial review of
  * that checkpoint found Bar and Polar still calibrating "successfully" and
  * reading back null. Bar is the worst case: **a bar chart's baseline value IS
  * zero**, so entering 0 is the most natural input in that flow -- right next to
@@ -432,10 +431,10 @@ export interface RadialDistinctGuard {
 /**
  * Pre-calibration refusals, run before any axes class sees the values.
  *
- * This is the layer WPD keeps in `controllers/` and we never ported: `core/` is
- * where the math lives, `controllers/` is where the *refusals* live. Every axes
- * class happily reports success on degenerate input, so the refusal cannot live
- * there -- it has to run first, on the entered values.
+ * `core/` is where the math lives; this is where the *refusals* live. An axes
+ * class refuses at most with a bare `false`, and some degenerate input it
+ * accepts outright, so the refusal that tells the user WHY has to run first,
+ * on the entered values.
  *
  * Returns an error message, or null when the calibration is usable.
  */
@@ -469,10 +468,11 @@ export function checkGuards(
     }
     // A log axis maps through log10: it must not pass through zero, and both
     // endpoints must share a sign. WPD supports an all-negative log axis (both
-    // < 0), but a zero endpoint or a sign MIX sends the else-branch to
-    // Math.log(negative) = NaN, so every value reads back NaN while calibrate()
-    // still reports success (core/axes/xy.ts:88). The old guard only caught the
-    // exactly-zero case. NaN entries (non-numeric) are left to the parser.
+    // < 0), but a zero endpoint or a sign MIX has no logarithm:
+    // Math.log(negative) = NaN. XYAxes.calibrate() refuses that too, but only
+    // with a bare false; this guard is what gives the user a reason. The old
+    // guard only caught the exactly-zero case. NaN entries (non-numeric) are
+    // left to the parser.
     const anyZero = vals.some((v) => v === 0);
     const mixedSign = vals.some((v) => v > 0) && vals.some((v) => v < 0);
     if (anyZero || mixedSign) {
@@ -723,13 +723,13 @@ export function commonOriginReuse(
  * That distinction has to survive a save/load round-trip, and it must do so
  * *without* touching WPD's schema: core/plotData.ts serializes the axes as
  * a class-name string ('XYAxes'/'BarAxes'/...), and inventing a
- * 'HistogramAxes' string would write a project file neither upstream nor
- * this repo's own old wpd-core app could read - breaking CLAUDE.md's
+ * 'HistogramAxes' string would write a project file neither WPD nor
+ * PlotTracer's own earlier releases could read - breaking CLAUDE.md's
  * "preserve the JSON project file format exactly" constraint. Axes metadata
  * is the format's own extension point: plotData round-trips it verbatim
  * (serialize writes axData.metadata, deserialize calls setMetadata) and
- * upstream deep-clones keys it doesn't know, so a project saved here opens
- * in the old app as a plain XY chart with this key carried along untouched.
+ * WPD deep-clones keys it doesn't know, so a project saved here opens in
+ * WPD as a plain XY chart with this key carried along untouched.
  */
 export const GRAPH_TYPE_METADATA_KEY = 'graphType';
 
@@ -1493,16 +1493,11 @@ export const XY_AXES_CONFIG: AxesTypeConfig<XYAxes> = {
     const isLogX = optionBool(ctx.options, 'isLogX');
     const isLogY = optionBool(ctx.options, 'isLogY');
     // A log axis cannot pass through zero. WPD refuses to calibrate in this
-    // case -- but its guard lives in the *controller*
-    // (controllers/axesCalibration.js:79-86), not in XYAxes, so the faithful
-    // core/axes/xy.ts port never carried it: processCalibration happily does
-    // Math.log(0) -> -Infinity and still returns true. Without this check the
-    // calibration reports success while every X (or Y) reads back null, and
-    // getBounds() even looks plausible (Math.pow(10, -Infinity) === 0) -- the
-    // silently-wrong-output failure this project cares most about. Checkpoint
-    // 68 made log axes reachable, which made this live.
-    // ⚑ It belongs HERE for a reason of our own, not to keep a port intact: a
-    // guard declared on the config runs in `checkGuards`, which BOTH doors
+    // case too. XYAxes.calibrate() also refuses it, but only with a bare false;
+    // before it did, the calibration reported success while every X (or Y)
+    // read back null -- the silently-wrong-output failure this project cares
+    // most about. Checkpoint 68 made log axes reachable, which made this live.
+    // ⚑ The guard with the user-facing reason belongs HERE: a guard declared on the config runs in `checkGuards`, which BOTH doors
     // consult - the click walk and a loaded file - where one inside the axes
     // class would be reachable only through whichever entrance calls it.
     const axes = new XYAxes();
@@ -1624,7 +1619,7 @@ export const HISTOGRAM_SLOTS = ['Bin start', 'Bin end'] as const;
  * BarAxes yields a typed label plus one magnitude and no numeric x at all).
  * What differs is the *capture*: each bin is a tuple of the bar's two top
  * corners, which carries both true edges and the height -- more than
- * upstream's histogram mode records, since that keeps only bar centres. See
+ * WPD's histogram mode records, since that keeps only bar centres. See
  * algorithms/histogram.ts for the geometry and the reasoning.
  */
 export const HISTOGRAM_AXES_CONFIG: AxesTypeConfig<XYAxes> = {
@@ -3718,9 +3713,9 @@ export const MAP_AXES_CONFIG: AxesTypeConfig<MapAxes> = {
   // (templates/_sidebars.html:352-355); we hardcoded 'top-left', a silent
   // divergence found during the 2026-07-15 parity re-audit. Matching WPD is
   // safe for existing projects: originLocation is serialized explicitly
-  // (core/plotData.ts:589) and read back on load, so only *new* calibrations
+  // (core/plotData.ts) and read back on load, so only *new* calibrations
   // see the corrected default. The bottom-left branch is why buildAxes needs
-  // ctx.imageHeight (core/axes/map.ts:65 flips y through it).
+  // ctx.imageHeight (core/axes/map.ts flips y through it).
   options: [
     { key: 'origin', label: 'Origin', kind: 'choice', default: 'bottom-left',
       choices: [{ value: 'bottom-left', label: 'Bottom left' }, { value: 'top-left', label: 'Top left' }] },

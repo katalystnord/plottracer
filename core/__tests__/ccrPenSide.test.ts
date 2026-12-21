@@ -6,7 +6,7 @@ import { Calibration } from '../calibration.js';
  * ⚑⚑ THE PEN'S ARC CAN LIE ON EITHER SIDE OF THE LINE FROM THE CHART'S CENTER TO THE PEN'S PIVOT, and the rotation
  * direction says nothing about which. `pixelToData` used to tie the two together: anticlockwise assumed one side,
  * clockwise the other, so two of the four combinations read every point off the center line wrong by twice the
- * pen's angle (found by upstream WebPlotDigitizer, ca6fcce3, 2026-12-18; our port carried the same branches).
+ * pen's angle (the same defect was fixed in WebPlotDigitizer, ca6fcce3, 2026-12-18).
  *
  * The older tests could not see it: the pen-arc points they read sit ON the center line, where the pen's angle is
  * zero and both sides agree. These read the arc's middle, where they do not.

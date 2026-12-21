@@ -2,11 +2,8 @@
 # (== `npm run ui:start`): ui/electron-main.cjs + ui/dist. Builds linux + mac
 # (.dmg) + win (.exe) in CI (.github/workflows/build.yml).
 #
-# Historical note: this was once one of two builder configs during the
-# strangler-fig migration; the old build/electron-builder.yml and the
-# wpd-core/ui-patches app it packaged were deleted 2026-07-19. `extraMetadata.main`
-# is now redundant with package.json's `main` (both ui/electron-main.cjs) -- kept
-# harmlessly explicit.
+# `extraMetadata.main` is redundant with package.json's `main` (both
+# ui/electron-main.cjs), kept harmlessly explicit.
 appId: io.katalystnord.plottracer
 productName: plottracer
 executableName: plottracer

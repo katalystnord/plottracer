@@ -1,8 +1,7 @@
 /**
  * Committed Electron + Playwright regression suite for the ui/ Workspace
- * (checkpoint 14, see CLAUDE.md). Same technique as
- * core/__tests__/crossCheck.test.ts (playwright-core's _electron,
- * launched via vitest) -- but this file replaces the throwaway,
+ * (checkpoint 14, see CLAUDE.md), driven through playwright-core's
+ * _electron and launched via vitest. This file replaces the throwaway,
  * write-it-then-delete-it verification scripts used ad hoc for
  * checkpoints 11-13, so the interaction-level regressions those scripts
  * caught (most notably the shared-origin click-swallowing bug found
@@ -12,8 +11,7 @@
  *
  * Uses vitest's own `expect` throughout (not @playwright/test's, which
  * isn't a dependency here) -- assertions read locator text via
- * `.textContent()`/`.waitFor()` and compare with plain vitest matchers,
- * the same style already established in crossCheck.test.ts.
+ * `.textContent()`/`.waitFor()` and compare with plain vitest matchers.
  *
  * Requires `ui/dist/` to exist (see package.json's "pretest" hook,
  * which runs `npm run ui:build` before `vitest run`) since this drives
@@ -2117,7 +2115,7 @@ describe('Workspace: Box Plot / Point Groups', () => {
   }
 
   it('leaves a new box unnamed (dash at rest), and lets its category be named inline (v2.0)', async () => {
-    // ⚑ v2.0, 2026-07-30: no more WPD-ported "Bar0" default -- David caught the
+    // ⚑ v2.0, 2026-07-30: no more invented "Bar0" default -- David caught the
     // same fake-name defect live on Pie ("Slice0"/"Slice1") and settled it for
     // every tuple type at once (tenet 9: a name is the user's to type, never
     // invented). The cell is click-to-edit (dash-at-rest span, input only while
@@ -2492,10 +2490,9 @@ describe('Workspace: Circular Chart Recorder axes', () => {
   // Same fixture as engine/__tests__/calibrationSession.test.ts's CCR
   // describe block: (T0,R0)=(200,200) t0/r0=1; (T0,R1)=(400,200) click-only;
   // (T0,R2)=(300,100) r2=10; (T1,R2)=(200,400) click-only; (T2,R2)=(400,400)
-  // click-only. Not hand-verified for exact math here -- that's
-  // core/__tests__/crossCheck.test.ts's job (see calibrationSession.ts's
-  // header comment) -- these tests exercise the click-walk/global-field/
-  // live-recalibration plumbing only.
+  // click-only. Not hand-verified for exact math here -- that is
+  // core/__tests__/circularChartRecorderAxes.test.ts's job -- these tests
+  // exercise the click-walk/global-field/live-recalibration plumbing only.
   // ⚑ The calibration card covers the top of this fixture's walk, and the user pans the figure out from under it
   // (David, 2026-11-01: "a user can always pan or move the graph"). The middle button pans in any tool; every click
   // below is shifted by what the pan moved.
@@ -8413,8 +8410,8 @@ describe('Workspace: Histogram graph type (checkpoint 66)', () => {
 
   it('a saved and reopened histogram comes back a Histogram, not a plain XY chart', async () => {
     // The schema-risk test. Histogram serializes as 'XYAxes' (inventing a
-    // 'HistogramAxes' string would write a file neither upstream WPD nor the
-    // old wpd-core app could read), so the graph type rides in the axes
+    // 'HistogramAxes' string would write a file neither WPD nor PlotTracer's
+    // earlier releases could read), so the graph type rides in the axes
     // metadata -- and the class name alone can no longer identify it. If that
     // disambiguation regresses, this project silently reopens as XY and the
     // bins become meaningless loose points.
@@ -13802,11 +13799,15 @@ describe('Workspace: Find lines, first version (v2.6)', () => {
     // ⚑ pressed twice: the second press replaces what the first found, and leaves nothing of it behind (the code review
     // of 8816f1e..666ea46, 2026-11-05: a line given to no entry was kept and added to on every press)
     for (const press of [1, 2]) {
+      // ⚑ The second press must clear the first read before giving its own. Waiting for the line to vanish raced a
+      // fast rerun (cleared and back within ~50 ms), so the old line's node is tagged and the line that follows must
+      // be a new one.
+      if (press === 2) await page.getByTestId('auto-extract-said').evaluate((el) => el.setAttribute('data-previous-read', '1'));
       await page.getByTestId('auto-extract-all').click();
       // a press starts by clearing the last report, and is over when the button is pressable again
-      if (press === 2) await page.getByTestId('auto-extract-said').waitFor({ state: 'detached', timeout: 10000 });
       await expect.poll(() => page.getByTestId('auto-extract-all').isEnabled(), { timeout: 120000 }).toBe(true);
       await page.getByTestId('auto-extract-said').waitFor({ timeout: 120000 });
+      if (press === 2) await expect.poll(() => page.locator('[data-testid="auto-extract-said"][data-previous-read]').count(), { timeout: 10000 }).toBe(0);
       const said = await page.getByTestId('auto-extract-said').locator('[data-testid^="auto-extract-said-"]').allInnerTexts();
       // one short line per series, and nothing about a colour that cannot tell them apart
       for (const [i, name] of names.entries()) {
@@ -13918,10 +13919,14 @@ describe('Workspace: Find lines, first version (v2.6)', () => {
     let firstHeads: string[] = [];
     // pressed twice: the second press replaces what the first read
     for (const press of [1, 2]) {
+      // ⚑ The second press must clear the first read before giving its own. Waiting for the line to vanish raced a
+      // fast rerun (cleared and back within ~50 ms), so the old line's node is tagged and the line that follows must
+      // be a new one.
+      if (press === 2) await page.getByTestId('auto-extract-said').evaluate((el) => el.setAttribute('data-previous-read', '1'));
       await page.getByTestId('auto-extract-all').click();
-      if (press === 2) await page.getByTestId('auto-extract-said').waitFor({ state: 'detached', timeout: 10000 });
       await expect.poll(() => page.getByTestId('auto-extract-all').isEnabled(), { timeout: 120000 }).toBe(true);
       await page.getByTestId('auto-extract-said').waitFor({ timeout: 120000 });
+      if (press === 2) await expect.poll(() => page.locator('[data-testid="auto-extract-said"][data-previous-read]').count(), { timeout: 10000 }).toBe(0);
       const said = await page.getByTestId('auto-extract-said').locator('[data-testid^="auto-extract-said-"]').allInnerTexts();
       // one short line per series, and nothing about a colour that cannot tell them apart
       for (const [i, name] of names.entries()) {

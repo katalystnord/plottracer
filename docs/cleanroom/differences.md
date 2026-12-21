@@ -31,6 +31,9 @@ Implementers: where a spec and this file disagree, this file wins.
 | `core/axes/circularChartRecorder` | `timeFormat` is never cleared, so a numeric recalibration still reports the old date format | every `calibrate` call starts from nothing |
 | `core/mathFunctions` | `normalizeAngleDeg(-1e-15)` returns exactly 360, outside its [0, 360) range | always within [0, 360) |
 | all axes | after `calibrate` returns false, some getters and readings show a mix of the new and old values (bar read 2487.5; `getBaselineValue` reads through it) | after a refused `calibrate`, `isCalibrated()` is false and `calibration` holds the calibration that was passed in (every class, the chart recorder included), so a project with a refused axes saves its points; readings are not specified and the comparison skips them. Every caller calibrates a fresh axes object and checks the result (checked: engine/axesTypeConfigs.ts, digImport.ts, starryImport.ts, core/plotData.ts) |
+| `core/plotData` | a dataset `colorRGB` that is not an array of three numbers loads as black (a number or object), character by character (a string), or with the bad entries saved back (`[200, 0, null]`) | the dataset keeps the default color of a new dataset, `[200, 0, 0, 255]` |
+| `core/plotData` | a field that must be an array but holds a string or an object is read as one: a string character by character (a WPD 3 bar label `"Bar2"` became `"B"`), an object as an empty list | a field of the wrong type counts as missing: a point's metadata is dropped, and where a missing field fails the load (`metadataKeys`, a measurement's `data`, see below) the wrong type fails it too |
+| `core/plotData` | `serialize` crashes on a measurement connection that is not an array (found by step 3; the old code wrote it back) | the connection is written back exactly as read |
 
 ## Kept exactly, listed for David
 
@@ -55,6 +58,11 @@ Implementers: where a spec and this file disagree, this file wins.
 
 ## Left open
 
+- The model's state after `deserialize` returns false. Both callers (`engine/projectFile.ts`,
+  `engine/wpdImport.ts`) discard it and report the failure.
+- The last bit of a computed reading: values can differ by about 1e-15 relative (the order of floating-point
+  operations is the implementer's own).
+- A WPD 3 `angleMeasurementData` that is not an array: both versions load something meaningless.
 - `Dataset.insertPixel` with a negative index; `swapTupleSlots` or `addEmptyTupleAt` past the end. No caller does
   this.
 - Years 275760 and -271821 in date parsing: may return null.

@@ -8,7 +8,7 @@ import { InputParser } from '../inputParser.js';
  * ⚑ WHY THIS FILE EXISTS. The 2026-07-31 mutation run scored
  * `core/inputParser.ts` at **58.54%**. `inputParserGuards.test.ts` covers the
  * whole-string RULE well (the checkpoint-81 divergence: "1,000", "5 kg",
- * "1.2.3" are refused where upstream's prefix `parseFloat` accepted them) and
+ * "1.2.3" are refused where WPD's prefix `parseFloat` accepts them) and
  * stays. What nothing covered is the OTHER half of this class's job: the four
  * public flags - `isValid`, `isDate`, `isArray`, `formatting` - which callers
  * branch on to decide whether a value is a date, a number, or nothing.

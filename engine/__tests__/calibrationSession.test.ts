@@ -1485,9 +1485,8 @@ describe('CalibrationSession (Map axes)', () => {
 // for the chart circle) are non-collinear -- getCircleFrom3Pts needs that to
 // produce a real circle, not a divide-by-zero. This fixture is for exercising
 // the click-walk/global-field plumbing only, not for verifying the circle-fit
-// + angle math itself -- that needs an independent oracle (the live wpd-core
-// app), which is what core/__tests__/crossCheck.test.ts is for; see this
-// file's own header comment and CLAUDE.md's checkpoint 20 notes for why.
+// + angle math itself -- that is pinned by hand-derived geometry in
+// core/__tests__/circularChartRecorderAxes.test.ts and ccrPenSide.test.ts.
 function calibrateStandardCCR(session: CalibrationSession<CircularChartRecorderAxes>) {
   expect(session.handleCalibrationClick(200, 200)).toBe('awaiting-value'); // (T0,R0)
   expect(session.confirmCalibrationValues(['2024/01/01 00:00', '1'])).toBe(true);
@@ -1533,7 +1532,7 @@ describe('CalibrationSession (Circular Chart Recorder axes)', () => {
     expect(session.addDataPoint(200, 200)).toBe('point-added');
     const points = session.getDataPoints();
     expect(points[0]!.data).toHaveLength(2);
-    expect(Number.isFinite(points[0]!.data![0])).toBe(true); // time -- see crossCheck.test.ts for exact verification
+    expect(Number.isFinite(points[0]!.data![0])).toBe(true); // time -- see circularChartRecorderAxes.test.ts for exact verification
     expect(points[0]!.data![1]).toBeCloseTo(1, 6); // r
   });
 
@@ -1732,7 +1731,7 @@ describe('CalibrationSession: multi-dataset/series support (checkpoint 30)', () 
  * Checkpoint 68 - per-axes calibration options.
  *
  * WPD exposes every one of these on its calibration sidebar
- * (`wpd-core/templates/_sidebars.html:251-527`); we hardcoded them to literals
+ * (its `templates/_sidebars.html`); we hardcoded them to literals
  * across 6 of 7 axes types until now, which the 2026-07-15 parity re-audit
  * ranked as its biggest finding - log axes, table stakes for scientific
  * figures, were unreachable. See CLAUDE.md.
@@ -1862,9 +1861,9 @@ describe('CalibrationSession - calibration guardrails (third-pass audit)', () =>
   }
 
   it('refuses a log X axis through zero instead of silently reading back null', () => {
-    // WPD refuses this in its controller (axesCalibration.js:79-86); the guard
-    // never came across because core/ ports the axes classes only, and
-    // XYAxes.processCalibration does Math.log(0) and still returns true.
+    // WPD refuses this in its controller (axesCalibration.js:79-86). Here the
+    // config's log-scale guard refuses it with a reason, before XYAxes (which
+    // also refuses it, with a bare false) is reached.
     const session = new CalibrationSession(XY_AXES_CONFIG);
     session.setOption('isLogX', 'true');
     calibrateXY(session, '0', '100', '0', '100');
@@ -2595,8 +2594,8 @@ describe('checkValues - the refusals a LOADED file must meet too (CCR / Polar / 
     /**
      * ⚑⚑ THE WALK DEPENDS ON THE DECLARED SHAPE (2026-09-10). A CIRCULAR polar
      * figure is fully described by the origin and two radii on one spoke, so
-     * that walk asks for no angle at P2 and no value at the origin - upstream's
-     * dead θ field is simply not offered. Pass `circular: false` to get the
+     * that walk asks for no angle at P2 and no value at the origin - WPD's
+     * unused θ field is simply not offered. Pass `circular: false` to get the
      * distorted walk, which asks for both and requires them.
      */
     function polarReadyToCalibrate(

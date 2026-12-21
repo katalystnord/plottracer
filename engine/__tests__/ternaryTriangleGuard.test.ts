@@ -182,7 +182,7 @@ describe('the polar radial guard asks only where its question applies', () => {
  *
  * ▶ It removes the mode rather than labelling it. A circular figure is fully
  * described by the origin and two radii on one spoke, so that walk asks for
- * nothing more - upstream's dead θ field is simply not there. A distorted one
+ * nothing more - WPD's unused θ field is simply not there. A distorted one
  * needs two more numbers, so that walk asks for them and REQUIRES them.
  */
 describe('the polar walk asks what the declared shape needs', () => {

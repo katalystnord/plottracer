@@ -447,32 +447,32 @@ Fields of `data.wpd`: `version` (`[3, minor]`), `axesType`, `axesParameters`, `c
 
 ### Fixture summaries (as deserialized)
 
-`engine/__tests__/fixtures/wpd/wpd3_bar.json` (WebPlotDigitizer 3.8): returns `true`. One `BarAxes` named `Bar`, two
-calibration points. One dataset `Default Dataset`, 5 points, keys `['label']`, first point `(177.5, 361.5)` with
-metadata `{label: 'Bar0'}`, value `[-9.536862003780712]` (matches the value stored in the file). No measurements.
-Re-serialized axes entry: `{"name":"Bar","type":"BarAxes","isLog":false,"isRotated":false,"hasBaseline":true,
-"baselineValue":0,"isStacked":false,"candlesFlipped":false,"calibrationPoints":[...2]}`.
+The fixtures were regenerated on 2026-12-21 by running WebPlotDigitizer's own save code on PlotTracer's sample
+figures (`tools/make-wpd-fixtures.mjs`, `engine/__tests__/fixtures/wpd/PROVENANCE.md`). Summaries below are from
+loading them with this specification's implementation.
 
-`wpd3_xy.json` (3.8): returns `true`. One `XYAxes` named `XY`, four calibration points. Datasets `blue` 144,
-`yellow` 147, `red` 56, `green` 56 points, all unkeyed, default color `[200,0,0,255]`, bound to `XY`. First `blue`
-point `(116.5, 299.3181818181818)` reads `[0.15939960629921224, 0.009533395487073104]` (equal to the file's value).
-One distance measurement with 2 connections, unbound (no Map or Image axes). Re-saves with `noRotation: false`.
+`engine/__tests__/fixtures/wpd/wpd3_bar.json` (format 3.8): returns `true`. One `BarAxes` named `Bar`, two
+calibration points. One dataset `Default Dataset`, 6 points, keys `['label']`, first point `(154, 184.22)` with
+metadata `{label: 'Flax'}`, bound to `Bar`. No measurements.
 
-`wpd4.json` (4.0): returns `{}`. Six axes in order `xy axes` (XY, 4 points), `Bar` (2), `Polar` (3), `Ternary` (3),
-`Map` (2), `Image`. Datasets, each bound to its own axes by name: `xy data` 144, `bar data` 3 (keys `['Label']`,
-case kept, first metadata `{Label:'Bar0'}`), `polar data` 3, `ternary data` 3, `map data` 0, `image data` 57 (image
-axes values equal the pixel coordinates). Measurements: Distance (1 connection) bound to `Map`, Angle (1) unbound.
-No `colorRGB` in the file, so every dataset has the default color. Re-serialized: Bar gains `isRotated: false` and
-the baseline flags, Polar gains `isCircular: true`, Map gains `originLocation: 'top-left', imageHeight: 0`.
+`wpd3_xy.json` (3.8): returns `true`. One `XYAxes` named `XY`, four calibration points. Datasets `Blend A` to
+`Blend D`, 9 points each, unkeyed, bound to `XY`; the first point of `Blend A` is `(232.32, 105.54)`. One
+distance measurement with 2 connections, unbound (no Map or Image axes).
 
-`wpd4_2_with_masks.json` (4.2): returns `{}`. Same six axes; `xy data` has 143 points. `xy data` and `image data`
-carry `autoDetectionData` (kept as stored, written back verbatim). Measurements: Distance bound to `Map`, Angle
-unbound, Area (one 4-vertex polygon) bound to `Map`.
+`wpd4.json` (4.0): returns `{}`. Six axes in order `Stress-strain` (XY, 4 points), `Tensile strength` (Bar, 2),
+`Diffusion rate` (Polar, 3), `Blend composition` (Ternary, 3), `Collection sites` (Map, 2), `Marker positions`
+(Image). Datasets, each bound to its own axes by name: `stress` 61, `tensile strength` 6 (keys `['Label']`, case
+kept, first metadata `{Label: 'Bar0'}`), `diffusion` 24, `blends` 6, `sites` 0, `markers` 26. Measurements:
+Distance (1 connection) bound to `Collection sites`, Angle (1) unbound.
 
-`core/__tests__/fixtures/real-project.json` (PlotTracer, `[4,2]`): returns `{}`. Axes `XY Axes` (XY, noRotation true)
-and `Bar Axes`. Dataset `Stress-Strain`: 8 points on `XY Axes`, keys `['overrides']`, first point metadata
-`{overrides: {y: 8.6}}`, value `[0, 8.5]`. Dataset `Samples`: 3 points on `Bar Axes`, slots
-`['Value','Upper','Lower']`, tuples `[[0,1,2]]`, first point metadata `{label: 'Sample A'}`, value `[5]`.
+`wpd4_2_with_masks.json` (4.2): returns `{}`. Same six axes; `stress` has 89 points and `markers` 26 with keys
+`['area', 'moment']`. `stress` and `markers` carry `autoDetectionData` with a mask (kept as stored, written back
+verbatim). Measurements: Distance and Area bound to `Collection sites`, Angle unbound.
+
+`core/__tests__/fixtures/real-project.json` (`[4,2]`): returns `{}`. Axes `Stress-strain` (XY, 4 points) and
+`Tensile strength` (Bar, 2). Dataset `stress`: 8 points on `Stress-strain`, keys `['overrides']`. Dataset
+`cure time`: 6 points on `Tensile strength`, keys `['label']`, slots `['Value','Upper','Lower']`, first point
+`(99.21, 557.07)` with metadata `{label: '5 min'}`.
 
 Every fixture survives `deserialize(JSON.parse(JSON.stringify(serialize())))` with the same axes, datasets, point
 counts, bindings and measurements; each re-save writes `version: [4, 2]` and `autoDetectionData: null` for datasets

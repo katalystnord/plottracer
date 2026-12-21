@@ -49,22 +49,22 @@ describe('a WebPlotDigitizer project holding a radar figure', () => {
     const { figures } = ok(listWpdFigures(file()));
     expect(figures.map((f) => [f.name, f.axesType])).toEqual([
       ['Radar', 'RadarAxes'],
-      ['xy axes', 'XYAxes'],
-      ['Bar', 'BarAxes'],
-      ['Polar', 'PolarAxes'],
-      ['Ternary', 'TernaryAxes'],
-      ['Map', 'MapAxes'],
-      ['Image', 'ImageAxes'],
+      ['Stress-strain', 'XYAxes'],
+      ['Tensile strength', 'BarAxes'],
+      ['Diffusion rate', 'PolarAxes'],
+      ['Blend composition', 'TernaryAxes'],
+      ['Collection sites', 'MapAxes'],
+      ['Marker positions', 'ImageAxes'],
     ]);
   });
 
   it('opens the XY figure after it, with its own datasets', () => {
     const { plotData, figures } = ok(listWpdFigures(file()));
     const xy = figures.find((f) => f.axesType === 'XYAxes')!;
-    expect(xy.datasetNames).toEqual(['xy data']);
+    expect(xy.datasetNames).toEqual(['stress']);
     const opened = ok(importWpdFigure(plotData, figures, xy.index));
     expect(opened.configId).toBe('xy');
-    expect(opened.datasets.map((d) => d.name)).toEqual(['xy data']);
+    expect(opened.datasets.map((d) => d.name)).toEqual(['stress']);
   });
 
   it('refuses the radar figure by name when asked to open it', () => {
@@ -83,7 +83,7 @@ describe('a WebPlotDigitizer XY figure with axis breaks', () => {
 
   it('is listed as not supported yet, rather than opened on one scale', () => {
     const { figures } = ok(listWpdFigures(withBreaks({ x: [{ px1: 300, px2: 320 }], y: [] })));
-    expect(figures[0]).toMatchObject({ name: 'xy axes', axesType: 'XYAxes', configId: null });
+    expect(figures[0]).toMatchObject({ name: 'Stress-strain', axesType: 'XYAxes', configId: null });
     expect(figures[0]!.unsupportedReason).toMatch(/axis breaks/i);
   });
 

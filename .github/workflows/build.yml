@@ -101,7 +101,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # The new app's build only needs ui/ + core/engine/algorithms + build/icons;
-          # it never touches the wpd-core Git LFS assets, so skip LFS for speed.
+          # the repository holds no Git LFS assets, so skip LFS for speed.
           lfs: false
       - uses: actions/setup-node@v4
         with:
