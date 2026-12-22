@@ -1,0 +1,107 @@
+//! The buttons every part of the window shares (`layout.tsx`, `IconButton.tsx`).
+
+use crate::icons::{Icon, Icons};
+use crate::theme;
+use egui::{vec2, Align2, Color32, CornerRadius, Response, Sense, Shape, Stroke, Ui, Role, WidgetInfo};
+
+fn named(r: &Response, enabled: bool, name: &str) {
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
+}
+
+/// Name a control that carries no text of its own, for assistive technology and the window's tests.
+pub fn name(ui: &Ui, r: &Response, label: &str) {
+    ui.ctx().accesskit_node_builder(r.id, |n| n.set_label(label));
+}
+
+/// A top bar action: an icon and a short label, flat inside its group.
+pub fn bar_button(ui: &mut Ui, icons: &mut Icons, icon: Icon, label: &str, menu: bool, enabled: bool, tip: &str) -> Response {
+    let text_color = if enabled { theme::TEXT } else { theme::TEXT_LEGEND.gamma_multiply(0.5) };
+    let galley = ui.painter().layout_no_wrap(label.to_string(), theme::font(theme::REGULAR), text_color);
+    let text_w = if label.is_empty() { 0.0 } else { galley.size().x + 4.0 };
+    let width = 8.0 + 18.0 + text_w + if menu { 14.0 } else { 0.0 } + 8.0;
+    let (rect, r) = ui.allocate_exact_size(vec2(width, 28.0), if enabled { Sense::click() } else { Sense::hover() });
+    named(&r, enabled, if label.is_empty() { tip } else { label });
+    if enabled && r.hovered() {
+        ui.painter().rect_filled(rect, theme::RADIUS, theme::BG_CANVAS);
+    }
+    let tint = if enabled { theme::TEXT } else { text_color };
+    let at = egui::Rect::from_center_size(rect.left_center() + vec2(17.0, 0.0), vec2(18.0, 18.0));
+    icons.image(ui.ctx(), icon, 18.0).tint(tint).paint_at(ui, at);
+    if !label.is_empty() {
+        ui.painter().galley(egui::pos2(at.right() + 4.0, rect.center().y - galley.size().y / 2.0), galley, text_color);
+    }
+    if menu {
+        let c = egui::Rect::from_center_size(rect.right_center() - vec2(13.0, 0.0), vec2(14.0, 14.0));
+        icons.image(ui.ctx(), Icon::ChevronDown, 14.0).tint(tint).paint_at(ui, c);
+    }
+    r.on_hover_text(tip)
+}
+
+pub struct ToolButton<'a> {
+    pub icon: Icon,
+    pub label: &'a str,
+    pub shortcut: &'a str,
+    pub pressed: bool,
+    /// Why it cannot be used now, or None when it can.
+    pub refused: Option<&'a str>,
+    pub foldout: bool,
+}
+
+/// A 36 px icon button. A greyed one says on hover what unlocks it.
+pub fn tool_button(ui: &mut Ui, icons: &mut Icons, b: ToolButton) -> Response {
+    let enabled = b.refused.is_none();
+    let (rect, r) = ui.allocate_exact_size(vec2(36.0, 36.0), if enabled { Sense::click() } else { Sense::hover() });
+    named(&r, enabled, b.label);
+    let hover = enabled && r.hovered();
+    let (fill, edge, ink) = match (b.pressed, hover) {
+        (true, true) => (theme::PRIMARY_HOVER, theme::PRIMARY_HOVER, Color32::WHITE),
+        (true, false) => (theme::PRIMARY_CLICKED, theme::PRIMARY, Color32::WHITE),
+        (false, true) => (theme::BG_CANVAS, theme::BORDER_HOVER, theme::ICON),
+        (false, false) => (theme::BG_PANEL, theme::BORDER, theme::ICON),
+    };
+    let ink = if enabled { ink } else { ink.gamma_multiply(0.4) };
+    let p = ui.painter();
+    p.rect(rect, theme::RADIUS, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+    icons.image(ui.ctx(), b.icon, 24.0).tint(ink).paint_at(ui, egui::Rect::from_center_size(rect.center(), vec2(24.0, 24.0)));
+    if !b.shortcut.is_empty() {
+        p.text(rect.min + vec2(3.0, 1.0), Align2::LEFT_TOP, b.shortcut, theme::font(9.0), ink.gamma_multiply(0.75));
+    }
+    if b.foldout {
+        let c = rect.max - vec2(3.0, 3.0);
+        p.add(Shape::convex_polygon(vec![c - vec2(0.0, 8.0), c, c - vec2(8.0, 0.0)], ink.gamma_multiply(0.85), Stroke::NONE));
+    }
+    match b.refused {
+        Some(why) => r.on_hover_cursor(egui::CursorIcon::NotAllowed).on_hover_text(why),
+        None if b.shortcut.is_empty() => r.on_hover_text(b.label),
+        None => r.on_hover_text(format!("{} ({})", b.label, b.shortcut)),
+    }
+}
+
+/// The one emphasized button of a card: teal, and it ends the card's step.
+pub fn ending_button(ui: &mut Ui, label: &str) -> Response {
+    let text = egui::RichText::new(label).size(12.0).color(Color32::WHITE);
+    ui.add(egui::Button::new(text).fill(theme::PRIMARY).stroke(Stroke::new(1.0, theme::PRIMARY)).corner_radius(theme::RADIUS))
+}
+
+/// A line saying something could not be done, with the warning triangle every such line carries.
+pub fn warning_line(ui: &mut Ui, icons: &mut Icons, text: &str) {
+    ui.horizontal_wrapped(|ui| {
+        ui.add(icons.image(ui.ctx(), Icon::Warning, 14.0).tint(theme::ERROR));
+        ui.label(egui::RichText::new(text).color(theme::ERROR));
+    });
+}
+
+/// A calibration step's chip: its color as an outline, filled once placed, ringed while it is the one asked for.
+pub fn chip(ui: &mut Ui, label: &str, color: Color32, filled: bool, active: bool) -> Response {
+    let ink = if filled { Color32::WHITE } else { theme::TEXT_SECONDARY };
+    let galley = ui.painter().layout_no_wrap(label.to_string(), theme::bold(12.0), ink);
+    let (rect, r) = ui.allocate_exact_size(vec2((galley.size().x + 14.0).max(36.0), 20.0), Sense::click());
+    named(&r, true, label);
+    let round = CornerRadius::same(9);
+    if active {
+        ui.painter().rect_stroke(rect.expand(2.0), CornerRadius::same(11), Stroke::new(2.0, theme::PRIMARY), egui::StrokeKind::Inside);
+    }
+    ui.painter().rect(rect, round, if filled { color } else { Color32::TRANSPARENT }, Stroke::new(1.5, color), egui::StrokeKind::Inside);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, ink);
+    r
+}

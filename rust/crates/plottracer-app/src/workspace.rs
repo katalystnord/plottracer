@@ -1,0 +1,623 @@
+//! The document and what can be done to it, without a window: the state `Workspace.tsx` holds beside the engine's
+//! session, and its handlers. The screen modules read this and call its actions; nothing here draws.
+
+use crate::raster::Raster;
+use plottracer_engine::axes_type_configs::{all_axes_type_configs, calibration_compatible, common_origin_reuse, config_by_id, xy_axes_config};
+use plottracer_engine::calibration_card_model::keeps_card_open_after_calibrate;
+use plottracer_engine::calibration_session::{CalibrationClickResult, CalibrationSession, DataPointClickResult, SessionSnapshot};
+use plottracer_engine::canvas_click_route::{index_of_placed_point, route_canvas_click, CanvasClickInput, CanvasClickRoute, EyedropperTarget};
+use plottracer_engine::canvas_view::{fit_to_container, screen_to_image, zoom_by_factor, ViewState, DEFAULT_VIEW_LIMITS};
+use plottracer_engine::history::History;
+use plottracer_engine::marks_visibility::inert_while_marks_hidden;
+use plottracer_engine::tool_mode::ToolMode;
+use std::sync::Arc;
+
+/// One undoable state of the document.
+#[derive(Clone)]
+pub struct Doc {
+    pub config_id: String,
+    pub session: SessionSnapshot,
+    pub image: Option<Arc<Raster>>,
+}
+
+/// A question that stops everything until it is answered.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Confirm {
+    Capture,
+    ClearPoints,
+    ResetCalibration,
+    /// Unsaved work would be lost by this.
+    Discard(Box<AfterDiscard>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum AfterDiscard {
+    ChangeType(String),
+    OpenImage { raster: Arc<Raster>, name: String },
+}
+
+pub struct Workspace {
+    pub session: CalibrationSession,
+    pub config_id: String,
+    pub image: Option<Arc<Raster>>,
+    pub image_name: String,
+    /// Bumped whenever the image is replaced, so its texture is made again.
+    pub image_revision: u64,
+    pub figure_captured: bool,
+    pub mode: ToolMode,
+    pub view: ViewState,
+    /// The canvas's size in points, as last drawn; (0, 0) before the first frame.
+    pub canvas_size: (f64, f64),
+    /// Fit the image at the next draw, once the canvas's size is known.
+    pub fit_pending: bool,
+    pub calib_expanded: bool,
+    pub common_origin: bool,
+    /// What is typed in the pending step's boxes.
+    pub value_inputs: Vec<String>,
+    /// Put the keyboard in the first of those boxes at the next draw.
+    pub focus_value: bool,
+    pub marks_hidden: bool,
+    pub eyedropper: Option<EyedropperTarget>,
+    pub active_handle: Option<String>,
+    pub active_point: Option<usize>,
+    pub selected: Vec<usize>,
+    pub export_all: bool,
+    pub confirm: Option<Confirm>,
+    /// What went wrong, for the sidebar's warning line.
+    pub error: Option<String>,
+    pub notice: Option<String>,
+    history: History<Doc>,
+    dirty: bool,
+}
+
+impl Default for Workspace {
+    fn default() -> Self {
+        let session = CalibrationSession::new(xy_axes_config());
+        let doc = Doc { config_id: "xy".into(), session: session.capture_state(), image: None };
+        Workspace {
+            session,
+            config_id: "xy".into(),
+            image: None,
+            image_name: String::new(),
+            image_revision: 0,
+            figure_captured: false,
+            mode: ToolMode::Pan,
+            view: ViewState { scale: 1.0, offset_x: 0.0, offset_y: 0.0 },
+            canvas_size: (0.0, 0.0),
+            fit_pending: false,
+            calib_expanded: true,
+            common_origin: true,
+            value_inputs: Vec::new(),
+            focus_value: false,
+            marks_hidden: false,
+            eyedropper: None,
+            active_handle: None,
+            active_point: None,
+            selected: Vec::new(),
+            export_all: false,
+            confirm: None,
+            error: None,
+            notice: None,
+            history: History::new(doc),
+            dirty: false,
+        }
+    }
+}
+
+impl Workspace {
+    fn doc(&self) -> Doc {
+        Doc { config_id: self.config_id.clone(), session: self.session.capture_state(), image: self.image.clone() }
+    }
+
+    /// Record the document as it now stands: one undoable step.
+    pub fn commit(&mut self) {
+        let doc = self.doc();
+        self.history.commit(doc);
+        self.dirty = true;
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    pub fn mark_clean(&mut self) {
+        self.dirty = false;
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.history.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.history.can_redo()
+    }
+
+    pub fn undo(&mut self) {
+        if let Some(d) = self.history.undo() {
+            self.restore(d);
+        }
+    }
+
+    pub fn redo(&mut self) {
+        if let Some(d) = self.history.redo() {
+            self.restore(d);
+        }
+    }
+
+    fn restore(&mut self, d: Doc) {
+        if d.config_id != self.config_id {
+            self.session = CalibrationSession::new(config_by_id(&d.config_id).unwrap_or_else(xy_axes_config));
+            self.config_id = d.config_id;
+        }
+        self.session.restore_state(&d.session);
+        let same_image = match (&self.image, &d.image) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same_image {
+            self.set_image(d.image);
+        }
+        self.clear_selection();
+        self.prefill_values();
+        self.dirty = true;
+    }
+
+    fn set_image(&mut self, image: Option<Arc<Raster>>) {
+        if let Some(i) = &image {
+            self.session.set_image_height(i.height as f64);
+        }
+        self.image = image;
+        self.image_revision += 1;
+        self.fit_pending = true;
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.selected.clear();
+        self.active_point = None;
+        self.active_handle = None;
+    }
+
+    // ---------------------------------------------------------------- opening and capturing
+
+    /// Open an image, asking first when that would lose unsaved work.
+    pub fn request_open_image(&mut self, raster: Raster, name: String) {
+        let raster = Arc::new(raster);
+        if self.dirty {
+            self.confirm = Some(Confirm::Discard(Box::new(AfterDiscard::OpenImage { raster, name })));
+        } else {
+            self.open_image(raster, name);
+        }
+    }
+
+    /// A clean document over this image, under the graph type in use: nothing of the old figure is inherited.
+    pub fn open_image(&mut self, raster: Arc<Raster>, name: String) {
+        self.session = CalibrationSession::new(config_by_id(&self.config_id).unwrap_or_else(xy_axes_config));
+        self.set_image(Some(raster));
+        self.image_name = name;
+        self.figure_captured = false;
+        self.mode = ToolMode::Calibrate;
+        self.calib_expanded = true;
+        self.error = None;
+        self.notice = None;
+        self.clear_selection();
+        self.prefill_values();
+        self.history.reset(self.doc());
+        self.dirty = false;
+    }
+
+    /// The part of the image the window shows, in whole image pixels.
+    pub fn view_image_rect(&self) -> Option<(usize, usize, usize, usize)> {
+        let img = self.image.as_ref()?;
+        let (ax, ay) = screen_to_image(self.view, 0.0, 0.0);
+        let (bx, by) = screen_to_image(self.view, self.canvas_size.0, self.canvas_size.1);
+        let (x0, y0) = (ax.floor().max(0.0), ay.floor().max(0.0));
+        let (x1, y1) = (bx.ceil().min(img.width as f64), by.ceil().min(img.height as f64));
+        (x1 - x0 >= 1.0 && y1 - y0 >= 1.0).then_some((x0 as usize, y0 as usize, (x1 - x0) as usize, (y1 - y0) as usize))
+    }
+
+    /// Freeze what the window shows as the figure of record. The whole image in view is kept as it is.
+    pub fn capture_figure(&mut self) {
+        let (Some(img), Some((x, y, w, h))) = (self.image.clone(), self.view_image_rect()) else {
+            self.error = Some("Load an image before capturing the figure.".into());
+            return;
+        };
+        if (x, y, w, h) != (0, 0, img.width, img.height) {
+            match img.crop(x, y, w, h) {
+                Some(c) => self.set_image(Some(Arc::new(c))),
+                None => {
+                    self.error = Some("That rectangle holds none of the figure.".into());
+                    return;
+                }
+            }
+        }
+        self.figure_captured = true;
+        self.mode = ToolMode::Calibrate;
+        self.error = None;
+        self.history.reset(self.doc());
+        self.prefill_values();
+    }
+
+    // ---------------------------------------------------------------- graph type
+
+    pub fn request_type(&mut self, id: &str) {
+        if id == self.config_id {
+            return;
+        }
+        if self.dirty {
+            self.confirm = Some(Confirm::Discard(Box::new(AfterDiscard::ChangeType(id.to_string()))));
+        } else {
+            self.change_type(id);
+        }
+    }
+
+    /// Switch graph type. A calibration the new type can use is kept, with the rectangles marked on the picture.
+    pub fn change_type(&mut self, id: &str) {
+        let next_config = all_axes_type_configs().into_iter().find(|c| c.id == id).unwrap_or_else(xy_axes_config);
+        let keep = self.session.is_calibrated() && calibration_compatible(self.session.get_config(), &next_config);
+        let inputs = keep.then(|| self.session.get_calibration_inputs());
+        let id = next_config.id.to_string();
+        let mut next = CalibrationSession::new(next_config);
+        if let Some(i) = &self.image {
+            next.set_image_height(i.height as f64);
+        }
+        if let Some(inputs) = &inputs {
+            next.adopt_calibration(inputs);
+        }
+        next.set_not_data_regions(&self.session.get_not_data_regions());
+        if let Some(area) = self.session.get_data_area() {
+            next.set_data_area(area);
+        }
+        self.session = next;
+        self.config_id = id;
+        self.mode = if keep { ToolMode::Pan } else { ToolMode::Calibrate };
+        self.calib_expanded = !keep;
+        self.clear_selection();
+        self.prefill_values();
+        self.commit();
+    }
+
+    // ---------------------------------------------------------------- calibration
+
+    /// The current step's boxes, holding what the step offers.
+    pub fn prefill_values(&mut self) {
+        self.value_inputs = self
+            .session
+            .get_current_step()
+            .map(|s| s.value_fields.iter().map(|f| f.default_value.clone().unwrap_or_default()).collect())
+            .unwrap_or_default();
+    }
+
+    /// While the shared corner is on, the step in hand takes the pixel already placed for its partner. Returns
+    /// whether one was taken.
+    pub fn adopt_common_origin(&mut self) -> bool {
+        let mut adopted = false;
+        for _ in 0..8 {
+            let step = self.session.get_current_step();
+            let reuse = {
+                let placed = self.session.get_placed_points();
+                common_origin_reuse(
+                    self.session.get_config(),
+                    self.common_origin,
+                    step.as_ref().map(|s| s.key.as_str()),
+                    &|k| placed.has(k),
+                    step.as_ref(),
+                )
+            };
+            let Some((from, prefill)) = reuse else { break };
+            if !self.session.reuse_step_pixel(&from, true) {
+                break;
+            }
+            adopted = true;
+            if step.is_some_and(|s| !s.value_fields.is_empty()) {
+                self.prefill_values();
+                for (box_, v) in self.value_inputs.iter_mut().zip(prefill) {
+                    *box_ = v;
+                }
+                self.focus_value = true;
+                break;
+            }
+        }
+        adopted
+    }
+
+    pub fn set_common_origin(&mut self, on: bool) {
+        self.common_origin = on;
+        let changed = if on { self.adopt_common_origin() } else { self.session.withdraw_reused_pixels() };
+        if changed {
+            self.commit();
+        }
+    }
+
+    pub fn confirm_value(&mut self) {
+        let values = self.value_inputs.clone();
+        if self.session.confirm_calibration_values(&values) {
+            self.prefill_values();
+            self.adopt_common_origin();
+            self.commit();
+        }
+    }
+
+    pub fn choose_step(&mut self, key: &str) {
+        self.mode = ToolMode::Calibrate;
+        if self.session.choose_step(key) {
+            self.prefill_values();
+        }
+    }
+
+    pub fn run_calibration(&mut self) {
+        if !self.session.run_calibration() {
+            return;
+        }
+        let stage = self.session.get_config().second_stage.as_ref().map(|s| plottracer_engine::calibration_card_model::SecondStage {
+            label: s.label.to_string(),
+            ending: s.ending.to_string(),
+            done: s.done.map(str::to_string),
+            precondition: None,
+        });
+        let done = self.session.get_category_axis().categories_marked();
+        if keeps_card_open_after_calibrate(stage.as_ref(), done) {
+            self.calib_expanded = true;
+        } else {
+            self.mode = ToolMode::Pan;
+            self.calib_expanded = false;
+        }
+        self.commit();
+    }
+
+    /// Reset, asking first when it would take data with it, and doing nothing when there is nothing to reset.
+    pub fn request_reset(&mut self) {
+        if self.session.get_dataset_infos().iter().any(|d| d.point_count > 0) {
+            self.confirm = Some(Confirm::ResetCalibration);
+        } else if self.session.is_calibrated() || !self.session.get_placed_points().0.is_empty() {
+            self.reset_calibration();
+        }
+    }
+
+    /// Start the calibration over; the points go with it, as in the web app.
+    pub fn reset_calibration(&mut self) {
+        self.session.reset();
+        self.mode = ToolMode::Calibrate;
+        self.calib_expanded = true;
+        self.clear_selection();
+        self.prefill_values();
+        self.commit();
+    }
+
+    // ---------------------------------------------------------------- the canvas
+
+    pub fn canvas_click(&mut self, x: f64, y: f64) {
+        if inert_while_marks_hidden(self.mode.as_str(), self.marks_hidden) {
+            return;
+        }
+        let route = route_canvas_click(&CanvasClickInput {
+            eyedropper: self.eyedropper,
+            mode: self.mode,
+            figure_captured: self.figure_captured,
+            has_image: Some(self.image.is_some()),
+            reads_cells_from_a_grid: Some(self.config_id == "heatmap"),
+        });
+        match route {
+            CanvasClickRoute::CaptureFirst { message } => self.error = Some(message),
+            CanvasClickRoute::Calibrate => match self.session.handle_calibration_click(x, y) {
+                CalibrationClickResult::AwaitingValue => {
+                    self.prefill_values();
+                    self.focus_value = true;
+                    self.error = None;
+                }
+                CalibrationClickResult::PointPlaced => {
+                    self.prefill_values();
+                    self.adopt_common_origin();
+                    self.error = None;
+                    self.commit();
+                }
+                CalibrationClickResult::Ignored => {}
+            },
+            CanvasClickRoute::AddPoint => match self.session.add_data_point(x, y) {
+                Ok(DataPointClickResult::PointAdded) => {
+                    let pts: Vec<(f64, f64)> = self.session.get_data_points().iter().map(|p| (p.px, p.py)).collect();
+                    self.active_point = index_of_placed_point(&pts, x, y, true).and_then(|i| usize::try_from(i).ok());
+                    self.commit();
+                }
+                Ok(DataPointClickResult::Ignored) => {}
+                Err(e) => self.error = Some(e.to_string()),
+            },
+            CanvasClickRoute::ClearSelection => self.clear_selection(),
+            _ => {}
+        }
+    }
+
+    pub fn marker_click(&mut self, id: &str, shift: bool) {
+        let Some(i) = point_index(id) else {
+            self.active_handle = (self.mode == ToolMode::Calibrate).then(|| id.to_string());
+            return;
+        };
+        match self.mode {
+            ToolMode::Eraser => {
+                self.session.remove_data_point_at(i as i64);
+                self.clear_selection();
+                self.commit();
+            }
+            ToolMode::Select if shift => match self.selected.iter().position(|&s| s == i) {
+                Some(at) => {
+                    self.selected.remove(at);
+                }
+                None => self.selected.push(i),
+            },
+            ToolMode::Select => self.selected = vec![i],
+            _ => self.active_point = Some(i),
+        }
+    }
+
+    pub fn marker_dragged(&mut self, id: &str, x: f64, y: f64) {
+        match point_index(id) {
+            Some(i) => self.session.update_data_point_pixel(i as i64, x, y),
+            None => self.session.update_calib_point_pixel(id, x, y),
+        }
+        self.commit();
+    }
+
+    pub fn delete_selected(&mut self) {
+        let which: Vec<i64> = if self.selected.is_empty() { self.active_point.iter().map(|&i| i as i64).collect() } else { self.selected.iter().map(|&i| i as i64).collect() };
+        if which.is_empty() {
+            return;
+        }
+        self.session.remove_data_points(&which);
+        self.clear_selection();
+        self.commit();
+    }
+
+    pub fn clear_points(&mut self) {
+        self.session.clear_points();
+        self.clear_selection();
+        self.commit();
+    }
+
+    /// The answer to the open question.
+    pub fn answer(&mut self, yes: bool) {
+        let Some(q) = self.confirm.take() else { return };
+        if !yes {
+            return;
+        }
+        match q {
+            Confirm::Capture => self.capture_figure(),
+            Confirm::ClearPoints => self.clear_points(),
+            Confirm::ResetCalibration => self.reset_calibration(),
+            Confirm::Discard(then) => match *then {
+                AfterDiscard::ChangeType(id) => self.change_type(&id),
+                AfterDiscard::OpenImage { raster, name } => self.open_image(raster, name),
+            },
+        }
+    }
+
+    // ---------------------------------------------------------------- the view
+
+    pub fn fit(&mut self) {
+        if let Some(i) = &self.image {
+            self.view = fit_to_container(i.width as f64, i.height as f64, self.canvas_size.0, self.canvas_size.1);
+        }
+    }
+
+    pub fn zoom(&mut self, factor: f64) {
+        self.view = zoom_by_factor(self.view, self.canvas_size.0 / 2.0, self.canvas_size.1 / 2.0, factor, DEFAULT_VIEW_LIMITS);
+    }
+
+    pub fn zoom_to(&mut self, scale: f64) {
+        self.zoom(scale / self.view.scale);
+    }
+}
+
+/// The active series' point a marker id names.
+pub fn point_index(id: &str) -> Option<usize> {
+    id.strip_prefix("point-")?.parse().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub fn figure() -> Raster {
+        Raster { rgba: vec![255; 400 * 300 * 4], width: 400, height: 300 }
+    }
+
+    fn captured() -> Workspace {
+        let mut w = Workspace::default();
+        w.request_open_image(figure(), "fig.png".into());
+        w.canvas_size = (400.0, 300.0);
+        w.fit();
+        w.capture_figure();
+        w
+    }
+
+    fn step(w: &mut Workspace, x: f64, y: f64, v: &str) {
+        w.canvas_click(x, y);
+        w.value_inputs[0] = v.into();
+        w.confirm_value();
+    }
+
+    /// X1 and Y1 share the corner, so the walk is three clicks and four values.
+    fn calibrated() -> Workspace {
+        let mut w = captured();
+        step(&mut w, 50.0, 250.0, "0");
+        step(&mut w, 350.0, 250.0, "10");
+        assert_eq!(w.session.get_pending_pixel(), Some((50.0, 250.0)), "the shared corner is taken");
+        w.value_inputs[0] = "0".into();
+        w.confirm_value();
+        step(&mut w, 50.0, 50.0, "100");
+        w.run_calibration();
+        assert!(w.session.is_calibrated(), "{:?}", w.session.get_calibration_error());
+        w
+    }
+
+    #[test]
+    fn a_click_before_capture_says_to_capture_first() {
+        let mut w = Workspace::default();
+        w.request_open_image(figure(), "fig.png".into());
+        w.canvas_click(50.0, 50.0);
+        assert_eq!(w.error.as_deref(), Some(plottracer_engine::canvas_click_route::CAPTURE_FIRST));
+    }
+
+    #[test]
+    fn capture_keeps_what_the_window_shows() {
+        let mut w = Workspace::default();
+        w.request_open_image(figure(), "fig.png".into());
+        w.canvas_size = (200.0, 100.0);
+        w.view = ViewState { scale: 1.0, offset_x: -10.0, offset_y: -20.0 };
+        w.capture_figure();
+        let i = w.image.as_ref().unwrap();
+        assert_eq!((i.width, i.height, w.figure_captured), (200, 100, true));
+    }
+
+    #[test]
+    fn a_calibrated_figure_reads_a_placed_point() {
+        let mut w = calibrated();
+        assert_eq!((w.mode, w.calib_expanded), (ToolMode::Pan, false));
+        w.mode = ToolMode::PlacePoint;
+        w.canvas_click(200.0, 150.0);
+        let d = w.session.get_data_points()[0].data.clone().unwrap();
+        assert!((d[0] - 5.0).abs() < 1e-9 && (d[1] - 50.0).abs() < 1e-9, "{d:?}");
+        assert_eq!(w.active_point, Some(0));
+    }
+
+    #[test]
+    fn undo_takes_a_point_back_and_redo_returns_it() {
+        let mut w = calibrated();
+        w.mode = ToolMode::PlacePoint;
+        w.canvas_click(200.0, 150.0);
+        w.undo();
+        assert_eq!(w.session.get_data_points().len(), 0);
+        assert!(w.session.is_calibrated());
+        w.redo();
+        assert_eq!(w.session.get_data_points().len(), 1);
+    }
+
+    #[test]
+    fn unsaved_work_is_asked_about_before_another_image() {
+        let mut w = calibrated();
+        w.request_open_image(figure(), "other.png".into());
+        assert_eq!(w.image_name, "fig.png");
+        w.answer(false);
+        assert_eq!(w.image_name, "fig.png");
+        w.request_open_image(figure(), "other.png".into());
+        w.answer(true);
+        assert_eq!((w.image_name.as_str(), w.session.is_calibrated(), w.is_dirty()), ("other.png", false, false));
+    }
+
+    #[test]
+    fn a_type_that_can_use_the_calibration_keeps_it() {
+        let mut w = calibrated();
+        w.change_type("contour");
+        assert_eq!((w.config_id.as_str(), w.session.is_calibrated()), ("contour", true));
+        w.change_type("pie");
+        assert!(!w.session.is_calibrated());
+    }
+
+    #[test]
+    fn hidden_marks_leave_the_canvas_inert() {
+        let mut w = calibrated();
+        w.mode = ToolMode::PlacePoint;
+        w.marks_hidden = true;
+        w.canvas_click(200.0, 150.0);
+        assert_eq!(w.session.get_data_points().len(), 0);
+    }
+}
