@@ -31,7 +31,7 @@ impl ProjectSession for Uncalibrated {
     }
 }
 
-fn clock(v: &Value) -> Clock {
+fn clock(v: &Value) -> Clock<'static> {
     Clock::new(num(v), &Utc)
 }
 

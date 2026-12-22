@@ -7,7 +7,7 @@ use plottracer_engine::project_file::*;
 use plottracer_engine::zip_read::{unzip_bounded, MAX_TOTAL_UNCOMPRESSED};
 use serde_json::{json, Value};
 
-fn clock(v: &Value) -> Clock {
+fn clock(v: &Value) -> Clock<'static> {
     Clock::new(num(v), &Utc)
 }
 

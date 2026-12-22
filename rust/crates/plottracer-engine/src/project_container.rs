@@ -9,10 +9,10 @@
 //! The archive is written as fflate's `zipSync` lays it out (deflate at level 6, DOS times in the clock's zone).
 //! Deflated bytes are miniz_oxide's, which differ from fflate's while inflating to the same entries.
 //!
-//! Deviations, for damaged gzip streams only: they report `GunzipError::Damaged` without fflate's message; a stream
-//! cut short is refused here, where fflate's streaming inflater returns what it inflated when the cut happens to
-//! fall just after a whole symbol (and refuses otherwise); and damage lying past the limit but inside the same input
-//! slice fflate pushes (1 KiB when sniffing) is not seen here, where fflate would see it.
+//! Deviations, for damaged gzip streams only: they report `GunzipError::Damaged` without fflate's message, and a
+//! stream cut short is refused here, where fflate's streaming inflater returns what it inflated when the cut happens
+//! to fall just after a whole symbol (and refuses otherwise). Damage is located to within a few bytes of the input
+//! piece fflate would have been pushed when it found it, so near a piece boundary the two can disagree.
 
 use crate::base64::{base64_to_bytes, bytes_to_base64};
 use crate::project_file::{
