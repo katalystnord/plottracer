@@ -797,3 +797,34 @@ describe('B14 - a heatmap says it needs a rectangular grid', () => {
     expect(heatmapGridSummary({ xDividers: [0, 1, 2], yDividers: [0, 1] })).toBe('2 × 1 cells');
   });
 });
+
+describe('a heatmap cannot have more columns or rows than its axis has pixels', () => {
+  /** The plot box is 300 px wide and 200 px tall. */
+  const withCounts = (columns: string, rows: string): Calibration => {
+    const cal = new Calibration(3);
+    cal.addPoint(100, 300, '0', '', '');
+    cal.addPoint(400, 300, '10', '', columns);
+    cal.addPoint(100, 300, '', '0', '');
+    cal.addPoint(100, 100, '', '20', rows);
+    return cal;
+  };
+
+  const everyKind: Record<string, string>[] = [
+    {},
+    { xIsCategory: 'true', yIsCategory: 'true' },
+    { xIsCategory: 'true', yIsCategory: 'true', xTicksCentred: 'true', yTicksCentred: 'true' },
+  ];
+  for (const kinds of everyKind) {
+    it(`on each axis by its own length: ${JSON.stringify(kinds)}`, () => {
+      const check = (columns: string, rows: string) => HEATMAP_AXES_CONFIG.checkValues!(withCounts(columns, rows), kinds, {});
+      expect(check('10000000000', '4')).toBe(
+        'There are only 300 pixels between the first and last column, so there cannot be 10000000000 columns. Check the number.'
+      );
+      expect(check('5', '250')).toBe(
+        'There are only 200 pixels between the first and last row, so there cannot be 250 rows. Check the number.'
+      );
+      expect(check('250', '4')).toBeNull();
+      expect(check('300', '200')).toBeNull();
+    });
+  }
+});
