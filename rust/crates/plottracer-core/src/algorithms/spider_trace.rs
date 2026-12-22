@@ -1,1 +1,147 @@
-//! Rust port of `algorithms/spiderTrace.ts`. Not yet ported.
+//! Rust port of `algorithms/spiderTrace.ts`: the axis-aware color trace for spider / radar charts.
+//!
+//! A spider datum is where the series' shape crosses an axis, and a crossing is what a boundary is, so reading the
+//! mask along a calibrated ray measures what the figure asserts. Assist, never sweep: this returns candidates with
+//! their evidence and says so where the evidence is ambiguous, instead of choosing.
+
+use super::marker_fit::js_round;
+
+/// One contiguous stretch of matching pixels along a ray.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpokeRun {
+    /// Distance from the origin, px, where the run starts and ends.
+    pub from_px: f64,
+    pub to_px: f64,
+    /// The reading this run offers. Which end that is comes from the run itself: a run reaching the center window is
+    /// a FILL (read its outer end; its middle would be half the value, the bar-midpoint defect), a long detached run
+    /// is a spike's WEDGE (outer end), and a short detached run is a CROSSING, a stroke or vertex marker (its middle;
+    /// the outer end over-read the bundled example by one marker radius).
+    pub at_px: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpokeReason {
+    NoneFound,
+    Ambiguous,
+    /// The ink was still going when the search stopped: the reading would be the search window's number.
+    Clipped,
+}
+
+impl SpokeReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SpokeReason::NoneFound => "none-found",
+            SpokeReason::Ambiguous => "ambiguous",
+            SpokeReason::Clipped => "clipped",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpokeCandidate {
+    /// Index of the spoke searched along.
+    pub index: usize,
+    /// Every matching stretch found, outward from the center.
+    pub runs: Vec<SpokeRun>,
+    /// The crossing to offer, or `None` when the evidence does not support one.
+    pub at_px: Option<f64>,
+    /// Why there is no candidate; `None` when a single unambiguous run was found.
+    pub reason: Option<SpokeReason>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpiderTraceOptions {
+    /// How far past the calibrated known point to keep looking, as a fraction of the spoke.
+    pub overshoot: f64,
+    /// Sampling step along the ray, px (sub-pixel, so a 1 px line is not stepped over).
+    pub step: f64,
+    /// Runs shorter than this, px, are speckle.
+    pub min_run_px: f64,
+    /// Ignore anything this close to the center (the hub would register on every axis at once).
+    pub ignore_centre_px: f64,
+    /// How long a detached run may be, as a fraction of the spoke, and still read as ink crossing the ray.
+    pub crossing_max_fraction: f64,
+}
+
+impl Default for SpiderTraceOptions {
+    /// 10% crossing: the bundled example's vertex markers are 4.6% of their spoke; a sharp vertex's wedge is 50%.
+    fn default() -> Self {
+        SpiderTraceOptions { overshoot: 0.15, step: 0.5, min_run_px: 1.5, ignore_centre_px: 4.0, crossing_max_fraction: 0.1 }
+    }
+}
+
+/// One spoke's direction (a unit vector) and length, in image pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpokeRay {
+    pub ux: f64,
+    pub uy: f64,
+    pub length_px: f64,
+}
+
+/// Walk each ray outward through the color mask (one byte per pixel, non-zero where it matched the series color) and
+/// report where the series crosses it. One run is a reading; several are a question (a grid ring, another series, a
+/// fill's far edge), answered with the runs rather than a pick.
+pub fn trace_spider_along_spokes(
+    mask: &[u8],
+    width: usize,
+    height: usize,
+    origin: (f64, f64),
+    spokes: &[SpokeRay],
+    options: &SpiderTraceOptions,
+) -> Vec<SpokeCandidate> {
+    let o = options;
+    spokes
+        .iter()
+        .enumerate()
+        .map(|(index, spoke)| {
+            let max_px = spoke.length_px * (1.0 + o.overshoot);
+            let mut runs = Vec::new();
+            let mut run_start: Option<f64> = None;
+            // `<=` so a crossing exactly at the far end is seen
+            let mut t = 0.0f64;
+            while t <= max_px + 1e-9 {
+                let x = js_round(origin.0 + t * spoke.ux);
+                let y = js_round(origin.1 + t * spoke.uy);
+                let inside = x >= 0.0 && y >= 0.0 && x < width as f64 && y < height as f64;
+                let hit = inside && t >= o.ignore_centre_px && mask[y as usize * width + x as usize] != 0;
+                if hit && run_start.is_none() {
+                    run_start = Some(t);
+                }
+                if !hit {
+                    if let Some(start) = run_start.take() {
+                        push_run(&mut runs, start, t - o.step, o, spoke.length_px);
+                    }
+                }
+                t += o.step;
+            }
+            let clipped = run_start.is_some();
+            if let Some(start) = run_start {
+                push_run(&mut runs, start, max_px, o, spoke.length_px);
+            }
+            let (at_px, reason) = if runs.is_empty() {
+                (None, Some(SpokeReason::NoneFound))
+            } else if clipped {
+                // no measured end, so no reading
+                (None, Some(SpokeReason::Clipped))
+            } else if runs.len() == 1 {
+                (Some(runs[0].at_px), None)
+            } else {
+                (None, Some(SpokeReason::Ambiguous))
+            };
+            SpokeCandidate { index, runs, at_px, reason }
+        })
+        .collect()
+}
+
+fn push_run(runs: &mut Vec<SpokeRun>, from_px: f64, to_px: f64, o: &SpiderTraceOptions, spoke_length_px: f64) {
+    // measured to the END of its last sample, so a single sample has zero length
+    if to_px - from_px < o.min_run_px - 1e-9 {
+        return;
+    }
+    // a crossing only when BOTH detached from the center AND a small fraction of the axis: a fill reaches the hub,
+    // and a spike's wedge is detached but long
+    let reaches_the_centre = from_px <= o.ignore_centre_px + o.step + 1e-9;
+    let thin_enough_to_be_ink = to_px - from_px <= o.crossing_max_fraction * spoke_length_px;
+    let is_crossing = !reaches_the_centre && thin_enough_to_be_ink;
+    runs.push(SpokeRun { from_px, to_px, at_px: if is_crossing { (from_px + to_px) / 2.0 } else { to_px } });
+}
