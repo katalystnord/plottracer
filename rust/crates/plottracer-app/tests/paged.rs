@@ -1,6 +1,8 @@
 //! A PDF and a TIFF of several pages, opened and turned as a user does it; what a figure from a PDF says of itself; and
 //! the graph type suggestion. Pictures go to `target/screenshots`.
 
+mod driver;
+
 use egui::accesskit::Role;
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
@@ -17,7 +19,7 @@ fn repo() -> PathBuf {
 }
 
 fn window<'a>() -> Window<'a> {
-    let mut h = Harness::builder().with_size(egui::vec2(1440.0, 940.0)).build_eframe(|cc| PlotTracerApp::new(cc));
+    let mut h = Harness::builder().with_size(egui::vec2(1440.0, 940.0)).wgpu_setup(driver::gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
     h.run_steps(3);
     h
 }

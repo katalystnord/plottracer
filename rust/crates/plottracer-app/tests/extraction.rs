@@ -3,6 +3,8 @@
 //! (`ui/__tests__/workspace.e2e.test.ts` and `websiteShots.e2e.test.ts`). The models are stood in for: these tests are
 //! about what the tools do with what they are told.
 
+mod driver;
+
 use egui::accesskit::Role;
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
@@ -585,7 +587,7 @@ fn wait(h: &mut Harness<'_, PlotTracerApp>) {
 }
 
 fn window(name: &str, config: &str) -> Harness<'static, PlotTracerApp> {
-    let mut h = Harness::builder().with_size(egui::vec2(1440.0, 940.0)).build_eframe(|cc| PlotTracerApp::new(cc));
+    let mut h = Harness::builder().with_size(egui::vec2(1440.0, 940.0)).wgpu_setup(driver::gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
     h.run_steps(3);
     let (w, _) = figure(name, config);
     h.state_mut().w = w;

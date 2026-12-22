@@ -1,5 +1,7 @@
 //! The right sidebar driven as a user drives it, over the bundled figures with their published calibrations.
 
+mod driver;
+
 use egui::accesskit::Role;
 use egui::{pos2, vec2, Key, Modifiers, Rect};
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -39,7 +41,7 @@ fn alone() -> std::sync::MutexGuard<'static, ()> {
 
 /// The window with a bundled figure of this type, calibrated from its own published anchors.
 fn figure(sample: &str, kind: &str) -> (App, Value) {
-    let mut h: App = Harness::builder().with_size(vec2(1440.0, 940.0)).with_step_dt(1.0 / 60.0).build_eframe(|cc| PlotTracerApp::new(cc));
+    let mut h: App = Harness::builder().with_size(vec2(1440.0, 940.0)).with_step_dt(1.0 / 60.0).wgpu_setup(driver::gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
     let t = truth(sample);
     h.state_mut().open_path(&repo().join(format!("samples/{sample}.png")));
     h.run_steps(4);
@@ -578,7 +580,7 @@ fn error_bars_stand_beside_the_reading_they_belong_to() {
 #[test]
 fn dates_read_as_dates_and_are_not_typed_over() {
     let _one = alone();
-    let mut h: App = Harness::builder().with_size(vec2(1440.0, 940.0)).with_step_dt(1.0 / 60.0).build_eframe(|cc| PlotTracerApp::new(cc));
+    let mut h: App = Harness::builder().with_size(vec2(1440.0, 940.0)).with_step_dt(1.0 / 60.0).wgpu_setup(driver::gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
     h.state_mut().open_path(&repo().join("samples/xy-stress-strain.png"));
     h.run_steps(4);
     let w = &mut h.state_mut().w;
