@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
+import { rustSwap } from '../rust/wasm/rustSwap';
 
 // Content-Security-Policy for the PRODUCTION build only (electron-main.cjs loads
 // dist/index.html over file://). Kept out of dev so Vite's HMR (inline scripts +
@@ -52,7 +53,9 @@ const appVersion = (
 export default defineConfig({
   root: __dirname,
   base: './',
-  plugins: [react(), cspMetaPlugin()],
+  // PLOTTRACER_RUST=1: the modules ported to Rust run as wasm through their bridges (rust/wasm/, stage 1 of
+  // docs/rust-proposal.md); run rust/wasm/build.sh first. Off by default, so a normal build is untouched.
+  plugins: [react(), cspMetaPlugin(), ...(process.env['PLOTTRACER_RUST'] === '1' ? [rustSwap()] : [])],
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
   },

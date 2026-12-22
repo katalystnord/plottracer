@@ -15,3 +15,4 @@ reports/
 # The whole folder, so a link to it in a worktree is ignored too.
 ui/figdet-model
 rust/target/
+rust/wasm/pkg/

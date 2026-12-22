@@ -21,6 +21,9 @@ export default tseslint.config(
       'dist/**',
       'dist-ui/**',
       'build/**',
+      // rust/wasm/build.sh's output: wasm-bindgen glue and the wasm as base64, generated and not committed
+      'rust/wasm/pkg/**',
+      'rust/target/**',
       // ⚑⚑ THE MUTATION RUN'S OWN SANDBOX. Stryker copies the whole project
       // into `.stryker-tmp/sandbox-*` and rewrites it, so while a run is in
       // flight `eslint .` walks thousands of instrumented copies and reports

@@ -1,0 +1,55 @@
+//! Bindings for running `plottracer-core` inside today's app, one TypeScript module at a time.
+//!
+//! Each bound module has a bridge file in `rust/wasm/bridge/` with the TypeScript module's exact API; the
+//! `rustSwap` Vite plugin (`rust/wasm/rustSwap.ts`) redirects the module to its bridge when `PLOTTRACER_RUST=1`,
+//! and the module's own TypeScript unit tests then run against the Rust (`rust/wasm/vitest.rust.config.ts`).
+//! The functions here only translate arguments; behavior lives in `plottracer-core`.
+
+use plottracer_core::algorithms::color_filter as cf;
+use wasm_bindgen::prelude::*;
+
+/// `colorFilter`'s result: the 0/1 mask and its count.
+#[wasm_bindgen]
+pub struct ColorFilterResult {
+    mask: Vec<u8>,
+    count: usize,
+}
+
+#[wasm_bindgen]
+impl ColorFilterResult {
+    #[wasm_bindgen(getter)]
+    pub fn mask(&self) -> Vec<u8> {
+        self.mask.clone()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn count(&self) -> usize {
+        self.count
+    }
+}
+
+/// `colorFilter(src, width, height, target, tolerance, mode, region)`. `region` is `[x, y, width, height]` or
+/// empty for the whole image.
+#[wasm_bindgen(js_name = colorFilter)]
+#[allow(clippy::too_many_arguments)]
+pub fn color_filter(
+    src: &[u8],
+    width: usize,
+    height: usize,
+    tr: f64,
+    tg: f64,
+    tb: f64,
+    tolerance: f64,
+    background: bool,
+    region: &[f64],
+) -> ColorFilterResult {
+    let region = (region.len() == 4).then(|| cf::FilterRegion { x: region[0], y: region[1], width: region[2], height: region[3] });
+    let mode = if background { cf::ColorFilterMode::Background } else { cf::ColorFilterMode::Foreground };
+    let r = cf::color_filter(src, width, height, [tr, tg, tb], tolerance, mode, region.as_ref());
+    ColorFilterResult { mask: r.mask, count: r.count }
+}
+
+/// `maskToRGBA(mask, width, height, rgba)`.
+#[wasm_bindgen(js_name = maskToRGBA)]
+pub fn mask_to_rgba(mask: &[u8], width: usize, height: usize, r: f64, g: f64, b: f64, a: f64) -> Vec<u8> {
+    cf::mask_to_rgba(mask, width, height, [r, g, b, a])
+}

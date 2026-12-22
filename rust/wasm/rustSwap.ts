@@ -1,0 +1,27 @@
+/**
+ * A Vite plugin that puts a bridge (rust/wasm/bridge/<name>.ts) in place of a TypeScript module, by the module's
+ * resolved path, so every importer gets the Rust without a line of the app changing. A bridge's own imports of the
+ * original (its types) are left alone.
+ */
+import path from 'node:path';
+import type { Plugin } from 'vite';
+
+const repo = path.resolve(__dirname, '../..');
+const bridges = path.join(repo, 'rust/wasm/bridge');
+
+/** The TypeScript modules with a bridge, by repository path without extension. */
+export const SWAPPED = ['algorithms/colorFilter'];
+
+export function rustSwap(modules: readonly string[] = SWAPPED): Plugin {
+  const map = new Map(modules.map((m) => [path.join(repo, m) + '.ts', path.join(bridges, path.basename(m) + '.ts')]));
+  return {
+    name: 'plottracer-rust-swap',
+    enforce: 'pre',
+    async resolveId(source, importer, options) {
+      if (!importer || importer.startsWith(bridges)) return null;
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      const id = resolved?.id.split('?')[0];
+      return id && map.has(id) ? map.get(id)! : null;
+    },
+  };
+}
