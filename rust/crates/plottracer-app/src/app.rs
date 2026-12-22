@@ -7,8 +7,6 @@ use crate::widgets::ending_button;
 use crate::workspace::{Confirm, Workspace};
 use crate::theme;
 use egui::{vec2, Align, Color32, Key, Layout, Modifiers, Rect, RichText, Ui};
-use plottracer_engine::marks_visibility::{inert_while_marks_hidden, MARKS_HIDDEN_REASON};
-use plottracer_engine::tool_mode::ToolMode;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 
@@ -21,6 +19,7 @@ pub struct PlotTracerApp {
     canvas: Canvas,
     picking: Option<Receiver<Option<PathBuf>>>,
     canvas_rect: Option<Rect>,
+    pub rail_state: crate::rail::Rail,
 }
 
 impl PlotTracerApp {
@@ -91,9 +90,12 @@ impl PlotTracerApp {
         if pressed(Key::H) && self.w.image.is_some() {
             self.w.marks_hidden = !self.w.marks_hidden;
         }
-        for (key, mode) in [(Key::Num0, ToolMode::Pan), (Key::Num2, ToolMode::Calibrate), (Key::Num4, ToolMode::PlacePoint), (Key::Num5, ToolMode::Select)] {
-            if pressed(key) && self.refusal(mode).is_none() {
-                self.pick_tool(mode);
+        use crate::rail::RailTool as R;
+        let digits = [Key::Num0, Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
+        let tools = [R::Pan, R::ImageEdit, R::Calibrate, R::Legend, R::DataExtraction, R::Select, R::ErrorBars, R::Measure, R::CurveFit, R::Geometry];
+        for (key, tool) in digits.into_iter().zip(tools) {
+            if pressed(key) {
+                self.press_rail(tool);
             }
         }
         if pressed(Key::Delete) || pressed(Key::Backspace) {
@@ -101,30 +103,6 @@ impl PlotTracerApp {
         }
         if pressed(Key::Escape) {
             self.w.clear_selection();
-        }
-    }
-
-    /// Why a tool cannot be used now, in the rail's own words.
-    pub(crate) fn refusal(&self, mode: ToolMode) -> Option<&'static str> {
-        let w = &self.w;
-        if inert_while_marks_hidden(mode.as_str(), w.marks_hidden) {
-            return Some(MARKS_HIDDEN_REASON);
-        }
-        let has_points = w.session.get_dataset_infos().iter().any(|d| d.point_count > 0);
-        match mode {
-            ToolMode::Pan => None,
-            ToolMode::ImageEdit => w.image.is_none().then_some("Open an image first"),
-            ToolMode::Calibrate | ToolMode::Legend => (!w.figure_captured).then_some(if w.image.is_some() { "Capture the figure first" } else { "Open an image first" }),
-            ToolMode::ErrorBars => w.session.get_config().error_bars_refusal.or((!has_points).then_some("Add data points first")),
-            ToolMode::Eraser => (!has_points).then_some("Add data points first"),
-            _ => (!w.session.is_calibrated()).then_some("Calibrate the axes first"),
-        }
-    }
-
-    pub(crate) fn pick_tool(&mut self, mode: ToolMode) {
-        self.w.mode = mode;
-        if mode == ToolMode::Calibrate {
-            self.w.calib_expanded = true;
         }
     }
 
@@ -185,6 +163,7 @@ impl eframe::App for PlotTracerApp {
         let canvas = egui::CentralPanel::no_frame().show(ui, |ui| self.canvas.show(ui, &mut self.w)).inner;
         self.canvas_rect = Some(canvas);
         self.rail(&ctx, canvas);
+        self.foldouts(&ctx);
         if self.w.image.is_some() {
             self.calibration_card(&ctx, canvas);
         } else {

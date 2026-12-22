@@ -74,6 +74,8 @@ fn open_capture_calibrate_and_place_a_point() {
 
     h.get_by_role_and_label(Role::Button, "Data extraction").click();
     h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Place points").click();
+    h.run_steps(3);
     for (fx, fy) in [(0.35, 0.6), (0.5, 0.5), (0.65, 0.4)] {
         click_figure(&mut h, iw * fx, ih * fy);
     }
