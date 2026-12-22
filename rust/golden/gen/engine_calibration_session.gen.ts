@@ -62,6 +62,12 @@ const SUPPORTED = new Set<string>([
   'clearPoints',
   // loading, image edits
   'loadCalibrated', 'transformAllPixels',
+  // error capture and the error record
+  'getDatumPixelIndices', 'getErrorColumns', 'getErrorRows', 'getErrorRowsByTuple', 'getErrorDeltaRowsByTuple',
+  'getErrorDeltaRows', 'getCapPixelRoles', 'getContourLevel', 'setContourLevelFromText', 'setContourLevel',
+  'getErrorRelation', 'setErrorRelation', 'getResolvedErrorBars', 'getErrorCapDeltas', 'nearestDatumPixel',
+  'captureErrorCap', 'findErrorBars', 'findErrorBarsEverySeries', 'getErrorCarrierNames', 'getErrorWhiskers',
+  'removeErrorFromDatum', 'getValueColumns',
 ]);
 
 /** Every method the recorder watches: the supported ones plus the ones not yet ported (so a script is cut there,
@@ -146,6 +152,18 @@ function note(session: object, name: string, args: unknown[]): void {
     else rec.script.ops.push([name, ...enc]);
     return;
   }
+  if ((name === 'findErrorBars' || name === 'findErrorBarsEverySeries') && args[0] && typeof args[0] === 'object') {
+    const o = args[0] as { image?: { data: ArrayLike<number>; width: number; height: number } };
+    if (o.image) {
+      const img = rle(o.image);
+      // a noisy figure would swamp the data file: such a script stops here
+      if (img.__rle__.length > 12000) {
+        rec.open = false;
+        return;
+      }
+      args = [{ ...o, image: img }];
+    }
+  }
   if (!args.every((a) => plain(a))) {
     rec.open = false;
     return;
@@ -181,6 +199,69 @@ function loadObjects(args: unknown[]): unknown[] | null {
   const axes = pd.getAxesColl()[0];
   if (!axes) return null;
   return [axes, pd.getDatasets(), doc.cat ? pd.getCategoryAxisColl()[0] : undefined, layer ?? undefined, regions ?? undefined, area ?? undefined];
+}
+
+/** An RGBA image as plain data: runs of [count, rgba as one 32-bit number]. */
+function rle(img: { data: ArrayLike<number>; width: number; height: number }): { __rle__: number[]; width: number; height: number } {
+  const out: number[] = [];
+  const d = img.data;
+  for (let i = 0; i < img.width * img.height; i++) {
+    const v = ((d[i * 4]! << 24) >>> 0) + (d[i * 4 + 1]! << 16) + (d[i * 4 + 2]! << 8) + d[i * 4 + 3]!;
+    if (out.length && out[out.length - 1] === v) out[out.length - 2]! += 1;
+    else out.push(1, v);
+  }
+  return { __rle__: out, width: img.width, height: img.height };
+}
+
+function unrle(r: { __rle__: number[]; width: number; height: number }): { data: Uint8ClampedArray; width: number; height: number } {
+  const data = new Uint8ClampedArray(r.width * r.height * 4);
+  let at = 0;
+  for (let k = 0; k < r.__rle__.length; k += 2) {
+    const v = r.__rle__[k + 1]!;
+    for (let n = 0; n < r.__rle__[k]!; n++, at += 4) {
+      data[at] = v >>> 24;
+      data[at + 1] = (v >>> 16) & 255;
+      data[at + 2] = (v >>> 8) & 255;
+      data[at + 3] = v & 255;
+    }
+  }
+  return { data, width: r.width, height: r.height };
+}
+
+/** An op's arguments as the session takes them: run-length images decoded. */
+function liveArgs(args: unknown[]): unknown[] {
+  return args.map((a) => {
+    if (a && typeof a === 'object' && 'image' in (a as object)) {
+      const o = a as { image: { __rle__: number[]; width: number; height: number } };
+      if (o.image && '__rle__' in o.image) return { ...o, image: unrle(o.image) };
+    }
+    return a;
+  });
+}
+
+/** A white figure with a dark error bar (stem and caps, some sides missing) on each of the given points. */
+function barsImage(points: { x: number; y: number }[], r: () => number): ReturnType<typeof rle> {
+  const W = 620;
+  const H = 620;
+  const data = new Uint8ClampedArray(W * H * 4).fill(255);
+  const ink = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= W || y >= H) return;
+    const i = (y * W + x) * 4;
+    data[i] = 20;
+    data[i + 1] = 20;
+    data[i + 2] = 20;
+  };
+  for (const p of points) {
+    const cx = Math.round(p.x);
+    const cy = Math.round(p.y);
+    for (const sign of [-1, 1]) {
+      if (r() < 0.2) continue;
+      const len = 8 + Math.floor(r() * 40);
+      for (let k = 0; k <= len; k++) ink(cx, cy + sign * k);
+      if (r() < 0.8) for (let k = -5; k <= 5; k++) ink(cx + k, cy + sign * len);
+    }
+  }
+  return rle({ data, width: W, height: H });
 }
 
 /** transformAllPixels' map as plain data: x' = a x + c y + e, y' = b x + d y + f. */
@@ -246,7 +327,7 @@ function seededScripts(): Script[] {
             probe.transformAllPixels(affine((op[1] as { __affine__: number[] }).__affine__));
             return;
           }
-          const out = (probe as unknown as Record<string, (...a: unknown[]) => unknown>)[op[0]]!(...op.slice(1));
+          const out = (probe as unknown as Record<string, (...a: unknown[]) => unknown>)[op[0]]!(...liveArgs(op.slice(1)));
           if (op[0] === 'captureState') snaps.set(ops.length - 1, out as never);
         } catch {
           /* the replay records the throw */
@@ -347,6 +428,10 @@ function captureOp(
 ): void {
   const n = probe.getDataPoints().length;
   const tuples = probe.getDataset().getAllTuples().length;
+  if (r() < 0.2) {
+    errorOp(probe, run, r, pick, pix);
+    return;
+  }
   const anyIndex = () => (n > 0 && r() < 0.9 ? Math.floor(r() * n) : Math.floor(r() * 5) - 1);
   const x = r();
   if (x < 0.45) run(['addDataPoint', pix(), pix()]);
@@ -380,6 +465,8 @@ function captureOp(
   else if (x < 0.96) run(['addDataset']);
   else if (x < 0.97) run(['setActiveDataset', Math.floor(r() * 3)]);
   else if (x < 0.975) run(['captureState']);
+  else if (x < 0.976) errorOp(probe, run, r, pick, pix);
+  else if (x < 0.977) errorOp(probe, run, r, pick, pix);
   else if (x < 0.98) run(['transformAllPixels', { __affine__: pick(AFFINES) }]);
   else if (x < 0.99) {
     // reopen the session's own document, with layers of the caller's choosing
@@ -388,6 +475,52 @@ function captureOp(
     const regions = pick([null, [], [{ x: 5, y: 6, width: 7, height: 8, kind: 'legend' }]]);
     run(['loadCalibrated', { __plotData__: doc, cat: r() < 0.7 }, null, regions, area]);
   } else run(['getDataPointRoles']);
+}
+
+/** One call on the error record: capture, find, relations, levels, and the reads. */
+function errorOp(
+  probe: CalibrationSession<CalibratedAxes>,
+  run: (op: Op) => void,
+  r: () => number,
+  pick: <T>(xs: readonly T[]) => T,
+  pix: () => number
+): void {
+  const count = probe.getDatasetCount();
+  const di = r() < 0.85 ? probe.getActiveDatasetIndex() : Math.floor(r() * (count + 1)) - (r() < 0.2 ? 1 : 0);
+  const pixels = probe.getDatasets()[di]?.getAllPixels() ?? [];
+  const tuples = probe.getDatasets()[di]?.getAllTuples().length ?? 0;
+  const base = pick(['SD', 'SD', 'SE', '95% CI', ' ', 'SD upper']);
+  const x = r();
+  if (x < 0.3) {
+    const p = pixels.length && r() < 0.9 ? pick(pixels) : { x: pix(), y: pix() };
+    const off = (r() - 0.5) * 80;
+    const cap = r() < 0.7 ? { x: p.x + (r() - 0.5) * 4, y: p.y + off } : r() < 0.5 ? { x: p.x + off, y: p.y + (r() - 0.5) * 4 } : { x: p.x + off, y: p.y + off };
+    run(['captureErrorCap', { targetIndex: di, datumPixel: { x: p.x, y: p.y }, capPixel: cap, baseName: base }]);
+  } else if (x < 0.4) {
+    const pts = probe.getDatasets().flatMap((d) => d.getAllPixels());
+    const img = barsImage(pts, r);
+    if (r() < 0.7) run(['findErrorBars', { targetIndex: di, baseName: base, image: img }]);
+    else run(['findErrorBarsEverySeries', { baseName: base, image: img }]);
+  } else if (x < 0.47) {
+    const names = probe.getDatasets().map((d) => d.name);
+    run(['setErrorRelation', di, r() < 0.2 ? null : { role: pick(['upper', 'lower', 'left', 'right']), of: r() < 0.9 && names.length ? pick(names) : 'nobody' }]);
+  } else if (x < 0.52) {
+    if (r() < 0.5) run(['setContourLevel', di, pick([null, 0, -1, 2.5, 100]), pick(['typed', 'label', 'key'])]);
+    else run(['setContourLevelFromText', di, pick(['', '3', ' 4.5 ', 'abc', '-2', '1e2'])]);
+  } else if (x < 0.57) {
+    run(['removeErrorFromDatum', di, Math.floor(r() * (tuples + 1)) - (r() < 0.1 ? 1 : 0)]);
+  } else if (x < 0.6) {
+    run(['nearestDatumPixel', di, { x: pix(), y: pix() }, pick([5, 20, 1000])]);
+  } else {
+    const mode = pick(['auto', 'auto', 'full']);
+    const read = pick([
+      ['getDatumPixelIndices', di], ['getErrorColumns', di], ['getErrorRows', di, mode], ['getErrorRowsByTuple', di, mode],
+      ['getErrorDeltaRowsByTuple', di, mode], ['getErrorDeltaRows', di, mode], ['getCapPixelRoles', di], ['getContourLevel', di],
+      ['getErrorRelation', di], ['getResolvedErrorBars', di], ['getErrorCapDeltas', di, mode], ['getErrorCarrierNames', di],
+      ['getErrorWhiskers'], ['getValueColumns', di],
+    ] as Op[]);
+    run(read);
+  }
 }
 
 /** A plausible value for a step's field, so most walks calibrate. */
@@ -497,7 +630,7 @@ function replay(script: Script): { ops: Op[]; steps: unknown[] } | null {
       } else if (name === 'transformAllPixels') {
         ret = s.transformAllPixels(affine((args[0] as { __affine__: number[] }).__affine__));
       } else {
-        ret = (s as unknown as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
+        ret = (s as unknown as Record<string, (...a: unknown[]) => unknown>)[name]!(...liveArgs(args));
         if (name === 'captureState') snaps.set(ops.length, structuredClone(ret));
       }
     } catch (e) {
@@ -562,11 +695,18 @@ afterAll(() => {
   };
   // the recorder is still on, so the replays below would record themselves: only the tests' own scripts count
   const fromTests = recorded.slice();
-  // by graph type, in two halves
-  const firstHalf = new Set(ALL_AXES_TYPE_CONFIGS.slice(0, Math.ceil(ALL_AXES_TYPE_CONFIGS.length / 2)).map((c) => c.id));
-  write('engine_calibration_session', fromTests.filter((r) => firstHalf.has(r.type)));
-  write('engine_calibration_session_tail', fromTests.filter((r) => !firstHalf.has(r.type)));
+  // by graph type, in thirds; the seeded walks in halves
+  const ids = ALL_AXES_TYPE_CONFIGS.map((c) => c.id);
+  const third = Math.ceil(ids.length / 3);
+  const part = (k: number) => new Set(ids.slice(k * third, (k + 1) * third));
+  // the XY type alone, it being what most tests drive
+  const [a, b, c] = [new Set([ids[0]!]), new Set([...part(0), ...part(1)].filter((id) => id !== ids[0])), part(2)];
+  write('engine_calibration_session', fromTests.filter((r) => a.has(r.type)));
+  write('engine_calibration_session_mid', fromTests.filter((r) => b.has(r.type)));
+  write('engine_calibration_session_tail', fromTests.filter((r) => c.has(r.type)));
   const seeded = seededScripts();
-  write('engine_calibration_session_seeded', seeded);
+  const half = new Set(ids.slice(0, Math.ceil(ids.length / 2)));
+  write('engine_calibration_session_seeded', seeded.filter((r) => half.has(r.type)));
+  write('engine_calibration_session_seeded2', seeded.filter((r) => !half.has(r.type)));
   vi.useRealTimers();
 }, 600_000);

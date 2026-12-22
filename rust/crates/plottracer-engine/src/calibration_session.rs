@@ -31,6 +31,7 @@ use plottracer_core::model::plot_data::PlotData;
 use plottracer_core::model::plot_data_axes::{AnyAxes, PlotAxes};
 use plottracer_core::model::plot_data_format::{HeatmapLayer, NotDataRegion, Rect};
 use serde_json::{json, Map, Value};
+use std::collections::HashMap;
 
 use crate::axes_type_configs::{
     check_guards, default_option_values, must_differ, AxesTypeConfig, BuildAxesContext, CalibStepInfo,
@@ -3166,6 +3167,825 @@ impl CalibrationSession {
             self.run_calibration();
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Error capture and the error record's reads
+// ---------------------------------------------------------------------------------------------------------------
+
+use plottracer_core::algorithms::error_bar::{role_field, ErrorBarCorner, ErrorBarPoint, ErrorRole};
+use plottracer_core::model::export_precision::PrecisionMode;
+
+/// One reported error column: the role, which captured end it belongs to, and its heading ("SD upper").
+#[derive(Debug, Clone, PartialEq)]
+pub struct ErrorColumn {
+    pub role: ErrorRole,
+    pub value_index: usize,
+    pub label: String,
+}
+
+/// A side Find error bars looked for and did not find.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AbsentEnd {
+    pub at: (f64, f64),
+    /// "upper" or "lower".
+    pub side: &'static str,
+    pub why: plottracer_core::algorithms::error_bar_find::AbsentWhy,
+}
+
+/// What Find error bars did on one series.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FindErrorBarsResult {
+    pub refusal: Option<String>,
+    pub found: usize,
+    pub kept: usize,
+    pub absent: Vec<AbsentEnd>,
+    /// Whether the figure is one that carries error bars at all (some were found, kept, or already recorded).
+    pub expected: bool,
+}
+
+/// One series' share of Find error bars on every series.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeriesErrorFind {
+    pub index: usize,
+    pub name: String,
+    pub found: usize,
+    pub kept: usize,
+    pub absent: Vec<AbsentEnd>,
+    pub refusal: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FindErrorBarsEveryResult {
+    pub refusal: Option<String>,
+    pub series: Vec<SeriesErrorFind>,
+    pub expected: bool,
+}
+
+/// A whisker as drawn: its shape, its series' color and, on the active series, the cap's marker id.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WhiskerGlyph {
+    pub shape: crate::error_bar_glyph::WhiskerShape,
+    pub color: [f64; 3],
+    pub cap_marker_id: Option<String>,
+}
+
+fn p2(p: (f64, f64)) -> plottracer_core::algorithms::error_capture::Point2D {
+    plottracer_core::algorithms::error_capture::Point2D { x: p.0, y: p.1 }
+}
+
+/// The tuples with holes made explicit, for the core's tuple readers.
+fn dense_tuples(d: &Dataset) -> Vec<Vec<Option<usize>>> {
+    d.get_all_tuples().iter().map(|t| t.as_ref().map_or_else(Vec::new, |t| t.iter().map(|x| x.and_then(|v| usize::try_from(v).ok())).collect())).collect()
+}
+
+fn carries_error(b: &ErrorBarPoint) -> bool {
+    b.y_upper.is_some() || b.y_lower.is_some() || b.x_left.is_some() || b.x_right.is_some()
+}
+
+impl CalibrationSession {
+    fn entry_at(&self, index: i64) -> Option<&Dataset> {
+        usize::try_from(index).ok().and_then(|i| self.datasets.get(i))
+    }
+
+    /// The pixel indices that are DATA POINTS, in the order the record pairs them with their extents (one table row
+    /// each). Row index stopped being pixel index when caps became pixels of their series, and everything the table
+    /// hands back is a pixel index. Tuple order, with the same skip as the error record, so this and
+    /// `get_resolved_error_bars` are row-aligned by construction.
+    pub fn get_datum_pixel_indices(&self, index: i64) -> Vec<i64> {
+        let Some(d) = self.entry_at(index) else { return Vec::new() };
+        let slots = d.get_slot_names();
+        if !has_error_slots(slots) {
+            return (0..d.get_count() as i64).collect();
+        }
+        let own = plottracer_core::algorithms::error_extent::own_slot_count(slots);
+        let mut rows = Vec::new();
+        for t in d.get_all_tuples().iter().flatten() {
+            for slot in 0..own {
+                if let Some(p) = slot_of(t, slot as i64) {
+                    rows.push(p);
+                }
+            }
+        }
+        rows
+    }
+
+    /// Which reported column each captured end fills, per tuple: a span's ends are reported SORTED (Min then Max),
+    /// and sorting is per tuple, so corner 0 can be one span's Min and the next one's Max. Without this a Min column
+    /// would carry one corner's value beside the other's uncertainty. Keyed (tuple, value index).
+    fn end_column_order(&self, index: i64) -> HashMap<(usize, usize), usize> {
+        let mut out = HashMap::new();
+        if self.error_carrier_slots().len() < 2 || self.config.interval_slots.is_none() {
+            return out;
+        }
+        let mut by_tuple: Vec<(usize, Vec<(usize, f64)>)> = Vec::new();
+        for bar in self.get_resolved_error_bars(index) {
+            let Some(t) = bar.tuple_index else { continue };
+            let e = (bar.value_index.unwrap_or(0), bar.y.unwrap_or(0.0));
+            match by_tuple.iter_mut().find(|(k, _)| *k == t) {
+                Some((_, l)) => l.push(e),
+                None => by_tuple.push((t, vec![e])),
+            }
+        }
+        for (t, mut ends) in by_tuple {
+            plottracer_core::algorithms::find_lines::geom::js::sort_by(&mut ends, |a, b| a.1 - b.1);
+            for (position, end) in ends.iter().enumerate() {
+                out.insert((t, end.0), position);
+            }
+        }
+        out
+    }
+
+    fn reported_end(order: &HashMap<(usize, usize), usize>, bar: &ErrorBarPoint) -> usize {
+        let vi = bar.value_index.unwrap_or(0);
+        bar.tuple_index.and_then(|t| order.get(&(t, vi)).copied()).unwrap_or(vi)
+    }
+
+    /// The error columns a series actually records: one per role that was MEASURED (a vertical-error figure has
+    /// nothing to say about left and right), under the user's own word for the error. One place, read by the panel
+    /// and the exports alike, so a column cannot exist on screen and be missing from the file.
+    pub fn get_error_columns(&self, index: i64) -> Vec<ErrorColumn> {
+        let Some(d) = self.entry_at(index) else { return Vec::new() };
+        let tail = self.get_error_slot_names(Some(index as usize));
+        if tail.is_empty() {
+            return Vec::new();
+        }
+        let bars = self.get_resolved_error_bars(index);
+        let groups = tail.len() / ERROR_ROLES.len();
+        let order = self.end_column_order(index);
+        let reported = self.config.interval_slots.clone();
+        let own = Self::own_slots(d);
+        let carriers = self.error_carrier_slots();
+        let mut columns = Vec::new();
+        for value_index in 0..groups {
+            for (i, role) in ERROR_ROLES.iter().enumerate() {
+                let slot_name = tail.get(value_index * ERROR_ROLES.len() + i).cloned().unwrap_or_else(|| role.as_str().to_string());
+                let measured = bars.iter().any(|b| {
+                    let end = if reported.is_some() { Self::reported_end(&order, b) } else { b.value_index.unwrap_or(0) };
+                    end == value_index && b.field(role_field(*role)).is_some()
+                });
+                if !measured {
+                    continue;
+                }
+                let label = match &reported {
+                    Some(r) => {
+                        let head = [r.0, r.1].get(value_index).map_or_else(|| value_index.to_string(), |s| s.to_string());
+                        let group = own.get(carriers.get(value_index).copied().unwrap_or(0)).cloned().unwrap_or_default();
+                        let prefix = format!("{group} ");
+                        let word = slot_name.strip_prefix(&prefix).unwrap_or(&slot_name);
+                        format!("{head} {word}")
+                    }
+                    None => slot_name,
+                };
+                columns.push(ErrorColumn { role: *role, value_index, label });
+            }
+        }
+        columns
+    }
+
+    /// Rounds an error reading to the precision of the datum it qualifies, read at the datum's PIXEL (a cap and its
+    /// value are one measurement, so one precision; `data_to_pixel` is a stub on several axes classes). A 1-D axes
+    /// reads every role on its one dimension.
+    fn round_error_at(&self, pixel: Option<(f64, f64)>, role: ErrorRole, mode: PrecisionMode, v: Option<f64>) -> Option<f64> {
+        let v = v?;
+        let (Some(axes), Some(pixel)) = (self.axes_any(), pixel) else { return Some(v) };
+        if mode == PrecisionMode::Full {
+            return Some(v);
+        }
+        let res = plottracer_core::model::export_precision::half_pixel_resolution(axes, pixel.0, pixel.1);
+        let dim = if res.len() <= 1 { 0 } else if matches!(role, ErrorRole::Upper | ErrorRole::Lower) { 1 } else { 0 };
+        match res.get(dim) {
+            None => Some(v),
+            Some(&step) => Some(plottracer_core::model::export_precision::round_to_resolution(v, step)),
+        }
+    }
+
+    fn datum_pixels(&self, index: i64) -> Vec<Option<(f64, f64)>> {
+        let Some(d) = self.entry_at(index) else { return Vec::new() };
+        self.get_datum_pixel_indices(index).iter().map(|&i| d.get_pixel(i).map(|p| (p.x, p.y))).collect()
+    }
+
+    fn error_rows_with(&self, index: i64, mode: PrecisionMode, delta: bool) -> Vec<Vec<Option<f64>>> {
+        let columns = self.get_error_columns(index);
+        if columns.is_empty() {
+            return Vec::new();
+        }
+        let datum_pixels = self.datum_pixels(index);
+        let order = self.end_column_order(index);
+        self.get_resolved_error_bars(index)
+            .iter()
+            .enumerate()
+            .map(|(row, bar)| {
+                let src = if delta { deltas_bar(bar) } else { bar.clone() };
+                columns
+                    .iter()
+                    .map(|c| {
+                        if Self::reported_end(&order, bar) != c.value_index {
+                            return None;
+                        }
+                        self.round_error_at(datum_pixels.get(row).copied().flatten(), c.role, mode, src.field(role_field(c.role)))
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Per datum row, the series' error readings: ABSOLUTE positions on each role's axis, aligned with
+    /// `get_error_columns`, None where a side was never captured (in the delta form "no bound" and "a bound of
+    /// size zero" would be one number). Row-aligned with `get_datum_pixel_indices`.
+    pub fn get_error_rows(&self, index: i64, mode: PrecisionMode) -> Vec<Vec<Option<f64>>> {
+        self.error_rows_with(index, mode, false)
+    }
+
+    /// `get_error_rows` as signed offsets from the datum (the `yerr` form), a projection beside the record.
+    pub fn get_error_delta_rows(&self, index: i64, mode: PrecisionMode) -> Vec<Vec<Option<f64>>> {
+        self.error_rows_with(index, mode, true)
+    }
+
+    /// The same readings indexed BY TUPLE, gaps included, for every tuple table: its rows ARE the tuples, so the
+    /// compacted datum-row list would put one tuple's error on another's row from the first gap on. A tuple that
+    /// recorded nothing is None, not a row of blanks.
+    pub fn get_error_rows_by_tuple(&self, index: i64, mode: PrecisionMode) -> Vec<Option<Vec<Option<f64>>>> {
+        self.error_rows_by_tuple(index, mode, false)
+    }
+
+    /// `get_error_delta_rows`, indexed by tuple.
+    pub fn get_error_delta_rows_by_tuple(&self, index: i64, mode: PrecisionMode) -> Vec<Option<Vec<Option<f64>>>> {
+        self.error_rows_by_tuple(index, mode, true)
+    }
+
+    fn error_rows_by_tuple(&self, index: i64, mode: PrecisionMode, delta: bool) -> Vec<Option<Vec<Option<f64>>>> {
+        let Some(d) = self.entry_at(index) else { return Vec::new() };
+        let columns = self.get_error_columns(index);
+        let tuples = d.get_all_tuples();
+        if columns.is_empty() || tuples.is_empty() {
+            return Vec::new();
+        }
+        let own = Self::own_slots(d).len();
+        let datum_pixel_of = |t: usize| -> Option<(f64, f64)> {
+            let tuple = tuples.get(t)?.as_ref()?;
+            for slot in 0..own {
+                if let Some(pi) = slot_of(tuple, slot as i64) {
+                    return d.get_pixel(pi).map(|p| (p.x, p.y));
+                }
+            }
+            None
+        };
+        let order = self.end_column_order(index);
+        let mut bar_for: HashMap<(usize, usize), ErrorBarPoint> = HashMap::new();
+        for bar in self.get_resolved_error_bars(index) {
+            let Some(t) = bar.tuple_index else { continue };
+            bar_for.insert((t, Self::reported_end(&order, &bar)), bar);
+        }
+        let mut rows = vec![None; tuples.len()];
+        for (t, row) in rows.iter_mut().enumerate() {
+            let mine: Vec<Option<&ErrorBarPoint>> = columns.iter().map(|c| bar_for.get(&(t, c.value_index))).collect();
+            if mine.iter().all(Option::is_none) {
+                continue;
+            }
+            let pixel = datum_pixel_of(t);
+            *row = Some(
+                columns
+                    .iter()
+                    .zip(&mine)
+                    .map(|(c, bar)| {
+                        let bar = (*bar)?;
+                        let src = if delta { deltas_bar(bar) } else { bar.clone() };
+                        self.round_error_at(pixel, c.role, mode, src.field(role_field(c.role)))
+                    })
+                    .collect(),
+            );
+        }
+        rows
+    }
+
+    /// Per pixel of a series, the cap it is (its role and drag line), None for a datum.
+    pub fn get_cap_pixel_roles(&self, index: i64) -> Vec<Option<CapHandle>> {
+        let Some(d) = self.entry_at(index) else { return Vec::new() };
+        let slots = d.get_slot_names();
+        let mut caps = vec![None; d.get_count()];
+        if !has_error_slots(slots) {
+            return caps;
+        }
+        let groups = error_group_count(slots);
+        for t in d.get_all_tuples().iter().flatten() {
+            for value_index in 0..groups {
+                for role in ERROR_ROLES {
+                    let Some(pi) = slot_of(t, slot_for_role(role, slots, value_index) as i64) else { continue };
+                    let line = self.error_cap_drag_line(index as usize, pi).map(|l| crate::canvas_overlays::DragLine {
+                        origin: crate::histogram_glyph::Point2D { x: l.origin.0, y: l.origin.1 },
+                        direction: crate::histogram_glyph::Point2D { x: l.direction.0, y: l.direction.1 },
+                    });
+                    if let Some(slot) = usize::try_from(pi).ok().and_then(|i| caps.get_mut(i)) {
+                        *slot = Some(CapHandle { role, line });
+                    }
+                }
+            }
+        }
+        caps
+    }
+
+    pub fn get_contour_level(&self, index: i64) -> Option<crate::contour_level::ContourLevel> {
+        self.entry_at(index).and_then(crate::contour_level::get_contour_level)
+    }
+
+    /// A typed level: blank clears, anything not a number is refused by name.
+    pub fn set_contour_level_from_text(&mut self, index: i64, text: &str) -> Option<String> {
+        use crate::contour_level::{parse_contour_level, ContourLevelSource, TypedLevel};
+        match parse_contour_level(text) {
+            TypedLevel::Error(e) => Some(e),
+            TypedLevel::Clear => self.set_contour_level(index, None, ContourLevelSource::Typed),
+            TypedLevel::Value(v) => self.set_contour_level(index, Some(v), ContourLevelSource::Typed),
+        }
+    }
+
+    /// Sets (None clears) a series' contour level; a log level axis refuses a level at or below 0.
+    pub fn set_contour_level(&mut self, index: i64, value: Option<f64>, source: crate::contour_level::ContourLevelSource) -> Option<String> {
+        let log = self.option_values.get("isLogLevel").map(String::as_str) == Some("true");
+        let d = usize::try_from(index).ok().and_then(|i| self.datasets.get_mut(i))?;
+        if let Some(v) = value {
+            if v <= 0.0 && log {
+                return Some(format!(
+                    "A log level axis cannot hold {} - only levels above 0. Untick Log level if this plot's levels are linear.",
+                    js::number_to_string(v)
+                ));
+            }
+        }
+        crate::contour_level::set_contour_level(d, value.map(|value| crate::contour_level::ContourLevel { value, source })).map(str::to_string)
+    }
+
+    pub fn get_error_relation(&self, index: i64) -> Option<crate::error_relation::ErrorRelation> {
+        self.entry_at(index).and_then(crate::error_relation::get_error_relation)
+    }
+
+    /// Declares (None clears) that a series carries error for another; refuses itself and a series that does not
+    /// exist.
+    pub fn set_error_relation(&mut self, index: i64, relation: Option<&crate::error_relation::ErrorRelation>) -> Option<String> {
+        let i = usize::try_from(index).ok().filter(|&i| i < self.datasets.len())?;
+        if let Some(r) = relation {
+            if r.of == self.datasets[i].name {
+                return Some("A series cannot carry error for itself.".into());
+            }
+            if !self.datasets.iter().any(|d| d.name == r.of) {
+                return Some(format!("There is no series called \"{}\".", r.of));
+            }
+        }
+        crate::error_relation::set_error_relation(&mut self.datasets[i], relation);
+        None
+    }
+
+    /// A series' error bars in data space: from its own tuples when it carries error slots, otherwise from the
+    /// separate error series that declare a relation to it.
+    pub fn get_resolved_error_bars(&self, index: i64) -> Vec<ErrorBarPoint> {
+        let (Some(d), Some(axes)) = (self.entry_at(index), self.axes_any()) else { return Vec::new() };
+        let to_data = |d: &Dataset| -> Vec<ErrorBarCorner> {
+            d.get_all_pixels()
+                .iter()
+                .map(|p| {
+                    let v = axes.pixel_to_data(p.x, p.y);
+                    let x = v.first().copied().unwrap_or(f64::NAN);
+                    ErrorBarCorner { x, y: v.get(1).copied().unwrap_or(x) }
+                })
+                .collect()
+        };
+        let slots = d.get_slot_names();
+        if has_error_slots(slots) {
+            let points = to_data(d);
+            return plottracer_core::algorithms::error_extent::error_bars_from_tuples(&dense_tuples(d), |i| points.get(i).map(|p| (p.x, p.y)), slots);
+        }
+        let caps: Vec<plottracer_core::algorithms::error_bar::ErrorCapSeries> = crate::error_relation::error_series_for(&self.datasets, &d.name)
+            .into_iter()
+            .map(|(i, role)| plottracer_core::algorithms::error_bar::ErrorCapSeries { role, caps: to_data(&self.datasets[i]) })
+            .collect();
+        plottracer_core::algorithms::error_bar::resolve_error_bars(&to_data(d), &caps)
+    }
+
+    /// For an error series, each cap's signed offset from the datum it resolves to, None where it matches none.
+    pub fn get_error_cap_deltas(&self, index: i64, mode: PrecisionMode) -> Vec<Option<f64>> {
+        let (Some(d), Some(_)) = (self.entry_at(index), self.axes_any()) else { return Vec::new() };
+        let Some(rel) = crate::error_relation::get_error_relation(d) else { return Vec::new() };
+        let Some(parent) = self.datasets.iter().find(|e| e.name == rel.of) else { return Vec::new() };
+        let parent_data = self.data_values_of(parent);
+        let along = plottracer_core::algorithms::error_capture::free_axis_for(rel.role);
+        d.get_all_pixels()
+            .iter()
+            .map(|p| {
+                let cap = self.data_of(p.x, p.y);
+                let di = plottracer_core::algorithms::error_bar::match_cap_to_datum(&parent_data, &cap, rel.role)?;
+                let datum = parent_data.get(di)?;
+                let delta = if along == 'y' { cap.y - datum.y } else { cap.x - datum.x };
+                if !delta.is_finite() {
+                    return None;
+                }
+                self.round_error_at(Some((p.x, p.y)), rel.role, mode, Some(delta))
+            })
+            .collect()
+    }
+
+    /// The nearest DATUM pixel of a series (caps skipped) within `max_distance`.
+    pub fn nearest_datum_pixel(&self, index: i64, pixel: (f64, f64), max_distance: f64) -> Option<(usize, plottracer_core::model::dataset::PixelPoint)> {
+        let d = self.entry_at(index)?;
+        let caps = self.get_cap_pixel_roles(index);
+        let pts: Vec<_> = d.get_all_pixels().iter().map(|p| p2((p.x, p.y))).collect();
+        let skip = |i: usize| caps.get(i).is_some_and(Option::is_some);
+        let (i, _) = plottracer_core::algorithms::error_capture::nearest_pixel(&pts, p2(pixel), max_distance, Some(&skip))?;
+        Some((i, d.get_all_pixels()[i].clone()))
+    }
+
+    /// A cap dragged off a datum: placed, constrained to the value's axis, with its mirror on the other side
+    /// when that side is empty. Returns the refusal, or None.
+    pub fn capture_error_cap(&mut self, target_index: i64, datum_pixel: (f64, f64), cap_pixel: (f64, f64), base_name: &str) -> Option<String> {
+        self.place_error_cap(target_index, datum_pixel, cap_pixel, base_name, true, false, None).0
+    }
+
+    /// Places one cap. Inside the series' own tuples when it has error slots of this name (or none yet); otherwise
+    /// as separate error series. `keep_existing` leaves a side already recorded alone (Find error bars never
+    /// overwrites a person's cap) and reports it kept. Returns (refusal, kept).
+    #[allow(clippy::too_many_arguments)]
+    fn place_error_cap(
+        &mut self,
+        target_index: i64,
+        datum_pixel: (f64, f64),
+        cap_pixel: (f64, f64),
+        base_name: &str,
+        mirror: bool,
+        keep_existing: bool,
+        role: Option<ErrorRole>,
+    ) -> (Option<String>, bool) {
+        use plottracer_core::algorithms::error_capture::{cap_free_direction, constrain_cap, mirror_cap, opposite_role, role_from_drag};
+        use plottracer_core::algorithms::error_extent::error_slot_names;
+        let refusal = |r: &str| (Some(r.to_string()), false);
+        let Some(ti) = usize::try_from(target_index).ok().filter(|&i| i < self.datasets.len()) else {
+            return refusal("That series no longer exists.");
+        };
+        let Some(axes) = self.axes_any() else { return refusal("Calibrate the chart first.") };
+        let Some(role) = role.or_else(|| role_from_drag(p2(datum_pixel), p2(cap_pixel))) else {
+            return refusal("Drag from a data point out to its error cap.");
+        };
+        let base = js::trim(base_name).to_string();
+        if base.is_empty() {
+            return refusal("Name the error first, so its columns can carry that name (e.g. SD).");
+        }
+        let direction = cap_free_direction(&Mapping(axes), p2(datum_pixel), role);
+        let mut cap = constrain_cap(p2(datum_pixel), p2(cap_pixel), direction);
+        let mut mirror_about = p2(datum_pixel);
+        let own_slots = self.datasets[ti].get_slot_names().to_vec();
+        let carriers = self.error_carrier_slots();
+        let group_labels: Vec<String> = if carriers.len() > 1 {
+            carriers.iter().map(|&s| own_slots.get(s).cloned().unwrap_or_else(|| format!("Value {}", s + 1))).collect()
+        } else {
+            vec![String::new()]
+        };
+        let no_slots: [&str; 0] = [];
+        let goes_in_tuple = !has_error_slots(&own_slots) || error_slot_names(&base, &no_slots, &group_labels).iter().all(|n| own_slots.contains(n));
+        if !goes_in_tuple {
+            let target_name = self.datasets[ti].name.clone();
+            let placed = self.add_cap_to(&base, role, &target_name, (cap.x, cap.y));
+            let m = if placed.is_some() || !mirror {
+                None
+            } else {
+                let mc = mirror_cap(p2(datum_pixel), cap);
+                self.add_cap_to(&base, opposite_role(role), &target_name, (mc.x, mc.y))
+            };
+            self.switch_active_dataset(ti);
+            return (placed.or(m), false);
+        }
+        if !has_error_slots(&own_slots) {
+            let own: Vec<String> = if self.datasets[ti].has_slots() { own_slots.clone() } else { vec!["Value".into()] };
+            self.datasets[ti].adopt_slots(error_slot_names(&base, &own, &group_labels));
+        }
+        let slots = self.datasets[ti].get_slot_names().to_vec();
+        let Some((tuple_index, value_index)) = self.tuple_index_at_datum(&self.datasets[ti], datum_pixel, &carriers) else {
+            return refusal("Drag from one of this series' own data points out to its error cap.");
+        };
+        if self.captured_as_corners(&self.datasets[ti]) {
+            let tuple = tuple_at(&self.datasets[ti], tuple_index as i64).cloned().unwrap_or_default();
+            if let Some(anchor) = self.error_anchor_for(&self.datasets[ti], &tuple, (cap.x, cap.y)) {
+                cap = constrain_cap(p2(anchor), p2(cap_pixel), direction);
+                mirror_about = p2(anchor);
+            }
+        }
+        let mut kept = false;
+        let mut write = |s: &mut Self, r: ErrorRole, at: plottracer_core::algorithms::error_capture::Point2D| {
+            let slot = slot_for_role(r, &slots, value_index) as i64;
+            let d = &mut s.datasets[ti];
+            let existing = tuple_at(d, tuple_index as i64).and_then(|t| slot_of(t, slot));
+            match existing {
+                Some(e) => {
+                    if keep_existing {
+                        kept = true;
+                        return;
+                    }
+                    d.set_pixel_at(e, at.x, at.y);
+                }
+                None => {
+                    let pi = d.add_pixel(at.x, at.y, Default::default()) as i64;
+                    let _ = d.add_to_tuple_at(tuple_index as i64, slot, pi);
+                }
+            }
+        };
+        write(self, role, cap);
+        let opposite = opposite_role(role);
+        let opposite_empty = tuple_at(&self.datasets[ti], tuple_index as i64).and_then(|t| slot_of(t, slot_for_role(opposite, &slots, value_index) as i64)).is_none();
+        if mirror && opposite_empty {
+            write(self, opposite, mirror_cap(mirror_about, cap));
+        }
+        self.switch_active_dataset(ti);
+        (None, kept)
+    }
+
+    /// The tuple (and which carrier) whose datum is nearest the drag's start, within `CAP_DATUM_MATCH_PX`; the
+    /// later of two equally near wins, as in the TypeScript (`<=`).
+    fn tuple_index_at_datum(&self, d: &Dataset, datum: (f64, f64), carriers: &[usize]) -> Option<(usize, usize)> {
+        let mut best = None;
+        let mut best_distance = CAP_DATUM_MATCH_PX;
+        for (i, t) in d.get_all_tuples().iter().enumerate() {
+            let Some(t) = t else { continue };
+            for (value_index, &slot) in carriers.iter().enumerate() {
+                let Some(p) = slot_of(t, slot as i64).and_then(|pi| d.get_pixel(pi)) else { continue };
+                let distance = plottracer_core::algorithms::find_lines::geom::js::hypot(&[p.x - datum.0, p.y - datum.1]);
+                if distance <= best_distance {
+                    best_distance = distance;
+                    best = Some((i, value_index));
+                }
+            }
+        }
+        best
+    }
+
+    /// Adds a cap to the separate error series for (base, role) of `target_name`, creating it (with its relation)
+    /// when absent. A same-named series that is not that relation refuses by name.
+    fn add_cap_to(&mut self, base: &str, role: ErrorRole, target_name: &str, cap: (f64, f64)) -> Option<String> {
+        use crate::error_relation::{get_error_relation, ErrorRelation};
+        let name = plottracer_core::algorithms::error_capture::error_series_name(base, role);
+        let found = self.datasets.iter().position(|d| js::trim(&d.name) == name);
+        let Some(found) = found else {
+            let created = self.add_dataset(Some(&name));
+            if js::trim(&self.datasets[created].name) != name {
+                self.remove_dataset(created as i64);
+                return Some(format!("Could not create a series called \"{name}\"."));
+            }
+            if let Some(r) = self.set_error_relation(created as i64, Some(&ErrorRelation { role, of: target_name.to_string() })) {
+                self.remove_dataset(created as i64);
+                return Some(r);
+            }
+            self.datasets[created].add_pixel(cap.0, cap.1, Default::default());
+            return None;
+        };
+        let Some(existing) = get_error_relation(&self.datasets[found]) else {
+            return Some(format!("A series called \"{name}\" already exists. Use a different name."));
+        };
+        if existing.of != target_name || existing.role != role {
+            return Some(format!("\"{name}\" already records {} error for \"{}\".", existing.role.as_str(), existing.of));
+        }
+        self.datasets[found].add_pixel(cap.0, cap.1, Default::default());
+        None
+    }
+
+    /// Finds the error bars of one series in the image: from each datum (a box-captured bar's whisker anchor) along
+    /// the value's axis both ways, and across on a 2-D axes. A found end is placed as a cap; a side already
+    /// recorded is kept, never overwritten; an end not found is reported for the vertical pair.
+    pub fn find_error_bars(&mut self, target_index: i64, base_name: &str, image: &plottracer_core::algorithms::error_bar_find::RasterImage) -> FindErrorBarsResult {
+        use plottracer_core::algorithms::error_bar_find::{find_error_ends, ErrorEnd};
+        use plottracer_core::algorithms::error_capture::cap_free_direction;
+        use plottracer_core::algorithms::find_lines::geom::js as gjs;
+        let none = |r: &str| FindErrorBarsResult { refusal: Some(r.to_string()), ..Default::default() };
+        let Some(ti) = usize::try_from(target_index).ok().filter(|&i| i < self.datasets.len()) else {
+            return none("That series no longer exists.");
+        };
+        let Some(axes) = self.axes_any() else { return none("Calibrate the chart first.") };
+        if js::trim(base_name).is_empty() {
+            return none("Name the error first, so its columns can carry that name (e.g. SD).");
+        }
+        let ds = &self.datasets[ti];
+        let px = |i: Option<i64>| i.and_then(|i| ds.get_pixel(i)).map(|p| (p.x, p.y));
+        let mut datums: Vec<((f64, f64), (f64, f64))> = Vec::new();
+        if self.captured_as_corners(ds) {
+            let carriers = self.error_carrier_slots();
+            let value_of = |p: (f64, f64)| axes.pixel_to_data(p.0, p.1).first().copied().unwrap_or(0.0).abs();
+            for t in ds.get_all_tuples().iter().flatten() {
+                let (Some(a), Some(b)) = (px(slot_of(t, 0)), px(slot_of(t, 1))) else { continue };
+                if carriers.len() == 1 {
+                    let far = if value_of(b) >= value_of(a) { b } else { a };
+                    let from = self.error_anchor_for(ds, t, far);
+                    let lookup = px(slot_of(t, carriers[0] as i64));
+                    if let (Some(from), Some(lookup)) = (from, lookup) {
+                        datums.push((lookup, from));
+                    }
+                } else {
+                    for &slot in &carriers {
+                        let Some(p) = px(slot_of(t, slot as i64)) else { continue };
+                        if let Some(from) = self.error_anchor_for(ds, t, p) {
+                            datums.push((p, from));
+                        }
+                    }
+                }
+            }
+        } else {
+            let caps = self.get_cap_pixel_roles(ti as i64);
+            for (i, p) in ds.get_all_pixels().iter().enumerate() {
+                if caps.get(i).is_none_or(Option::is_none) {
+                    datums.push(((p.x, p.y), (p.x, p.y)));
+                }
+            }
+        }
+        if datums.is_empty() {
+            return none("Place at least one point on this series first - an error bar hangs off a data point.");
+        }
+        let paper = plottracer_core::algorithms::line_style::paper_colour(image.data, image.width, image.height);
+        let (w, h) = (image.width as f64, image.height as f64);
+        let reach = |p: (f64, f64), d: (f64, f64)| -> f64 {
+            let mut t = f64::INFINITY;
+            if d.0 > 1e-9 {
+                t = gjs::min(t, (w - p.0) / d.0);
+            }
+            if d.0 < -1e-9 {
+                t = gjs::min(t, (0.0 - p.0) / d.0);
+            }
+            if d.1 > 1e-9 {
+                t = gjs::min(t, (h - p.1) / d.1);
+            }
+            if d.1 < -1e-9 {
+                t = gjs::min(t, (0.0 - p.1) / d.1);
+            }
+            gjs::max(0.0, gjs::min(t, gjs::hypot(&[w, h])))
+        };
+        let first = datums[0].1;
+        let two_d = axes.pixel_to_data(first.0, first.1).get(1).is_some_and(|v| v.is_finite());
+        let mut plan: Vec<((f64, f64), (f64, f64), [ErrorRole; 2], bool, [ErrorEnd; 2])> = Vec::new();
+        for &(lookup, from) in &datums {
+            let mut pairs = vec![([ErrorRole::Upper, ErrorRole::Lower], true)];
+            if two_d {
+                pairs.push(([ErrorRole::Right, ErrorRole::Left], false));
+            }
+            for (roles, report) in pairs {
+                let Some(along) = cap_free_direction(&Mapping(axes), p2(from), roles[0]) else { continue };
+                let back = (-along.x, -along.y);
+                let ends = find_error_ends(image, p2(from), along, paper, reach(from, (along.x, along.y)), reach(from, back));
+                plan.push((lookup, from, roles, report, ends));
+            }
+        }
+        // the walk reads only the image and the datums, which placing caps does not move, so it runs first
+        let mut result = FindErrorBarsResult::default();
+        for (lookup, from, roles, report, ends) in plan {
+            for k in 0..2 {
+                match ends[k] {
+                    ErrorEnd::Absent { why } => {
+                        if report {
+                            result.absent.push(AbsentEnd { at: from, side: if k == 0 { "upper" } else { "lower" }, why });
+                        }
+                    }
+                    ErrorEnd::Found { end, .. } => {
+                        let (refusal, kept) = self.place_error_cap(target_index, lookup, (end.x, end.y), base_name, false, true, Some(roles[k]));
+                        if let Some(r) = refusal {
+                            result.refusal = Some(r);
+                            return result;
+                        }
+                        if kept {
+                            result.kept += 1;
+                        } else {
+                            result.found += 1;
+                        }
+                    }
+                }
+            }
+        }
+        self.switch_active_dataset(ti);
+        result.expected = result.found + result.kept > 0 || (0..self.datasets.len()).any(|i| self.get_resolved_error_bars(i as i64).iter().any(carries_error));
+        result
+    }
+
+    /// Find error bars on every series that holds points; the active series stays active.
+    pub fn find_error_bars_every_series(&mut self, base_name: &str, image: &plottracer_core::algorithms::error_bar_find::RasterImage) -> FindErrorBarsEveryResult {
+        let none = |r: &str| FindErrorBarsEveryResult { refusal: Some(r.to_string()), ..Default::default() };
+        if self.axes.is_none() {
+            return none("Calibrate the chart first.");
+        }
+        if js::trim(base_name).is_empty() {
+            return none("Name the error first, so its columns can carry that name (e.g. SD).");
+        }
+        let with_points: Vec<DatasetInfo> = self.get_dataset_infos().into_iter().filter(|d| d.point_count > 0).collect();
+        if with_points.is_empty() {
+            return none("Place at least one point first - an error bar hangs off a data point.");
+        }
+        let active = self.active_dataset_index;
+        let series: Vec<SeriesErrorFind> = with_points
+            .iter()
+            .map(|d| {
+                let r = self.find_error_bars(d.index as i64, base_name, image);
+                SeriesErrorFind { index: d.index, name: d.name.clone(), found: r.found, kept: r.kept, absent: r.absent, refusal: r.refusal }
+            })
+            .collect();
+        self.switch_active_dataset(active);
+        let expected = series.iter().any(|x| x.found + x.kept > 0) || (0..self.datasets.len()).any(|i| self.get_resolved_error_bars(i as i64).iter().any(carries_error));
+        FindErrorBarsEveryResult { refusal: None, series, expected }
+    }
+
+    /// The type's value columns for a series (the active one when None): the slot names, or the axes' names for a
+    /// type that has them.
+    pub fn get_value_columns(&self, index: Option<usize>) -> Vec<String> {
+        crate::value_columns::value_column_names(&self.config, &self.get_slot_names(index), self.axes_any())
+    }
+
+    /// The names of the value columns error hangs off, on a type with more than one carrier (a span's two ends).
+    pub fn get_error_carrier_names(&self, index: Option<usize>) -> Vec<String> {
+        let carriers = self.error_carrier_slots();
+        if carriers.len() < 2 {
+            return Vec::new();
+        }
+        let names = self.get_value_columns(index);
+        carriers.iter().map(|&s| names.get(s).cloned().unwrap_or_else(|| format!("Value {}", s + 1))).collect()
+    }
+
+    /// Every whisker on the figure: own-tuple caps from their anchor, separate error series' caps from the datum
+    /// they resolve to in DATA space (the same match the record makes, so the glyph checks the record).
+    pub fn get_error_whiskers(&self) -> Vec<WhiskerGlyph> {
+        use crate::error_bar_glyph::compute_whisker_glyph;
+        use crate::histogram_glyph::Point2D as G;
+        let Some(axes) = self.axes_any() else { return Vec::new() };
+        let to_data = |x: f64, y: f64| {
+            let v = axes.pixel_to_data(x, y);
+            match (v.first(), v.get(1)) {
+                (Some(&x), Some(&y)) => Some(ErrorBarCorner { x, y }),
+                _ => None,
+            }
+        };
+        let mut out = Vec::new();
+        for (ei, d) in self.datasets.iter().enumerate() {
+            let color = rgb_of(&d.color_rgb);
+            let active = ei == self.active_dataset_index;
+            let slots = d.get_slot_names();
+            if has_error_slots(slots) {
+                let carriers = self.error_carrier_slots();
+                for t in d.get_all_tuples().iter().flatten() {
+                    for (value_index, &carrier) in carriers.iter().enumerate() {
+                        let Some(datum) = slot_of(t, carrier as i64).and_then(|i| d.get_pixel(i)) else { continue };
+                        for role in ERROR_ROLES {
+                            let Some(ci) = slot_of(t, slot_for_role(role, slots, value_index) as i64) else { continue };
+                            let Some(cap) = d.get_pixel(ci) else { continue };
+                            let anchor = self.error_anchor_for(d, t, (cap.x, cap.y)).unwrap_or((datum.x, datum.y));
+                            out.push(WhiskerGlyph {
+                                shape: compute_whisker_glyph(G { x: anchor.0, y: anchor.1 }, G { x: cap.x, y: cap.y }),
+                                color,
+                                cap_marker_id: active.then(|| crate::canvas_overlays::data_point_marker_id(ci as usize)),
+                            });
+                        }
+                    }
+                }
+                continue;
+            }
+            let Some(rel) = crate::error_relation::get_error_relation(d) else { continue };
+            let Some(target) = self.datasets.iter().find(|e| e.name == rel.of) else { continue };
+            let mut values = Vec::new();
+            let mut pixel_of = Vec::new();
+            for p in target.get_all_pixels() {
+                if let Some(v) = to_data(p.x, p.y) {
+                    values.push(v);
+                    pixel_of.push((p.x, p.y));
+                }
+            }
+            if values.is_empty() {
+                continue;
+            }
+            for (ci, cap) in d.get_all_pixels().iter().enumerate() {
+                let Some(cd) = to_data(cap.x, cap.y) else { continue };
+                let Some(i) = plottracer_core::algorithms::error_bar::match_cap_to_datum(&values, &cd, rel.role) else { continue };
+                out.push(WhiskerGlyph {
+                    shape: compute_whisker_glyph(G { x: pixel_of[i].0, y: pixel_of[i].1 }, G { x: cap.x, y: cap.y }),
+                    color,
+                    cap_marker_id: active.then(|| crate::canvas_overlays::data_point_marker_id(ci)),
+                });
+            }
+        }
+        out
+    }
+
+    /// Removes every cap of one tuple (its whole error bar), leaving the datum.
+    pub fn remove_error_from_datum(&mut self, dataset_index: i64, tuple_index: i64) -> bool {
+        let carriers = self.error_carrier_slots().len();
+        let Some(d) = usize::try_from(dataset_index).ok().and_then(|i| self.datasets.get_mut(i)) else { return false };
+        let slots = d.get_slot_names().to_vec();
+        if !has_error_slots(&slots) {
+            return false;
+        }
+        let Some(t) = tuple_at(d, tuple_index).cloned() else { return false };
+        let mut caps: Vec<i64> = (0..carriers).flat_map(|vi| ERROR_ROLES.iter().map(move |&r| (r, vi))).filter_map(|(r, vi)| slot_of(&t, slot_for_role(r, &slots, vi) as i64)).collect();
+        if caps.is_empty() {
+            return false;
+        }
+        caps.sort_by(|a, b| b.cmp(a));
+        for i in caps {
+            d.remove_pixel_at_index(i);
+            d.refresh_tuples_after_pixel_removal(i);
+        }
+        true
+    }
+}
+
+/// A bar's deltas in the bar's own shape, so one field reader serves both forms.
+fn deltas_bar(bar: &ErrorBarPoint) -> ErrorBarPoint {
+    let d = plottracer_core::algorithms::error_extent::deltas_from_bar(bar);
+    ErrorBarPoint { y_upper: d.y_upper, y_lower: d.y_lower, x_left: d.x_left, x_right: d.x_right, ..bar.clone() }
 }
 
 /// `Number(v)` for a metadata value.

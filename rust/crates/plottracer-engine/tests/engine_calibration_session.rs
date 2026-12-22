@@ -9,10 +9,16 @@ use common::{diff, enc, load, num};
 use plottracer_core::model::category_axis::{CategoryAxisPoint, TickConvention};
 use plottracer_core::model::date_conversion::{Clock, Utc};
 use plottracer_core::model::plot_data::PlotData;
+use plottracer_core::model::dataset::PixelMetadata;
 use plottracer_core::model::plot_data_layers::read_heatmap_layer;
 use plottracer_core::model::plot_data_format::NotDataRegion;
 use plottracer_engine::axes_type_configs::{config_by_id, step_json, StrMap};
-use plottracer_engine::calibration_session::{CalibrationInputs, CalibrationSession, Placed, SessionSnapshot};
+use plottracer_core::algorithms::error_bar::{ErrorBarPoint, ErrorRole};
+use plottracer_core::algorithms::error_bar_find::RasterImage;
+use plottracer_core::model::export_precision::PrecisionMode;
+use plottracer_engine::contour_level::ContourLevelSource;
+use plottracer_engine::error_relation::ErrorRelation;
+use plottracer_engine::calibration_session::{AbsentEnd, CalibrationInputs, CalibrationSession, Placed, SessionSnapshot};
 use plottracer_engine::data_area::{Corner, DataArea};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -435,9 +441,156 @@ impl Run {
                 se.transform_all_pixels(|x, y| (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]));
                 undef()
             }
+            "getDatumPixelIndices" => json!(se.get_datum_pixel_indices(i(0))),
+            "getErrorColumns" => Value::Array(
+                se.get_error_columns(i(0)).iter().map(|c| json!({"role": c.role.as_str(), "valueIndex": c.value_index, "label": c.label})).collect(),
+            ),
+            "getErrorRows" => rows_json(&se.get_error_rows(i(0), mode(&arg(1)))),
+            "getErrorDeltaRows" => rows_json(&se.get_error_delta_rows(i(0), mode(&arg(1)))),
+            "getErrorRowsByTuple" => sparse_rows_json(&se.get_error_rows_by_tuple(i(0), mode(&arg(1)))),
+            "getErrorDeltaRowsByTuple" => sparse_rows_json(&se.get_error_delta_rows_by_tuple(i(0), mode(&arg(1)))),
+            "getCapPixelRoles" => Value::Array(
+                se.get_cap_pixel_roles(i(0))
+                    .iter()
+                    .map(|c| {
+                        c.as_ref().map_or(Value::Null, |c| {
+                            json!({"role": c.role.as_str(), "line": c.line.map_or(Value::Null, |l| json!({"origin": xy(l.origin.x, l.origin.y), "direction": xy(l.direction.x, l.direction.y)}))})
+                        })
+                    })
+                    .collect(),
+            ),
+            "getContourLevel" => se.get_contour_level(i(0)).map_or(Value::Null, |l| json!({"value": enc(l.value), "source": l.source.as_str()})),
+            "setContourLevelFromText" => opt_str(se.set_contour_level_from_text(i(0), &s(&arg(1))).as_deref()),
+            "setContourLevel" => {
+                let v = if arg(1).is_null() { None } else { Some(n(1)) };
+                let src = ContourLevelSource::parse(&s(&arg(2))).unwrap_or(ContourLevelSource::Typed);
+                opt_str(se.set_contour_level(i(0), v, src).as_deref())
+            }
+            "getErrorRelation" => se.get_error_relation(i(0)).map_or(Value::Null, |r| json!({"role": r.role.as_str(), "of": r.of})),
+            "setErrorRelation" => {
+                let r = arg(1);
+                let rel = if r.is_null() { None } else { Some(ErrorRelation { role: ErrorRole::parse(&s(&r["role"])).unwrap(), of: s(&r["of"]) }) };
+                opt_str(se.set_error_relation(i(0), rel.as_ref()).as_deref())
+            }
+            "getResolvedErrorBars" => Value::Array(se.get_resolved_error_bars(i(0)).iter().map(bar_json).collect()),
+            "getErrorCapDeltas" => Value::Array(se.get_error_cap_deltas(i(0), mode(&arg(1))).iter().map(|v| v.map_or(Value::Null, enc)).collect()),
+            "nearestDatumPixel" => {
+                let p = arg(1);
+                se.nearest_datum_pixel(i(0), (num(&p["x"]), num(&p["y"])), n(2)).map_or(Value::Null, |(k, pt)| {
+                    let mut point = xy(pt.x, pt.y);
+                    match &pt.metadata {
+                        PixelMetadata::Map(m) => point["metadata"] = Value::Object(m.clone()),
+                        PixelMetadata::Null => point["metadata"] = Value::Null,
+                        PixelMetadata::Absent => point["metadata"] = undef(),
+                    }
+                    json!({"index": k, "point": point})
+                })
+            }
+            "captureErrorCap" => {
+                let o = arg(0);
+                let d = (num(&o["datumPixel"]["x"]), num(&o["datumPixel"]["y"]));
+                let c = (num(&o["capPixel"]["x"]), num(&o["capPixel"]["y"]));
+                opt_str(se.capture_error_cap(numish(&o["targetIndex"]) as i64, d, c, &s(&o["baseName"])).as_deref())
+            }
+            "findErrorBars" => {
+                let o = arg(0);
+                let (data, w, h) = unrle(&o["image"]);
+                let img = RasterImage { data: &data, width: w, height: h };
+                let r = se.find_error_bars(numish(&o["targetIndex"]) as i64, &s(&o["baseName"]), &img);
+                json!({"refusal": r.refusal, "found": r.found, "kept": r.kept, "absent": absent_json(&r.absent), "expected": r.expected})
+            }
+            "findErrorBarsEverySeries" => {
+                let o = arg(0);
+                let (data, w, h) = unrle(&o["image"]);
+                let img = RasterImage { data: &data, width: w, height: h };
+                let r = se.find_error_bars_every_series(&s(&o["baseName"]), &img);
+                let series: Vec<Value> = r
+                    .series
+                    .iter()
+                    .map(|x| json!({"index": x.index, "name": x.name, "found": x.found, "kept": x.kept, "absent": absent_json(&x.absent), "refusal": x.refusal}))
+                    .collect();
+                json!({"refusal": r.refusal, "series": series, "expected": r.expected})
+            }
+            "getErrorCarrierNames" => json!(se.get_error_carrier_names(oi(0).map(|x| x as usize))),
+            "getValueColumns" => json!(se.get_value_columns(oi(0).map(|x| x as usize))),
+            "getErrorWhiskers" => Value::Array(
+                se.get_error_whiskers()
+                    .iter()
+                    .map(|w| {
+                        let seg = |g: &plottracer_engine::histogram_glyph::GlyphSegment| json!({"from": xy(g.from.x, g.from.y), "to": xy(g.to.x, g.to.y)});
+                        let mut o = json!({"bar": seg(&w.shape.bar), "cap": seg(&w.shape.cap), "color": w.color.iter().map(|c| enc(*c)).collect::<Vec<_>>()});
+                        if let Some(id) = &w.cap_marker_id {
+                            o["capMarkerId"] = json!(id);
+                        }
+                        o
+                    })
+                    .collect(),
+            ),
+            "removeErrorFromDatum" => json!(se.remove_error_from_datum(i(0), i(1))),
             _ => return None,
         })
     }
+}
+
+fn xy(x: f64, y: f64) -> Value {
+    json!({"x": enc(x), "y": enc(y)})
+}
+
+fn mode(v: &Value) -> PrecisionMode {
+    if v.as_str() == Some("full") {
+        PrecisionMode::Full
+    } else {
+        PrecisionMode::Auto
+    }
+}
+
+fn rows_json(rows: &[Vec<Option<f64>>]) -> Value {
+    Value::Array(rows.iter().map(|r| Value::Array(r.iter().map(|v| v.map_or(Value::Null, enc)).collect())).collect())
+}
+
+fn sparse_rows_json(rows: &[Option<Vec<Option<f64>>>]) -> Value {
+    Value::Array(rows.iter().map(|r| r.as_ref().map_or(Value::Null, |r| Value::Array(r.iter().map(|v| v.map_or(Value::Null, enc)).collect()))).collect())
+}
+
+fn bar_json(b: &ErrorBarPoint) -> Value {
+    let mut o = json!({"x": enc(b.x)});
+    let mut put = |k: &str, v: Option<f64>| {
+        if let Some(v) = v {
+            o[k] = enc(v);
+        }
+    };
+    put("y", b.y);
+    put("yUpper", b.y_upper);
+    put("yLower", b.y_lower);
+    put("xLeft", b.x_left);
+    put("xRight", b.x_right);
+    if let Some(t) = b.tuple_index {
+        o["tupleIndex"] = json!(t);
+    }
+    if let Some(v) = b.value_index {
+        o["valueIndex"] = json!(v);
+    }
+    o
+}
+
+fn absent_json(a: &[AbsentEnd]) -> Value {
+    Value::Array(a.iter().map(|e| json!({"at": xy(e.at.0, e.at.1), "side": e.side, "why": e.why.as_str()})).collect())
+}
+
+/// The generator's run-length image: [count, rgba as one 32-bit number] runs.
+fn unrle(v: &Value) -> (Vec<u8>, usize, usize) {
+    let w = v["width"].as_u64().unwrap() as usize;
+    let h = v["height"].as_u64().unwrap() as usize;
+    let runs = v["__rle__"].as_array().unwrap();
+    let mut data = Vec::with_capacity(w * h * 4);
+    for pair in runs.chunks(2) {
+        let n = pair[0].as_u64().unwrap();
+        let c = pair[1].as_u64().unwrap() as u32;
+        for _ in 0..n {
+            data.extend_from_slice(&c.to_be_bytes());
+        }
+    }
+    (data, w, h)
 }
 
 #[test]
@@ -451,8 +604,18 @@ fn the_tests_scripts_on_the_other_types_match_the_typescript() {
 }
 
 #[test]
+fn the_tests_scripts_on_the_middle_types_match_the_typescript() {
+    replay_scripts("engine_calibration_session_mid");
+}
+
+#[test]
 fn seeded_walks_match_the_typescript() {
     replay_scripts("engine_calibration_session_seeded");
+}
+
+#[test]
+fn seeded_walks_on_the_other_types_match_the_typescript() {
+    replay_scripts("engine_calibration_session_seeded2");
 }
 
 fn replay_scripts(name: &str) {
