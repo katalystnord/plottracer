@@ -94,9 +94,6 @@ fn subarray(bytes: &[u8], begin: f64, end: f64) -> &[u8] {
 ///
 /// Strict on purpose: a malformed archive is refused rather than half read, because a partial project would
 /// surface later as mysteriously missing data, and this is the import path for someone else's file.
-///
-/// One deviation: a header declaring a negative size of a block or more moves the TypeScript's cursor backwards,
-/// and it re-reads the same headers forever. Rust refuses that archive as malformed instead of hanging.
 pub fn read_tar(bytes: &[u8]) -> Result<Vec<TarEntry>, String> {
     let mut entries = Vec::new();
     let mut offset = 0usize;
@@ -116,6 +113,10 @@ pub fn read_tar(bytes: &[u8]) -> Result<Vec<TarEntry>, String> {
 
         if name.is_empty() {
             return Err("Malformed tar: header with an empty name.".into());
+        }
+        // A negative size would move the cursor back onto this header, and the import would never return (v2.9.1).
+        if size < 0.0 {
+            return Err(format!("Malformed tar: \"{full_name}\" has a negative size."));
         }
         // '0' and NUL are both "regular file" in the wild; '5' is a directory.
         let is_dir = typeflag == '5' || full_name.ends_with('/');
@@ -138,11 +139,7 @@ pub fn read_tar(bytes: &[u8]) -> Result<Vec<TarEntry>, String> {
         });
 
         // Data is padded up to the next block boundary.
-        let next = data_start as f64 + (size / BLOCK as f64).ceil() * BLOCK as f64;
-        if next <= offset as f64 {
-            return Err(format!("Malformed tar: \"{}\" has a negative size.", entries.last().unwrap().name));
-        }
-        offset = next as usize;
+        offset = data_start + ((size / BLOCK as f64).ceil() as usize) * BLOCK;
     }
 
     Ok(entries)

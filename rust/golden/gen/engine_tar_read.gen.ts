@@ -101,6 +101,12 @@ test('golden: engine/tarRead', () => {
   for (const f of ['  5 ', '\0\0005\0', '0000000005 ', 'xyz', '', '   ', '0x5', '-0', '+5', '5 9', '8', '58', '\t5\n', '-7', '0000000000000000', '7777']) {
     record(makeTar([{ name: 'sized', data: enc('0123456789'), sizeField: f }, { name: 'tail', data: enc('t') }]));
   }
+  // Negative sizes (v2.9.1): refused before the type is looked at, whether the cursor would move back or not.
+  for (const f of ['-1', '-1000', '-777', '-1000000', ' -5 ']) {
+    record(makeTar([{ name: 'neg', data: enc('abc'), sizeField: f }, { name: 'tail', data: enc('t') }]));
+    record(makeTar([{ name: 'neg odd', typeflag: 0x32, sizeField: f }]));
+    record(makeTar([{ name: 'n', prefix: 'pre', typeflag: 0x35, sizeField: f }]));
+  }
   // Names that are not plain ASCII, or that a space would cut short.
   record(makeTar([{ name: 'my paper fig3/wpd.json', data: enc('{"a":1}') }]));
   record(makeTar([{ name: enc('r\u00e9sum\u00e9/\u56fe.png'), data: enc('img') }]));
