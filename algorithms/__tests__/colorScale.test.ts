@@ -446,3 +446,31 @@ describe('a log key that cannot answer', () => {
     expect(valueAtParam(0, 0.5, 0.504, 1000, 1, false)).toBeCloseTo(125875, 0);
   });
 });
+
+/**
+ * v2.9.1 (found 2026-12-22 by the Rust port): the refusal above reached `valueAtParam`, but `readColor` asserted
+ * its band ends non-null, and `Math.min(null, x)` is 0. So on a log key whose ticks sit a pixel apart, the colour
+ * at the far end came back as a reading with no value and a band of exactly 0 to 0: the confident zero the refusal exists to
+ * stop, through the interval instead of the value.
+ */
+describe('readColor on a log key that cannot answer everywhere', () => {
+  it('⚑ never reports 0 or a missing number: a reading is positive throughout, or there is none', () => {
+    const scale: ColorScale = {
+      strip: STRIP,
+      ticks: [
+        { point: { x: 100, y: KEY_Y }, value: 1e6 },
+        { point: { x: 101, y: KEY_Y }, value: 1 },
+      ],
+      log: true,
+    };
+    for (let i = 0; i <= 100; i++) {
+      const reading = readColor(scale, colourAt(i / 100));
+      if (reading === null) continue;
+      for (const band of [reading, ...reading.rivals]) {
+        for (const n of [band.value, band.low, band.high]) {
+          expect(typeof n === 'number' && Number.isFinite(n) && n > 0, `t=${i / 100}: ${JSON.stringify(band)}`).toBe(true);
+        }
+      }
+    }
+  });
+});

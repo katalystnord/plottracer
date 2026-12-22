@@ -297,32 +297,40 @@ export function valueAtPosition(scale: ColorScale, t: number): number | null {
  * it is equally consistent with.
  *
  * Null when the scale is unusable or the strip has too few samples to invert
- * against - the two model entrances, refused in one place.
+ * against - the two model entrances, refused in one place - and when the key
+ * cannot answer at this colour (a log key whose exponent runs off a double).
  */
 export function readColor(scale: ColorScale, rgb: RGB): ColorValueReading | null {
   if (checkColorScale(scale) !== null) return null;
   const reading = invertColor(scale.strip, rgb);
   if (reading === null) return null;
 
-  const band = (t: number, tLow: number, tHigh: number, distance: number): ColorValueBand => {
-    const value = valueAtPosition(scale, t)!;
-    const ends = [valueAtPosition(scale, tLow)!, valueAtPosition(scale, tHigh)!];
+  // ⚑ A band with any end the key cannot answer is no band (v2.9.1). The ends were asserted non-null, and
+  // `Math.min(null, x)` is 0: on a log key with its ticks a pixel apart, the far end came back as a reading with
+  // no value and a band of exactly 0 to 0, the confident zero valueAtParam refuses to produce.
+  const band = (t: number, tLow: number, tHigh: number, distance: number): ColorValueBand | null => {
+    const value = valueAtPosition(scale, t);
+    const lowEnd = valueAtPosition(scale, tLow);
+    const highEnd = valueAtPosition(scale, tHigh);
+    if (value === null || lowEnd === null || highEnd === null) return null;
     return {
       value,
       // Ordered by VALUE, not by position: a key that runs high-to-low maps a
       // band's low end to the larger number, and a caller comparing `low` and
       // `high` should never have to know which way the figure drew its key.
-      low: Math.min(ends[0]!, ends[1]!),
-      high: Math.max(ends[0]!, ends[1]!),
+      low: Math.min(lowEnd, highEnd),
+      high: Math.max(lowEnd, highEnd),
       distance,
     };
   };
 
+  const main = band(reading.t, reading.tLow, reading.tHigh, reading.distance);
+  if (main === null) return null;
   const first = scale.strip.samples[0]!.t;
   const last = scale.strip.samples[scale.strip.samples.length - 1]!.t;
   return {
-    ...band(reading.t, reading.tLow, reading.tHigh, reading.distance),
+    ...main,
     atKeyLimit: reading.tLow <= first || reading.tHigh >= last,
-    rivals: reading.rivals.map((r) => band(r.t, r.tLow, r.tHigh, r.distance)),
+    rivals: reading.rivals.flatMap((r) => band(r.t, r.tLow, r.tHigh, r.distance) ?? []),
   };
 }
