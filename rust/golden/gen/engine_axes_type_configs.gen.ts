@@ -281,6 +281,23 @@ test('golden: engine/axes_type_configs', () => {
       }
     }
 
+    // --- a count against the pixels of its axis: at, just past and far past what they hold ----------------
+    for (const id of ['heatmap', 'bar', 'stacked', 'span', 'boxplot', 'candlestick', 'categorical']) {
+      const c = byId(id);
+      for (const length of [0, 1, 200, 200.5]) {
+        for (const count of ['1', '2', '3', '200', '201', '202', ' 202 ', 202, '1e4', '10000000000', 1e21]) {
+          const pts: Pt[] = [
+            [60, 400, '0', '0', null],
+            [60 + (id === 'heatmap' ? length : 0), id === 'heatmap' ? 400 : 80, '10', '10', id === 'heatmap' ? count : null],
+            [90, 410, null, '0', null],
+            [90 + (id === 'heatmap' ? 0 : length), id === 'heatmap' ? 410 - length : 410, null, '5', count],
+          ];
+          const input = { id, dims: 3, points: pts.map((p) => [p[0], p[1], slot(p[2]), slot(p[3]), slot(p[4])]), options: {}, globals: {}, imageHeight: 0 };
+          g.add('checkValues', input, () => c.checkValues!(makeCal(3, pts), {}, {}));
+        }
+      }
+    }
+
     // --- derived tuple values on calibrated axes -------------------------------------------------------
     const derivedTypes: [string, AxesTypeConfig<CalibratedAxes>][] = [
       ['histogram', byId('histogram')],

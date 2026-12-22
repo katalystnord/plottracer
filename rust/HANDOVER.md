@@ -47,6 +47,8 @@ npx vitest run --config rust/wasm/vitest.rust.config.ts         # the swapped mo
 PLOTTRACER_RUST=1 npm run ui:build                              # the app with Rust underneath
 ```
 
+Before the Electron e2e on a new machine: `npm run models` (without `detector.onnx`, 18 automatic detection tests
+fail). On the Rust build, 2026-12-22 on brick: 481 of 499, and the 18 once the model was there.
 Electron e2e on brick: run on a virtual display (`Xvfb :97 &`, then `DISPLAY=:97 PLOTTRACER_OZONE_PLATFORM=x11`),
 never on the screen. The GTX 1650 belongs to brick's llama.cpp router; this work needs only the CPU.
 
@@ -74,8 +76,9 @@ Each fix: golden data regenerated, the Rust replay seen failing, the fix ported,
    hangs 122 to 4.
    **Left, all for one shared check at the wasm boundary:** arrays shorter than their size says (most of it), option
    values no caller passes (`levenbergMarquardt`'s iterations, `readHeatmap`'s samples, `fitPolynomial`'s degree), and
-   counts. The counts are the ones a user can reach: heatmap columns and categories are typed, with no upper limit
-   (`equalDividers`, `generateTickParams`, `reindexLabels`). The limit is David's to set.
+   counts called with directly (`equalDividers`, `generateTickParams`, `reindexLabels`). A count a user types is refused
+   before it gets there, in both languages: no more bands than the axis has pixels (`bandsBeyondPixels`, David
+   2026-12-22).
 2. **The egui app (stage 2).** David's house GUI is egui (pagelifter uses eframe 0.38; on brick a test window
    built and drew on Xvfb with `eframe::run_ui_native`, the 0.38 entry point; `run_simple_native` is gone). Design goes **card by
    card with David**, one labeled suggestion at a time; never write a proposal as his decision

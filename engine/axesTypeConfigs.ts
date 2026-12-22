@@ -2136,20 +2136,20 @@ export const HEATMAP_AXES_CONFIG: AxesTypeConfig<XYAxes> = {
     // `buildAxes` - the same rule at both entrances. A count of 0, 2.5 or "many"
     // would otherwise reach the axes as a frame width and produce a grid with a
     // fractional number of bands.
-    const countProblem = (index: number, noun: string): string | null => {
+    const countProblem = (index: number, one: string, noun: string): string | null => {
       const raw = String((cal.getPoint(index) as { dz?: unknown } | null)?.dz ?? '');
       if (raw.trim() === '') return null; // still typing; the walk says what is missing
       const n = parseFloat(raw);
       return Number.isInteger(n) && n >= 1
-        ? null
+        ? bandsBeyondPixels(cal, index, raw, one, noun)
         : `The number of ${noun} must be a whole number, 1 or more - count them off the figure. Their names are typed later, in the Heatmap card.`;
     };
     // ⚑⚑ CHECKED FOR BOTH AXIS KINDS, from one slot. A measured axis declares
     // how many columns the figure has exactly as a named one does - a heatmap
     // is a matrix either way - so the rule cannot be gated on `xIsCategory`.
     // Gating it there is the same mistake that left a value axis with no grid.
-    for (const [index, noun] of [[1, 'columns'], [3, 'rows']] as const) {
-      const problem = countProblem(index, noun);
+    for (const [index, one, noun] of [[1, 'column', 'columns'], [3, 'row', 'rows']] as const) {
+      const problem = countProblem(index, one, noun);
       if (problem) return problem;
     }
     // ⚑ A CENTRED CLICK NEEDS A BAND TO BE THE CENTRE OF, and two of them need
@@ -2346,8 +2346,24 @@ function categoryCountValueCheck(cal: Calibration, index: number): string | null
   if (raw.trim() === '') return null;
   const n = parseFloat(raw);
   return Number.isInteger(n) && n >= 1
-    ? null
+    ? bandsBeyondPixels(cal, index, raw, 'category', 'categories')
     : 'The number of categories must be a whole number, 1 or more - count them off the figure.';
+}
+
+/**
+ * The refusal of a count the figure cannot hold: a band is at least one pixel wide, so there are no more of them than
+ * pixels along the axis. `index` is the axis's second end, where the count is typed; its first end is the point
+ * before it. Where the ends are the first and last band's centers, one band fewer lies between them, so that is what
+ * is compared, whichever was clicked.
+ */
+function bandsBeyondPixels(cal: Calibration, index: number, raw: string, one: string, many: string): string | null {
+  const a = cal.getPoint(index - 1);
+  const b = cal.getPoint(index);
+  if (!a || !b) return null;
+  const pixels = Math.floor(Math.hypot(b.px - a.px, b.py - a.py));
+  return parseFloat(raw) - 1 > pixels
+    ? `There are only ${pixels} pixels between the first and last ${one}, so there cannot be ${raw.trim()} ${many}. Check the number.`
+    : null;
 }
 
 /** Where the category count sits in the calibration: the fourth step on every

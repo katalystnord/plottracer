@@ -345,3 +345,44 @@ describe('a log-scale bar reads its value through the log axis', () => {
     expect(v).toBeLessThan(100); // a linear read would be ~500
   });
 });
+
+describe('a count of bands is refused when the axis has fewer pixels than bands', () => {
+  /** A bar calibration whose category axis runs 200 px, declaring `count` categories. */
+  const withCount = (count: string): Calibration => {
+    const cal = new Calibration(3);
+    cal.addPoint(300, 500, '', '0', '');
+    cal.addPoint(300, 100, '', '10', '');
+    cal.addPoint(100, 520, '', '', '');
+    cal.addPoint(300, 520, '', '', count);
+    return cal;
+  };
+
+  for (const config of [BAR_AXES_CONFIG, STACKED_AXES_CONFIG, CATEGORICAL_LINE_CONFIG, BOX_PLOT_AXES_CONFIG]) {
+    it(`${config.id}: names the pixels there are and the count that was typed`, () => {
+      expect(config.checkValues!(withCount('10000000000'), {}, {})).toBe(
+        'There are only 200 pixels between the first and last category, so there cannot be 10000000000 categories. Check the number.'
+      );
+      expect(config.checkValues!(withCount('202'), {}, {})).toMatch(/only 200 pixels/);
+    });
+
+    it(`${config.id}: accepts every count the pixels can hold`, () => {
+      // Two centers 200 px apart have 200 bands of one pixel between them: 201 categories.
+      for (const n of ['1', '7', '200', '201']) expect(config.checkValues!(withCount(n), {}, {})).toBeNull();
+    });
+  }
+
+  it('is refused at the click, and correcting the number finishes the walk', () => {
+    const s = new CalibrationSession<BarAxes>(BAR_AXES_CONFIG);
+    s.handleCalibrationClick(300, 500);
+    s.confirmCalibrationValues(['0']);
+    s.handleCalibrationClick(300, 100);
+    s.confirmCalibrationValues(['10']);
+    s.handleCalibrationClick(100, 520);
+    s.handleCalibrationClick(300, 520);
+    expect(s.confirmCalibrationValues(['70000'])).toBe(false);
+    expect(s.getCalibrationError()).toMatch(/cannot be 70000 categories/);
+    expect(s.confirmCalibrationValues(['7'])).toBe(true);
+    expect(s.runCalibration()).toBe(true);
+    expect(s.getCategoryAxis().getCategoryCount()).toBe(7);
+  });
+});

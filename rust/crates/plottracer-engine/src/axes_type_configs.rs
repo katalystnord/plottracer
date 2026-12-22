@@ -1354,10 +1354,22 @@ fn category_count_value_check(cal: &Calibration, index: i64) -> Option<String> {
     }
     let n = js::parse_float(&raw);
     if is_integer(n) && n >= 1.0 {
-        None
+        bands_beyond_pixels(cal, index, &raw, "category", "categories")
     } else {
         Some("The number of categories must be a whole number, 1 or more - count them off the figure.".to_string())
     }
+}
+
+/// The refusal of a count the figure cannot hold: a band is at least one pixel wide, so there are no more of them than
+/// pixels along the axis. `index` is the axis's second end, where the count is typed; its first end is the point before
+/// it. Where the ends are the first and last band's centers, one band fewer lies between them, so that is what is
+/// compared, whichever was clicked.
+fn bands_beyond_pixels(cal: &Calibration, index: i64, raw: &str, one: &str, many: &str) -> Option<String> {
+    let (a, b) = (cal.get_point(index - 1)?, cal.get_point(index)?);
+    let pixels = v8::hypot2(b.px - a.px, b.py - a.py).floor();
+    (js::parse_float(raw) - 1.0 > pixels).then(|| {
+        format!("There are only {pixels} pixels between the first and last {one}, so there cannot be {} {many}. Check the number.", js::trim(raw))
+    })
 }
 
 /// Index of the category count in a bar-family calibration (the `Cat n` step's slot three).
@@ -1419,7 +1431,7 @@ fn contour_check_values(cal: &Calibration, options: &StrMap) -> Option<String> {
 
 fn heatmap_check_values(cal: &Calibration, options: &StrMap) -> Option<String> {
     let count_raw = |index: i64| cal_text(slot_of(cal, index, ValueSlot::Dz).as_ref());
-    for (index, noun) in [(1, "columns"), (3, "rows")] {
+    for (index, one, noun) in [(1, "column", "columns"), (3, "row", "rows")] {
         let raw = count_raw(index);
         if js::trim(&raw).is_empty() {
             continue; // still typing; the walk says what is missing
@@ -1429,6 +1441,9 @@ fn heatmap_check_values(cal: &Calibration, options: &StrMap) -> Option<String> {
             return Some(format!(
                 "The number of {noun} must be a whole number, 1 or more - count them off the figure. Their names are typed later, in the Heatmap card."
             ));
+        }
+        if let Some(problem) = bands_beyond_pixels(cal, index, &raw, one, noun) {
+            return Some(problem);
         }
     }
     for (index, noun, option, kind_option) in [(1, "columns", "xTicksCentred", "xIsCategory"), (3, "rows", "yTicksCentred", "yIsCategory")] {
