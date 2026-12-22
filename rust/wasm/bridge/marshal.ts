@@ -194,3 +194,17 @@ export function withOriginals<B extends BlobShape>(out: BlobShape[], inputs: rea
 
 /** The host's time zone, as the wasm's Zone: minutes east of UTC in effect at a UTC instant. */
 export const hostZone = { offset: (ms: number): number => -new Date(ms).getTimezoneOffset() };
+
+/** An axes object as the wasm's Axes2: its pixelToData and, when it has one, its dataToPixel. */
+export function axes2(axes: {
+  pixelToData(x: number, y: number): number[];
+  dataToPixel?(x: number, y: number): { x: number; y: number };
+}): { toData(x: number, y: number): Float64Array; toPixel(x: number, y: number): Float64Array } {
+  return {
+    toData: (x, y) => Float64Array.from(axes.pixelToData(x, y), (v) => v ?? NaN),
+    toPixel: (x, y) => {
+      const p = axes.dataToPixel!(x, y);
+      return new Float64Array([p.x, p.y]);
+    },
+  };
+}

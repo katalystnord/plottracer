@@ -18,6 +18,7 @@ const OTHER_TESTS: Record<string, string[]> = {
   'core/mathFunctions': ['core/__tests__/foundation.test.ts'],
   'core/dateConversion': ['core/__tests__/dateFormatting*.test.ts'],
   'core/inputParser': ['core/__tests__/foundation.test.ts'],
+  'core/axes/logScale': ['core/__tests__/logScale.test.ts'],
 };
 
 export default defineConfig({

@@ -42,6 +42,11 @@ export const SWAPPED = [
   'core/mathFunctions',
   'core/dateConversion',
   'core/inputParser',
+  'core/exportPrecision',
+  'core/barInterval',
+  'core/measurementValues',
+  'core/heatmapLabels',
+  'core/axes/logScale',
 ];
 
 /**
