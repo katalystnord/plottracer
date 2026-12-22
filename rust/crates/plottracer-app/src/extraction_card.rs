@@ -20,7 +20,6 @@ use plottracer_engine::canvas_click_route::EyedropperTarget;
 use plottracer_engine::color_trace_report::{format_count, swatch_hold_back_offer};
 use plottracer_engine::data_area::DataArea;
 use plottracer_engine::tool_mode::{data_extraction_label, data_extraction_tool_greyed, find_lines_kind, FindLinesKind, ToolMode};
-use std::sync::Arc;
 
 /// Bright magenta over the pixels a trace would take: no scientific figure's own color.
 const PREVIEW: [u8; 4] = [255, 0, 200, 150];
