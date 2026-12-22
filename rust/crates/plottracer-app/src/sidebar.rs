@@ -77,7 +77,7 @@ impl PlotTracerApp {
 
     pub(crate) fn table(&mut self, ui: &mut Ui) {
         let greyed = self.w.session.shows_last_calibration();
-        let (series, labels) = self.w.session.read_with_last_calibration(|s| {
+        let (series, labels) = self.w.session.quiet().read_with_last_calibration(|s| {
             (build_spreadsheet_series(&s.spreadsheet_points(), &s.sheet_dataset_infos(), s), s.get_table_value_labels())
         });
         let rows = spreadsheet_max_rows(&series);
