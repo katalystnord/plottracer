@@ -29,7 +29,7 @@ fn ticks(v: &Value) -> [ColorScaleTick; 2] {
 }
 
 fn band(b: &ColorValueBand) -> Value {
-    json!({ "value": o(b.value), "low": enc(b.low), "high": enc(b.high), "distance": enc(b.distance) })
+    json!({ "value": enc(b.value), "low": enc(b.low), "high": enc(b.high), "distance": enc(b.distance) })
 }
 
 fn readings(scale: &ColorScale, i: &Value) -> Value {

@@ -176,11 +176,11 @@ pub fn value_at_position(s: &[f64], g: &[f64], log: bool, t: f64) -> Vec<f64> {
     opt_flat(color_scale::value_at_position(&scale(s, g, log), t))
 }
 
-fn value_band_flat(b: &ColorValueBand) -> [f64; 5] {
-    [if b.value.is_some() { 1.0 } else { 0.0 }, b.value.unwrap_or(f64::NAN), b.low, b.high, b.distance]
+fn value_band_flat(b: &ColorValueBand) -> [f64; 4] {
+    [b.value, b.low, b.high, b.distance]
 }
 
-/// `readColor`: `[atKeyLimit]` then `[hasValue, value, low, high, distance]` for the reading and each rival, or
+/// `readColor`: `[atKeyLimit]` then `[value, low, high, distance]` for the reading and each rival, or
 /// empty for null.
 #[wasm_bindgen(js_name = readColor)]
 pub fn read_color(s: &[f64], g: &[f64], log: bool, c: &[f64]) -> Vec<f64> {

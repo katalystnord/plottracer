@@ -44,16 +44,16 @@ export function valueAtPosition(scale: ColorScale, t: number): number | null {
 }
 
 const bandOut = (r: ArrayLike<number>, o: number): ColorValueBand => ({
-  value: (r[o] === 1 ? r[o + 1]! : null) as number,
-  low: r[o + 2]!,
-  high: r[o + 3]!,
-  distance: r[o + 4]!,
+  value: r[o]!,
+  low: r[o + 1]!,
+  high: r[o + 2]!,
+  distance: r[o + 3]!,
 });
 
 export function readColor(scale: ColorScale, rgb: RGB): ColorValueReading | null {
   const r = w.readColor(...scaleIn(scale), new Float64Array([rgb[0], rgb[1], rgb[2]]));
   if (r.length === 0) return null;
   const rivals: ColorValueBand[] = [];
-  for (let o = 6; o < r.length; o += 5) rivals.push(bandOut(r, o));
+  for (let o = 5; o < r.length; o += 4) rivals.push(bandOut(r, o));
   return { ...bandOut(r, 1), atKeyLimit: r[0] === 1, rivals };
 }

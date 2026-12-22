@@ -67,11 +67,8 @@ pub const MIN_TICK_SEPARATION_PX: f64 = 1.0;
 /// A value read off the key, with the interval it could not be told apart from.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ColorValueBand {
-    /// None where the TypeScript's `valueAtPosition(...)!` is in fact null (a log key whose ticks are so close
-    /// that the exponent leaves the doubles).
-    pub value: Option<f64>,
-    /// The interval's ends, ordered low to high in VALUE, whichever way the key runs. Computed as the
-    /// TypeScript does with `Math.min`/`Math.max`, which read a null end as 0.
+    pub value: f64,
+    /// The interval's ends, ordered low to high in VALUE, whichever way the key runs.
     pub low: f64,
     pub high: f64,
     /// How far off the ramp the queried color sat, in RGB units.
@@ -191,11 +188,6 @@ pub fn value_at_position(scale: &ColorScale, t: f64) -> Option<f64> {
     value_at_param(t, ta, tb, a.value, b.value, scale.log)
 }
 
-/// JavaScript's `Math.min`/`Math.max` read null as 0.
-fn or_zero(v: Option<f64>) -> f64 {
-    v.unwrap_or(0.0)
-}
-
 fn js_min2(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) }
 }
@@ -205,22 +197,27 @@ fn js_max2(a: f64, b: f64) -> f64 {
 }
 
 /// Read a color as a value on this key: what it is worth, the interval it cannot be told apart from, how far
-/// off the ramp it sat, and any rival values. None when the scale is unusable or the strip too short to invert.
+/// off the ramp it sat, and any rival values. None when the scale is unusable, the strip too short to invert, or
+/// the key cannot answer at this color (a log key whose exponent runs off a double).
 pub fn read_color(scale: &ColorScale, rgb: Rgb) -> Option<ColorValueReading> {
     if check_color_scale(scale).is_some() {
         return None;
     }
     let reading = invert_color(&scale.strip.samples, rgb)?;
+    // A band with any end the key cannot answer is no band (v2.9.1): no reading for the main band, and such a
+    // rival is left out, never a band of 0 to 0.
     let band = |t: f64, t_low: f64, t_high: f64, distance: f64| {
-        let ends = [or_zero(value_at_position(scale, t_low)), or_zero(value_at_position(scale, t_high))];
-        ColorValueBand { value: value_at_position(scale, t), low: js_min2(ends[0], ends[1]), high: js_max2(ends[0], ends[1]), distance }
+        let value = value_at_position(scale, t)?;
+        let (low_end, high_end) = (value_at_position(scale, t_low)?, value_at_position(scale, t_high)?);
+        Some(ColorValueBand { value, low: js_min2(low_end, high_end), high: js_max2(low_end, high_end), distance })
     };
+    let b = reading.band;
+    let main = band(b.t, b.t_low, b.t_high, b.distance)?;
     let s = &scale.strip.samples;
     let (first, last) = (s[0].t, s[s.len() - 1].t);
-    let b = reading.band;
     Some(ColorValueReading {
-        band: band(b.t, b.t_low, b.t_high, b.distance),
+        band: main,
         at_key_limit: b.t_low <= first || b.t_high >= last,
-        rivals: reading.rivals.iter().map(|r| band(r.t, r.t_low, r.t_high, r.distance)).collect(),
+        rivals: reading.rivals.iter().filter_map(|r| band(r.t, r.t_low, r.t_high, r.distance)).collect(),
     })
 }

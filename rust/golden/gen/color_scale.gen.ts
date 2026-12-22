@@ -71,7 +71,7 @@ test('golden: algorithms/color_scale', () => {
   }
 
   // A log key whose labelled ticks sit a couple of pixels apart: far along the key the exponent leaves the doubles,
-  // and readColor's band ends meet null (which Math.min and Math.max read as 0).
+  // and readColor must give no reading, or leave such a rival out (v2.9.1; before, Math.min read null as 0).
   for (let i = 0; i < 12; i++) {
     const s = strip(r);
     const len = Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y);
