@@ -76,10 +76,19 @@ export function overBroadNote(matched: number, width: number, height: number): {
   return { pct, warn };
 }
 
+/**
+ * A count in the app's text, the same on every computer (v2.9.1): the app is written in English, and
+ * `toLocaleString()` followed the system's locale, so a Swedish system printed "1 234 567" inside an English
+ * sentence. The figures' own numbers are formatted in en-US too (ui/src/format.ts).
+ */
+export function formatCount(n: number): string {
+  return n.toLocaleString('en-US');
+}
+
 /** The shared tail: how much ink matched, and whether that is suspicious. */
 function matchedTail(matched: number, width: number, height: number): string {
   const { pct, warn } = overBroadNote(matched, width, height);
-  return `${matched.toLocaleString()} matching pixels (${pct.toFixed(1)}% of the image).${warn}`;
+  return `${formatCount(matched)} matching pixels (${pct.toFixed(1)}% of the image).${warn}`;
 }
 
 /** An axis's own name, or its position when the figure never named it. */
