@@ -26,7 +26,7 @@ fn samples_flat(s: &[ColorBarSample]) -> Vec<f64> {
     s.iter().flat_map(|s| [s.t, s.rgb[0], s.rgb[1], s.rgb[2], s.noise]).collect()
 }
 
-fn scale(flat: &[f64], g: &[f64], log: bool) -> ColorScale {
+pub(crate) fn scale(flat: &[f64], g: &[f64], log: bool) -> ColorScale {
     let p = |i: usize| Point2D { x: g[i], y: g[i + 1] };
     ColorScale {
         strip: ColorBarStrip { samples: samples(flat), from: p(0), to: p(2), thickness: g[4] },

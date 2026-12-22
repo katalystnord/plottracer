@@ -11,7 +11,7 @@ export type { ColorScale, ColorScaleRefusal, ColorScaleTick, ColorValueBand, Col
 export { MIN_TICK_SEPARATION_PX } from '../../../algorithms/colorScale';
 
 /** A scale as its samples, its geometry and ticks, and `log`. */
-function scaleIn(scale: ColorScale): [Float64Array, Float64Array, boolean] {
+export function scaleIn(scale: ColorScale): [Float64Array, Float64Array, boolean] {
   const { strip, ticks } = scale;
   const [a, b] = ticks;
   const g = new Float64Array([

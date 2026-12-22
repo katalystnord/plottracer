@@ -27,6 +27,8 @@ export const SWAPPED = [
   'algorithms/axisTicks',
   'algorithms/colorBar',
   'algorithms/colorScale',
+  'algorithms/gridDetect',
+  'algorithms/heatmapRead',
 ];
 
 export function rustSwap(modules: readonly string[] = SWAPPED): Plugin {
