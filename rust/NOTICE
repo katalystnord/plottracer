@@ -35,5 +35,10 @@ fast-xml-parser 5.10.1 and the packages it uses (@nodable/entities, xml-naming, 
   CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
   IN THE SOFTWARE.
 
+exceljs 4.4.0
+  plottracer-engine: xlsx_export.rs writes the workbook exceljs writes, with exceljs's theme part copied word for
+  word and its refusals and XML encoding reproduced. MIT License, Copyright (c) 2014-2019 Guyon Roche; the license
+  text is as for fast-xml-parser above.
+
 Third-party crates the Rust depends on: serde, serde_json, roxmltree, png and wasm-bindgen are "MIT OR Apache-2.0";
 miniz_oxide is "MIT OR Zlib OR Apache-2.0" (read from each crate's Cargo.toml, 2026-12-22).
