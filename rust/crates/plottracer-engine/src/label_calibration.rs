@@ -803,9 +803,10 @@ fn vet_pairs(pairs: &[Pair], row: &[usize], ticks: &[Tick], labels: &[Label], ax
     let gaps: Vec<f64> = sorted.windows(2).map(|w| f(lv(&w[1])) - f(lv(&w[0]))).filter(|&g| g > 1e-12).collect();
     let step = if gaps.is_empty() { None } else { Some(js::min_of(gaps.iter().copied())) };
     let base = f(lv(&sorted[0]));
-    // "the right place": where the anchors' spacing puts a mark, within the picture-noise tolerance in pixels. As in
-    // the TypeScript, the snapped value (already on the scale) goes through `at`, so a log axis takes its log again
-    let on_spacing = |pos: f64| step.is_some_and(|s| (at_v(base + js::round((value_at(pos) - base) / s) * s) - pos).abs() <= tol);
+    // "the right place": where the anchors' spacing puts a mark, within the picture-noise tolerance in pixels.
+    // `base`, `step` and the snapped value are already on the scale (a log axis's are logs), so the position is
+    // `a + b * snapped`, not `at_v(snapped)`, which would take the log a second time (v2.9.1).
+    let on_spacing = |pos: f64| step.is_some_and(|s| (fit.a + fit.b * (base + js::round((value_at(pos) - base) / s) * s) - pos).abs() <= tol);
     let digits = anchors
         .iter()
         .map(|q| {

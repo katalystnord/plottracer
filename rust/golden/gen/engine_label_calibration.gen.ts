@@ -131,6 +131,10 @@ test('golden: engine/labelCalibration', async () => {
     readX(set.map((s, i) => label(s, XS[i]!, i === 3 ? unsure : sure)));
     readX(set.map((s, i) => label(s, XS[i]!, unsure)));
   }
+  // a misread decade on a log axis is corrected too (v2.9.1: the spacing check took the log twice)
+  readX([label('1', 100, sure), label('10', 150, sure), label('100', 200, sure), label('8000', 250, unsure), label('10000', 300, sure), label('100000', 350, sure)]);
+  readX([label('0.01', 100, sure), label('0.1', 150, sure), label('1', 200, sure), label('70', 250, { confidence: 40, alternatives: ['10'] }), label('100', 300, sure), label('1000', 350, sure)]);
+  readX([label('1', 100, sure), label('10', 150, sure), label('100', 200, sure), label('1000', 262, unsure), label('10000', 300, sure), label('100000', 350, sure)], [100, 150, 200, 262, 300, 350]);
   // marks with detector confidence: a weak mark does not anchor
   readX([label('0', 100, sure), label('10', 150, sure), label('20', 200, sure), label('80', 250, sure), label('40', 300, sure), label('50', 350, sure)], XS, (i) => (i < 2 ? 0.3 : 0.9));
   readX([label('0', 100, sure), label('10', 150, sure), label('20', 200, sure), label('80', 250, sure), label('40', 300, sure), label('50', 350, sure)], XS, (i) => (i === 3 ? 0.2 : 0.9));
