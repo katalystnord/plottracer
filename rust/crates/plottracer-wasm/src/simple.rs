@@ -1,18 +1,11 @@
 //! Bindings for the small algorithm modules: interpolate, histogram, samplePixel, gridRemoval.
 //!
-//! A list of points crosses as one flat `[x0, y0, x1, y1, ...]` array; an absent value crosses as NaN or as an
-//! empty array, and the bridge turns it back into what the TypeScript returns.
+//! An absent value crosses as NaN or as an empty array, and the bridge turns it back into what the TypeScript
+//! returns.
 
-use plottracer_core::algorithms::{grid_removal, histogram, interpolate, sample_pixel, segment_fill::Point2D};
+use crate::marshal::points;
+use plottracer_core::algorithms::{grid_removal, histogram, interpolate, sample_pixel};
 use wasm_bindgen::prelude::*;
-
-pub(crate) fn points(xy: &[f64]) -> Vec<Point2D> {
-    xy.chunks_exact(2).map(|p| Point2D { x: p[0], y: p[1] }).collect()
-}
-
-pub(crate) fn flat_points(ps: &[Point2D]) -> Vec<f64> {
-    ps.iter().flat_map(|p| [p.x, p.y]).collect()
-}
 
 /// `interpolateCurveOrdered`: `[x, y, anchor]` per sample, anchor 1 or 0.
 #[wasm_bindgen(js_name = interpolateCurveOrdered)]

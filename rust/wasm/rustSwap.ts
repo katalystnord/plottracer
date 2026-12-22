@@ -16,6 +16,10 @@ export const SWAPPED = [
   'algorithms/histogram',
   'algorithms/samplePixel',
   'algorithms/gridRemoval',
+  'algorithms/segmentFill',
+  'algorithms/blobDetect',
+  'algorithms/curveFit',
+  'algorithms/geometry',
 ];
 
 export function rustSwap(modules: readonly string[] = SWAPPED): Plugin {

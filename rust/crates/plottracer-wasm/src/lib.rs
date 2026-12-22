@@ -55,3 +55,6 @@ pub fn mask_to_rgba(mask: &[u8], width: usize, height: usize, r: f64, g: f64, b:
 }
 
 mod simple;
+mod marshal;
+mod pixels;
+mod fit;

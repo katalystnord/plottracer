@@ -31,3 +31,76 @@ export function opt(v: number): number | undefined {
 export function rgbOf(c: ArrayLike<number>): [number, number, number] {
   return [c[0]!, c[1]!, c[2]!] as [number, number, number];
 }
+
+/** Numbers per blob in a blob list (see plottracer-wasm's marshal.rs). */
+const BLOB_STRIDE = 9;
+
+interface BlobShape {
+  centroid: { x: number; y: number };
+  area: number;
+  diameter: number;
+  bbox: { minX: number; minY: number; maxX: number; maxY: number };
+  members?: Int32Array;
+}
+
+/** Blobs into the wasm: nine numbers each and their members concatenated. */
+export function blobsIn(blobs: readonly BlobShape[]): { meta: Float64Array; members: Int32Array } {
+  const meta = new Float64Array(blobs.length * BLOB_STRIDE);
+  let total = 0;
+  for (const b of blobs) total += b.members?.length ?? 0;
+  const members = new Int32Array(total);
+  let at = 0;
+  blobs.forEach((b, i) => {
+    const o = i * BLOB_STRIDE;
+    meta.set([b.centroid.x, b.centroid.y, b.area, b.diameter, b.bbox.minX, b.bbox.minY, b.bbox.maxX, b.bbox.maxY], o);
+    meta[o + 8] = b.members ? b.members.length : -1;
+    if (b.members) {
+      members.set(b.members, at);
+      at += b.members.length;
+    }
+  });
+  return { meta, members };
+}
+
+/** A BlobList from the wasm back into blobs; frees it. */
+export function blobsOut(list: { meta: Float64Array; members: Int32Array; free(): void }): BlobShape[] {
+  const meta = list.meta;
+  const members = list.members;
+  list.free();
+  const out: BlobShape[] = [];
+  let at = 0;
+  for (let o = 0; o < meta.length; o += BLOB_STRIDE) {
+    const b: BlobShape = {
+      centroid: { x: meta[o]!, y: meta[o + 1]! },
+      area: meta[o + 2]!,
+      diameter: meta[o + 3]!,
+      bbox: { minX: meta[o + 4]!, minY: meta[o + 5]!, maxX: meta[o + 6]!, maxY: meta[o + 7]! },
+    };
+    const n = meta[o + 8]!;
+    if (n >= 0) {
+      b.members = members.slice(at, at + n);
+      at += n;
+    }
+    out.push(b);
+  }
+  return out;
+}
+
+/** A Dataset reduced to its pixels and, when it has slots, its tuples: the seam getFitPoints is ported through. */
+export function datasetSeam(dataset: {
+  getAllPixels(): { x: number; y: number }[];
+  hasSlots(): boolean;
+  getAllTuples(): (number | null)[][];
+}): { pixels: Float64Array; hasSlots: boolean; lengths: Uint32Array; entries: Int32Array } {
+  const pixels = flatPoints(dataset.getAllPixels());
+  const hasSlots = dataset.hasSlots();
+  const tuples = hasSlots ? dataset.getAllTuples() : [];
+  const lengths = Uint32Array.from(tuples, (t) => t.length);
+  const entries = Int32Array.from(tuples.flat(), (e) => e ?? -1);
+  return { pixels, hasSlots, lengths, entries };
+}
+
+/** An axes object as the wasm's PointMap: `map(x, y)` is its pixelToData. */
+export function pixelToDataMap(axes: { pixelToData(x: number, y: number): number[] }): { map(x: number, y: number): Float64Array } {
+  return { map: (x, y) => Float64Array.from(axes.pixelToData(x, y)) };
+}
