@@ -17,7 +17,6 @@ use plottracer_engine::guidance_tip::GuidanceMeasureTool;
 use plottracer_engine::heatmap_run::{build_color_scale, SourceImage};
 use plottracer_engine::measure_capture::{resolve_measure_click, scale_from_draft, snap_to_nearest_point, MeasureClickResult, AREA_NEEDS_THREE};
 use plottracer_engine::project_file;
-use plottracer_engine::tool_mode::{tool_after_closing_card, ToolMode};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Measurement {
@@ -152,7 +151,6 @@ pub struct Ruler {
     pub focus_scale: bool,
     /// The vertex the arrow keys move: a measurement's id and which of its points.
     pub active: Option<(String, usize)>,
-    before: ToolMode,
     next_id: u64,
     key: Option<(KeyInputs, Option<ColorScale>)>,
 }
@@ -169,7 +167,6 @@ impl Default for Ruler {
             scale_unit: "mm".into(),
             focus_scale: false,
             active: None,
-            before: ToolMode::Calibrate,
             next_id: 0,
             key: None,
         }
@@ -331,17 +328,6 @@ impl Workspace {
         self.commit();
     }
 
-    /// The Measure tool's rail button: open it, or close it and go back to the tool in hand before.
-    pub fn toggle_measure(&mut self) {
-        self.ruler.abandon();
-        if self.mode == ToolMode::Measure {
-            self.mode = tool_after_closing_card(self.ruler.before);
-        } else {
-            self.ruler.before = self.mode;
-            self.mode = ToolMode::Measure;
-        }
-    }
-
     pub fn select_measure_tool(&mut self, tool: RecordedMeasureTool) {
         self.ruler.abandon();
         self.ruler.tool = tool;
@@ -436,9 +422,10 @@ impl Workspace {
 mod tests {
     use super::*;
     use crate::workspace::tests::{calibrated, captured};
+    use plottracer_engine::tool_mode::ToolMode;
 
     fn measuring(mut w: Workspace, tool: RecordedMeasureTool) -> Workspace {
-        w.toggle_measure();
+        w.set_mode(ToolMode::Measure);
         w.select_measure_tool(tool);
         w
     }
@@ -540,11 +527,11 @@ mod tests {
     }
 
     #[test]
-    fn closing_the_ruler_goes_back_to_the_tool_before() {
-        let mut w = calibrated();
-        w.toggle_measure();
-        w.toggle_measure();
-        assert_eq!(w.mode, ToolMode::Pan);
+    fn leaving_the_ruler_drops_what_is_half_placed() {
+        let mut w = measuring(captured(), RecordedMeasureTool::Distance);
+        w.canvas_click(10.0, 10.0);
+        w.set_mode(ToolMode::Pan);
+        assert!(w.ruler.pending.is_empty());
     }
 
     #[test]

@@ -109,6 +109,10 @@ impl Workspace {
         if self.mode == ToolMode::Calibrate && mode != ToolMode::Calibrate {
             self.calib_expanded = false;
         }
+        if self.mode != mode {
+            self.ruler.abandon();
+            self.image_editing.abandon();
+        }
         self.mode = mode;
     }
 }

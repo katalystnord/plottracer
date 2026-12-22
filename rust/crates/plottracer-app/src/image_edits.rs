@@ -6,11 +6,10 @@ use crate::raster::Raster;
 use crate::workspace::Workspace;
 use plottracer_core::model::plot_data_format::Json;
 use plottracer_engine::image_edit::{apply_image_edit_op, clamp_crop_rect, crop_image, rotate_image_by_angle, straighten_angle_from_points, CropRect, ImageEdit, ImageEditOp, ImageEditResult};
-use plottracer_engine::tool_mode::{tool_after_closing_card, ToolMode};
 use std::sync::Arc;
 
 /// The Image card's own state.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ImageEditing {
     /// A rectangle is being drawn, or drawn and waiting for Apply.
     pub crop_armed: bool,
@@ -19,16 +18,15 @@ pub struct ImageEditing {
     /// The angle the figure is shown at while the slider moves; baked in by Apply.
     pub angle: f64,
     pub folded: bool,
-    before: ToolMode,
-}
-
-impl Default for ImageEditing {
-    fn default() -> Self {
-        ImageEditing { crop_armed: false, crop_rect: None, angle: 0.0, folded: false, before: ToolMode::Calibrate }
-    }
 }
 
 impl ImageEditing {
+    /// The card is opened or closed: a rectangle not applied and an angle not applied are dropped.
+    pub fn abandon(&mut self) {
+        self.cancel_crop();
+        self.angle = 0.0;
+    }
+
     pub fn cancel_crop(&mut self) {
         self.crop_armed = false;
         self.crop_rect = None;
@@ -123,30 +121,19 @@ impl Workspace {
         let (a, b) = (placed.get("x1")?, placed.get("x2")?);
         Some(straighten_angle_from_points((a.px, a.py), (b.px, b.py)))
     }
-
-    /// The Edit image tool's rail button: open its card, or close it and go back to the tool in hand before.
-    pub fn toggle_image_edit(&mut self) {
-        self.image_editing.cancel_crop();
-        self.image_editing.angle = 0.0;
-        if self.mode == ToolMode::ImageEdit {
-            self.mode = tool_after_closing_card(self.image_editing.before);
-        } else {
-            self.image_editing.before = self.mode;
-            self.mode = ToolMode::ImageEdit;
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::workspace::tests::calibrated;
+    use plottracer_engine::tool_mode::ToolMode;
 
     fn with_point() -> Workspace {
         let mut w = calibrated();
         w.mode = ToolMode::PlacePoint;
         w.canvas_click(200.0, 100.0);
-        w.toggle_measure();
+        w.set_mode(ToolMode::Measure);
         w.canvas_click(50.0, 250.0);
         w.canvas_click(350.0, 50.0);
         w
