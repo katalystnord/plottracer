@@ -14,7 +14,7 @@
 //! uneven; and detection that answers "nothing" rather than proposing what it found is a defect this project has
 //! already paid for.
 
-use super::sample_pixel::{js_round, PixelSource};
+use super::sample_pixel::{can_walk, js_round, PixelSource};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Point2D {
@@ -142,7 +142,8 @@ pub fn detect_axis_ticks(src: &PixelSource, from: Point2D, to: Point2D, outward:
     let (dx, dy) = (to.x - from.x, to.y - from.y);
     let length = js_hypot(dx, dy);
     let band_size = band_to - band_from;
-    if !length.is_finite() || length < 2.0 || band_size < 1.0 {
+    let walkable = [length, band_from.abs(), band_to.abs()].iter().all(|&v| can_walk(v, src.width, src.height));
+    if !walkable || length < 2.0 || band_size < 1.0 {
         return empty();
     }
     let (ux, uy) = (dx / length, dy / length);
@@ -256,7 +257,7 @@ pub fn find_axis_ticks(src: &PixelSource, from: Point2D, to: Point2D, outward: P
 /// The first depth, going `dir` from the axis line, at which most of the line's columns are paper.
 fn spine_inner_edge(src: &PixelSource, from: Point2D, to: Point2D, dir: Point2D, min_contrast: f64, first: f64) -> f64 {
     let length = js_hypot(to.x - from.x, to.y - from.y);
-    if !(length >= 2.0) {
+    if !(length >= 2.0) || !can_walk(length, src.width, src.height) || !can_walk(first.abs(), src.width, src.height) {
         return first;
     }
     let (ux, uy) = ((to.x - from.x) / length, (to.y - from.y) / length);

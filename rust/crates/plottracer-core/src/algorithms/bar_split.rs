@@ -132,6 +132,9 @@ pub fn reconcile_with_expected(found: usize, empty_bands: &[usize], expected: us
 /// legend swatch, a speck, a second bar), and where that covers half a band the median stops protecting. The
 /// returned `min`/`max` are just the two ends, never "top" and "bottom".
 pub fn run_columns_from_members(members: &[i32], width: usize, category_axis: CategoryAxis) -> Vec<RunColumn> {
+    if width == 0 {
+        return Vec::new();
+    }
     let width = width as i64;
     let mut by_column: Vec<(i64, i64, i64)> = Vec::new();
     let mut index: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();

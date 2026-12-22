@@ -5,6 +5,7 @@
 //! their evidence and says so where the evidence is ambiguous, instead of choosing.
 
 use super::marker_fit::js_round;
+use super::sample_pixel::can_walk;
 
 /// One contiguous stretch of matching pixels along a ray.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -97,9 +98,15 @@ pub fn trace_spider_along_spokes(
             let max_px = spoke.length_px * (1.0 + o.overshoot);
             let mut runs = Vec::new();
             let mut run_start: Option<f64> = None;
+            // Past here every sample is off the image: further from the center than any of its pixels.
+            let furthest = origin.0.abs() + origin.1.abs() + (width + height) as f64 + 1.0;
+            let speed = spoke.ux.hypot(spoke.uy);
+            let walk_end = if speed == 0.0 { furthest } else { furthest / speed };
+            // a step so fine, or so wrong, that the walk would not end samples nothing
+            let walkable = o.step > 0.0 && can_walk(max_px.min(walk_end) / o.step, width, height);
             // `<=` so a crossing exactly at the far end is seen
             let mut t = 0.0f64;
-            while t <= max_px + 1e-9 {
+            while walkable && t <= max_px + 1e-9 {
                 let x = js_round(origin.0 + t * spoke.ux);
                 let y = js_round(origin.1 + t * spoke.uy);
                 let inside = x >= 0.0 && y >= 0.0 && x < width as f64 && y < height as f64;
@@ -111,6 +118,9 @@ pub fn trace_spider_along_spokes(
                     if let Some(start) = run_start.take() {
                         push_run(&mut runs, start, t - o.step, o, spoke.length_px);
                     }
+                }
+                if !(t <= walk_end) {
+                    break; // off the image for good
                 }
                 t += o.step;
             }

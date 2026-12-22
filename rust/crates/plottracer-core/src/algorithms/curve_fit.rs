@@ -7,6 +7,7 @@ pub const CURVE_FIT_MAX_DEGREE: usize = 9;
 
 const OVERFLOW_PIVOT: &str =
     "The system holds values too large to solve - they overflowed to infinity, so no solution can be computed.";
+const NOT_SQUARE: &str = "The system does not have one row and one column per unknown, so it cannot be solved.";
 const SINGULAR: &str = "Singular matrix - not enough distinct points for this degree.";
 const OVERFLOW_SOLUTION: &str = "The system holds values too large to solve - the solution overflowed and is not a number.";
 
@@ -15,6 +16,9 @@ const OVERFLOW_SOLUTION: &str = "The system holds values too large to solve - th
 /// overflowed: the `< 1e-10` test is false for NaN, so it alone would wave an all-NaN solution through.
 pub fn solve_linear_system(a: &[Vec<f64>], b: &[f64]) -> Result<Vec<f64>, String> {
     let n = b.len();
+    if a.len() != n || a.iter().any(|row| row.len() != n) {
+        return Err(NOT_SQUARE.into());
+    }
     let mut m: Vec<Vec<f64>> = a.iter().zip(b).map(|(row, &bi)| row.iter().copied().chain([bi]).collect()).collect();
     for col in 0..n {
         let mut pivot_row = col;

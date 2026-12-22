@@ -19,8 +19,12 @@ pub(crate) fn js_round(x: f64) -> f64 {
     if x - r >= 0.5 { r + 1.0 } else { r }
 }
 
-/// A template from a marker's pixels (indices into a `w`-wide image): offsets from its rounded centroid.
+/// A template from a marker's pixels (indices into a `w`-wide image): offsets from its rounded centroid. Empty for an
+/// image with no width.
 pub fn template_of(pix: &[i64], w: i64) -> MarkerTemplate {
+    if w <= 0 {
+        return MarkerTemplate { offsets: Vec::new() };
+    }
     let (mut sx, mut sy) = (0.0f64, 0.0f64);
     for &i in pix {
         sx += (i % w) as f64;
@@ -28,7 +32,7 @@ pub fn template_of(pix: &[i64], w: i64) -> MarkerTemplate {
     }
     let cx = js_round(sx / pix.len() as f64) as i64;
     let cy = js_round(sy / pix.len() as f64) as i64;
-    MarkerTemplate { offsets: pix.iter().map(|&i| ((i % w) - cx, (i as f64 / w as f64).floor() as i64 - cy)).collect() }
+    MarkerTemplate { offsets: pix.iter().map(|&i| ((i % w).saturating_sub(cx), ((i as f64 / w as f64).floor() as i64).saturating_sub(cy))).collect() }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -46,12 +50,18 @@ const MIN_GAIN: f64 = 0.35;
 const MAX_OFF: f64 = 0.2;
 
 fn template_reach(t: &MarkerTemplate) -> i64 {
-    t.offsets.iter().fold(0, |r, &(dx, dy)| r.max(dx.abs()).max(dy.abs()))
+    t.offsets.iter().fold(0, |r, &(dx, dy)| r.max(dx.saturating_abs()).max(dy.saturating_abs()))
+}
+
+/// Whether a template holds a pixel no marker could: it is one connected blob, so none of it lies further from its
+/// center than it has pixels. Such a template is damaged, and its reach would size the fit's grid.
+fn has_stray(t: &MarkerTemplate) -> bool {
+    template_reach(t) > t.offsets.len() as i64
 }
 
 /// The markers in one blob (pixel indices into a `w`-wide image), each one of `templates`.
 pub fn fit_markers(blob: &[i64], w: i64, templates: &[MarkerTemplate]) -> Vec<FittedMarker> {
-    if blob.is_empty() || templates.is_empty() {
+    if blob.is_empty() || templates.is_empty() || w <= 0 || templates.iter().any(has_stray) {
         return Vec::new();
     }
     // a local grid round the blob, with a margin of a template's reach, so every placement reads inside it
@@ -154,7 +164,7 @@ pub const EXPLAINED: f64 = 0.9;
 /// it, text, a line). Without that guard a speck served as the template and fitted all along a grid.
 /// `explained_share` is the TypeScript's optional argument (default `EXPLAINED`).
 pub fn split_blob(blob: &[i64], w: i64, templates: &[MarkerTemplate], explained_share: f64) -> Option<Vec<FittedMarker>> {
-    if templates.is_empty() || blob.len() < 4 {
+    if templates.is_empty() || blob.len() < 4 || w <= 0 || templates.iter().any(has_stray) {
         return None;
     }
     // ink spread far wider than a cluster of markers (the frame, a filled area) is not tried: the fit's cost follows
@@ -173,7 +183,8 @@ pub fn split_blob(blob: &[i64], w: i64, templates: &[MarkerTemplate], explained_
         ((2 * r + 1) * (2 * r + 1)) as f64
     };
     let biggest = templates.iter().map(box_of).fold(f64::NEG_INFINITY, f64::max);
-    if ((max_x - min_x + 1) * (max_y - min_y + 1)) as f64 > MAX_MERGED_BOX * biggest {
+    let span = |lo: i64, hi: i64| hi as f64 - lo as f64 + 1.0;
+    if span(min_x, max_x) * span(min_y, max_y) > MAX_MERGED_BOX * biggest {
         return None;
     }
     // a blob shaped like one of the markers is that marker drawn larger (the shape leaves size out)

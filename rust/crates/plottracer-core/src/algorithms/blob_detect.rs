@@ -174,6 +174,9 @@ pub fn marker_centres(blob: &Blob, width: usize, opts: MarkerCentresOptions) -> 
         Some(m) if !m.is_empty() => m,
         _ => return fallback,
     };
+    if width == 0 {
+        return fallback;
+    }
     let wi = width as i64;
     let xy = |m: i32| {
         let m = m as i64;
@@ -189,6 +192,12 @@ pub fn marker_centres(blob: &Blob, width: usize, opts: MarkerCentresOptions) -> 
         hi_x = hi_x.max(x);
         lo_y = lo_y.min(y);
         hi_y = hi_y.max(y);
+    }
+    // Connected pixels span no more rows or columns than there are of them. Members that do are not one blob, and
+    // the grid would be sized by the stray one.
+    let n = members.len() as i64;
+    if hi_x - lo_x >= n || hi_y - lo_y >= n {
+        return fallback;
     }
     let (gx, gy) = (lo_x - 1, lo_y - 1);
     let w = (hi_x - lo_x + 3) as usize;

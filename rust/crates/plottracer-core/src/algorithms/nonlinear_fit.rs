@@ -156,8 +156,11 @@ fn linear_fit(pts: &[Point2D]) -> Option<(f64, f64)> {
 }
 
 impl FitModel {
-    /// y for one x, given parameters.
+    /// y for one x, given parameters; NaN when one is missing.
     pub fn evaluate(&self, p: &[f64], x: f64) -> f64 {
+        if p.len() < self.param_names.len() {
+            return f64::NAN;
+        }
         match self.id {
             FitModelId::Exponential => p[0] * js_exp(p[1] * x),
             FitModelId::Power => p[0] * x.powf(p[1]),
@@ -278,6 +281,7 @@ impl FitModel {
 
     /// The equation written out with the fitted numbers.
     pub fn format_equation(&self, p: &[f64]) -> String {
+        let p: Vec<f64> = (0..self.param_names.len()).map(|i| p.get(i).copied().unwrap_or(f64::NAN)).collect();
         match self.id {
             FitModelId::Exponential => format!("y = {}·e^({}·x)", fmt(p[0]), fmt(p[1])),
             FitModelId::Power => format!("y = {}·x^{}", fmt(p[0]), fmt(p[1])),

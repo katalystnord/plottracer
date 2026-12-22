@@ -25,9 +25,38 @@ const DIRS: usize = 16;
 /// different kinds at least 1.23 generated, 1.47 on real figures).
 pub const SAME_MARKER: f64 = 1.0;
 
+/// The positions ink takes along one direction, for a grid with every empty stretch narrowed to one cell and one empty
+/// cell at either end. An empty row or column is open to the border along its whole length, so what the ink encloses
+/// is unchanged, and the grid's size follows the ink rather than how far a stray pixel lies from it.
+struct Packed {
+    values: Vec<i64>,
+    cells: Vec<usize>,
+}
+
+impl Packed {
+    fn of(mut values: Vec<i64>) -> Packed {
+        values.sort_unstable();
+        values.dedup();
+        let mut cells: Vec<usize> = Vec::with_capacity(values.len());
+        for (k, &v) in values.iter().enumerate() {
+            cells.push(match k {
+                0 => 1,
+                _ => cells[k - 1] + if v - 1 == values[k - 1] { 1 } else { 2 },
+            });
+        }
+        Packed { values, cells }
+    }
+    fn cell(&self, v: i64) -> usize {
+        self.cells[self.values.partition_point(|&u| u < v)]
+    }
+    fn size(&self) -> usize {
+        self.cells.last().map_or(0, |c| c + 2)
+    }
+}
+
 /// The shape of the marker whose pixels (indices into a `w`-wide image) are `pix`; `None` for fewer than 4.
 pub fn marker_shape(pix: &[i64], w: i64) -> Option<MarkerShape> {
-    if pix.len() < 4 {
+    if pix.len() < 4 || w <= 0 {
         return None;
     }
     let xy = |i: i64| -> (i64, i64) {
@@ -35,15 +64,10 @@ pub fn marker_shape(pix: &[i64], w: i64) -> Option<MarkerShape> {
         (x, (i - x) / w)
     };
     let (mut sx, mut sy) = (0.0f64, 0.0f64);
-    let (mut min_x, mut min_y, mut max_x, mut max_y) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
     for &i in pix {
         let (x, y) = xy(i);
         sx += x as f64;
         sy += y as f64;
-        min_x = min_x.min(x);
-        max_x = max_x.max(x);
-        min_y = min_y.min(y);
-        max_y = max_y.max(y);
     }
     let (cx, cy) = (sx / pix.len() as f64, sy / pix.len() as f64);
     // the support function: the furthest any pixel reaches along each direction, each pixel a unit square (so its far
@@ -66,11 +90,13 @@ pub fn marker_shape(pix: &[i64], w: i64) -> Option<MarkerShape> {
         mean = 1.0;
     }
     // the area the outline encloses: the bounding box less what can be reached from its border without crossing ink
-    let (bw, bh) = ((max_x - min_x + 3) as usize, (max_y - min_y + 3) as usize);
+    let columns = Packed::of(pix.iter().map(|&i| xy(i).0).collect());
+    let rows = Packed::of(pix.iter().map(|&i| xy(i).1).collect());
+    let (bw, bh) = (columns.size(), rows.size());
     let mut ink = vec![false; bw * bh];
     for &i in pix {
         let (x, y) = xy(i);
-        ink[(y - min_y + 1) as usize * bw + (x - min_x + 1) as usize] = true;
+        ink[rows.cell(y) * bw + columns.cell(x)] = true;
     }
     let mut out = vec![false; bw * bh];
     let mut stack = vec![0usize];

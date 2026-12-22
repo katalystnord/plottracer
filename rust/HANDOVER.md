@@ -67,6 +67,15 @@ Each fix: golden data regenerated, the Rust replay seen failing, the fix ported,
 
 1. **No panics on input a caller can give.** One panic in the wasm blanked the whole window (the bridge bug
    f87ba95). Where the TypeScript throws, the Rust should return an error the app can show.
+   **Check:** `rust/wasm/nopanic` (one file at a time under a memory cap, e.g. `systemd-run --user --scope
+   -p MemoryMax=6G`; run whole it once took brick out of memory).
+   **Done:** the core faults that have an answer of their own (`tests/damaged_input.rs`): no width, walks without an
+   end, grids sized by a stray pixel, missing fit parameters, a matrix that does not match. Findings 1842 to 1213,
+   hangs 122 to 4.
+   **Left, all for one shared check at the wasm boundary:** arrays shorter than their size says (most of it), option
+   values no caller passes (`levenbergMarquardt`'s iterations, `readHeatmap`'s samples, `fitPolynomial`'s degree), and
+   counts. The counts are the ones a user can reach: heatmap columns and categories are typed, with no upper limit
+   (`equalDividers`, `generateTickParams`, `reindexLabels`). The limit is David's to set.
 2. **The egui app (stage 2).** David's house GUI is egui (pagelifter uses eframe 0.38; on brick a test window
    built and drew on Xvfb with `eframe::run_ui_native`, the 0.38 entry point; `run_simple_native` is gone). Design goes **card by
    card with David**, one labeled suggestion at a time; never write a proposal as his decision

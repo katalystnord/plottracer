@@ -11,6 +11,12 @@ pub struct PixelSource<'a> {
     pub height: usize,
 }
 
+/// Whether a walk of `steps` one-pixel steps can be a walk over this image. One longer than the image has pixels
+/// comes from a coordinate that is not on the figure (or not a number), and following it would not end.
+pub(crate) fn can_walk(steps: f64, width: usize, height: usize) -> bool {
+    steps <= width as f64 * height as f64
+}
+
 /// `Math.round`: halves go toward positive infinity. (`f64::round` sends -2.5 to -3, and `(x + 0.5).floor()`
 /// turns 0.49999999999999994 into 1.)
 pub(crate) fn js_round(x: f64) -> f64 {

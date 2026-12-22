@@ -12,7 +12,7 @@
 
 use super::color_bar::{color_distance, Point2D};
 use super::color_filter::{js_max, Rgb};
-use super::sample_pixel::js_round;
+use super::sample_pixel::{can_walk, js_round};
 
 /// The plot box as four image-pixel corners, `[origin, along_x, along_y, opposite]`: the projections of
 /// (xMin, yMin), (xMax, yMin), (xMin, yMax), (xMax, yMax). Four, because a scanned figure is rotated.
@@ -72,7 +72,7 @@ pub fn detect_dividers(
     let cross_samples = js_max(2.0, js_round(options.cross_samples.unwrap_or(DEFAULT_CROSS_SAMPLES)));
     let min_strength = options.min_strength.unwrap_or(DEFAULT_MIN_STRENGTH);
     let steps = steps_along(plot_box, axis);
-    if steps < 2.0 {
+    if steps < 2.0 || !can_walk(steps, width, height) || !can_walk(cross_samples, width, height) {
         return DetectDividersResult { candidates: vec![], profile: vec![] };
     }
     let merge_within = options.merge_within.unwrap_or(DEFAULT_MERGE_PX / steps);

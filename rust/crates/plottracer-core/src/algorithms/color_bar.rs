@@ -259,7 +259,11 @@ pub fn sample_color_bar(
     }
     // Unit vector across the strip, for the thickness window.
     let (px, py) = (-dy / length, dx / length);
-    let half = (thickness - 1.0) / 2.0;
+    // Past this many pixels across, both ends are off the image wherever the strip lies, so a thicker one reads the
+    // same pixels. Even stays even: that is what puts the samples on or between the pixel rows.
+    let widest = 2.0 * (wf + hf);
+    let across = if thickness > widest { widest + if thickness % 2.0 == 1.0 { 1.0 } else { 0.0 } } else { thickness };
+    let half = (across - 1.0) / 2.0;
     let steps = js_round(length) as usize;
     let mut samples = Vec::new();
     let mut window: Vec<Rgb> = Vec::new();
@@ -268,7 +272,7 @@ pub fn sample_color_bar(
         let (cx, cy) = (from.x + dx * t, from.y + dy * t);
         window.clear();
         let mut k = 0.0;
-        while k < thickness {
+        while k < across {
             let off = k - half;
             k += 1.0;
             let x = js_round(cx + px * off);
