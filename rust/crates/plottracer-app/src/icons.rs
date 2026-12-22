@@ -4,13 +4,16 @@ use egui::{ColorImage, Context, TextureHandle, TextureOptions};
 use std::collections::HashMap;
 
 macro_rules! icons {
-    ($($name:ident = $path:literal),+ $(,)?) => {
+    ($($name:ident = $path:literal),+ $(,)?; inline { $($own:ident = $svg:literal),+ $(,)? }) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-        pub enum Icon { $($name),+ }
+        pub enum Icon { $($name,)+ $($own),+ }
         impl Icon {
-            pub const ALL: &'static [Icon] = &[$(Icon::$name),+];
+            pub const ALL: &'static [Icon] = &[$(Icon::$name,)+ $(Icon::$own),+];
             fn svg(self) -> &'static str {
-                match self { $(Icon::$name => include_str!(concat!("../../../../icons/", $path))),+ }
+                match self {
+                    $(Icon::$name => include_str!(concat!("../../../../icons/", $path)),)+
+                    $(Icon::$own => concat!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">"#, $svg, "</svg>")),+
+                }
             }
         }
     };
@@ -30,8 +33,22 @@ icons! {
     GraphBar = "custom/graph-bar.svg", GraphLine = "custom/graph-categorical-line.svg", BoxPlot = "custom/box-plot.svg",
     GraphCandlestick = "custom/graph-candlestick.svg", GraphSpan = "custom/graph-span.svg", GraphStacked = "custom/graph-stacked.svg",
     GraphPolar = "custom/graph-polar.svg", GraphTernary = "custom/graph-ternary.svg", GraphMap = "custom/graph-map.svg",
-    GraphCcr = "custom/graph-ccr.svg", GraphSpider = "custom/graph-spider.svg", GraphPie = "custom/graph-pie.svg",
-    GraphContour = "custom/graph-contour.svg",
+    GraphCcr = "custom/graph-ccr.svg", GraphSpider = "custom/graph-spider.svg", GraphPie = "custom/graph-pie.svg", GraphDonut = "custom/graph-donut.svg",
+    GraphContour = "custom/graph-contour.svg";
+    // the small glyphs the web app draws inside its cards (`MeasureCard.tsx`, `ImageEditCard.tsx`), in a 16 px box
+    inline {
+        MeasureDistance = r#"<line x1="3" y1="13" x2="13" y2="3"/><circle cx="3" cy="13" r="1.4" fill="currentColor" stroke="none"/><circle cx="13" cy="3" r="1.4" fill="currentColor" stroke="none"/>"#,
+        MeasureAngle = r#"<path d="M3 3 L3 13 L13 13"/><path d="M3 9 A6 6 0 0 0 9 13"/>"#,
+        MeasureArea = r#"<polygon points="3,6 8,3 13,7 11,13 5,12"/>"#,
+        MeasureSlope = r#"<path d="M3 13 L3 3"/><path d="M3 13 L13 13"/><line x1="4" y1="12" x2="12" y2="4"/>"#,
+        SetScale = r#"<line x1="2" y1="8" x2="14" y2="8"/><line x1="2" y1="5" x2="2" y2="11"/><line x1="14" y1="5" x2="14" y2="11"/><line x1="6" y1="6.5" x2="6" y2="9.5"/><line x1="10" y1="6.5" x2="10" y2="9.5"/>"#,
+        Cross = r#"<path d="M4 4 L12 12 M12 4 L4 12"/>"#,
+        Copy = r#"<rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11 V3.5 A1.5 1.5 0 0 1 4.5 2 H11"/>"#,
+        RotateCcw = r#"<path d="M3 8a5 5 0 1 1 1.5 3.6"/><path d="M3 5v3h3"/>"#,
+        RotateCw = r#"<path d="M13 8a5 5 0 1 0-1.5 3.6"/><path d="M13 5v3h-3"/>"#,
+        FlipH = r#"<path d="M8 2v12"/><path d="M6 5 3 8l3 3"/><path d="M10 5l3 3-3 3"/>"#,
+        FlipV = r#"<path d="M2 8h12"/><path d="M5 6 8 3l3 3"/><path d="M5 10l3 3 3-3"/>"#,
+    }
 }
 
 /// Drawn this many times the 24 px box, so an icon stays sharp on a high-density screen.

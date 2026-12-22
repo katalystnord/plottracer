@@ -109,6 +109,7 @@ impl eframe::App for PlotTracerApp {
             self.take_picture(&ctx, canvas);
             return;
         }
+        self.open_clicked_fit();
         self.rail(&ctx, canvas);
         self.foldouts(&ctx);
         self.figure_controls(&ctx, canvas);
