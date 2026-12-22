@@ -48,17 +48,20 @@ impl PlotTracerApp {
                     .min_size(vec2(0.0, 36.0))
                     .selected(armed);
                 ui.spacing_mut().button_padding = vec2(16.0, 9.0);
-                if ui.add(b).on_hover_text("This slice is pulled out of the pie - click its tip first, then its two edges").clicked() {
+                let r = ui.add(b).on_hover_text("This slice is pulled out of the pie - click its tip first, then its two edges");
+                if r.clicked() {
                     self.w.toggle_exploded_slice();
                 }
-            });
+                r.rect
+            })
+            .inner
         });
         if !armed {
             return;
         }
         let reached = if stage == ExplodedStage::Apex { 0 } else { 1 + self.w.session.get_exploded_edges_placed() };
         // the three clicks land under it: only text, and no click stops here
-        let above = button.response.rect.right_top() - vec2(0.0, 8.0);
+        let above = button.inner.right_top() - vec2(0.0, 8.0);
         egui::Area::new(Id::unique("exploded-guide")).order(egui::Order::Middle).interactable(false).pivot(Align2::RIGHT_BOTTOM).fixed_pos(above).show(ctx, |ui| {
             let frame = egui::Frame::new().fill(theme::BG_PRIMARY).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(8).inner_margin(Margin::symmetric(14, 12)).shadow(shadow(4, 16, 46));
             frame.show(ui, |ui| guide(ui, reached));

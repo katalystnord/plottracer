@@ -22,7 +22,7 @@ use plottracer_engine::axes_type_configs::{config_by_id, xy_axes_config};
 use plottracer_engine::base64::{base64_to_bytes, bytes_to_base64};
 use plottracer_engine::calibration_session::CalibrationSession;
 use plottracer_engine::import_registry::{identify_project, list_project, unsupported_file_message, ForeignFigure, ImportFormatId, ImportedFigure, ListedProject};
-use plottracer_engine::pdf_detect::{paged_document_format, PagedFormat};
+use plottracer_engine::pdf_detect::paged_document_format;
 use plottracer_engine::project_container::{
     deserialize_multi_figure_zip, deserialize_project_zip, is_multi_figure_container, is_zip_container, serialize_multi_figure_zip, serialize_project_zip,
 };
@@ -113,6 +113,8 @@ pub enum Wanted {
     Parked,
     SaveProject,
     ExtractAnother,
+    /// Another page of the open document.
+    TurnPage(usize),
     /// One figure of the project the picker lists.
     ForeignFigure(usize),
     Export(crate::export_menu::ExportFormat),
@@ -124,8 +126,8 @@ pub enum Arrived {
     /// A dialog was closed without choosing.
     Nothing,
     Image { raster: Arc<Raster>, original: Option<Original>, name: String },
-    /// A PDF: `pdf.rs` draws its pages.
-    Pdf { bytes: Vec<u8>, name: String },
+    /// A page of a PDF or a TIFF (`paged.rs`).
+    Page(Box<crate::paged::ArrivedPage>),
     Project(Box<DeserializedProject>, Option<Arc<Raster>>),
     Figures(Box<DeserializedMultiFigureProject>, Option<Arc<Raster>>),
     /// Another program's project with more to choose from than one figure.
@@ -142,6 +144,8 @@ pub enum Arrived {
 pub struct Documents {
     /// The PDF or TIFF the figure was captured from. Saved with the project.
     pub source: Option<Arc<SourceDocument>>,
+    /// The pages the bottom bar turns.
+    pub pager: Option<crate::paged::Pager>,
     pub(crate) original: Option<Original>,
     pub figures: Figures,
     pub wanted: Option<Wanted>,
@@ -156,6 +160,7 @@ impl Documents {
     /// Another document is coming in: nothing of the old one's files stays.
     pub(crate) fn forget(&mut self) {
         self.source = None;
+        self.pager = None;
         self.original = None;
         self.picker = None;
         self.figures = Figures::default();
@@ -234,9 +239,8 @@ pub fn read_file(path: &Path, door: Door) -> Arrived {
 
 pub fn read_bytes(bytes: Vec<u8>, name: String, door: Door) -> Arrived {
     if door != Door::Project {
-        // a TIFF is a paged document too (`pdf.rs`); its first page opens as an image until that reads them all
-        if paged_document_format(&bytes) == Some(PagedFormat::Pdf) {
-            return Arrived::Pdf { bytes, name };
+        if paged_document_format(&bytes).is_some() {
+            return crate::paged::open(bytes, name);
         }
     }
     let format = if door == Door::Image { None } else { identify_project(&bytes) };
@@ -398,7 +402,8 @@ impl Workspace {
 
     fn arrived(&mut self, a: Arrived) {
         match a {
-            Arrived::Nothing | Arrived::Pdf { .. } => {}
+            Arrived::Nothing => {}
+            Arrived::Page(p) => self.show_page(*p),
             Arrived::Refused(why) => self.error = Some(why),
             Arrived::Written { edits } => {
                 if edits == Some(self.documents.edits) {
@@ -408,6 +413,7 @@ impl Workspace {
             Arrived::Image { raster, original, name } => {
                 self.open_image(raster, name);
                 self.documents.original = original;
+                self.suggestion.opened();
             }
             Arrived::Project(p, raster) => self.open_project(*p, raster),
             Arrived::Figures(m, raster) => self.open_figures(*m, raster),
@@ -562,16 +568,15 @@ impl PlotTracerApp {
 
     /// `left_at`: the edits when the work left. A document changed since then is asked about before it is replaced.
     fn take_in(&mut self, a: Arrived, left_at: Option<u64>) {
-        let replaces = !matches!(a, Arrived::Nothing | Arrived::Refused(_) | Arrived::Written { .. } | Arrived::Foreign(_));
+        let replaces = !matches!(a, Arrived::Nothing | Arrived::Refused(_) | Arrived::Written { .. } | Arrived::Foreign(_))
+            // another figure beside the others replaces none
+            && !matches!(&a, Arrived::Page(p) if p.what == crate::paged::PageFor::Another);
         if replaces && self.w.is_dirty() && left_at != Some(self.w.edits()) {
             self.w.documents.parked = Some(a);
             self.w.ask_for(Wanted::Parked);
             return;
         }
-        match a {
-            Arrived::Pdf { bytes, name } => self.open_pdf(bytes, name),
-            a => self.w.arrived(a),
-        }
+        self.w.arrived(a);
     }
 
     /// Everything about files that happens between frames: what was asked for, what came back, what was dropped or
@@ -687,7 +692,8 @@ impl PlotTracerApp {
                 }
             },
             Wanted::Export(f) => self.export(f, ctx, frame),
-            Wanted::ExtractAnother => self.extract_another(),
+            Wanted::ExtractAnother => self.extract_another(ctx),
+            Wanted::TurnPage(n) => self.draw_page(ctx, n),
             Wanted::CloseWindow => {
                 self.w.mark_clean();
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -705,17 +711,6 @@ impl PlotTracerApp {
                 Err(e) => Arrived::Refused(format!("{what} - {e}")),
             }
         });
-    }
-
-    /// A PDF was opened. ⚑ The call point for `pdf.rs`: draw page 1, then `Workspace::open_source`.
-    pub(crate) fn open_pdf(&mut self, _bytes: Vec<u8>, _name: String) {
-        self.w.error = Some("Could not open that PDF.".into());
-    }
-
-    /// "+ Extract another graph". ⚑ The call point for `pdf.rs`: draw page 1 of `documents.source`, then
-    /// `Workspace::another_figure`.
-    pub(crate) fn extract_another(&mut self) {
-        self.w.error = Some("Could not reopen the source PDF.".into());
     }
 
     /// Over the canvas while a file is held above the window.

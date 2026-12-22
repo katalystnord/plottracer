@@ -263,3 +263,19 @@ fn an_armed_label_box_is_put_down_by_its_own_button_and_a_failed_one_says_why() 
     assert_eq!(a.w().mode, ToolMode::Calibrate);
     a.shot("names-refused");
 }
+
+#[test]
+fn a_figure_drawn_in_a_pdf_is_read_from_its_own_text_without_any_model() {
+    let mut a = App::opened("XY", &driver::repo().join("engine/__tests__/fixtures/vector/labels-linear.pdf"));
+    wait(&mut a, "the page's drawing", |a| a.w().extraction.inputs.drawing.is_some());
+    a.press(DETECT);
+    a.shot("auto-drawn");
+    assert_eq!(a.w().calib.refusal, None);
+    assert!(a.w().session.get_data_area().is_some());
+    assert!(!a.0.state().auto_axes.busy(), "read at once");
+    a.calibrate();
+    // the page is drawn at six pixels a point: the far corner of its plot is 100 and 3500
+    let got = a.reads(259.2 * 6.0, (216.0 - 190.08) * 6.0);
+    close(got[0], 100.0, 0.2);
+    close(got[1], 3500.0, 7.0);
+}

@@ -7,6 +7,7 @@
 use crate::format::rgb_to_hex;
 use crate::places::LinePlace;
 use crate::raster::Raster;
+use crate::status_ring::Share;
 use crate::workspace::Workspace;
 use plottracer_core::algorithms::color_filter::FilterRegion;
 use plottracer_core::algorithms::detected_bars::{BarBox, DetectedBarProposal};
@@ -120,7 +121,7 @@ pub enum RunKind {
 }
 
 enum News {
-    Busy(String),
+    Busy(String, Option<Share>),
     Done(Box<Finished>),
 }
 
@@ -136,6 +137,7 @@ pub struct Running {
     pub kind: RunKind,
     /// What it is doing now ("Reading labels 3 of 9…").
     pub busy: String,
+    share: Option<Share>,
     news: Receiver<News>,
     /// When something was last heard of it.
     heard: Instant,
@@ -174,18 +176,18 @@ pub(crate) struct Line {
 }
 
 impl Extraction {
-    /// A run was asked for and starts this frame.
-    pub(crate) fn starting(&self) -> bool {
-        self.asked.is_some() && self.run.is_none()
-    }
-
     pub fn busy(&self) -> bool {
         self.run.is_some() || self.asked.is_some()
     }
 
-    pub(crate) fn tell(&self, busy: String) {
+    /// How far the run is, when it knows how much there is to do.
+    pub fn share(&self) -> Option<Share> {
+        self.run.as_ref()?.share
+    }
+
+    pub(crate) fn tell(&self, busy: String, share: Option<Share>) {
         if let Some(l) = &self.line {
-            let _ = l.tx.send(News::Busy(busy));
+            let _ = l.tx.send(News::Busy(busy, share));
             (l.wake)();
         }
     }
@@ -261,7 +263,7 @@ impl Workspace {
                 (line.wake)();
             });
             match started {
-                Ok(_) => self.extraction.run = Some(Running { kind, busy, news: rx, heard: Instant::now(), session, image: self.image_revision }),
+                Ok(_) => self.extraction.run = Some(Running { kind, busy, share: None, news: rx, heard: Instant::now(), session, image: self.image_revision }),
                 Err(e) => self.refuse_run(&kind, format!("The reading could not be started: {e}")),
             }
             return;
@@ -269,8 +271,8 @@ impl Workspace {
         let Some(run) = &mut self.extraction.run else { return };
         loop {
             match run.news.try_recv() {
-                Ok(News::Busy(t)) => {
-                    run.busy = t;
+                Ok(News::Busy(t, share)) => {
+                    (run.busy, run.share) = (t, share);
                     run.heard = Instant::now();
                 }
                 Ok(News::Done(f)) => {
@@ -401,6 +403,16 @@ impl Workspace {
         self.extraction.said.info = None;
         // an empty series takes the picked color at once: it says which series is being filled
         if picked_colour_adopts(self.session.get_data_points().len()) {
+            let i = self.session.get_active_dataset_index();
+            self.session.set_dataset_color(i, rgb);
+            self.commit();
+        }
+    }
+
+    pub fn pick_series_color(&mut self, x: f64, y: f64) {
+        self.eyedropper = None;
+        let rgb = self.image.as_ref().and_then(|i| sample_pixel_rgb(&PixelSource { data: &i.rgba, width: i.width, height: i.height }, x, y));
+        if let Some(rgb) = rgb {
             let i = self.session.get_active_dataset_index();
             self.session.set_dataset_color(i, rgb);
             self.commit();

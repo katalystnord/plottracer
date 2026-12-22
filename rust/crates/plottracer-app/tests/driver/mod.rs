@@ -34,6 +34,14 @@ impl Drop for App {
 impl App {
     /// A bundled figure under this graph type, picked in the top bar, and captured.
     pub fn over(kind: &str, sample: &str) -> App {
+        let mut a = App::opened(kind, &repo().join(format!("samples/{sample}.png")));
+        if !matches!(kind, "XY" | "Histogram" | "Contour" | "Map") && !sample.starts_with("bar") {
+            a.clear_of_the_card();
+        }
+        a
+    }
+
+    pub fn opened(kind: &str, file: &std::path::Path) -> App {
         let mut h = Harness::builder().with_size(vec2(1440.0, 940.0)).with_step_dt(1.0 / 60.0).build_eframe(|cc| PlotTracerApp::new(cc));
         h.run_steps(3);
         let mut a = App(h);
@@ -41,17 +49,23 @@ impl App {
             a.press("XY");
             a.press(kind);
         }
-        a.0.state_mut().open_path(&repo().join(format!("samples/{sample}.png")));
+        a.0.state_mut().open_path(file);
         a.0.run_steps(4);
         if kind != "XY" {
             // a type picked is a change like any other, so opening a figure asks about it
             a.press("OK");
         }
+        // a PDF's page is drawn off the drawing thread
+        for _ in 0..500 {
+            if a.w().image.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            a.0.step();
+        }
+        a.0.run_steps(3);
         a.press("Capture figure");
         a.press("OK");
-        if !matches!(kind, "XY" | "Histogram" | "Contour" | "Map") && !sample.starts_with("bar") {
-            a.clear_of_the_card();
-        }
         assert!(a.w().figure_captured);
         a
     }

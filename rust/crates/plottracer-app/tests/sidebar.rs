@@ -156,6 +156,10 @@ fn the_points_table_selects_edits_and_takes_an_edit_back() {
     let _one = alone();
     let mut h = scatter();
     shot(&mut h, "xy");
+    let edge = h.get_by_role_and_label(Role::ComboBox, "Active series").rect().right();
+    for r in [h.get_by_label("Series name").rect(), h.get_by_role_and_label(Role::Button, "All series").rect()] {
+        assert!((r.right() - edge).abs() <= 2.0, "{r:?} ends at the panel's edge, {edge}");
+    }
     click(&mut h, "Series 1 Y 2");
     assert_eq!(h.state().w.active_point, Some(1));
 
@@ -376,8 +380,11 @@ fn bins_and_slices_are_rows_that_can_be_picked_and_deleted() {
     let (mut h, t) = figure("pie-exploded-market-share", "pie");
     click_points(&mut h, &[px(&t["calibration"]["slices"][0]["startEdge"]), px(&t["calibration"]["slices"][0]["endEdge"])]);
     h.get_by_role_and_label(Role::Button, "Exploded slice").click();
-    h.run_steps(3);
+    h.run_steps(8);
     shot(&mut h, "pie-armed");
+    let button = h.get_by_role_and_label(Role::Button, "Exploded slice - cancel").rect();
+    let last = h.get_by_label_contains("goes back to").rect();
+    assert!(last.bottom() + 12.0 < button.top(), "the steps stand clear of the button: {last:?} {button:?}");
     let s = &t["calibration"]["slices"][1];
     click_points(&mut h, &[px(&s["apex"]), px(&s["startEdge"]), px(&s["endEdge"])]);
     shot(&mut h, "pie");
@@ -492,6 +499,12 @@ fn ten_thousand_rows_are_built_once_and_drawn_only_where_seen() {
     h.run_steps(30);
     println!("30 frames in {:?}", started.elapsed());
     assert_eq!(h.state().sidebar_state.builds, built, "nothing changed, so nothing was built");
+    let started = std::time::Instant::now();
+    for _ in 0..10 {
+        h.state_mut().w.session.update_data_point_pixel(5, 300.0, 300.0);
+        h.step();
+    }
+    println!("10 frames with a table built anew in {:?}", started.elapsed());
     let drawn = h.query_all_by_role(Role::Cell).count();
     assert!(drawn < 100, "{drawn} cells for the rows in view");
     // scrolled to its end, the last row is there

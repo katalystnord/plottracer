@@ -108,6 +108,7 @@ pub struct Workspace {
     pub documents: crate::documents::Documents,
     pub(crate) history: History<Doc>,
     pub(crate) dirty: bool,
+    pub suggestion: crate::suggestion::Suggestion,
 }
 
 impl Default for Workspace {
@@ -156,6 +157,7 @@ impl Default for Workspace {
             documents: Default::default(),
             history: History::new(doc),
             dirty: false,
+            suggestion: Default::default(),
         }
     }
 }
@@ -288,6 +290,7 @@ impl Workspace {
         self.provenance = Provenance::default();
         self.image_editing = ImageEditing::default();
         self.documents.forget();
+        self.suggestion.forget();
         self.set_image(raster);
         self.forget_card();
         self.extraction.forget_figure();
@@ -336,11 +339,13 @@ impl Workspace {
         self.error = None;
         self.history.reset(self.doc());
         self.prefill_values();
+        self.suggestion.captured();
     }
 
     // ---------------------------------------------------------------- graph type
 
     pub fn request_type(&mut self, id: &str) {
+        self.suggestion.picked_by_hand();
         if id == self.config_id {
             return;
         }
@@ -353,6 +358,7 @@ impl Workspace {
 
     /// Switch graph type. A calibration the new type can use is kept, with the rectangles marked on the picture.
     pub fn change_type(&mut self, id: &str) {
+        self.suggestion.picked_by_hand();
         let next_config = all_axes_type_configs().into_iter().find(|c| c.id == id).unwrap_or_else(xy_axes_config);
         self.clear_measurements();
         let keep = self.session.is_calibrated() && calibration_compatible(self.session.get_config(), &next_config);

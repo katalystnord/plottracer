@@ -174,6 +174,7 @@ impl Workspace {
             self.active_point = None;
         } else {
             self.active_point = pixels.first().copied();
+            self.canvas.picked = self.active_point;
         }
     }
 
@@ -297,5 +298,92 @@ impl Workspace {
         let source = self.session.get_placed_points().get(from).map(|p| p.values.clone()).unwrap_or_default();
         self.value_inputs = (0..n).map(|i| source.get(i).cloned().unwrap_or_default()).collect();
         self.commit();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workspace::tests::calibrated;
+    use plottracer_engine::contour_label::LabelRead;
+
+    /// A contour figure with this many lines of three points.
+    fn lines(n: usize) -> Workspace {
+        let mut w = calibrated();
+        w.change_type("contour");
+        w.set_mode(ToolMode::PlacePoint);
+        for s in 0..n {
+            if s > 0 {
+                w.session.add_dataset(None);
+            }
+            for i in 0..3 {
+                w.canvas_click(100.0 + 50.0 * i as f64, 100.0 + 40.0 * s as f64);
+            }
+        }
+        w
+    }
+
+    #[test]
+    fn shift_adds_a_whole_line_to_the_picked_ones_and_takes_it_out_again() {
+        let mut w = lines(3);
+        w.select_whole_series(0, false);
+        assert_eq!((w.mode, w.selected_count()), (ToolMode::Select, 3));
+        w.select_whole_series(2, true);
+        assert_eq!(w.selected_count(), 6);
+        w.select_whole_series(2, true);
+        assert_eq!(w.selected_count(), 3);
+        w.select_whole_series(0, false);
+        assert_eq!(w.selected_count(), 0, "pressed again, it picks nothing");
+    }
+
+    #[test]
+    fn points_picked_on_two_lines_move_together_to_a_third() {
+        let mut w = lines(3);
+        w.select_whole_series(0, false);
+        w.select_whole_series(1, true);
+        w.move_selected_to(2);
+        let counts: Vec<usize> = w.session.get_dataset_infos().iter().map(|i| i.point_count).collect();
+        assert_eq!(counts.iter().sum::<usize>(), 9);
+        assert_eq!(counts.last(), Some(&9));
+        w.undo();
+        assert_eq!(w.session.get_dataset_infos().iter().map(|i| i.point_count).collect::<Vec<_>>(), [3, 3, 3]);
+    }
+
+    #[test]
+    fn a_label_s_reading_becomes_the_level_only_when_it_is_taken() {
+        let mut w = lines(1);
+        w.session.set_label_read(0, Some(&LabelRead { text: "12.5".into(), value: Some(12.5), refused: None, at: [0.0, 0.0] }));
+        assert!(w.session.get_contour_level(0).is_none());
+        w.use_label_level(0);
+        let l = w.session.get_contour_level(0).unwrap();
+        assert_eq!((l.value, l.source), (12.5, ContourLevelSource::Label));
+        assert!(w.commit_level(0, "twelve").is_some());
+        assert_eq!(w.session.get_contour_level(0).unwrap().value, 12.5);
+        assert_eq!(w.commit_level(0, ""), None);
+        assert!(w.session.get_contour_level(0).is_none());
+    }
+
+    #[test]
+    fn a_point_picked_in_the_table_is_picked_on_the_figure_too() {
+        let mut w = lines(2);
+        w.set_mode(ToolMode::PlacePoint);
+        w.pick_point(0, 2);
+        assert_eq!((w.active_point, w.canvas.picked), (Some(2), Some(2)));
+        w.pick_point(1, 0);
+        assert_eq!((w.session.get_active_dataset_index(), w.canvas.picked), (1, Some(0)));
+    }
+
+    #[test]
+    fn deleting_another_series_leaves_the_selection() {
+        let mut w = lines(2);
+        w.select_series(0);
+        w.set_mode(ToolMode::PlacePoint);
+        w.pick_point(0, 1);
+        w.request_delete_series(1);
+        assert_eq!(w.session.get_dataset_infos().len(), 2, "it holds points, so it asks");
+        w.answer(true);
+        assert_eq!((w.session.get_dataset_infos().len(), w.active_point), (1, Some(1)));
+        w.undo();
+        assert_eq!(w.session.get_dataset_infos().len(), 2);
     }
 }

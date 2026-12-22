@@ -77,6 +77,7 @@ impl PlotTracerApp {
             let end = ui.max_rect().right();
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
+                self.status_ring(ui);
                 let grey = |ui: &mut Ui, t: String| {
                     ui.label(RichText::new(t).color(theme::TEXT_LEGEND));
                 };
@@ -86,6 +87,7 @@ impl PlotTracerApp {
                 grey(ui, format!("scale: {:.3}, offset: ({:.1}, {:.1})", v.scale, v.offset_x, v.offset_y));
                 grey(ui, format!("{}%", (v.scale * 100.0).round()));
                 self.document_status(ui);
+                self.pager(ui);
                 let state = end - ui.cursor().right();
                 ui.data_mut(|d| d.insert_temp(kept, hints + state + 12.0));
             });

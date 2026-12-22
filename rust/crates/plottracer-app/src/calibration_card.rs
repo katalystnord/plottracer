@@ -147,6 +147,9 @@ impl PlotTracerApp {
                 let has_globals = !c.global_fields.is_empty();
                 if model.shows_walk {
                     self.auto_axes_button(ui, was.rows);
+                    if self.page_drawings.line().is_some() {
+                        row(ui, self, &|a, ui| a.figure_kind_note(ui));
+                    }
                     row(ui, self, &|a, ui| a.data_area_chip(ui));
                     row(ui, self, &|a, ui| a.walk(ui));
                     if repeats {
@@ -162,7 +165,7 @@ impl PlotTracerApp {
                 if model.shows_second_stage {
                     if self.w.is_heatmap() {
                         row(ui, self, &|a, ui| a.heatmap_rows(ui));
-                    } else if self.w.session.supports_category_ticks() {
+                    } else if self.w.shows_category_stage() {
                         row(ui, self, &|a, ui| a.category_rows(ui));
                     }
                 }
@@ -225,7 +228,7 @@ impl PlotTracerApp {
             if let Some(done) = &model.folded_line.second_stage {
                 line(ui, done, theme::PRIMARY);
             }
-            let categories = self.w.session.supports_category_ticks();
+            let categories = self.w.shows_category_stage();
             if model.heading_shows_count {
                 if categories {
                     let ca = self.w.session.get_category_axis();

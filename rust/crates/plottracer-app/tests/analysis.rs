@@ -112,6 +112,9 @@ fn rotate_crop_and_straighten_the_picture() {
     press(&mut h, "Rotate \u{21bb}");
     let size = |h: &App| h.state().w.image.as_ref().map(|i| (i.width, i.height)).unwrap();
     assert_eq!((size(&h), read(&h)), ((700, 900), before.clone()));
+    // it went round with the picture, rather than staying where it was with its old reading
+    let p = h.state().w.session.get_data_points()[0].clone();
+    assert!((p.px - 280.0).abs() < 1.5 && (p.py - 300.0).abs() < 1.5, "{} {}", p.px, p.py);
     shot(&mut h, "image-rotated");
     press(&mut h, "Undo (Ctrl+Z)");
     assert_eq!(size(&h), (900, 700));
@@ -264,6 +267,8 @@ fn a_straightened_picture_carries_its_readings() {
     press(&mut h, "Apply angle");
     assert_eq!(h.state().w.image_editing.angle, 0.0);
     assert!(h.state().w.image.as_ref().unwrap().width > 900);
+    let p = h.state().w.session.get_data_points()[0].clone();
+    assert!((p.px - 300.0).hypot(p.py - 420.0) > 5.0, "the point went with the picture");
     let after = read(&h);
     assert!((before[0] - after[0]).abs() < 1e-6 && (before[1] - after[1]).abs() < 1e-6, "{before:?} {after:?}");
     shot(&mut h, "image-straightened");

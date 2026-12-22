@@ -61,6 +61,7 @@ fn calibrate(w: &mut Workspace, name: &str, config: &str) -> Value {
         let ((x0, y0), (x1, _), (_, y1)) = (at("x1"), at("x2"), at("y2"));
         w.session.set_data_area(DataArea { x: x0, y: y1, width: x1 - x0, height: y0 - y1 });
     }
+    w.commit();
     t
 }
 
@@ -385,6 +386,53 @@ fn a_contours_labels_are_read_and_offered_and_the_unread_ones_listed() {
 }
 
 #[test]
+fn a_colour_key_gives_each_line_found_its_level() {
+    let base = repo().join("algorithms/__tests__/fixtures/findLines/contour-coloured-key");
+    let t: Value = serde_json::from_str(&std::fs::read_to_string(base.with_extension("truth.json")).unwrap()).unwrap();
+    let mut w = Workspace::default();
+    w.change_type("contour");
+    w.open_image(Arc::new(Raster::open(&base.with_extension("png")).unwrap()), "key.png".into());
+    w.canvas_size = (1200.0, 900.0);
+    w.capture_figure();
+    let a = |k: &str, f: &str| t["calibration"]["anchors"][k][f].as_f64().unwrap();
+    w.set_axes_option("hasColourKey", "true");
+    w.session.set_data_area(DataArea { x: a("x1", "px"), y: a("y2", "py"), width: a("x2", "px") - a("x1", "px"), height: a("x1", "py") - a("y2", "py") });
+    let say = |w: &mut Workspace, v: f64| {
+        w.value_inputs[0] = v.to_string();
+        w.confirm_value();
+    };
+    w.canvas_click(a("x1", "px"), a("x1", "py"));
+    say(&mut w, a("x1", "value"));
+    w.canvas_click(a("x2", "px"), a("x2", "py"));
+    say(&mut w, a("x2", "value"));
+    say(&mut w, a("y1", "value"));
+    w.canvas_click(a("y2", "px"), a("y2", "py"));
+    say(&mut w, a("y2", "value"));
+    w.canvas_click(761.0, 39.5);
+    w.canvas_click(790.8, 636.7);
+    w.canvas_click(775.9, 636.72);
+    say(&mut w, 14.0);
+    w.canvas_click(775.9, 93.64);
+    say(&mut w, 34.0);
+    w.run_calibration();
+    assert!(w.session.is_calibrated(), "{:?} {:?}", w.session.get_calibration_error(), w.session.get_current_step().map(|s| s.key));
+    let lines = t["lines"].as_array().unwrap();
+    let l = lines.iter().filter(|l| l["level"].as_f64() == Some(24.0)).max_by_key(|l| l["points"].as_array().unwrap().len()).unwrap()["points"].as_array().unwrap();
+    let m = &l[l.len() / 2];
+    let sx = (a("x2", "px") - a("x1", "px")) / (a("x2", "value") - a("x1", "value"));
+    let sy = (a("y2", "py") - a("y1", "py")) / (a("y2", "value") - a("y1", "value"));
+    w.mode = ToolMode::FindLines;
+    w.pick_trace_color(EyedropperTarget::Trace, a("x1", "px") + (m[0].as_f64().unwrap() - a("x1", "value")) * sx, a("y1", "py") + (m[1].as_f64().unwrap() - a("y1", "value")) * sy);
+    w.run_now(RunKind::FindLines);
+    let said = w.extraction.said.summary.clone().unwrap();
+    assert!(said.contains("levels read off the colour key on "), "{said}");
+    let all: Vec<_> = (0..w.session.get_dataset_count()).map(|i| w.session.get_contour_level(i as i64).map(|l| l.value)).collect();
+    let level = w.session.get_contour_level(w.session.get_active_dataset_index() as i64).unwrap_or_else(|| panic!("{all:?} {said} active {}", w.session.get_active_dataset_index()));
+    // one pixel of this key is 0.037
+    assert!((level.value - 24.0).abs() < 0.05, "{} {said}", level.value);
+}
+
+#[test]
 fn find_error_bars_records_every_end_and_answers_auto_extracts_note() {
     let (mut w, t) = figure("errorbar-failure-time-asymmetric", "xy");
     w.run_now(RunKind::AutoExtract);
@@ -581,6 +629,11 @@ fn a_color_is_picked_off_the_figure_and_traced() {
     assert!(greyed.accesskit_node().is_disabled());
     press(&mut h, "Colour trace");
     press(&mut h, "Pick from image");
+    h.get_by_label("Pipette armed - click the curve on the image to sample the colour to trace");
+    shot(&mut h, "ex-04a-armed");
+    press(&mut h, "Cancel");
+    assert!(h.state().w.eyedropper.is_none());
+    press(&mut h, "Pick from image");
     let at = on_screen(&h, 410.0, 600.0);
     h.hover_at(at);
     h.step();
@@ -598,6 +651,24 @@ fn a_color_is_picked_off_the_figure_and_traced() {
 }
 
 #[test]
+fn the_series_color_is_taken_off_the_figure() {
+    let mut h = window("bar-grouped-viability", "bar");
+    h.state_mut().w.eyedropper = Some(EyedropperTarget::Series);
+    h.run_steps(2);
+    let at = on_screen(&h, 410.0, 600.0);
+    h.hover_at(at);
+    h.step();
+    h.drag_at(at);
+    h.step();
+    h.drop_at(at);
+    h.run_steps(3);
+    assert_eq!(h.state().w.session.get_dataset_infos()[0].color, [192.0, 57.0, 43.0]);
+    assert!(h.state().w.eyedropper.is_none());
+    h.state_mut().w.undo();
+    assert_ne!(h.state().w.session.get_dataset_infos()[0].color, [192.0, 57.0, 43.0]);
+}
+
+#[test]
 fn the_find_lines_card_runs_and_lists_what_it_was_unsure_of() {
     let mut h = window("contour-potential-energy", "contour");
     press(&mut h, "Data extraction");
@@ -607,6 +678,88 @@ fn the_find_lines_card_runs_and_lists_what_it_was_unsure_of() {
     wait(&mut h);
     shot(&mut h, "ex-07-found");
     assert!(h.state().w.extraction.said.summary.is_some());
+}
+
+#[test]
+fn the_ring_fills_as_the_labels_are_read() {
+    struct Slow;
+    impl FigureReaders for Slow {
+        fn elements(&self, _: &Raster) -> Result<Vec<Detection>, String> {
+            Err(String::new())
+        }
+        fn bars(&self, _: &Raster) -> Result<Vec<DetectedBarProposal>, String> {
+            Err(String::new())
+        }
+        fn words(&self, _: &Raster, _: &CropRect, _: bool) -> Result<Vec<OcrWord>, String> {
+            Err(String::new())
+        }
+        fn label(&self, _: &Raster) -> Result<RawRead, String> {
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            Ok(RawRead { text: Some("5".into()), confidence: Some(0.9) })
+        }
+    }
+    let mut h = window("contour-potential-energy", "contour");
+    h.state_mut().w.extraction.inputs.readers = Some(Arc::new(Slow));
+    press(&mut h, "Data extraction");
+    press(&mut h, "Find lines");
+    h.get_by_label("Idle");
+    press_last(&mut h, "Find lines");
+    let (mut shares, mut worked) = (std::collections::BTreeSet::new(), false);
+    for _ in 0..3000 {
+        h.step();
+        let e = &h.state().w.extraction;
+        if !e.busy() {
+            break;
+        }
+        shares.extend(e.share());
+        if !worked && shares.len() > 3 && h.query_by_label("Working").is_some() {
+            worked = true;
+            shot(&mut h, "ex-06a-ring");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(worked && shares.len() >= 3, "{shares:?}");
+}
+
+#[test]
+fn with_label_reading_off_no_label_is_read_and_the_legend_is_left_out_of_the_lines() {
+    let (mut w, _) = figure("contour-potential-energy", "contour");
+    let told = Arc::new(Told::default());
+    w.extraction.inputs.readers = Some(told.clone());
+    w.extraction.inputs.read_contour_labels = false;
+    w.type_color("#222222".into());
+    w.run_now(RunKind::FindLines);
+    assert_eq!(told.asked.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(w.extraction.said.summary.as_deref().unwrap().starts_with("7 lines found"));
+
+    let (mut w, _) = figure("xy-multiseries-modulus", "xy");
+    w.type_color("#1f4e79".into());
+    w.run_now(RunKind::FindLines);
+    let with_legend = w.session.get_dataset_count();
+    w.undo();
+    w.mark_legend(DataArea { x: 772.0, y: 45.0, width: 107.0, height: 89.0 });
+    w.run_now(RunKind::FindLines);
+    // the counts are `algorithms/findLines/lines.ts`'s own on this figure
+    assert_eq!((with_legend, w.session.get_dataset_count()), (15, 2), "{:?}", w.extraction.said.summary);
+}
+
+#[test]
+fn a_point_with_no_error_bar_found_is_warned_of_when_another_has_one() {
+    let (mut w, _) = figure("xy-stress-strain", "xy");
+    w.mode = ToolMode::PlacePoint;
+    w.canvas_click(600.0, 500.0);
+    w.canvas_click(300.0, 550.0);
+    w.mode = ToolMode::ErrorBars;
+    w.error_bars.base_name = "SD".into();
+    w.link_cap((600.0, 500.0), (600.0, 460.0));
+    w.find_error_bars();
+    let found = w.error_bars.found.clone().unwrap();
+    assert!(found[0].0.contains("could not be detected, listed in Places to check") && found[0].1, "{found:?}");
+    let listed = |w: &Workspace| w.extraction.places.iter().map(|p| w.place_text(p)).collect::<Vec<_>>();
+    let once = listed(&w);
+    assert!(once.iter().any(|t| t.contains("could not be detected, though the figure has error bars")), "{once:?}");
+    w.find_error_bars();
+    assert_eq!(listed(&w), once, "replaced, not listed twice");
 }
 
 #[test]

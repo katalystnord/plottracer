@@ -21,6 +21,9 @@ pub struct PlotTracerApp {
     pub auto_axes: crate::auto_axes::AutoAxes,
     pub settings: crate::settings::SettingsStore,
     pub help_open: bool,
+    pub page_drawings: crate::page_drawing::PageDrawings,
+    pub suggesting: crate::suggestion::Suggesting,
+    pub status_ring: crate::status_ring::StatusRing,
 }
 
 impl PlotTracerApp {
@@ -94,16 +97,19 @@ impl eframe::App for PlotTracerApp {
         ctx.set_missing_glyph_policy(egui::epaint::text::MissingGlyphPolicy::Tofu);
         self.documents_frame(&ctx, frame);
         self.keys(&ctx);
-        self.open_pdf_example();
+        self.open_pdf_example(&ctx);
         self.w.refresh_analysis();
         self.w.refresh_color_key();
         self.w.follow_calibration();
+        self.follow_page_drawing(&ctx);
+        self.follow_suggestion(&ctx);
         self.follow_reader(&ctx);
         let bar = |x, y| egui::Frame::new().fill(theme::BG_PANEL).inner_margin(egui::Margin::symmetric(x, y));
         egui::Panel::top("top").frame(bar(10, 5)).show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("bottom").frame(bar(12, 5)).show(ui, |ui| self.bottom_bar(ui));
         self.right_panel(ui);
-        let canvas = egui::CentralPanel::no_frame().show(ui, |ui| self.canvas.show(ui, &mut self.w)).inner;
+        let sharp = self.sharp_part();
+        let canvas = egui::CentralPanel::no_frame().show(ui, |ui| self.canvas.show(ui, &mut self.w, sharp)).inner;
         self.canvas_rect = Some(canvas);
         if self.drawing_picture(&ctx) {
             self.take_picture(&ctx, canvas);

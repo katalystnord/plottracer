@@ -181,7 +181,7 @@ impl PlotTracerApp {
             }
             // at the right edge, or below where the panel is narrow
             let words: f32 = ["Export:", "Active", "All series"].iter().map(|t| ui.painter().layout_no_wrap(t.to_string(), theme::font(theme::SMALL), theme::TEXT).size().x).sum();
-            let room = ui.available_size_before_wrap().x - words - 4.0 * ui.spacing().button_padding.x - 24.0;
+            let room = ui.available_size_before_wrap().x - words - 4.0 * ui.spacing().button_padding.x - 8.0;
             if room > 0.0 {
                 ui.add_space(room.floor());
             } else {
@@ -229,17 +229,14 @@ impl PlotTracerApp {
     fn table(&mut self, ui: &mut Ui) {
         if self.w.is_heatmap() {
             self.cells_panel(ui);
+            if self.w.heatmap.cells.iter().any(|c| c.source == CellSource::User) {
+                legend(ui, &SUPPLIED);
+            }
             return;
         }
         self.rebuild(ui);
         let greyed = self.w.session.shows_last_calibration();
         let Some(built) = self.sidebar_state.built.take() else { return };
-        if built.sheet.is_none() {
-            self.cells_panel(ui);
-            if self.w.heatmap.cells.iter().any(|c| c.source == CellSource::User) {
-                legend(ui, &SUPPLIED);
-            }
-        }
         if let Some((sheet, m)) = &built.sheet {
             // "Edit value" on the figure opens the point's first number here
             if let Some(pixel) = self.w.canvas.edit_value.take() {

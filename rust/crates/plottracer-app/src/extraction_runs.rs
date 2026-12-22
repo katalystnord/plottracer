@@ -335,7 +335,7 @@ impl Workspace {
         let Some(target) = hex_to_rgb(&hex).map(|c| c.map(f64::from)) else {
             return Err("Pick the lines\u{2019} colour first (Pick from image takes it off the figure).".into());
         };
-        self.extraction.tell("Finding lines\u{2026}".into());
+        self.extraction.tell("Finding lines\u{2026}".into(), None);
         let area = self.session.get_data_area();
         let plot = area.as_ref().map_or(Box { x0: 0.0, y0: 0.0, x1: img.width as f64, y1: img.height as f64 }, as_box);
         // the margin the research measured round what is not data
@@ -375,7 +375,7 @@ impl Workspace {
         let slots = if contours && !has_key && self.extraction.inputs.read_contour_labels { label_slots(&res.lines, &res.label_ink, res.line_width) } else { Vec::new() };
         let mut raw = Vec::with_capacity(slots.len());
         for (i, slot) in slots.iter().enumerate() {
-            self.extraction.tell(format!("Reading labels {} of {}\u{2026}", i + 1, slots.len()));
+            self.extraction.tell(format!("Reading labels {} of {}\u{2026}", i + 1, slots.len()), Some((i, slots.len())));
             let (rgba, width, height) = slot_crop(&img.rgba, img.width, img.height, slot, 48.0, 12, Some(0.75));
             let read = self.extraction.inputs.readers.as_ref().and_then(|r| r.label(&Raster { rgba, width, height }).ok());
             raw.push(read.unwrap_or(RawRead { text: Some(String::new()), confidence: None }));

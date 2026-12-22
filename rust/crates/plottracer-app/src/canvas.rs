@@ -52,7 +52,7 @@ struct Inputs {
 
 #[derive(Default)]
 pub struct Canvas {
-    texture: Option<(u64, TextureHandle)>,
+    texture: Option<(u64, Vec<Tile>)>,
     built: Option<(Inputs, Vec<Mark>)>,
     press: Option<Press>,
     pressed_in: Option<ToolMode>,
@@ -69,7 +69,7 @@ impl Canvas {
         self.scene.as_ref()
     }
 
-    pub fn show(&mut self, ui: &mut Ui, w: &mut Workspace) -> Rect {
+    pub fn show(&mut self, ui: &mut Ui, w: &mut Workspace, sharp: Option<(egui::TextureId, Rect)>) -> Rect {
         let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, theme::BG_CANVAS);
@@ -98,20 +98,13 @@ impl Canvas {
         }
 
         if self.texture.as_ref().is_none_or(|(rev, _)| *rev != w.image_revision) {
-            let ci = egui::ColorImage::from_rgba_unmultiplied([img.width, img.height], &img.rgba);
-            // smooth when shrunk, whole pixels when enlarged: a pixel is what is being read
-            let opts = TextureOptions { magnification: egui::TextureFilter::Nearest, minification: egui::TextureFilter::Linear, ..Default::default() };
-            self.texture = Some((w.image_revision, ui.ctx().load_texture("figure", ci, opts)));
+            self.texture = Some((w.image_revision, tiles(ui.ctx(), &img)));
         }
         let live = w.canvas.drag.clone();
         let place = self.place(&p, rect, w, live.as_ref());
-        let (iw, ih) = (img.width as f64, img.height as f64);
-        let mut figure = Mesh::with_texture(self.texture.as_ref().map(|(_, t)| t.id()).unwrap_or_default());
-        for (x, y, u, v) in [(0.0, 0.0, 0.0, 0.0), (iw, 0.0, 1.0, 0.0), (iw, ih, 1.0, 1.0), (0.0, ih, 0.0, 1.0)] {
-            figure.vertices.push(egui::epaint::Vertex { pos: place.at((x, y)), uv: pos2(u, v), color: Color32::WHITE });
-        }
-        figure.indices = vec![0, 1, 2, 0, 2, 3];
-        p.add(Shape::mesh(figure.clone()));
+        let figure: Vec<Mesh> = self.texture.iter().flat_map(|(_, t)| t).map(|t| t.mesh(&place)).collect();
+        p.extend(figure.iter().cloned().map(Shape::mesh));
+        crate::page_drawing::paint_sharp(&p, sharp, |at| place.at(at));
 
         let mut drawn = Vec::new();
         if !w.marks_hidden {
@@ -423,6 +416,52 @@ impl Canvas {
             _ if w.mode != ToolMode::Pan || w.eyedropper.is_some() || picking => CursorIcon::Crosshair,
             _ => CursorIcon::Grab,
         });
+    }
+}
+
+/// A part of the figure as the graphics card holds it: a card takes no picture past a certain size whole.
+struct Tile {
+    texture: TextureHandle,
+    /// What of the figure it shows, and what of the figure is in it: one pixel more on each side that has a
+    /// neighbor, so that no seam shows where two meet. Left, top, right, bottom.
+    shows: [usize; 4],
+    holds: [usize; 4],
+}
+
+fn tiles(ctx: &egui::Context, img: &crate::raster::Raster) -> Vec<Tile> {
+    // smooth when shrunk, whole pixels when enlarged: a pixel is what is being read
+    let opts = TextureOptions { magnification: egui::TextureFilter::Nearest, minification: egui::TextureFilter::Linear, ..Default::default() };
+    let most = ctx.input(|i| i.max_texture_side).max(16);
+    let step = |len: usize| if len <= most { len.max(1) } else { most - 2 };
+    let (sx, sy) = (step(img.width), step(img.height));
+    let mut out = Vec::new();
+    for y in (0..img.height).step_by(sy) {
+        for x in (0..img.width).step_by(sx) {
+            let shows = [x, y, (x + sx).min(img.width), (y + sy).min(img.height)];
+            let holds = [x.saturating_sub(1), y.saturating_sub(1), (shows[2] + 1).min(img.width), (shows[3] + 1).min(img.height)];
+            let (w, h) = (holds[2] - holds[0], holds[3] - holds[1]);
+            let picture = if (w, h) == (img.width, img.height) {
+                egui::ColorImage::from_rgba_unmultiplied([w, h], &img.rgba)
+            } else {
+                let rows = (holds[1]..holds[3]).flat_map(|r| &img.rgba[(r * img.width + holds[0]) * 4..(r * img.width + holds[2]) * 4]);
+                egui::ColorImage::from_rgba_unmultiplied([w, h], &rows.copied().collect::<Vec<u8>>())
+            };
+            out.push(Tile { texture: ctx.load_texture("figure", picture, opts), shows, holds });
+        }
+    }
+    out
+}
+
+impl Tile {
+    fn mesh(&self, place: &Place) -> Mesh {
+        let mut m = Mesh::with_texture(self.texture.id());
+        let ([x0, y0, x1, y1], h) = (self.shows, self.holds);
+        for (x, y) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] {
+            let uv = pos2((x - h[0]) as f32 / (h[2] - h[0]) as f32, (y - h[1]) as f32 / (h[3] - h[1]) as f32);
+            m.vertices.push(egui::epaint::Vertex { pos: place.at((x as f64, y as f64)), uv, color: Color32::WHITE });
+        }
+        m.indices = vec![0, 1, 2, 0, 2, 3];
+        m
     }
 }
 

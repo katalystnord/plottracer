@@ -104,6 +104,7 @@ impl Workspace {
         self.image_name = f.image_name;
         self.documents.original = f.original;
         self.documents.source = f.source;
+        self.documents.pager = None;
         self.figure_captured = f.captured;
         self.reset_figure_ui();
         let calibrated = self.session.is_calibrated();
@@ -198,8 +199,7 @@ impl Workspace {
 
     /// A paged document was opened: its bytes are kept, and saved with the project, so that another figure can be
     /// taken from it later. `raster` is its first page.
-    pub fn open_source(&mut self, bytes: Vec<u8>, raster: Raster, origin: PageOrigin) {
-        let source = Arc::new(SourceDocument { name: origin.name.clone(), bytes });
+    pub fn open_source(&mut self, source: Arc<SourceDocument>, raster: Raster, origin: PageOrigin) {
         self.open_image(Arc::new(raster), String::new());
         self.documents.source = Some(source);
         self.show_page_of(origin);
@@ -365,7 +365,7 @@ impl PlotTracerApp {
             ui.add(legend(t)).on_hover_text("Where this figure came from");
         }
         if has_source && ui.button("+ Extract another graph").on_hover_text("Go back to the source document and capture another figure from it").clicked() {
-            self.extract_another();
+            self.w.ask_for(crate::documents::Wanted::ExtractAnother);
         }
     }
 }

@@ -13,6 +13,8 @@ path = "src/main.rs"
 [dependencies]
 plottracer-core = { path = "../plottracer-core" }
 plottracer-engine = { path = "../plottracer-engine" }
+plottracer-models = { path = "../plottracer-models" }
+plottracer-pdf = { path = "../plottracer-pdf" }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 eframe = { version = "0.38", features = ["wgpu"] }
 egui = { version = "0.38", features = ["monochrome_emoji_fonts"] }

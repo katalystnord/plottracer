@@ -78,7 +78,7 @@ impl PlotTracerApp {
         ui.horizontal(|ui| {
             self.color_button(ui, &active);
             let delete = infos.len() > 1;
-            let room = ui.available_width() - if delete { 62.0 } else { 0.0 } - 8.0;
+            let room = ui.available_width() - if delete { 62.0 } else { 0.0 };
             let f = field(ui, Id::unique("series-name"), &active.name, room.max(80.0), |t| t);
             name(ui, &f.response, "Series name");
             f.response.on_hover_text("Rename series");

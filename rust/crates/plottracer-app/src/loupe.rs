@@ -12,7 +12,7 @@ const ZOOM: f32 = 4.0;
 
 /// What the canvas drew, and where on it the magnifier looks.
 pub struct Scene {
-    pub figure: Mesh,
+    pub figure: Vec<Mesh>,
     pub shapes: Vec<Shape>,
     pub at: Pos2,
     pub hover: Px,
@@ -40,7 +40,7 @@ pub fn show(ctx: &Context, scene: &Scene, avoid: Option<Rect>, card: Option<Rect
     painter.circle_filled(center, r, theme::BG_CANVAS);
 
     let lens = Lens { from: scene.at, center, outline: (0..64).map(|i| center + Vec2::angled(i as f32 / 64.0 * std::f32::consts::TAU) * (r - 1.0)).collect() };
-    painter.add(Shape::mesh(lens.magnify(&scene.figure)));
+    painter.extend(scene.figure.iter().map(|m| Shape::mesh(lens.magnify(m))));
     let seen = Rect::from_center_size(scene.at, Vec2::splat(SIZE / ZOOM + 4.0));
     let near: Vec<ClippedShape> = scene
         .shapes

@@ -48,7 +48,9 @@ fn chord(h: &mut Window, m: egui::Modifiers, k: egui::Key) {
 
 /// Draw until the file work is done.
 fn settle(h: &mut Window) {
-    for _ in 0..2000 {
+    // a file is written through to the disk, which takes long while the disk is busy
+    let start = std::time::Instant::now();
+    while start.elapsed().as_secs() < 120 {
         h.step();
         if !h.state().errand.is_out() && h.state().w.documents.wanted.is_none() {
             h.run_steps(3);
@@ -302,6 +304,29 @@ fn several_figures_are_stepped_through_named_removed_and_saved() {
 }
 
 #[test]
+fn a_removed_or_renamed_figure_is_unsaved_work() {
+    let d = folder("figure-list");
+    let mut h = window();
+    h.state_mut().open_path(&three_figures(&d));
+    h.run_steps(3);
+    assert!(!h.state().w.is_dirty());
+    press(&mut h, "\u{2715} Remove");
+    press(&mut h, "OK");
+    h.get_by_label("Figure 2 of 2");
+    assert!(h.state().w.is_dirty(), "the file still has the removed figure");
+
+    h.state_mut().w.mark_clean();
+    h.get_by_role_and_label(Role::TextInput, "Name this figure").click();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.event(egui::Event::Text("Strength".into()));
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert!(h.state().w.is_dirty(), "the file still has the old name");
+}
+
+#[test]
 fn a_new_figure_waits_beside_the_first_with_its_own_page() {
     use plottracer_app::figures::PageOrigin;
     let d = folder("another");
@@ -309,7 +334,8 @@ fn a_new_figure_waits_beside_the_first_with_its_own_page() {
     let page = |n: usize| PageOrigin { name: Some("paper.pdf".into()), page: n, page_transform: None };
     let picture = |name: &str| plottracer_app::raster::Raster::open(&repo().join("samples").join(name)).unwrap();
     // the PDF reader draws the pages; here its place is taken by two pictures
-    h.state_mut().w.open_source(b"%PDF-1.4 a paper".to_vec(), picture("errorbar-tensile-cure.png"), page(1));
+    let paper = plottracer_engine::project_save_inputs::SourceDocument { name: Some("paper.pdf".into()), bytes: b"%PDF-1.4 a paper".to_vec() };
+    h.state_mut().w.open_source(std::sync::Arc::new(paper), picture("errorbar-tensile-cure.png"), page(1));
     h.run_steps(3);
     h.get_by_label("paper.pdf \u{b7} p.1");
     h.get_by_role_and_label(Role::Button, "+ Extract another graph");

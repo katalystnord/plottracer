@@ -96,6 +96,7 @@ impl Workspace {
         match Raster::decode(e.bytes) {
             Ok(r) => {
                 self.config_id = e.axes.to_string();
+                self.suggestion.picked_by_hand();
                 self.open_image(Arc::new(r), e.name.to_string());
             }
             Err(_) => self.error = Some("Could not open that example.".into()),
@@ -105,9 +106,9 @@ impl Workspace {
 
 impl PlotTracerApp {
     /// Once a frame: an example that is a PDF goes in through the same door as a PDF of the user's own.
-    pub(crate) fn open_pdf_example(&mut self) {
+    pub(crate) fn open_pdf_example(&mut self, ctx: &egui::Context) {
         if let Some(e) = self.w.pdf_example.take() {
-            self.open_pdf(e.bytes.to_vec(), e.name.to_string());
+            self.send_out(ctx, move || crate::paged::open(e.bytes.to_vec(), e.name.to_string()));
         }
     }
 }

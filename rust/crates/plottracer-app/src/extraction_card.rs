@@ -3,7 +3,7 @@
 
 use crate::app::PlotTracerApp;
 use crate::card::{self, small, CardLook};
-use crate::extraction::{FigureDrawing, RunKind};
+use crate::extraction::RunKind;
 use crate::icons::Icon;
 use crate::overlays::{Gesture, GestureKind, LineMark, Mark, Overlay};
 use crate::rail::RailTool;
@@ -79,13 +79,15 @@ fn number(ui: &mut Ui, label: &str, v: &mut f64, range: std::ops::RangeInclusive
     name(ui, &r, label);
 }
 
-/// The color pick for this card, while it is armed.
+/// The color picks of this card and of the series panel, while one is armed.
 pub fn pick_gesture(w: &Workspace) -> Option<Gesture> {
-    match w.eyedropper? {
-        EyedropperTarget::Trace => Some(Gesture::new(GestureKind::Pick { done: |w, x, y| w.pick_trace_color(EyedropperTarget::Trace, x, y) })),
-        EyedropperTarget::FindOne => Some(Gesture::new(GestureKind::Pick { done: |w, x, y| w.pick_trace_color(EyedropperTarget::FindOne, x, y) })),
-        _ => None,
-    }
+    let (says, done): (_, fn(&mut Workspace, f64, f64)) = match w.eyedropper? {
+        EyedropperTarget::Trace => ("Pipette armed - click the curve on the image to sample the colour to trace", |w, x, y| w.pick_trace_color(EyedropperTarget::Trace, x, y)),
+        EyedropperTarget::FindOne => ("Find this line - click the line to find on the image; only that line is added", |w, x, y| w.pick_trace_color(EyedropperTarget::FindOne, x, y)),
+        EyedropperTarget::Series => ("Pipette armed - click the series\u{2019} curve on the image to take its colour", Workspace::pick_series_color),
+        EyedropperTarget::Grid => return None,
+    };
+    Some(Gesture::new(GestureKind::Pick { done }).hint(says, |w| w.eyedropper = None))
 }
 
 /// The matching pixels, under every mark.
@@ -123,11 +125,6 @@ impl PlotTracerApp {
         if self.w.extraction.started_from != Some(start) {
             self.w.extraction.started_from = Some(start);
             (i.tolerance, i.fill_threshold) = start;
-        }
-        if self.w.extraction.starting() {
-            if let Some(drawn) = self.auto_axes.drawn {
-                self.w.extraction.inputs.drawing = drawn(&self.w).map(|d| Arc::new(FigureDrawing { placed: d.drawing, text: d.text }));
-            }
         }
         let wake = ctx.clone();
         self.w.follow_run(move || wake.request_repaint());

@@ -98,16 +98,26 @@ fn graph_type_picker(ui: &mut Ui, icons: &mut Icons, w: &mut Workspace) {
     let mut pick = None;
     egui::Popup::menu(&r).show(|ui| {
         egui::Grid::new("types").num_columns(3).spacing(vec2(6.0, 6.0)).show(ui, |ui| {
-            for (n, c) in all_axes_type_configs().iter().enumerate() {
+            let types = all_axes_type_configs();
+            let suggested = w.suggestion.shown.as_deref();
+            for (n, c) in types.iter().enumerate() {
                 let on = c.id == w.config_id;
-                let (rect, card) = ui.allocate_exact_size(vec2(108.0, 56.0), egui::Sense::click());
+                let offered = suggested == Some(c.id);
+                // the cards of a row are of one height: the one with a note under its name sets it
+                let tall = types.iter().skip(n / 3 * 3).take(3).any(|t| suggested == Some(t.id));
+                let (rect, card) = ui.allocate_exact_size(vec2(108.0, if tall { 70.0 } else { 56.0 }), egui::Sense::click());
                 card.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, c.label));
                 let ink = if on { Color32::WHITE } else { theme::TEXT };
-                let edge = if on || card.hovered() { theme::PRIMARY } else { theme::BORDER };
-                ui.painter().rect(rect, theme::RADIUS, if on { theme::PRIMARY_CLICKED } else { theme::BG_PRIMARY }, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+                let edge = if offered { theme::SUGGESTED } else if on || card.hovered() { theme::PRIMARY } else { theme::BORDER };
+                ui.painter().rect(rect, theme::RADIUS, if on { theme::PRIMARY_CLICKED } else { theme::BG_PRIMARY }, Stroke::new(if offered { 2.0 } else { 1.0 }, edge), egui::StrokeKind::Inside);
                 let at = Rect::from_center_size(rect.center_top() + vec2(0.0, 19.0), vec2(22.0, 22.0));
                 icons.image(ui.ctx(), graph_type_icon(c.id), 22.0).tint(ink).paint_at(ui, at);
-                ui.painter().text(rect.center_bottom() - vec2(0.0, 8.0), egui::Align2::CENTER_BOTTOM, c.label, theme::font(11.0), ink);
+                ui.painter().text(rect.center_top() + vec2(0.0, 48.0), egui::Align2::CENTER_BOTTOM, c.label, theme::font(11.0), ink);
+                if offered {
+                    let ink = if on { Color32::WHITE } else { theme::SUGGESTED };
+                    ui.painter().text(rect.center_top() + vec2(0.0, 63.0), egui::Align2::CENTER_BOTTOM, "Suggested", theme::bold(10.0), ink);
+                }
+                let card = card.on_hover_text(if offered { format!("{}: suggested from the captured figure", c.label) } else { c.label.to_string() });
                 if card.clicked() {
                     pick = Some(c.id);
                 }

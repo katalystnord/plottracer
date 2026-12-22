@@ -6,7 +6,6 @@ use crate::app::PlotTracerApp;
 use crate::calibration::{LabelTarget, NamesRead};
 use crate::raster::Raster;
 use crate::workspace::Workspace;
-use plottracer_core::algorithms::find_lines::from_drawing::PlacedDrawing;
 use plottracer_core::model::banded_axis::TickConvention;
 use plottracer_core::model::math_functions::js;
 use plottracer_engine::axis_detection::{bar_calibration_from_labels, calibration_from_labels};
@@ -45,12 +44,6 @@ pub trait FigureReader {
     fn names(&self, img: Arc<Raster>, band: LabelBand, wake: Wake) -> Answer<(Vec<TickReading>, f64)>;
 }
 
-/// A drawn (PDF) figure's own lines and text, placed on the picture.
-pub struct DrawnFigure {
-    pub drawing: PlacedDrawing,
-    pub text: Vec<PlacedText>,
-}
-
 /// Which figure a question was about: an answer for another one is dropped.
 #[derive(Clone, PartialEq)]
 struct Asked {
@@ -73,8 +66,6 @@ struct AskedNames {
 #[derive(Default)]
 pub struct AutoAxes {
     pub reader: Option<Box<dyn FigureReader>>,
-    /// The page drawing behind the figure in hand, when it was captured from a PDF that draws it.
-    pub drawn: Option<fn(&Workspace) -> Option<DrawnFigure>>,
     axes: Option<(Asked, Answer<AxesFromLabels>)>,
     names: Option<AskedNames>,
 }
@@ -111,16 +102,16 @@ impl PlotTracerApp {
             return;
         }
         // a drawn figure whose labels are shapes has no text to read: the picture reader reads it instead
-        if let Some(d) = self.auto_axes.drawn.and_then(|f| f(&self.w)) {
+        if let Some(d) = self.w.extraction.inputs.drawing.clone() {
             let inside = |t: &&PlacedText| {
                 let (cx, cy) = ((t.r#box.x0 + t.r#box.x1) / 2.0, (t.r#box.y0 + t.r#box.y1) / 2.0);
                 cx >= 0.0 && cy >= 0.0 && cx <= img.width as f64 && cy <= img.height as f64
             };
             let text: Vec<PlacedText> = d.text.iter().filter(inside).cloned().collect();
             if text.iter().any(|t| t.str.bytes().any(|b| b.is_ascii_digit())) {
-                let mut read = read_axes_from_labels(&d.drawing, &text, img.width as f64, img.height as f64);
+                let mut read = read_axes_from_labels(&d.placed, &text, img.width as f64, img.height as f64);
                 if read.x.ok() || read.y.ok() {
-                    read.data_area = drawn_frame(&d.drawing, &read);
+                    read.data_area = drawn_frame(&d.placed, &read);
                     read.tick_labels = Some(text.iter().map(|t| t.r#box).collect());
                     self.w.place_axes(&read);
                     return;

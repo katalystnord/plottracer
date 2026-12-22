@@ -26,6 +26,16 @@ nearest thing and list it in your report; do not invent, and do not write a prop
   `source ~/.nvm/nvm.sh; nvm use 24`); never bypass it. End messages with
   `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`. Never push.
 
+## Memory: this machine was brought down once
+
+On 2026-12-22 at 23:22 seven builds at once closed the terminal everybody ran in. So:
+
+- EVERY cargo, vitest, npm or Electron command goes through `rust/capped` (one at a time, with its own memory limit):
+  `rust/capped cargo test -p plottracer-app --test paged`. It waits for its turn; do not go round it.
+- One target folder, `rust/target`: no `--target-dir`, no `CARGO_TARGET_DIR` of your own.
+- Nothing big in `/tmp` or the scratchpad: that is memory. No copies of the repository for mutation runs. To see a test
+  fail, break the code in place in YOUR OWN file, run that one test, and put it back at once.
+
 ## Tests
 
 - Rules: unit tests beside the code, without a window. Walks: your own `tests/<area>.rs` with `egui_kittest`, as in
