@@ -15,7 +15,7 @@ use plottracer_core::model::export_precision::PrecisionMode;
 use plottracer_core::model::measurement_values::{measurement_value, MeasureContext, MeasureTool, PixelToData};
 use plottracer_engine::axes_type_configs::option_bool;
 use plottracer_engine::colour_measure::colour_measure_reading;
-use plottracer_engine::csv_export::MeasurementCsvRow;
+use plottracer_engine::csv_export::{HeatmapExportCell, HeatmapKeyExport, HeatmapValueSource, MeasurementCsvRow};
 use plottracer_engine::curve_fit_panel::get_curve_fit_state;
 use plottracer_engine::export_assembly::{build_export_json, build_export_sections, ExportAssemblyInput, ExportScope};
 use plottracer_engine::export_capability::{export_omission_note, format_limitation_note, ExportContent, ExportTarget};
@@ -353,8 +353,7 @@ fn copy_button(ui: &mut Ui, label: &str, done: bool) -> egui::Response {
 
 impl Workspace {
     /// The heatmap's cells and key as an export writes them.
-    fn heatmap_export(&self) -> (Vec<plottracer_engine::csv_export::HeatmapExportCell>, Option<plottracer_engine::csv_export::HeatmapKeyExport>) {
-        use plottracer_engine::csv_export::{HeatmapExportCell, HeatmapKeyExport, HeatmapValueSource};
+    fn heatmap_export(&self) -> (Vec<HeatmapExportCell>, Option<HeatmapKeyExport>) {
         use plottracer_engine::heatmap_run::CellSource;
         let cell = |r: &plottracer_engine::heatmap_run::HeatmapRow| HeatmapExportCell {
             col: r.col as f64,
@@ -390,5 +389,59 @@ impl PlotTracerApp {
 
     fn decimal_comma(&self) -> bool {
         self.settings.now.decimal_comma
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plottracer_engine::heatmap_run::{CellSource, HeatmapRow};
+
+    #[test]
+    fn a_heatmap_exports_the_cells_it_shows() {
+        let mut w = Workspace::default();
+        w.heatmap.cells = vec![HeatmapRow {
+            col: 1,
+            row: 2,
+            x_min: 1.0,
+            x_max: 2.0,
+            y_min: 3.0,
+            y_max: 5.0,
+            x_centre: 1.5,
+            y_centre: 4.0,
+            value: Some(7.0),
+            rgb: None,
+            key_rgb: None,
+            source: CellSource::User,
+            key_position: None,
+            uniformity: 0.9,
+            warning: String::new(),
+            x_label: "a".into(),
+            y_label: String::new(),
+            x_is_category: true,
+            y_is_category: false,
+        }];
+        let (cells, key) = w.heatmap_export();
+        assert!(key.is_none(), "no key was calibrated");
+        let c = &cells[0];
+        assert_eq!((c.col, c.row, c.x_min, c.x_max, c.y_min, c.y_max, c.x_centre, c.y_centre), (1.0, 2.0, 1.0, 2.0, 3.0, 5.0, 1.5, 4.0));
+        assert_eq!((c.value, c.uniformity, c.source), (Some(7.0), 0.9, Some(HeatmapValueSource::User)));
+        assert_eq!((c.x_label.as_deref(), c.x_is_category, c.y_is_category), (Some("a"), Some(true), Some(false)));
+    }
+
+    #[test]
+    fn a_measurement_exports_its_number_and_unit() {
+        let mut w = Workspace::default();
+        let points = |v: &str| serde_json::from_str::<serde_json::Value>(v).unwrap();
+        let json = |v: &str| plottracer_core::model::plot_data_format::Json::from_value(&points(v));
+        let kept = [
+            json(r#"{"id":"m1","tool":"distance","points":[{"x":0,"y":0},{"x":30,"y":40}],"label":"","labelAt":{"x":0,"y":0}}"#),
+            json(r#"{"id":"m2","tool":"colour","points":[{"x":0,"y":0}],"label":"","labelAt":{"x":0,"y":0},"rgb":[255,0,16]}"#),
+        ];
+        let scale = plottracer_engine::project_file::MeasureScale { unit_per_px: 0.5, unit: "mm".into() };
+        w.measures = crate::measures::Measures::from_project(&kept, Some(&scale));
+        let rows = w.measurement_rows();
+        assert_eq!((rows[0].value, rows[0].unit.as_str(), rows[0].colour.as_deref()), (Some(25.0), "mm", None));
+        assert_eq!((rows[1].value, rows[1].colour.as_deref()), (None, Some("#ff0010")));
     }
 }

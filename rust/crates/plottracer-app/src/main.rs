@@ -1,4 +1,4 @@
-//! PlotTracer. `plottracer FILE` opens an image.
+//! PlotTracer. `plottracer FILE` opens an image or a project.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -13,6 +13,10 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             let mut app = plottracer_app::app::PlotTracerApp::new(cc);
+            if let Some(dir) = plottracer_app::settings::config_dir() {
+                app.use_config_dir(dir);
+            }
+            app.use_models(plottracer_models::Models::new(plottracer_models::reader::ModelDirs::find(), plottracer_app::settings::config_dir()));
             if let Some(f) = file {
                 app.open_path(std::path::Path::new(&f));
             }

@@ -30,7 +30,7 @@ fn shot(h: &mut Window, name: &str) {
 
 /// A folder of this test's own, empty.
 fn folder(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("plottracer-documents-{}-{name}", std::process::id()));
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join("documents").join(name);
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -188,6 +188,22 @@ fn a_file_that_cannot_be_written_is_said_so_and_stays_unsaved() {
 }
 
 #[test]
+fn a_change_made_while_the_file_is_written_stays_unsaved() {
+    let d = folder("while-saving");
+    let mut h = window();
+    h.state_mut().open_path(&one_figure(&d));
+    clear_points(&mut h);
+    answer(&mut h, &d.join("saved.zip"));
+    h.get_by_role_and_label(Role::Button, "Save Project").click();
+    while !h.state().errand.is_out() {
+        h.step();
+    }
+    h.state_mut().w.undo();
+    settle(&mut h);
+    assert!(d.join("saved.zip").is_file() && h.state().w.is_dirty());
+}
+
+#[test]
 fn unsaved_work_is_asked_about_before_another_document_opens() {
     let d = folder("guard");
     let file = one_figure(&d);
@@ -283,6 +299,33 @@ fn several_figures_are_stepped_through_named_removed_and_saved() {
     let got: Vec<_> = m.figures.iter().map(|f| (f.name.as_str(), f.project.datasets[0].get_count(), f.project.image_data_url == sample(f.project.image_file_name.as_deref().unwrap()))).collect();
     assert_eq!(got, [("Cure", 0, true), ("Strength", 0, true)]);
     assert_eq!(m.active_figure, 1.0);
+}
+
+#[test]
+fn a_new_figure_waits_beside_the_first_with_its_own_page() {
+    use plottracer_app::figures::PageOrigin;
+    let d = folder("another");
+    let mut h = window();
+    let page = |n: usize| PageOrigin { name: Some("paper.pdf".into()), page: n, page_transform: None };
+    let picture = |name: &str| plottracer_app::raster::Raster::open(&repo().join("samples").join(name)).unwrap();
+    // the PDF reader draws the pages; here its place is taken by two pictures
+    h.state_mut().w.open_source(b"%PDF-1.4 a paper".to_vec(), picture("errorbar-tensile-cure.png"), page(1));
+    h.run_steps(3);
+    h.get_by_label("paper.pdf \u{b7} p.1");
+    h.get_by_role_and_label(Role::Button, "+ Extract another graph");
+    press(&mut h, "Capture figure");
+    press(&mut h, "OK");
+    assert!(h.state().w.is_dirty() || h.state().w.figure_captured);
+    h.state_mut().w.commit();
+    h.state_mut().w.another_figure(picture("bar-tensile-strength.png"), page(2));
+    h.run_steps(3);
+    h.get_by_label("Figure 2 of 2");
+    h.get_by_label("paper.pdf \u{b7} p.2");
+    assert!(h.state().w.is_dirty(), "the first figure is still unsaved");
+    shot(&mut h, "10-another");
+    press(&mut h, "Previous figure");
+    h.get_by_label("paper.pdf \u{b7} p.1");
+    assert!(h.state().w.figure_captured && h.state().w.documents.source.is_some());
 }
 
 #[test]
