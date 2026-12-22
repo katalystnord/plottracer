@@ -50,6 +50,7 @@ export const SWAPPED = [
   'core/connectedPoints',
   'core/heatmapGrid',
   'core/bandedAxis',
+  'core/categoryAxis',
 ];
 
 /**

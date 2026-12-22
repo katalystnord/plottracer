@@ -177,3 +177,149 @@ impl BandedAxis {
         self.inner.band_coordinate_at(P { x, y })
     }
 }
+
+fn clicks(s: &str) -> Result<CategoryClicks, JsError> {
+    CategoryClicks::parse(s).ok_or_else(|| JsError::new(&format!("not a clicks kind: {s}")))
+}
+
+/// The CategoryAxis class. Its `name` is a plain field the bridge keeps.
+#[wasm_bindgen]
+pub struct CategoryAxis {
+    inner: plottracer_core::model::category_axis::CategoryAxis,
+}
+
+impl Default for CategoryAxis {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[wasm_bindgen]
+impl CategoryAxis {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> CategoryAxis {
+        CategoryAxis { inner: plottracer_core::model::category_axis::CategoryAxis::new() }
+    }
+    #[wasm_bindgen(js_name = addCategory)]
+    pub fn add_category(&mut self, name: String) -> usize {
+        self.inner.add_category(name)
+    }
+    #[wasm_bindgen(js_name = renameCategory)]
+    pub fn rename_category(&mut self, index: f64, new_name: String) -> bool {
+        self.inner.rename_category(index, new_name)
+    }
+    #[wasm_bindgen(js_name = getCategories)]
+    pub fn get_categories(&self) -> Vec<String> {
+        self.inner.get_categories().to_vec()
+    }
+    #[wasm_bindgen(js_name = getCategoryCount)]
+    pub fn get_category_count(&self) -> usize {
+        self.inner.get_category_count()
+    }
+    #[wasm_bindgen(js_name = getCategoryIndex)]
+    pub fn get_category_index(&self, name: &str) -> f64 {
+        self.inner.get_category_index(name) as f64
+    }
+    #[wasm_bindgen(js_name = reorderCategories)]
+    pub fn reorder_categories(&mut self, order: &[f64]) -> bool {
+        self.inner.reorder_categories(order)
+    }
+    #[wasm_bindgen(js_name = removeCategory)]
+    pub fn remove_category(&mut self, index: f64) -> bool {
+        self.inner.remove_category(index)
+    }
+    #[wasm_bindgen(js_name = setAxisEdges)]
+    pub fn set_axis_edges(&mut self, ax: f64, ay: f64, bx: f64, by: f64) -> bool {
+        self.inner.set_axis_edges(P { x: ax, y: ay }, P { x: bx, y: by })
+    }
+    #[wasm_bindgen(js_name = getAxisEdges)]
+    pub fn get_axis_edges(&self) -> Option<Vec<f64>> {
+        self.inner.get_axis_edges().map(|e| flat(e))
+    }
+    #[wasm_bindgen(js_name = hasGeometry)]
+    pub fn has_geometry(&self) -> bool {
+        self.inner.has_geometry()
+    }
+    #[wasm_bindgen(js_name = markCategories)]
+    pub fn mark_categories(&mut self) {
+        self.inner.mark_categories()
+    }
+    #[wasm_bindgen(js_name = categoriesMarked)]
+    pub fn categories_marked(&self) -> bool {
+        self.inner.categories_marked()
+    }
+    #[wasm_bindgen(js_name = getClicked)]
+    pub fn get_clicked(&self) -> String {
+        self.inner.get_clicked().as_str().to_string()
+    }
+    #[wasm_bindgen(js_name = setClicked)]
+    pub fn set_clicked(&mut self, clicked: &str) -> Result<(), JsError> {
+        self.inner.set_clicked(clicks(clicked)?);
+        Ok(())
+    }
+    #[wasm_bindgen(js_name = getConvention)]
+    pub fn get_convention(&self) -> String {
+        self.inner.get_convention().as_str().to_string()
+    }
+    /// False for a string that is not a convention, as the TypeScript refuses one.
+    #[wasm_bindgen(js_name = setConvention)]
+    pub fn set_convention(&mut self, c: &str) -> bool {
+        TickConvention::parse(c).is_some_and(|c| self.inner.set_convention(c))
+    }
+    #[wasm_bindgen(js_name = setCategoryCount)]
+    pub fn set_category_count(&mut self, count: f64) -> bool {
+        self.inner.set_category_count(count)
+    }
+    #[wasm_bindgen(js_name = regenerateTicks)]
+    pub fn regenerate_ticks(&mut self) -> bool {
+        self.inner.regenerate_ticks()
+    }
+    #[wasm_bindgen(js_name = restoreTickParams)]
+    pub fn restore_tick_params(&mut self, params: &[f64], adjusted: bool) -> bool {
+        self.inner.restore_tick_params(params, adjusted)
+    }
+    #[wasm_bindgen(js_name = ticksAreStale)]
+    pub fn ticks_are_stale(&self) -> bool {
+        self.inner.ticks_are_stale()
+    }
+    #[wasm_bindgen(js_name = getTickParams)]
+    pub fn get_tick_params(&self) -> Vec<f64> {
+        self.inner.get_tick_params().to_vec()
+    }
+    #[wasm_bindgen(js_name = getTickPoints)]
+    pub fn get_tick_points(&self) -> Vec<f64> {
+        flat(&self.inner.get_tick_points())
+    }
+    #[wasm_bindgen(js_name = getDividerParams)]
+    pub fn get_divider_params(&self) -> Vec<f64> {
+        self.inner.get_divider_params()
+    }
+    #[wasm_bindgen(js_name = getDividerPoints)]
+    pub fn get_divider_points(&self) -> Vec<f64> {
+        flat(&self.inner.get_divider_points())
+    }
+    #[wasm_bindgen(js_name = hasAdjustments)]
+    pub fn has_adjustments(&self) -> bool {
+        self.inner.has_adjustments()
+    }
+    #[wasm_bindgen(js_name = hasDeclaredCount)]
+    pub fn has_declared_count(&self) -> bool {
+        self.inner.has_declared_count()
+    }
+    #[wasm_bindgen(js_name = markCountDeclared)]
+    pub fn mark_count_declared(&mut self) {
+        self.inner.mark_count_declared()
+    }
+    #[wasm_bindgen(js_name = moveTick)]
+    pub fn move_tick(&mut self, index: f64, x: f64, y: f64) -> bool {
+        self.inner.move_tick(index, P { x, y })
+    }
+    #[wasm_bindgen(js_name = bandIndexAt)]
+    pub fn band_index_at(&self, x: f64, y: f64) -> Option<u32> {
+        index(self.inner.band_index_at(P { x, y }))
+    }
+    #[wasm_bindgen(js_name = bandCoordinateAt)]
+    pub fn band_coordinate_at(&self, x: f64, y: f64) -> Option<f64> {
+        self.inner.band_coordinate_at(P { x, y })
+    }
+}
