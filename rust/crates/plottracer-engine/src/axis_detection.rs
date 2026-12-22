@@ -1,1 +1,223 @@
-//! Rust port of `engine/axisDetection.ts`. Not yet ported.
+//! Rust port of `engine/axisDetection.ts`: which calibration points [Automatic axis detection] places from a read of
+//! the figure's labels, and with which numbers.
+//!
+//! Every point that can be detected is placed, each on a labelled tick with the number printed there. The origin is
+//! shared only when the corner where the axes meet is labelled on both axes; otherwise X1 and Y1 are two points,
+//! each on its own first labelled tick, so no number is worked out from a scale. The outermost labelled ticks are
+//! used, for the widest span.
+
+use crate::data_area::DataArea;
+use crate::label_calibration::{AxesFromLabels, AxisFromLabels, LabelPair};
+use plottracer_core::algorithms::find_lines::geom::js;
+use plottracer_core::algorithms::find_lines::ink::Box as IBox;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PointKey {
+    X1,
+    X2,
+    Y1,
+    Y2,
+}
+
+impl PointKey {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PointKey::X1 => "x1",
+            PointKey::X2 => "x2",
+            PointKey::Y1 => "y1",
+            PointKey::Y2 => "y2",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DetectedPoint {
+    pub key: PointKey,
+    pub px: f64,
+    pub py: f64,
+    pub value: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DetectedCalibration {
+    /// In walk order; only the points that could be read.
+    pub points: Vec<DetectedPoint>,
+    /// X1 and Y1 are one point, the labelled corner.
+    pub shared_origin: bool,
+    pub log_x: bool,
+    pub log_y: bool,
+}
+
+/// Two points closer than this, in pixels, are the same tick: the corner, labelled on both axes.
+const SAME_POINT_PX: f64 = 3.0;
+
+fn log_of(a: &AxisFromLabels) -> bool {
+    a.outcome.as_ref().is_ok_and(|r| r.log)
+}
+
+/// The first and last pair: along X from the left, along Y from the bottom (pixels grow downwards).
+fn ends(a: &AxisFromLabels) -> Option<(LabelPair, LabelPair)> {
+    if !a.ok() || a.pairs.len() < 2 {
+        return None;
+    }
+    let mut sorted = a.pairs.clone();
+    let along_x = a.axis == 'x';
+    js::sort_by(&mut sorted, |p, q| if along_x { p.tick[0] - q.tick[0] } else { q.tick[1] - p.tick[1] });
+    let last = sorted.len() - 1;
+    Some((sorted[0].clone(), sorted[last].clone()))
+}
+
+/// None when neither axis could be read: nothing to place, and the caller warns.
+pub fn calibration_from_labels(read: &AxesFromLabels) -> Option<DetectedCalibration> {
+    let x = ends(&read.x);
+    let y = ends(&read.y);
+    if x.is_none() && y.is_none() {
+        return None;
+    }
+    let shared_origin = match (&x, &y) {
+        (Some(x), Some(y)) => js::hypot2(x.0.tick[0] - y.0.tick[0], x.0.tick[1] - y.0.tick[1]) <= SAME_POINT_PX,
+        _ => false,
+    };
+    let mut points = Vec::new();
+    if let Some((a, b)) = &x {
+        points.push(DetectedPoint { key: PointKey::X1, px: a.tick[0], py: a.tick[1], value: a.value });
+        points.push(DetectedPoint { key: PointKey::X2, px: b.tick[0], py: b.tick[1], value: b.value });
+    }
+    if let Some((a, b)) = &y {
+        // the shared corner is one pixel: Y1 sits exactly where X1 does
+        let at = if shared_origin { x.as_ref().unwrap().0.tick } else { a.tick };
+        points.push(DetectedPoint { key: PointKey::Y1, px: at[0], py: at[1], value: a.value });
+        points.push(DetectedPoint { key: PointKey::Y2, px: b.tick[0], py: b.tick[1], value: b.value });
+    }
+    Some(DetectedCalibration { points, shared_origin, log_x: log_of(&read.x), log_y: log_of(&read.y) })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CategorySide {
+    Bottom,
+    Left,
+}
+
+fn along(b: &IBox, side: CategorySide) -> (f64, f64) {
+    match side {
+        CategorySide::Bottom => (b.x0, b.x1),
+        CategorySide::Left => (b.y0, b.y1),
+    }
+}
+
+/// The categories along a bar chart's category axis, from the boxes of the labels printed beside it: each label is
+/// centered on its category, so the centers of the labels in the row nearest the axis are the categories' centers,
+/// in order along the axis (upright: left to right; horizontal: bottom to top). Words of one label are joined first.
+pub fn category_centres_from_labels(labels: &[IBox], frame: &DataArea, side: CategorySide) -> Vec<f64> {
+    let Some((row, size)) = category_row(labels, frame, side) else { return Vec::new() };
+    let mut runs: Vec<(f64, f64)> = row.iter().map(|b| along(b, side)).collect();
+    js::sort_by(&mut runs, |a, b| a.0 - b.0);
+    // words of one label: a gap smaller than half a label's size
+    let mut merged: Vec<(f64, f64)> = Vec::new();
+    for r in runs {
+        match merged.last_mut() {
+            Some(last) if r.0 - last.1 < size / 2.0 => last.1 = js::max(last.1, r.1),
+            _ => merged.push(r),
+        }
+    }
+    let mut centres: Vec<f64> = merged.iter().map(|(a, b)| (a + b) / 2.0).collect();
+    if side == CategorySide::Left {
+        centres.reverse();
+    }
+    centres
+}
+
+/// The labels in the row nearest the category axis, and the labels' size (their median height): without an axis
+/// title further out or the value axis's numbers.
+fn category_row(labels: &[IBox], frame: &DataArea, side: CategorySide) -> Option<(Vec<IBox>, f64)> {
+    let (lo, hi) = match side {
+        CategorySide::Bottom => (frame.x, frame.x + frame.width),
+        CategorySide::Left => (frame.y, frame.y + frame.height),
+    };
+    let span = hi - lo;
+    let out = |b: &IBox| match side {
+        CategorySide::Bottom => b.y0 - (frame.y + frame.height),
+        CategorySide::Left => frame.x - b.x1,
+    };
+    // a label's height is its font size whichever side it is on
+    let height = |b: &IBox| b.y1 - b.y0;
+    let centre = |b: &IBox| {
+        let (a, c) = along(b, side);
+        (a + c) / 2.0
+    };
+    let beside: Vec<IBox> = labels
+        .iter()
+        .copied()
+        .filter(|b| {
+            let c = centre(b);
+            c >= lo - 0.02 * span && c <= hi + 0.02 * span && out(b) >= -height(b) / 4.0
+        })
+        .collect();
+    if beside.is_empty() {
+        return None;
+    }
+    let mut sizes: Vec<f64> = beside.iter().map(height).collect();
+    js::sort_numbers(&mut sizes);
+    let size = sizes[sizes.len() / 2];
+    let nearest = js::min_of(beside.iter().map(out));
+    Some((beside.into_iter().filter(|b| out(b) <= nearest + 0.75 * size).collect(), size))
+}
+
+/// The box round the row of category labels, with a margin of a quarter of a label's height: where the categories'
+/// names are read from after Calibrate. None when no label stands beside the axis.
+pub fn category_label_row(labels: &[IBox], frame: &DataArea, side: CategorySide) -> Option<DataArea> {
+    let (row, size) = category_row(labels, frame, side)?;
+    let m = size / 4.0;
+    let x0 = js::min_of(row.iter().map(|b| b.x0)) - m;
+    let y0 = js::min_of(row.iter().map(|b| b.y0)) - m;
+    let x1 = js::max_of(row.iter().map(|b| b.x1)) + m;
+    let y1 = js::max_of(row.iter().map(|b| b.y1)) + m;
+    Some(DataArea { x: x0, y: y0, width: x1 - x0, height: y1 - y0 })
+}
+
+/// Cat 1 and Cat n on the first and last category's tick marks, the count, and the box round the labels' row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DetectedCategories {
+    pub first: (f64, f64),
+    pub last: (f64, f64),
+    pub count: usize,
+    pub label_row: DataArea,
+}
+
+/// What [Automatic axis detection] places on a bar-family figure.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DetectedBarCalibration {
+    /// The value axis's two points: (px, py, value).
+    pub value: Vec<(f64, f64, f64)>,
+    /// None when fewer than two category labels were found.
+    pub categories: Option<DetectedCategories>,
+    pub log: bool,
+    /// The numbers were read along the axis the categories should run on, and none along the value axis: the bars
+    /// look to run the other way from the Horizontal bars option, so nothing was placed.
+    pub other_way_round: bool,
+}
+
+/// None when neither axis could be read: nothing to place, and the caller warns.
+pub fn bar_calibration_from_labels(read: &AxesFromLabels, category_labels: &[IBox], frame: Option<&DataArea>, horizontal: bool) -> Option<DetectedBarCalibration> {
+    let (value_axis, category_axis) = if horizontal { (&read.x, &read.y) } else { (&read.y, &read.x) };
+    if category_axis.ok() && !value_axis.ok() {
+        return Some(DetectedBarCalibration { value: Vec::new(), categories: None, log: false, other_way_round: true });
+    }
+    let value: Vec<(f64, f64, f64)> = match ends(value_axis) {
+        Some((a, b)) => vec![(a.tick[0], a.tick[1], a.value), (b.tick[0], b.tick[1], b.value)],
+        None => Vec::new(),
+    };
+    let mut categories = None;
+    if let Some(frame) = frame {
+        let side = if horizontal { CategorySide::Left } else { CategorySide::Bottom };
+        let centres = category_centres_from_labels(category_labels, frame, side);
+        if let (true, Some(label_row)) = (centres.len() >= 2, category_label_row(category_labels, frame, side)) {
+            let at = |c: f64| if horizontal { (frame.x, c) } else { (c, frame.y + frame.height) };
+            categories = Some(DetectedCategories { first: at(centres[0]), last: at(centres[centres.len() - 1]), count: centres.len(), label_row });
+        }
+    }
+    if value.is_empty() && categories.is_none() {
+        return None;
+    }
+    Some(DetectedBarCalibration { value, categories, log: log_of(value_axis), other_way_round: false })
+}

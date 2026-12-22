@@ -13,6 +13,7 @@
 //!   is refused with the reason; so is an axis with a scale factor printed by it ("1e6");
 //! - "10" with a smaller raised number after it is 10 to that power, and an axis of them is log.
 
+use crate::data_area::DataArea;
 use crate::drawing_placement::PlacedText;
 use plottracer_core::algorithms::find_lines::from_drawing::PlacedDrawing;
 use plottracer_core::algorithms::find_lines::geom::js;
@@ -113,15 +114,6 @@ pub struct CalPoint {
     pub y: f64,
 }
 
-/// A rectangle in picture px.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Rect {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct AxesFromLabels {
     pub x: AxisFromLabels,
@@ -130,7 +122,7 @@ pub struct AxesFromLabels {
     pub points: Option<Vec<CalPoint>>,
     /// Where the plot is, set by the picture reader from the frame it found (a drawn figure's frame is read
     /// apart from the labels, by `data_area::drawn_frame`).
-    pub data_area: Option<Rect>,
+    pub data_area: Option<DataArea>,
     /// The boxes of every tick label the picture reader's detector found, numbers or not.
     pub tick_labels: Option<Vec<IBox>>,
 }
