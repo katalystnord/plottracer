@@ -64,3 +64,4 @@ mod color;
 mod grid;
 mod nonlinear;
 mod markers;
+mod bars;

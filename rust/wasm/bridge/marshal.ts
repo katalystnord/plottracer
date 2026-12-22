@@ -52,7 +52,8 @@ export function blobsIn(blobs: readonly BlobShape[]): { meta: Float64Array; memb
   let at = 0;
   blobs.forEach((b, i) => {
     const o = i * BLOB_STRIDE;
-    meta.set([b.centroid.x, b.centroid.y, b.area, b.diameter, b.bbox.minX, b.bbox.minY, b.bbox.maxX, b.bbox.maxY], o);
+    // a caller may hand over a partial blob (only the bbox a reader needs); what is missing crosses as NaN
+    meta.set([b.centroid?.x ?? NaN, b.centroid?.y ?? NaN, b.area ?? NaN, b.diameter ?? NaN, b.bbox.minX, b.bbox.minY, b.bbox.maxX, b.bbox.maxY], o);
     meta[o + 8] = b.members ? b.members.length : -1;
     if (b.members) {
       members.set(b.members, at);
@@ -162,4 +163,31 @@ export function tuplesIn(tuples: readonly (readonly (number | null | undefined)[
 /** Lists as their lengths and their items concatenated. */
 export function listsIn<T>(lists: readonly (readonly T[])[]): { counts: Uint32Array; items: T[] } {
   return { counts: Uint32Array.from(lists, (l) => l.length), items: lists.flat() as T[] };
+}
+
+function sameBlob(a: BlobShape, b: BlobShape): boolean {
+  if (
+    !Object.is(a.centroid.x, b.centroid.x) || !Object.is(a.centroid.y, b.centroid.y) || !Object.is(a.area, b.area) ||
+    !Object.is(a.diameter, b.diameter) || !Object.is(a.bbox.minX, b.bbox.minX) || !Object.is(a.bbox.minY, b.bbox.minY) ||
+    !Object.is(a.bbox.maxX, b.bbox.maxX) || !Object.is(a.bbox.maxY, b.bbox.maxY)
+  ) {
+    return false;
+  }
+  if (!a.members || !b.members) return !a.members && !b.members;
+  return a.members.length === b.members.length && a.members.every((m, i) => m === b.members![i]);
+}
+
+/**
+ * A blob list the wasm answered, with every blob it passed through untouched replaced by the caller's own object
+ * (which may carry fields of its own), as the TypeScript returns them. A joined blob equals no input: its area is
+ * the sum of two or more.
+ */
+export function withOriginals<B extends BlobShape>(out: BlobShape[], inputs: readonly B[]): B[] {
+  const claimed = new Set<number>();
+  return out.map((b) => {
+    const k = inputs.findIndex((input, i) => !claimed.has(i) && sameBlob(b, input));
+    if (k < 0) return b as B;
+    claimed.add(k);
+    return inputs[k]!;
+  });
 }

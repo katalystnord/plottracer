@@ -12,6 +12,9 @@ const OTHER_TESTS: Record<string, string[]> = {
   'algorithms/gridRemoval': ['algorithms/__tests__/segmentFillAndGridRemoval.test.ts'],
   'algorithms/errorExtent': ['algorithms/__tests__/errorOnEachEndOfASpan.test.ts'],
   'algorithms/categoryExtent': ['algorithms/__tests__/oneCategoryExtentTest.test.ts'],
+  // no unit test of their own; these engine tests are the ones that fail when the module is wrong
+  'algorithms/markerShape': ['engine/__tests__/markerSeries.test.ts'],
+  'algorithms/ruleJoin': ['engine/__tests__/barDetectBaselineJoin.test.ts'],
 };
 
 export default defineConfig({

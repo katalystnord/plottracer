@@ -200,3 +200,16 @@ extern "C" {
     #[wasm_bindgen(method, js_name = toPixel)]
     pub fn to_pixel(this: &Axes2, x: f64, y: f64) -> Vec<f64>;
 }
+
+/// A category axis from its TypeScript string.
+pub(crate) fn category_axis(s: &str) -> Result<plottracer_core::algorithms::category_extent::CategoryAxis, JsError> {
+    plottracer_core::algorithms::category_extent::CategoryAxis::parse(s).ok_or_else(|| JsError::new(&format!("not a category axis: {s}")))
+}
+
+#[wasm_bindgen]
+extern "C" {
+    /// A JavaScript object with `test(x0, y0, x1, y1)`, a yes-or-no question about a box.
+    pub type BoxTest;
+    #[wasm_bindgen(method)]
+    pub fn test(this: &BoxTest, x0: f64, y0: f64, x1: f64, y1: f64) -> bool;
+}

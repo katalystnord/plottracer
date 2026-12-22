@@ -34,7 +34,18 @@ export const SWAPPED = [
   'algorithms/challengeScore',
   'algorithms/markerShape',
   'algorithms/markerFit',
+  'algorithms/categoryExtent',
+  'algorithms/hatchJoin',
+  'algorithms/ruleJoin',
+  'algorithms/barSplit',
+  'algorithms/barOutline',
 ];
+
+/**
+ * Bridged but not swapped: no TypeScript test exercises it, so nothing has shown the bridge right or wrong.
+ * algorithms/detectedBars (its only caller, engine/barDetectRun.ts, is never given detector proposals in a test).
+ */
+export const UNTESTED = ['algorithms/detectedBars'];
 
 export function rustSwap(modules: readonly string[] = SWAPPED): Plugin {
   const map = new Map(modules.map((m) => [path.join(repo, m) + '.ts', path.join(bridges, path.basename(m) + '.ts')]));
