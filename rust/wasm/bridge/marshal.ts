@@ -191,3 +191,6 @@ export function withOriginals<B extends BlobShape>(out: BlobShape[], inputs: rea
     return inputs[k]!;
   });
 }
+
+/** The host's time zone, as the wasm's Zone: minutes east of UTC in effect at a UTC instant. */
+export const hostZone = { offset: (ms: number): number => -new Date(ms).getTimezoneOffset() };

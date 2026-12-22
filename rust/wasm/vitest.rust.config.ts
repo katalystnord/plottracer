@@ -15,6 +15,9 @@ const OTHER_TESTS: Record<string, string[]> = {
   // no unit test of their own; these engine tests are the ones that fail when the module is wrong
   'algorithms/markerShape': ['engine/__tests__/markerSeries.test.ts'],
   'algorithms/ruleJoin': ['engine/__tests__/barDetectBaselineJoin.test.ts'],
+  'core/mathFunctions': ['core/__tests__/foundation.test.ts'],
+  'core/dateConversion': ['core/__tests__/dateFormatting*.test.ts'],
+  'core/inputParser': ['core/__tests__/foundation.test.ts'],
 };
 
 export default defineConfig({

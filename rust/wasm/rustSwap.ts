@@ -39,6 +39,9 @@ export const SWAPPED = [
   'algorithms/ruleJoin',
   'algorithms/barSplit',
   'algorithms/barOutline',
+  'core/mathFunctions',
+  'core/dateConversion',
+  'core/inputParser',
 ];
 
 /**

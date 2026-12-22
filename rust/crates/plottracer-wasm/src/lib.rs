@@ -65,3 +65,4 @@ mod grid;
 mod nonlinear;
 mod markers;
 mod bars;
+mod model;
