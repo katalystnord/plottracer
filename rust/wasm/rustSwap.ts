@@ -30,6 +30,10 @@ export const SWAPPED = [
   'algorithms/gridDetect',
   'algorithms/heatmapRead',
   'algorithms/nonlinearFit',
+  'algorithms/spiderTrace',
+  'algorithms/challengeScore',
+  'algorithms/markerShape',
+  'algorithms/markerFit',
 ];
 
 export function rustSwap(modules: readonly string[] = SWAPPED): Plugin {

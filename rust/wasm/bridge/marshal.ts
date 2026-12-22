@@ -158,3 +158,8 @@ export function tuplesIn(tuples: readonly (readonly (number | null | undefined)[
     entries: Int32Array.from(tuples.flat(), (e) => e ?? -1),
   };
 }
+
+/** Lists as their lengths and their items concatenated. */
+export function listsIn<T>(lists: readonly (readonly T[])[]): { counts: Uint32Array; items: T[] } {
+  return { counts: Uint32Array.from(lists, (l) => l.length), items: lists.flat() as T[] };
+}
