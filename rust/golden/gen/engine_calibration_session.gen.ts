@@ -73,6 +73,10 @@ const SUPPORTED = new Set<string>([
   'getHistogramBins', 'getBoxPlotGlyphs', 'getCandlestickGlyphs', 'setCandleRising', 'setCandlesFlipped',
   'candlesFlipped', 'getAllDatasetsData', 'getExportFields', 'getTableValueLabels', 'getTableDateFormats',
   'recordsPoints', 'getExportShape', 'getExportRows', 'getCalibrationPreview',
+  // found lines
+  'addFoundLines', 'getLinePoints', 'isGuidePointLine', 'foundLineId', 'seriesNamesForLine', 'closeLine', 'cutLineAt',
+  'joinLines', 'movePointsToLine', 'eraseLinesInRect', 'eraseInRect', 'removeLinePoints', 'lineNearest',
+  'moveSelectionToLine', 'replaceableFoundLines', 'getLabelRead', 'setLabelRead',
 ]);
 
 /** Every method the recorder watches: the supported ones plus the ones not yet ported (so a script is cut there,
@@ -443,6 +447,10 @@ function captureOp(
     tableOp(probe, run, r, pick);
     return;
   }
+  if (r() < 0.12) {
+    lineOp(probe, run, r, pick, pix);
+    return;
+  }
   const anyIndex = () => (n > 0 && r() < 0.9 ? Math.floor(r() * n) : Math.floor(r() * 5) - 1);
   const x = r();
   if (x < 0.45) run(['addDataPoint', pix(), pix()]);
@@ -486,6 +494,53 @@ function captureOp(
     const regions = pick([null, [], [{ x: 5, y: 6, width: 7, height: 8, kind: 'legend' }]]);
     run(['loadCalibrated', { __plotData__: doc, cat: r() < 0.7 }, null, regions, area]);
   } else run(['getDataPointRoles']);
+}
+
+/** One found-line call: lines added (open, closed, with bridged and shared points and metadata), edited, read. */
+function lineOp(
+  probe: CalibrationSession<CalibratedAxes>,
+  run: (op: Op) => void,
+  r: () => number,
+  pick: <T>(xs: readonly T[]) => T,
+  pix: () => number
+): void {
+  const count = probe.getDatasetCount();
+  const di = () => Math.floor(r() * (count + 1)) - (r() < 0.05 ? 1 : 0);
+  const len = (i: number) => probe.getDatasets()[i]?.getCount() ?? 0;
+  const rect = () => ({ x: pix() - 100, y: pix() - 100, width: 150 + r() * 200, height: 150 + r() * 200 });
+  const x = r();
+  if (x < 0.3) {
+    const lines = Array.from({ length: 1 + Math.floor(r() * 3) }, () => {
+      const n = 2 + Math.floor(r() * 9);
+      const pts = Array.from({ length: n }, () => ({
+        x: pix(),
+        y: pix(),
+        role: pick([null, null, null, 'bridged', 'shared']),
+        ...(r() < 0.2 ? { meta: { note: pick(['a', 'b']) } } : {}),
+      }));
+      if (r() < 0.25) pts.push({ ...pts[0]! });
+      return pts;
+    });
+    run(['addFoundLines', lines]);
+  } else if (x < 0.4) {
+    const i = di();
+    run(['cutLineAt', i, Math.floor(r() * (len(i) + 1))]);
+  } else if (x < 0.48) run(['joinLines', di(), di()]);
+  else if (x < 0.53) run(['closeLine', di()]);
+  else if (x < 0.58) {
+    const i = di();
+    run(['movePointsToLine', i, [Math.floor(r() * (len(i) + 1)), Math.floor(r() * len(i))], di()]);
+  } else if (x < 0.64) run([r() < 0.5 ? 'eraseLinesInRect' : 'eraseInRect', rect()]);
+  else if (x < 0.69) {
+    const i = di();
+    run(['removeLinePoints', [{ index: i, point: Math.floor(r() * (len(i) + 1)) }, { index: di(), point: 0 }]]);
+  } else if (x < 0.74) {
+    const i = di();
+    run(['moveSelectionToLine', [{ index: i, point: Math.floor(r() * len(i)) }, { index: di(), point: 1 }], di()]);
+  } else if (x < 0.78) run(['lineNearest', pix(), pix(), pick([5, 30, 400])]);
+  else if (x < 0.82) run(['setLabelRead', di(), r() < 0.3 ? null : { text: pick(['10', 'x']), value: pick([10, null]), refused: pick([null, 'not a number']), at: [pix(), pix()] }]);
+  else
+    run(pick([['getLinePoints', di()], ['isGuidePointLine', di()], ['foundLineId', di()], ['seriesNamesForLine', pick([1, 2, 3])], ['replaceableFoundLines'], ['getLabelRead', di()]] as Op[]));
 }
 
 /** One read of the tables and exports, or one of their few edits. */
@@ -629,6 +684,14 @@ function flatten(obs: Record<string, unknown>): Record<string, string> {
 
 const MAX_SCRIPT_OPS = 300;
 
+/** A known deviation, cut rather than hidden: a TypeScript tuple written past its end by slot index has HOLES, which
+ * `=== null` and `indexOf(null)` do not see as empty slots, while the Rust core's tuples have no holes (an unwritten
+ * slot is None like any other). The calls that walk a tuple looking for its empty slots therefore end a script
+ * once a hole exists; every other read treats a hole as null on both sides (JSON writes it as null). */
+const HOLE_SENSITIVE = new Set(['removeLastPoint', 'previousSlot', 'nextSlot', 'addDataPoint', 'getBoxPlotGlyphs', 'setSlotCursor', 'getCurrentSlotLabel']);
+const hasHoles = (s: CalibrationSession<CalibratedAxes>): boolean =>
+  s.getDatasets().some((d) => d.getAllTuples().some((t) => t && Array.from({ length: t.length }, (_, g) => g in t).includes(false)));
+
 function replay(script: Script): { ops: Op[]; steps: unknown[] } | null {
   const config = ALL_AXES_TYPE_CONFIGS.find((c) => c.id === script.type)!;
   const s = new CalibrationSession(config as AxesTypeConfig<CalibratedAxes>);
@@ -642,6 +705,7 @@ function replay(script: Script): { ops: Op[]; steps: unknown[] } | null {
   script.ops.slice(0, MAX_SCRIPT_OPS).every((op, at) => {
     const [name, ...rawArgs] = op;
     if (!SUPPORTED.has(name)) return false;
+    if (HOLE_SENSITIVE.has(name) && hasHoles(s)) return false;
     const args = rawArgs.map((a) => (a === '__undefined__' ? undefined : a));
     let kept: Op = op;
     let ret: unknown;

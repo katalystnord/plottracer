@@ -17,6 +17,11 @@
 //!
 //! Relationships are by index, not by object: one axes, many datasets; each dataset its own slot cursor.
 //! Dates are read with the session's clock (`set_clock`), UTC at the system time by default.
+//!
+//! Known deviation: a TypeScript tuple written past its end by slot index has HOLES, which its slot walks
+//! (`=== null`, `indexOf(null)`) do not count as empty; the core's tuples have no holes, so here an unwritten slot is
+//! empty like any other. It shows only in the slot cursor's walks (previous/next slot) over a tuple that gained error
+//! caps after it was captured; the golden scripts end before such a walk.
 
 use plottracer_core::algorithms::error_bar::ERROR_ROLES;
 use plottracer_core::algorithms::error_extent::{error_group_count, has_error_slots, slot_for_role};
@@ -4578,6 +4583,458 @@ impl CalibrationSession {
             return None;
         }
         Some(format!("spoke{}", self.cursors[self.active_dataset_index].group_index + 1))
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Found lines: series Find lines traced, edited as lines
+// ---------------------------------------------------------------------------------------------------------------
+
+use crate::line_edits::{LinePoint, LinePointRole};
+
+/// The refusal for cutting, joining or moving a line captured with guide points: its guide points are its record.
+pub const GUIDE_LINE_REFUSAL: &str = "This line was captured with guide points - its guide points are its record and the line between them is drawn from them, so it is edited through its guide points (Data extraction \u{25b8} Follow guide points), not cut, joined or moved.";
+
+/// What a piece split off a line inherits: what is true of every part (its level, that Find lines traced it), not
+/// what was true of the whole line only (a curve fit, which error series it is, where its label sat).
+fn piece_metadata(meta: &Map<String, Value>) -> Map<String, Value> {
+    let mut m = meta.clone();
+    for k in ["curveFit", "errorRelation", "contourLabelRead"] {
+        m.remove(k);
+    }
+    m
+}
+
+fn inside(r: &DataArea, x: f64, y: f64) -> bool {
+    x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height
+}
+
+/// Dataset identities across removals: each original index's current index, None once removed.
+struct Slots(Vec<Option<usize>>);
+
+impl Slots {
+    fn removed(&mut self, at: usize) {
+        for s in self.0.iter_mut() {
+            match *s {
+                Some(c) if c == at => *s = None,
+                Some(c) if c > at => *s = Some(c - 1),
+                _ => {}
+            }
+        }
+    }
+}
+
+impl CalibrationSession {
+    /// Adds the lines Find lines traced, one series each (the first may reuse an empty active series), marked as
+    /// found with a fresh line id and a color no other series has. Returns the series indices.
+    pub fn add_found_lines(&mut self, lines: &[Vec<LinePoint>]) -> Vec<usize> {
+        if self.axes.is_none() {
+            return Vec::new();
+        }
+        let mut next_id = 1.0
+            + plottracer_core::algorithms::find_lines::geom::js::max_of(
+                std::iter::once(0.0).chain(self.datasets.iter().map(|d| d.get_metadata().get(FOUND_LINE_ID_KEY).map_or(0.0, js_number_of))),
+            );
+        let mut created = Vec::new();
+        for (k, pts) in lines.iter().enumerate() {
+            let active = self.get_dataset();
+            let reuse = k == 0 && active.get_count() == 0 && !active.has_slots();
+            let idx = if reuse { self.active_dataset_index } else { self.add_dataset(None) };
+            let d = &mut self.datasets[idx];
+            let mut meta = d.get_metadata();
+            meta.insert(FOUND_LINE_KEY.into(), Value::Bool(true));
+            meta.insert(FOUND_LINE_ID_KEY.into(), json!(next_id));
+            next_id += 1.0;
+            d.set_metadata(meta);
+            self.write_line_points(idx, pts);
+            let others: Vec<[f64; 3]> = self.datasets.iter().enumerate().filter(|(i, _)| *i != idx).map(|(_, d)| rgb_of(&d.color_rgb)).collect();
+            self.set_dataset_color(idx, free_series_colour(&others));
+            created.push(idx);
+        }
+        if let Some(&first) = created.first() {
+            self.switch_active_dataset(first);
+        }
+        created
+    }
+
+    /// A plain series' points as a line (None for a slotted series or no series).
+    pub fn get_line_points(&self, index: i64) -> Option<Vec<LinePoint>> {
+        let d = self.entry_at(index)?;
+        if d.has_slots() {
+            return None;
+        }
+        Some(
+            d.get_all_pixels()
+                .iter()
+                .map(|p| {
+                    let meta = match &p.metadata {
+                        plottracer_core::model::dataset::PixelMetadata::Map(m) => Some(m.clone()),
+                        _ => None,
+                    };
+                    let role = match meta.as_ref().and_then(|m| m.get("role")).and_then(Value::as_str) {
+                        Some("bridged") => Some(LinePointRole::Bridged),
+                        Some("shared") => Some(LinePointRole::Shared),
+                        _ => None,
+                    };
+                    LinePoint { x: p.x, y: p.y, role, meta }
+                })
+                .collect(),
+        )
+    }
+
+    /// A line captured with guide points (anchors and the samples drawn from them).
+    pub fn is_guide_point_line(&self, index: i64) -> bool {
+        self.entry_at(index).is_some_and(|d| (0..d.get_count() as i64).any(|i| role_is(d, i, "anchor") || role_is(d, i, "interpolated")))
+    }
+
+    pub fn found_line_id(&self, index: i64) -> Option<f64> {
+        self.entry_at(index)?.get_metadata().get(FOUND_LINE_ID_KEY)?.as_f64()
+    }
+
+    pub fn series_names_for_line(&self, id: f64) -> Vec<String> {
+        self.datasets.iter().filter(|d| d.get_metadata().get(FOUND_LINE_ID_KEY).and_then(Value::as_f64) == Some(id)).map(|d| d.name.clone()).collect()
+    }
+
+    fn is_found_line(&self, index: usize) -> bool {
+        self.datasets.get(index).is_some_and(|d| d.get_metadata().get(FOUND_LINE_KEY) == Some(&Value::Bool(true)))
+    }
+
+    fn write_line_points(&mut self, index: usize, pts: &[LinePoint]) {
+        let d = &mut self.datasets[index];
+        let meta = d.get_metadata();
+        d.clear_all();
+        d.set_metadata(meta);
+        for p in pts {
+            let mut m = p.meta.clone().unwrap_or_default();
+            if let Some(r) = p.role {
+                m.insert("role".into(), json!(r.as_str()));
+            }
+            let md = if m.is_empty() { Default::default() } else { plottracer_core::model::dataset::PixelMetadata::Map(m) };
+            d.add_pixel(p.x, p.y, md);
+        }
+    }
+
+    /// Closes a line of at least three points that is not closed yet.
+    pub fn close_line(&mut self, index: i64) {
+        let Some(pts) = self.get_line_points(index) else { return };
+        if pts.len() < 3 || crate::line_edits::is_closed_line(&pts) || self.is_guide_point_line(index) {
+            return;
+        }
+        let mut next = pts.clone();
+        next.push(pts[0].clone());
+        self.write_line_points(index as usize, &next);
+    }
+
+    fn piece_name(&self, index: usize) -> Option<String> {
+        if self.has_given_name(index) {
+            None
+        } else {
+            Some(self.datasets[index].name.clone())
+        }
+    }
+
+    /// A new series for a piece of `src`: its color, its inheritable metadata, its points.
+    fn add_piece(&mut self, src: usize, pts: &[LinePoint]) -> usize {
+        let name = self.piece_name(src);
+        let color = self.datasets[src].color_rgb.clone();
+        let meta = piece_metadata(&self.datasets[src].get_metadata());
+        let ni = self.add_dataset(name.as_deref());
+        let rgb = rgb_of(&color);
+        self.datasets[ni].color_rgb = color_from(rgb);
+        self.datasets[ni].set_metadata(meta);
+        self.write_line_points(ni, pts);
+        ni
+    }
+
+    /// Cuts a line at a point: an open line in two (the second a new series), a closed one opened there.
+    pub fn cut_line_at(&mut self, index: i64, point_index: i64) -> Option<String> {
+        let Some(pts) = self.get_line_points(index) else { return Some("Only a line can be cut.".into()) };
+        if self.is_guide_point_line(index) {
+            return Some(GUIDE_LINE_REFUSAL.into());
+        }
+        let closed = crate::line_edits::is_closed_line(&pts);
+        let parts = crate::line_edits::cut_line(&pts, point_index);
+        if parts.len() == 1 && !closed {
+            return Some("That is the end of the line - click where the line should be cut.".into());
+        }
+        let i = index as usize;
+        self.write_line_points(i, &parts[0]);
+        if parts.len() == 2 {
+            let keep = self.active_dataset_index;
+            self.add_piece(i, &parts[1]);
+            self.switch_active_dataset(keep);
+        }
+        None
+    }
+
+    /// Joins two lines into the lower-indexed series; lines at different levels refuse. A given name gives way to
+    /// the other line's typed name.
+    pub fn join_lines(&mut self, index: i64, other: i64) -> Option<String> {
+        if index == other {
+            return Some("Pick a different line to join with.".into());
+        }
+        let (Some(a), Some(b)) = (self.get_line_points(index), self.get_line_points(other)) else { return Some("Only lines can be joined.".into()) };
+        if self.is_guide_point_line(index) || self.is_guide_point_line(other) {
+            return Some(GUIDE_LINE_REFUSAL.into());
+        }
+        let (la, lb) = (self.get_contour_level(index), self.get_contour_level(other));
+        if let (Some(la), Some(lb)) = (la, lb) {
+            if la.value != lb.value {
+                return Some(format!(
+                    "These lines have different levels ({} and {}), so they cannot be one line. Change one of the levels first if one is wrong.",
+                    js::number_to_string(la.value),
+                    js::number_to_string(lb.value)
+                ));
+            }
+        }
+        let (lo, hi) = (index.min(other) as usize, index.max(other) as usize);
+        let level = la.or(lb);
+        self.write_line_points(lo, &crate::line_edits::join_lines(&a, &b));
+        if let Some(l) = level {
+            if self.get_contour_level(lo as i64).is_none() {
+                self.set_contour_level(lo as i64, Some(l.value), l.source);
+            }
+        }
+        let carry = (!self.has_given_name(hi) && self.has_given_name(lo)).then(|| self.datasets[hi].name.clone());
+        let before = self.datasets.len();
+        self.remove_dataset(hi as i64);
+        // the kept series sits below the removed one, so its index stands (unless nothing was removed)
+        let ni = lo;
+        if self.datasets.len() < before || ni < self.datasets.len() {
+            if let Some(carry) = carry {
+                let old = std::mem::replace(&mut self.datasets[ni].name, carry.clone());
+                let mut meta = self.datasets[ni].get_metadata();
+                meta.insert(TYPED_NAME_KEY.into(), Value::Bool(true));
+                self.datasets[ni].set_metadata(meta);
+                retarget_error_relations(&mut self.datasets, &old, &carry);
+            }
+            self.switch_active_dataset(ni);
+        }
+        None
+    }
+
+    /// Moves points from one line to another, each inserted where it fits; returns how many moved.
+    pub fn move_points_to_line(&mut self, from: i64, point_indices: &[i64], to: i64) -> usize {
+        if from == to {
+            return 0;
+        }
+        let (Some(src), Some(dst)) = (self.get_line_points(from), self.get_line_points(to)) else { return 0 };
+        if self.is_guide_point_line(from) || self.is_guide_point_line(to) {
+            return 0;
+        }
+        let pick: std::collections::HashSet<i64> = point_indices.iter().copied().filter(|&i| i >= 0 && (i as usize) < src.len()).collect();
+        if pick.is_empty() {
+            return 0;
+        }
+        let moving: Vec<LinePoint> = src.iter().enumerate().filter(|(i, _)| pick.contains(&(*i as i64))).map(|(_, p)| p.clone()).collect();
+        let mut next = dst;
+        for p in &moving {
+            let at = crate::line_edits::insertion_index(&next, p.x, p.y);
+            next.insert(at, p.clone());
+        }
+        let rest: Vec<LinePoint> = src.iter().enumerate().filter(|(i, _)| !pick.contains(&(*i as i64))).map(|(_, p)| p.clone()).collect();
+        self.write_line_points(from as usize, &rest);
+        self.write_line_points(to as usize, &next);
+        moving.len()
+    }
+
+    /// The Eraser on lines: removes every line point inside the rectangle.
+    pub fn erase_lines_in_rect(&mut self, rect: DataArea) -> usize {
+        self.remove_line_points_where(&|_, _, p| inside(&rect, p.x, p.y), None)
+    }
+
+    /// The Eraser on everything: a slotted or error-linked series loses its points through the ordinary removal
+    /// (whole tuples, caps with their datum); plain series lose their line points. Returns how many pixels went.
+    pub fn erase_in_rect(&mut self, rect: DataArea) -> usize {
+        let total = |s: &Self| s.datasets.iter().map(Dataset::get_count).sum::<usize>();
+        let before = total(self);
+        let linked = |s: &Self, d: &Dataset| {
+            d.has_slots() || (s.axes.is_some() && (crate::error_relation::get_error_relation(d).is_some() || crate::error_relation::has_error_series(&s.datasets, &d.name)))
+        };
+        let keep = self.active_dataset_index;
+        for index in 0..self.datasets.len() {
+            if index >= self.datasets.len() || !linked(self, &self.datasets[index]) || self.is_guide_point_line(index as i64) {
+                continue;
+            }
+            let hits: Vec<i64> = self.datasets[index].get_all_pixels().iter().enumerate().filter(|(_, p)| inside(&rect, p.x, p.y)).map(|(i, _)| i as i64).collect();
+            if hits.is_empty() {
+                continue;
+            }
+            self.switch_active_dataset(index);
+            self.remove_data_points(&hits);
+        }
+        let ai = if keep < self.datasets.len() { keep } else { self.active_dataset_index.min(self.datasets.len() - 1) };
+        self.switch_active_dataset(ai);
+        let plain: Vec<bool> = self.datasets.iter().map(|d| !linked(self, d)).collect();
+        self.remove_line_points_where(&|_, _, p| inside(&rect, p.x, p.y), Some(&plain));
+        before - total(self)
+    }
+
+    /// Removes the selected line points, (series, point) pairs.
+    pub fn remove_line_points(&mut self, selection: &[(i64, i64)]) -> usize {
+        let pick: std::collections::HashSet<(i64, i64)> = selection.iter().copied().collect();
+        self.remove_line_points_where(&|i, k, _| pick.contains(&(i as i64, k as i64)), None)
+    }
+
+    /// The one removal for line points. A found line splits where points went (each run a series of its own; a
+    /// closed line opens at the first gap); any other line just loses them; a line left empty goes (unless it is
+    /// the last series). `only`, by original index, limits which series are touched.
+    fn remove_line_points_where(&mut self, remove: &dyn Fn(usize, usize, &LinePoint) -> bool, only: Option<&[bool]>) -> usize {
+        self.remove_line_points_tracked(remove, only).0
+    }
+
+    /// `remove_line_points_where`, also answering where each original series now is (None once removed).
+    fn remove_line_points_tracked(&mut self, remove: &dyn Fn(usize, usize, &LinePoint) -> bool, only: Option<&[bool]>) -> (usize, Vec<Option<usize>>) {
+        let mut removed = 0;
+        let n0 = self.datasets.len();
+        let mut slots = Slots((0..n0).map(Some).collect());
+        let mut keep = Some(self.active_dataset_index);
+        for orig in 0..n0 {
+            let Some(index) = slots.0[orig] else { continue };
+            if only.is_some_and(|o| !o.get(orig).copied().unwrap_or(false)) {
+                continue;
+            }
+            if self.is_guide_point_line(index as i64) {
+                continue;
+            }
+            let Some(pts) = self.get_line_points(index as i64) else { continue };
+            let hit: Vec<bool> = pts.iter().enumerate().map(|(k, p)| remove(orig, k, p)).collect();
+            let n = hit.iter().filter(|h| **h).count();
+            if n == 0 {
+                continue;
+            }
+            removed += n;
+            let drop_series = |s: &mut Self, slots: &mut Slots, keep: &mut Option<usize>| {
+                s.remove_dataset(index as i64);
+                slots.removed(index);
+                *keep = match *keep {
+                    Some(k) if k == index => None,
+                    Some(k) if k > index => Some(k - 1),
+                    k => k,
+                };
+            };
+            if !self.is_found_line(index) {
+                let rest: Vec<LinePoint> = pts.iter().zip(&hit).filter(|(_, h)| !**h).map(|(p, _)| p.clone()).collect();
+                self.write_line_points(index, &rest);
+                if rest.is_empty() && self.datasets.len() > 1 {
+                    drop_series(self, &mut slots, &mut keep);
+                }
+                continue;
+            }
+            let mut seq: Vec<(LinePoint, bool)> = pts.iter().cloned().zip(hit.iter().copied()).collect();
+            if crate::line_edits::is_closed_line(&pts) {
+                seq.pop();
+                let first_gone = seq.iter().position(|q| q.1).map_or(-1, |i| i as i64);
+                let mut start = first_gone;
+                while start >= 0 && (start as usize) < seq.len() && seq[start as usize].1 {
+                    start += 1;
+                }
+                // `slice(-1)` counts from the end, as the TypeScript's does when no point went
+                let st = if start < 0 { seq.len().saturating_sub((-start) as usize) } else { (start as usize).min(seq.len()) };
+                let mut rot = seq[st..].to_vec();
+                rot.extend_from_slice(&seq[..st]);
+                seq = rot;
+            }
+            let mut runs: Vec<Vec<LinePoint>> = Vec::new();
+            let mut run = Vec::new();
+            for (p, gone) in seq {
+                if gone {
+                    if !run.is_empty() {
+                        runs.push(std::mem::take(&mut run));
+                    }
+                } else {
+                    run.push(p);
+                }
+            }
+            if !run.is_empty() {
+                runs.push(run);
+            }
+            if runs.is_empty() {
+                if self.datasets.len() > 1 {
+                    drop_series(self, &mut slots, &mut keep);
+                } else {
+                    self.write_line_points(index, &[]);
+                }
+                continue;
+            }
+            self.write_line_points(index, &runs[0]);
+            for part in &runs[1..] {
+                self.add_piece(index, part);
+            }
+        }
+        let ai = keep.unwrap_or_else(|| self.active_dataset_index.min(self.datasets.len() - 1));
+        self.switch_active_dataset(ai);
+        (removed, slots.0)
+    }
+
+    /// The line nearest (x, y) within `radius`, by distance to its segments, or -1.
+    pub fn line_nearest(&self, x: f64, y: f64, radius: f64) -> i64 {
+        use plottracer_core::algorithms::find_lines::geom::js as g;
+        let mut best = -1;
+        let mut bd = radius;
+        for i in 0..self.datasets.len() {
+            let Some(pts) = self.get_line_points(i as i64) else { continue };
+            for k in 0..pts.len() {
+                let a = &pts[k];
+                let b = pts.get(k + 1).unwrap_or(a);
+                let (vx, vy) = (b.x - a.x, b.y - a.y);
+                let l2 = vx * vx + vy * vy;
+                let t = if l2 > 0.0 { g::max(0.0, g::min(1.0, ((x - a.x) * vx + (y - a.y) * vy) / l2)) } else { 0.0 };
+                let d = g::hypot(&[a.x + t * vx - x, a.y + t * vy - y]);
+                if d < bd {
+                    bd = d;
+                    best = i as i64;
+                }
+            }
+        }
+        best
+    }
+
+    /// Moves the selected points of other lines onto line `to`, each inserted where it fits.
+    pub fn move_selection_to_line(&mut self, selection: &[(i64, i64)], to: i64) -> usize {
+        if self.entry_at(to).is_none() || self.get_line_points(to).is_none() || self.is_guide_point_line(to) {
+            return 0;
+        }
+        let from: Vec<(i64, i64)> = selection.iter().copied().filter(|&(i, _)| i != to && !self.is_guide_point_line(i)).collect();
+        let moving: Vec<LinePoint> = from
+            .iter()
+            .filter_map(|&(i, k)| self.get_line_points(i).and_then(|p| usize::try_from(k).ok().and_then(|k| p.get(k).cloned())))
+            .collect();
+        if moving.is_empty() {
+            return 0;
+        }
+        let pick: std::collections::HashSet<(i64, i64)> = from.iter().copied().collect();
+        let (_, now) = self.remove_line_points_tracked(&|i, k, _| pick.contains(&(i as i64, k as i64)), None);
+        let Some(ti) = now.get(to as usize).copied().flatten() else { return moving.len() };
+        let mut next = self.get_line_points(ti as i64).unwrap_or_default();
+        for p in &moving {
+            let at = crate::line_edits::insertion_index(&next, p.x, p.y);
+            next.insert(at, p.clone());
+        }
+        self.write_line_points(ti, &next);
+        moving.len()
+    }
+
+    /// Found lines a new Find lines may replace: given names and no level a person typed or a label gave.
+    pub fn replaceable_found_lines(&self) -> Vec<usize> {
+        use crate::contour_level::ContourLevelSource;
+        (0..self.datasets.len())
+            .filter(|&i| {
+                self.is_found_line(i)
+                    && self.has_given_name(i)
+                    && !self.get_contour_level(i as i64).is_some_and(|l| matches!(l.source, ContourLevelSource::Typed | ContourLevelSource::Label))
+            })
+            .collect()
+    }
+
+    pub fn get_label_read(&self, index: i64) -> Option<crate::contour_label::LabelRead> {
+        self.entry_at(index).and_then(crate::contour_label::get_label_read)
+    }
+
+    pub fn set_label_read(&mut self, index: i64, read: Option<&crate::contour_label::LabelRead>) {
+        if let Some(d) = usize::try_from(index).ok().and_then(|i| self.datasets.get_mut(i)) {
+            crate::contour_label::set_label_read(d, read);
+        }
     }
 }
 

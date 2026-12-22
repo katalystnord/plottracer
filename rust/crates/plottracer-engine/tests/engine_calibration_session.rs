@@ -17,6 +17,8 @@ use plottracer_core::algorithms::error_bar::{ErrorBarPoint, ErrorRole};
 use plottracer_core::algorithms::error_bar_find::RasterImage;
 use plottracer_core::model::export_precision::PrecisionMode;
 use plottracer_engine::contour_level::ContourLevelSource;
+use plottracer_engine::contour_label::LabelRead;
+use plottracer_engine::line_edits::{LinePoint, LinePointRole};
 use plottracer_engine::error_relation::ErrorRelation;
 use plottracer_engine::calibration_session::{AbsentEnd, CalibrationInputs, CalibrationSession, Placed, SessionSnapshot};
 use plottracer_engine::data_area::{Corner, DataArea};
@@ -658,9 +660,82 @@ impl Run {
                     .collect();
                 json!({"segments": segs, "circles": circles})
             }
+            "addFoundLines" => {
+                let lines: Vec<Vec<LinePoint>> = arg(0).as_array().map(|ls| ls.iter().map(line_from).collect()).unwrap_or_default();
+                json!(se.add_found_lines(&lines))
+            }
+            "getLinePoints" => se.get_line_points(i(0)).map_or(Value::Null, |pts| Value::Array(pts.iter().map(line_point_json).collect())),
+            "isGuidePointLine" => json!(se.is_guide_point_line(i(0))),
+            "foundLineId" => se.found_line_id(i(0)).map_or(Value::Null, enc),
+            "seriesNamesForLine" => json!(se.series_names_for_line(n(0))),
+            "closeLine" => {
+                se.close_line(i(0));
+                undef()
+            }
+            "cutLineAt" => opt_str(se.cut_line_at(i(0), i(1)).as_deref()),
+            "joinLines" => opt_str(se.join_lines(i(0), i(1)).as_deref()),
+            "movePointsToLine" => {
+                let ks: Vec<i64> = arg(1).as_array().map(|v| v.iter().map(|x| numish(x) as i64).collect()).unwrap_or_default();
+                json!(se.move_points_to_line(i(0), &ks, i(2)))
+            }
+            "eraseLinesInRect" => json!(se.erase_lines_in_rect(area_from(&arg(0)))),
+            "eraseInRect" => json!(se.erase_in_rect(area_from(&arg(0)))),
+            "removeLinePoints" => json!(se.remove_line_points(&selection_from(&arg(0)))),
+            "lineNearest" => json!(se.line_nearest(n(0), n(1), n(2))),
+            "moveSelectionToLine" => json!(se.move_selection_to_line(&selection_from(&arg(0)), i(1))),
+            "replaceableFoundLines" => json!(se.replaceable_found_lines()),
+            "getLabelRead" => se.get_label_read(i(0)).map_or(Value::Null, |l| {
+                json!({"text": l.text, "value": l.value.map_or(Value::Null, enc), "refused": l.refused, "at": [enc(l.at[0]), enc(l.at[1])]})
+            }),
+            "setLabelRead" => {
+                let v = arg(1);
+                let read = if v.is_null() {
+                    None
+                } else {
+                    Some(LabelRead {
+                        text: s(&v["text"]),
+                        value: v["value"].as_f64(),
+                        refused: v["refused"].as_str().map(str::to_string),
+                        at: [num(&v["at"][0]), num(&v["at"][1])],
+                    })
+                };
+                se.set_label_read(i(0), read.as_ref());
+                undef()
+            }
             _ => return None,
         })
     }
+}
+
+fn line_from(v: &Value) -> Vec<LinePoint> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .map(|p| LinePoint {
+                    x: num(&p["x"]),
+                    y: num(&p["y"]),
+                    role: match p["role"].as_str() {
+                        Some("bridged") => Some(LinePointRole::Bridged),
+                        Some("shared") => Some(LinePointRole::Shared),
+                        _ => None,
+                    },
+                    meta: p.get("meta").and_then(Value::as_object).cloned(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn line_point_json(p: &LinePoint) -> Value {
+    let mut o = json!({"x": enc(p.x), "y": enc(p.y), "role": p.role.map(|r| r.as_str())});
+    if let Some(m) = &p.meta {
+        o["meta"] = Value::Object(m.clone());
+    }
+    o
+}
+
+fn selection_from(v: &Value) -> Vec<(i64, i64)> {
+    v.as_array().map(|a| a.iter().map(|x| (numish(&x["index"]) as i64, numish(&x["point"]) as i64)).collect()).unwrap_or_default()
 }
 
 fn opt_nums(v: &[Option<f64>]) -> Value {
