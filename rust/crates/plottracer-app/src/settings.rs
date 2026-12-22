@@ -285,7 +285,8 @@ impl Settings {
     }
 }
 
-/// The folder the app keeps its own files in: where Electron keeps them for the app called "plottracer".
+/// The folder the app keeps its own files in. While this app is a preview beside the Electron one it has its own, so
+/// that neither writes over the other's settings, scores or agent token; the Electron app's is "plottracer".
 pub fn config_dir() -> Option<PathBuf> {
     let var = |k: &str| std::env::var_os(k).map(PathBuf::from).filter(|p| p.is_absolute());
     let base = if cfg!(windows) {
@@ -295,7 +296,7 @@ pub fn config_dir() -> Option<PathBuf> {
     } else {
         var("XDG_CONFIG_HOME").or_else(|| var("HOME").map(|h| h.join(".config")))
     };
-    base.map(|b| b.join("plottracer"))
+    base.map(|b| b.join("plottracer-rust"))
 }
 
 /// A JSON file of the app's own; None where it is missing or unreadable.

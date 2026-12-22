@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=PlotTracer (Rust preview)
+GenericName=Plot digitizer
+Comment=Extract the numbers from the figures in scientific papers
+Exec=plottracer-rust %f
+Icon=plottracer-rust
+Terminal=false
+Categories=Science;
+StartupWMClass=io.katalystnord.plottracer-rust

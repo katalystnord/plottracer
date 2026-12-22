@@ -5,7 +5,7 @@
 fn main() -> eframe::Result {
     let file = std::env::args_os().nth(1);
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("PlotTracer").with_inner_size([1440.0, 940.0]).with_min_inner_size([900.0, 600.0]),
+        viewport: egui::ViewportBuilder::default().with_title("PlotTracer").with_app_id("io.katalystnord.plottracer-rust").with_inner_size([1440.0, 940.0]).with_min_inner_size([900.0, 600.0]),
         ..Default::default()
     };
     eframe::run_native(
