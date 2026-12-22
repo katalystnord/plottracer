@@ -23,6 +23,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ERROR_EXTENT_SLOTS,
+  errorBarsFromTuples,
   errorGroupCount,
   errorSlotNames,
   hasErrorSlots,
@@ -91,5 +92,22 @@ describe('error on each end of a span', () => {
     // rather than consume the datum and leave a tuple with no carrier.
     const slots = errorSlotNames('SD', ['Value']);
     expect(errorGroupCount(slots)).toBe(1);
+  });
+
+  // ⚑ A capture writes a cap into its slot by index, so a tuple whose earlier
+  // error slots are still empty is SPARSE, with holes rather than nulls. Found
+  // when the Rust port's bridge flattened tuples with `flat()`, which skips
+  // holes, and the app crashed on the second cap of a span (2026-12-22).
+  it('reads a sparse tuple, holes and all, as empty slots', () => {
+    const slots = errorSlotNames('SD', SPAN_OWN, SPAN_OWN);
+    const tuple: (number | null)[] = [];
+    tuple[0] = 0;
+    tuple[1] = 1;
+    tuple[slotForRole('upper', slots, 1)] = 2;
+    const pts = [{ x: 10, y: 30 }, { x: 10, y: 20 }, { x: 10, y: 15 }];
+    const bars = errorBarsFromTuples([tuple], (i) => pts[i] ?? null, slots);
+    expect(bars).toHaveLength(2);
+    expect(bars[0]).toEqual({ x: 10, y: 30, tupleIndex: 0, valueIndex: 0 });
+    expect(bars[1]).toEqual({ x: 10, y: 20, tupleIndex: 0, valueIndex: 1, yUpper: 15 });
   });
 });

@@ -97,7 +97,7 @@ export function datasetSeam(dataset: {
   const hasSlots = dataset.hasSlots();
   const tuples = hasSlots ? dataset.getAllTuples() : [];
   const lengths = Uint32Array.from(tuples, (t) => t.length);
-  const entries = Int32Array.from(tuples.flat(), (e) => e ?? -1);
+  const entries = tupleEntries(tuples);
   return { pixels, hasSlots, lengths, entries };
 }
 
@@ -153,10 +153,19 @@ export function barsOut(flat: ArrayLike<number>): BarShape[] {
 }
 
 /** Tuples as their lengths and their entries concatenated, -1 for an empty slot. */
+/**
+ * Every slot of every tuple, an empty one as -1. A capture writes a slot by index, so a tuple can be SPARSE: `flat()`
+ * would skip its holes while `length` counts them, and the entries would fall short of the lengths. `Array.from`
+ * visits holes as undefined.
+ */
+function tupleEntries(tuples: readonly (readonly (number | null | undefined)[])[]): Int32Array {
+  return Int32Array.from(tuples.flatMap((t) => Array.from(t, (e) => e ?? -1)));
+}
+
 export function tuplesIn(tuples: readonly (readonly (number | null | undefined)[])[]): { lengths: Uint32Array; entries: Int32Array } {
   return {
     lengths: Uint32Array.from(tuples, (t) => t.length),
-    entries: Int32Array.from(tuples.flat(), (e) => e ?? -1),
+    entries: tupleEntries(tuples),
   };
 }
 
