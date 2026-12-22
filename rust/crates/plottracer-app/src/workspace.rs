@@ -6,10 +6,9 @@ use crate::measures::{Measures, Ruler};
 use crate::raster::Raster;
 use crate::tracked::Tracked;
 use plottracer_engine::axes_type_configs::{all_axes_type_configs, calibration_compatible, common_origin_reuse, config_by_id, xy_axes_config};
-use plottracer_engine::calibration_card_model::keeps_card_open_after_calibrate;
-use plottracer_engine::calibration_session::{CalibrationClickResult, CalibrationSession, DataPointClickResult, SessionSnapshot};
-use plottracer_engine::canvas_click_route::{index_of_placed_point, route_canvas_click, CanvasClickInput, CanvasClickRoute, EyedropperTarget};
-use plottracer_engine::canvas_view::{fit_to_container, screen_to_image, zoom_by_factor, ViewState, DEFAULT_VIEW_LIMITS};
+use plottracer_engine::calibration_session::{CalibrationClickResult, CalibrationSession, SessionSnapshot};
+use plottracer_engine::canvas_click_route::{route_canvas_click, CanvasClickInput, CanvasClickRoute, EyedropperTarget};
+use plottracer_engine::canvas_view::{screen_to_image, ViewState};
 use plottracer_engine::history::History;
 use plottracer_engine::image_edit::{crop_image, CropRect};
 use plottracer_engine::marks_visibility::inert_while_marks_hidden;
@@ -252,6 +251,8 @@ impl Workspace {
         (x1 - x0 >= 1.0 && y1 - y0 >= 1.0).then_some((x0 as usize, y0 as usize, (x1 - x0) as usize, (y1 - y0) as usize))
     }
 
+        self.canvas.lines.clear();
+        self.canvas.picked = None;
     /// Freeze what the window shows as the figure of record. The whole image in view is kept as it is.
     pub fn capture_figure(&mut self) {
         let (Some(img), Some((x, y, w, h))) = (self.image.clone(), self.view_image_rect()) else {
@@ -452,59 +453,15 @@ impl Workspace {
                 }
                 CalibrationClickResult::Ignored => {}
             },
-            CanvasClickRoute::AddPoint => match self.session.add_data_point(x, y) {
-                Ok(DataPointClickResult::PointAdded) => {
-                    let pts: Vec<(f64, f64)> = self.session.get_data_points().iter().map(|p| (p.px, p.py)).collect();
-                    self.active_point = index_of_placed_point(&pts, x, y, true).and_then(|i| usize::try_from(i).ok());
-                    self.commit();
-                }
-                Ok(DataPointClickResult::Ignored) => {}
-                Err(e) => self.error = Some(e.to_string()),
-            },
+            CanvasClickRoute::AddPoint => self.place_point(x, y),
             CanvasClickRoute::Measure => self.measure_click(x, y),
-            CanvasClickRoute::ClearSelection => self.clear_selection(),
+            CanvasClickRoute::SelectCell => self.pick_cell_at(x, y),
+            CanvasClickRoute::ClearSelection => self.select_at(x, y),
+            CanvasClickRoute::Cut => self.cut_at(x, y),
+            CanvasClickRoute::SegmentFill => self.fill_region_at(x, y),
+            CanvasClickRoute::Interpolate => self.add_anchor(x, y),
             _ => {}
         }
-    }
-
-    pub fn marker_click(&mut self, id: &str, shift: bool) {
-        let Some(i) = point_index(id) else {
-            self.active_handle = (self.mode == ToolMode::Calibrate).then(|| id.to_string());
-            return;
-        };
-        match self.mode {
-            ToolMode::Eraser => {
-                self.session.remove_data_point_at(i as i64);
-                self.clear_selection();
-                self.commit();
-            }
-            ToolMode::Select if shift => match self.selected.iter().position(|&s| s == i) {
-                Some(at) => {
-                    self.selected.remove(at);
-                }
-                None => self.selected.push(i),
-            },
-            ToolMode::Select => self.selected = vec![i],
-            _ => self.active_point = Some(i),
-        }
-    }
-
-    pub fn marker_dragged(&mut self, id: &str, x: f64, y: f64) {
-        match point_index(id) {
-            Some(i) => self.session.update_data_point_pixel(i as i64, x, y),
-            None => self.session.update_calib_point_pixel(id, x, y),
-        }
-        self.commit();
-    }
-
-    pub fn delete_selected(&mut self) {
-        let which: Vec<i64> = if self.selected.is_empty() { self.active_point.iter().map(|&i| i as i64).collect() } else { self.selected.iter().map(|&i| i as i64).collect() };
-        if which.is_empty() {
-            return;
-        }
-        self.session.remove_data_points(&which);
-        self.clear_selection();
-        self.commit();
     }
 
     pub fn clear_points(&mut self) {
@@ -528,22 +485,6 @@ impl Workspace {
                 AfterDiscard::OpenImage { raster, name } => self.open_image(raster, name),
             },
         }
-    }
-
-    // ---------------------------------------------------------------- the view
-
-    pub fn fit(&mut self) {
-        if let Some(i) = &self.image {
-            self.view = fit_to_container(i.width as f64, i.height as f64, self.canvas_size.0, self.canvas_size.1);
-        }
-    }
-
-    pub fn zoom(&mut self, factor: f64) {
-        self.view = zoom_by_factor(self.view, self.canvas_size.0 / 2.0, self.canvas_size.1 / 2.0, factor, DEFAULT_VIEW_LIMITS);
-    }
-
-    pub fn zoom_to(&mut self, scale: f64) {
-        self.zoom(scale / self.view.scale);
     }
 }
 

@@ -19,7 +19,8 @@
 //! **To take a gesture on the bare figure**, write `fn(&Workspace) -> Option<Gesture>` and add it to [`GESTURES`]: a box,
 //! a drag from a datum, a color pick or a click. The first one that answers wins. The rubber band, the loupe and the
 //! crosshair are drawn for you; a `hint` puts the teal banner with its Cancel at the bottom of the figure.
-//! A gesture outranks the tool in hand. Panning (middle button, Ctrl or Space with the left button) outranks gestures.
+//! A gesture outranks the tool in hand; a grip under the press outranks a box, a loop or a click, unless the gesture
+//! is `over_grips()` (a color pick always is). Panning (middle button, Ctrl or Space with the left button) outranks gestures.
 //!
 //! Also in `w.canvas`: `hover` (the image pixel under the pointer), `offered_names` (names to offer under the category
 //! ticks), `menu` (a menu at the pointer: `Menu::new(at, items)`), and `Workspace::center_on` to bring a place into view.
@@ -30,7 +31,7 @@ use crate::workspace::Workspace;
 use egui::{pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, TextureId, Vec2};
 use plottracer_engine::calibration_session::WhiskerGlyph;
 use plottracer_engine::canvas_overlays::{CanvasMarker, MarkerKind};
-use plottracer_engine::canvas_view::{image_to_screen, ViewState};
+use plottracer_engine::canvas_view::{image_to_screen, screen_to_image, ViewState};
 use plottracer_engine::category_tick_overlay::AidGlyph;
 use plottracer_engine::data_area::DataArea;
 use plottracer_engine::error_bar_glyph::compute_whisker_glyph;
@@ -40,15 +41,32 @@ use std::sync::Arc;
 pub type Layer = fn(&Workspace, &mut Overlay);
 
 /// Drawn beneath every mark, in this order.
-pub const UNDER: &[Layer] = &[];
+pub const UNDER: &[Layer] = &[crate::extraction_card::preview_layer];
 /// Drawn over the calibration, the points and their glyphs, in this order.
-pub const OVER: &[Layer] = &[];
+pub const OVER: &[Layer] = &[
+    crate::calibration_marks::heatmap_layer,
+    crate::analysis::fit_layer,
+    crate::analysis::geometry_layer,
+    crate::challenge::reveal_layer,
+    crate::measure_card::measure_layer,
+    crate::image_edit_card::crop_layer,
+    crate::extraction_card::held_back_layer,
+];
 /// Asked in this order; the tool in hand answers after all of them.
-pub const GESTURES: &[fn(&Workspace) -> Option<Gesture>] = &[];
+pub const GESTURES: &[fn(&Workspace) -> Option<Gesture>] = &[
+    crate::calibration_marks::label_box_gesture,
+    crate::calibration_marks::data_area_gesture,
+    crate::calibration_marks::key_corners_gesture,
+    crate::calibration_marks::cells_gesture,
+    crate::extraction_card::pick_gesture,
+    crate::legend_card::legend_gesture,
+    crate::error_bars_card::link_gesture,
+    crate::grid_removal::pick_gesture, crate::image_edit_card::crop_gesture];
 
 /// An image pixel.
 pub type Px = (f64, f64);
 
+#[derive(Clone, Copy)]
 pub enum GestureKind {
     /// Drag a rectangle. `solid` is a box that records at once (violet); otherwise it is dashed teal, a question.
     Box { solid: bool, done: fn(&mut Workspace, BoxDrag) },
@@ -66,11 +84,18 @@ pub struct Gesture {
     pub kind: GestureKind,
     /// The banner on the figure, and what its Cancel does.
     pub hint: Option<(String, fn(&mut Workspace))>,
+    /// It takes the press even on a grip, and the data area's grips are put away while it is armed.
+    pub over_grips: bool,
 }
 
 impl Gesture {
     pub fn new(kind: GestureKind) -> Self {
-        Gesture { kind, hint: None }
+        Gesture { kind, hint: None, over_grips: matches!(kind, GestureKind::Pick { .. }) }
+    }
+
+    pub fn over_grips(mut self) -> Self {
+        self.over_grips = true;
+        self
     }
 
     pub fn hint(mut self, text: impl Into<String>, cancel: fn(&mut Workspace)) -> Self {
@@ -287,6 +312,8 @@ pub fn alpha(c: Color32, a: f32) -> Color32 {
 pub struct Place<'a> {
     pub view: ViewState,
     pub canvas: Rect,
+    /// The figure is shown turned by this many degrees about the canvas's center while it is being straightened.
+    pub turned: f64,
     pub painter: &'a Painter,
     pub drag: Option<&'a LiveDrag>,
 }
@@ -294,7 +321,16 @@ pub struct Place<'a> {
 impl Place<'_> {
     pub fn at(&self, p: Px) -> Pos2 {
         let (x, y) = image_to_screen(self.view, p.0, p.1);
-        self.canvas.min + vec2(x as f32, y as f32)
+        let at = self.canvas.min + vec2(x as f32, y as f32);
+        if self.turned == 0.0 {
+            return at;
+        }
+        let c = self.canvas.center();
+        c + egui::emath::Rot2::from_angle(self.turned.to_radians() as f32) * (at - c)
+    }
+
+    pub fn image_at(&self, s: Pos2) -> Px {
+        screen_to_image(self.view, (s.x - self.canvas.min.x) as f64, (s.y - self.canvas.min.y) as f64)
     }
 
     /// Where the grip of this id is, if it is the one being dragged.

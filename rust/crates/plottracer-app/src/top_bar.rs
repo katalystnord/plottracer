@@ -2,6 +2,7 @@
 
 use crate::app::PlotTracerApp;
 use crate::icons::{graph_type_icon, Icon, Icons};
+use crate::keys::{bar_tip, redo_shortcut, shortcut};
 use crate::widgets::{bar_button, tool_button, ToolButton};
 use crate::workspace::{Confirm, Workspace};
 use crate::theme;
@@ -13,6 +14,8 @@ impl PlotTracerApp {
     pub(crate) fn top_bar(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let has_image = self.w.image.is_some();
+            // the row's height first, or what is placed early is centered on less than the rest
+            ui.set_min_height(38.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let icons = &mut self.icons;
@@ -24,18 +27,24 @@ impl PlotTracerApp {
             });
             let mut open = false;
             theme::group_frame().show(ui, |ui| {
-                open = bar_button(ui, icons, Icon::Image, "Open Image", false, true, "Open an image to digitize (or drag and drop one)").clicked();
+                let b = bar_button(ui, icons, Icon::Image, "Open Image", false, true, "Open an image or PDF to digitize - PNG, JPG, GIF, BMP, WEBP, SVG, PDF (or drag-and-drop / paste one)");
+                bar_tip(ui.ctx(), b.rect, &shortcut("O", false));
+                open = b.clicked();
             });
             theme::group_frame().show(ui, |ui| graph_type_picker(ui, icons, &mut self.w));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 theme::group_frame().show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 1.0;
                     let redo = ToolButton { icon: Icon::Redo, label: "Redo (Ctrl+Y or Ctrl+Shift+Z)", shortcut: "", pressed: false, refused: (!self.w.can_redo()).then_some("Nothing to redo"), foldout: false };
-                    if tool_button(ui, icons, redo).clicked() {
+                    let b = tool_button(ui, icons, redo);
+                    bar_tip(ui.ctx(), b.rect, &redo_shortcut());
+                    if b.clicked() {
                         self.w.redo();
                     }
                     let undo = ToolButton { icon: Icon::Undo, label: "Undo (Ctrl+Z)", shortcut: "", pressed: false, refused: (!self.w.can_undo()).then_some("Nothing to undo"), foldout: false };
-                    if tool_button(ui, icons, undo).clicked() {
+                    let b = tool_button(ui, icons, undo);
+                    bar_tip(ui.ctx(), b.rect, &shortcut("Z", false));
+                    if b.clicked() {
                         self.w.undo();
                     }
                 });
@@ -50,24 +59,12 @@ impl PlotTracerApp {
                         refused: (!has_image).then_some("Open an image first"),
                         foldout: false,
                     };
-                    if tool_button(ui, icons, marks).clicked() {
+                    let b = tool_button(ui, icons, marks);
+                    bar_tip(ui.ctx(), b.rect, "H");
+                    if b.clicked() {
                         self.w.marks_hidden = !hidden;
                     }
-                    ui.add_enabled_ui(has_image, |ui| {
-                        ui.menu_button(format!("{}%", (self.w.view.scale * 100.0).round()), |ui| {
-                            for (label, scale) in [("Zoom in", None), ("Zoom out", None), ("Fit", None), ("50%", Some(0.5)), ("100%", Some(1.0)), ("200%", Some(2.0)), ("400%", Some(4.0))] {
-                                if ui.button(label).clicked() {
-                                    match (label, scale) {
-                                        ("Zoom in", _) => self.w.zoom(1.25),
-                                        ("Zoom out", _) => self.w.zoom(0.8),
-                                        (_, Some(s)) => self.w.zoom_to(s),
-                                        _ => self.w.fit(),
-                                    }
-                                    ui.close();
-                                }
-                            }
-                        });
-                    });
+                    crate::zoom_control::show(ui, icons, &mut self.w);
                 });
             });
             if open {
@@ -86,6 +83,7 @@ fn graph_type_picker(ui: &mut Ui, icons: &mut Icons, w: &mut Workspace) {
         let r = bar_button(ui, icons, graph_type_icon(&w.config_id), label, true, true, "Choose the graph type");
         let mut pick = None;
         egui::Popup::menu(&r).show(|ui| {
+        ui.set_min_height(30.0);
             egui::Grid::new("types").num_columns(3).spacing(vec2(6.0, 6.0)).show(ui, |ui| {
                 for (n, c) in all_axes_type_configs().iter().enumerate() {
                     let on = c.id == w.config_id;

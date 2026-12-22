@@ -14,7 +14,7 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{tool_button, ToolButton};
 use crate::workspace::Workspace;
-use egui::{pos2, Rect};
+use egui::{pos2, vec2, Rect};
 use plottracer_engine::marks_visibility::{inert_while_marks_hidden, MARKS_HIDDEN_REASON};
 use plottracer_engine::tool_mode::{find_lines_kind, tool_after_closing_card, ToolMode, DATA_EXTRACTION_MODES};
 use std::collections::HashMap;
@@ -92,6 +92,8 @@ pub struct Rail {
     pub flyout_rect: Option<Rect>,
     buttons: HashMap<RailTool, Rect>,
     right: f32,
+    /// Where the rail is, for what must keep clear of it.
+    pub rect: Option<Rect>,
     before: Option<ToolMode>,
 }
 
@@ -112,6 +114,7 @@ impl Workspace {
         if self.mode != mode {
             self.ruler.abandon();
             self.image_editing.abandon();
+            self.put_down_extraction();
         }
         self.mode = mode;
     }
@@ -164,8 +167,11 @@ impl PlotTracerApp {
             R::Calibrate => (Icon::PlacePoint, "Calibrate", false),
             R::Legend => (Icon::Legend, "Legend: mark it, detect it, or mask an area", true),
             R::DataExtraction => (Icon::AutoTrace, "Data extraction", true),
-            // the face shows the picked way of selecting: the canvas's own state
-            R::Select => (Icon::SelectBox, "Select - Rectangle: Click a point, or drag a box. Click for more modes; Del removes, arrows nudge.", true),
+            // the face shows the picked way of selecting
+            R::Select => {
+                let l = crate::select_tool::look_of(self.w.canvas.select);
+                (l.icon, l.rail, true)
+            }
             R::ErrorBars => (Icon::ErrorBars, "Error bars (add to a traced series)", true),
             R::Eraser if find_lines_kind(&self.w.config_id).is_some() => {
                 (Icon::Erase, "Erase - click a point, or drag a box over wrong bits to remove them from every line", false)
@@ -197,6 +203,10 @@ impl PlotTracerApp {
             self.w.set_mode(tool_after_closing_card(before));
             return;
         }
+        if tool == R::Select {
+            // the first press takes the tool, the next one folds the ways of selecting out
+            self.w.canvas.select_open = open && !self.w.canvas.select_open;
+        }
         if tool.toggles() {
             self.rail_state.before = Some(self.w.mode);
         }
@@ -225,6 +235,7 @@ impl PlotTracerApp {
                                 let b = ToolButton { icon, label, shortcut: tool.shortcut(), pressed: self.rail_pressed(tool), refused: self.rail_refusal(tool), foldout };
                                 let r = tool_button(ui, &mut self.icons, b);
                                 buttons.insert(tool, r.rect);
+                                crate::keys::tip(ui.ctx(), r.rect.min - vec2(4.0, 5.0), egui::Align2::LEFT_TOP, tool.shortcut());
                                 if r.clicked() {
                                     picked = Some(tool);
                                 }
@@ -235,6 +246,7 @@ impl PlotTracerApp {
             });
         self.rail_state.buttons = buttons;
         self.rail_state.right = shown.response.rect.right();
+        self.rail_state.rect = Some(shown.response.rect);
         if let Some(t) = picked {
             self.press_rail(t);
         } else if let (Some(tool), Some(card)) = (self.rail_state.flyout, self.rail_state.flyout_rect) {
@@ -249,34 +261,43 @@ impl PlotTracerApp {
 
     /// The card folded out beside the rail, if one is.
     pub(crate) fn foldouts(&mut self, ctx: &egui::Context) {
+        self.follow_extraction(ctx);
         let open: &str = match (self.rail_state.flyout, self.w.mode) {
             (Some(R::CurveFit), _) => {
-                // the analysis card goes here
+                self.curve_fit_card(ctx);
                 "curve-fit"
             }
             (Some(R::Geometry), _) => {
-                // the analysis card goes here
+                self.geometry_card(ctx);
                 "geometry"
             }
-            (_, ToolMode::Legend) => "legend",
+            (_, ToolMode::Legend) => {
+                self.legend_card(ctx);
+                "legend"
+            }
             (_, m) if DATA_EXTRACTION_MODES.contains(&m) => {
                 self.extraction_card(ctx);
                 "data-extraction"
             }
-            (_, ToolMode::ErrorBars) => "error-bars",
+            (_, ToolMode::ErrorBars) => {
+                self.error_bars_card(ctx);
+                "error-bars"
+            }
             (_, ToolMode::Measure) => {
-                // the analysis card goes here
+                self.measure_card(ctx);
                 "measure"
             }
             (_, ToolMode::ImageEdit) => {
-                // the analysis card goes here
+                self.image_edit_card(ctx);
                 "image-edit"
             }
-            // the ways of selecting (the canvas's strip) go here
-            (_, ToolMode::Select) => "select",
+            (_, ToolMode::Select) if self.w.canvas.select_open => {
+                self.select_strip(ctx);
+                "select"
+            }
             _ => "",
         };
-        for name in ["curve-fit", "geometry", "legend", "data-extraction", "error-bars", "measure", "image-edit", "select"] {
+        for name in card::CARDS {
             if name != open {
                 card::closed(ctx, name);
             }

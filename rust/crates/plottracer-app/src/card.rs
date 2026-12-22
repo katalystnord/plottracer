@@ -71,6 +71,8 @@ pub fn show(ctx: &egui::Context, name: &str, at: Anchor, look: CardLook, content
                 ui.set_width(look.width - look.margin.sum().x - 2.0);
             }
             let inside = room - look.margin.sum().y - 2.0;
+            // the area offers the height it had last; what is in a card may have grown since
+            ui.set_max_height(inside);
             let scroll = egui::scroll_area::ScrollSource { drag: egui::scroll_area::DragScroll::Never, ..Default::default() };
             egui::ScrollArea::vertical().max_height(inside).auto_shrink([look.width <= 0.0, true]).scroll_source(scroll).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = look.gap;
@@ -90,6 +92,18 @@ pub fn show(ctx: &egui::Context, name: &str, at: Anchor, look: CardLook, content
 /// Forget a card's size once it is closed, so it opens where it belongs.
 pub fn closed(ctx: &egui::Context, name: &str) {
     ctx.data_mut(|d| d.remove::<Last>(Id::unique(("card", name))));
+}
+
+/// Every card's name, for the one that may be open beside the rail.
+pub const CARDS: [&str; 8] = ["curve-fit", "geometry", "legend", "data-extraction", "error-bars", "measure", "image-edit", "select"];
+
+/// Where the open card is, for what must keep clear of it.
+pub fn open_card(ctx: &egui::Context) -> Option<Rect> {
+    CARDS.iter().find_map(|name| {
+        let id = Id::unique(("card", name));
+        ctx.data(|d| d.get_temp::<Last>(id))?;
+        ctx.memory(|m| m.area_rect(id))
+    })
 }
 
 /// Is the pointer on one of these, or held since it was pressed on one?

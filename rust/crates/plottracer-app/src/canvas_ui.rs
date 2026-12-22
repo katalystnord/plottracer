@@ -3,7 +3,6 @@
 use crate::overlays::{LiveDrag, Px};
 use crate::workspace::Workspace;
 use egui::Pos2;
-use plottracer_engine::calibration_session::SpiderCapturePreview;
 
 /// The Select tool's four ways of selecting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -29,8 +28,10 @@ pub struct CanvasUi {
     pub picked: Option<usize>,
     /// Names offered under the category ticks, one per tick.
     pub offered_names: Option<Vec<Option<String>>>,
-    /// A spider click that sat nearer another spoke than the one it filled.
-    pub capture_notice: Option<SpiderCapturePreview>,
+    /// The series error caps are linked to while the Error bars tool is on; None is the active one.
+    pub link_target: Option<usize>,
+    /// "Edit value" was picked on this point: the table opens its editor there and takes the request.
+    pub edit_value: Option<usize>,
     pub menu: Option<Menu>,
     /// The user moved the view or worked on the figure: a window resize no longer fits it again.
     pub(crate) adjusted: bool,

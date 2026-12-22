@@ -33,77 +33,12 @@ impl PlotTracerApp {
         self.canvas_rect.map_or(egui::Pos2::ZERO, |r| r.min)
     }
 
-    pub fn open_path(&mut self, path: &Path) {
-        match Raster::open(path) {
-            Ok(r) => self.w.request_open_image(r, path.file_name().unwrap_or_default().to_string_lossy().into_owned()),
-            Err(e) => self.w.error = Some(format!("Could not open the image: {e}")),
-        }
-    }
-
-    pub(crate) fn pick_image(&mut self, ctx: &egui::Context) {
-        if self.picking.is_some() {
-            return;
-        }
-        let (tx, rx) = channel();
-        let ctx = ctx.clone();
-        // the dialog waits for the user: never on the thread that draws
-        std::thread::spawn(move || {
-            let _ = tx.send(rfd::FileDialog::new().add_filter("Images", &IMAGE_EXTENSIONS).pick_file());
-            ctx.request_repaint();
-        });
-        self.picking = Some(rx);
-    }
-
-    fn incoming_files(&mut self, ctx: &egui::Context) {
-        if let Some(rx) = &self.picking {
-            match rx.try_recv() {
-                Ok(p) => {
-                    self.picking = None;
-                    if let Some(p) = p {
-                        self.open_path(&p);
-                    }
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.picking = None,
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-            }
-        }
-        if let Some(p) = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) {
-            self.open_path(&p);
-        }
-    }
-
-    fn keys(&mut self, ctx: &egui::Context) {
-        let ctrl = Modifiers::COMMAND;
-        if ctx.input_mut(|i| i.consume_key(ctrl | Modifiers::SHIFT, Key::Z) || i.consume_key(ctrl, Key::Y)) {
-            self.w.redo();
-        }
-        if ctx.input_mut(|i| i.consume_key(ctrl, Key::Z)) {
-            self.w.undo();
-        }
-        if ctx.input_mut(|i| i.consume_key(ctrl, Key::O)) {
-            self.pick_image(ctx);
-        }
-        if ctx.egui_wants_keyboard_input() || self.w.confirm.is_some() {
-            return;
-        }
-        let pressed = |k| ctx.input(|i| i.key_pressed(k) && i.modifiers.is_none());
-        if pressed(Key::H) && self.w.image.is_some() {
-            self.w.marks_hidden = !self.w.marks_hidden;
-        }
-        use crate::rail::RailTool as R;
-        let digits = [Key::Num0, Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
-        let tools = [R::Pan, R::ImageEdit, R::Calibrate, R::Legend, R::DataExtraction, R::Select, R::ErrorBars, R::Measure, R::CurveFit, R::Geometry];
-        for (key, tool) in digits.into_iter().zip(tools) {
-            if pressed(key) {
-                self.press_rail(tool);
-            }
-        }
-        if pressed(Key::Delete) || pressed(Key::Backspace) {
-            self.w.delete_selected();
-        }
-        if pressed(Key::Escape) {
-            self.w.clear_selection();
-        }
+    /// The magnifier, clear of the rail and of the card open beside it.
+    fn loupe(&self, ctx: &egui::Context) {
+        let Some(scene) = self.canvas.scene().filter(|_| !egui::Popup::is_any_open(ctx) && self.w.confirm.is_none() && self.w.canvas.menu.is_none()) else { return };
+        let card = crate::card::open_card(ctx);
+        let avoid = self.rail_state.rect.map(|r| card.map_or(r, |c| r.union(c)));
+        crate::loupe::show(ctx, scene, avoid, card, self.w.canvas.drag.is_some());
     }
 
     fn question(&mut self, ctx: &egui::Context) {
@@ -172,3 +107,15 @@ impl eframe::App for PlotTracerApp {
         self.question(&ctx);
     }
 }
+        self.names_window(&ctx);
+        self.figure_jumper(&ctx, canvas);
+        self.gesture_banner(&ctx, canvas);
+        self.canvas_menu(&ctx);
+        self.loupe(&ctx);
+        self.drop_hint(&ctx, canvas);
+        self.figure_picker(&ctx);
+        if self.w.analysis_is_behind() {
+            ctx.request_repaint();
+        }
+        self.challenge_screens(&ctx);
+        self.help_overlay(&ctx);

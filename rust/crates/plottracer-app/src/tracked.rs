@@ -24,6 +24,11 @@ impl<T> Tracked<T> {
         &mut self.value
     }
 
+    /// Count a change made through [`Tracked::quiet`].
+    pub fn touch(&mut self) {
+        self.revision += 1;
+    }
+
     /// Put another value in its place. The count goes on, so an old revision never matches the new value.
     pub fn replace(&mut self, value: T) {
         self.value = value;
