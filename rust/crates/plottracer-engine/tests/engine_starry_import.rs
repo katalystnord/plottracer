@@ -80,11 +80,10 @@ fn figures(p: &StarryProject) -> Value {
     })).collect::<Vec<_>>() })
 }
 
-/// 1e-12 relative: the XY map is the core crate's (already checked bit-exact against the TypeScript), but log10 and
-/// pow come from the platform's libm.
+/// Exact: the axes and V8's math are the core crate's, both bit-exact against the TypeScript.
 #[test]
 fn matches_the_typescript() {
-    replay("engine_starry_import", 1e-12, |c| {
+    replay("engine_starry_import", 0.0, |c| {
         let bytes = base64_to_bytes(c.input["archive"].as_str().unwrap()).unwrap();
         Some(match c.fn_name.as_str() {
             "isStarryProject" => Value::Bool(is_starry_project(&bytes)),

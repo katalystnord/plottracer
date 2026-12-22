@@ -98,11 +98,10 @@ fn project(p: &DigProject) -> Value {
     out
 }
 
-/// 1e-12 relative: the axes are the core crate's (checked against the TypeScript), but the affine rebuild's log10
-/// and pow come from the platform's libm. Text, flags and refusals compare exactly.
+/// Exact: the axes and V8's math are the core crate's, both bit-exact against the TypeScript.
 #[test]
 fn matches_the_typescript() {
-    replay("engine_dig_import", 1e-12, |c| {
+    replay("engine_dig_import", 0.0, |c| {
         if c.fn_name == "parseXml" {
             return Some(match fxp::parse(c.input["xml"].as_str().unwrap()) {
                 Ok(v) => xval(&v),

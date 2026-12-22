@@ -13,5 +13,27 @@ fdlibm (Freely Distributable LIBM), as used by V8 for JavaScript's Math function
   software is freely granted, provided that this notice
   is preserved.
 
+fast-xml-parser 5.10.1 and the packages it uses (@nodable/entities, xml-naming, is-unsafe)
+  plottracer-engine: dig_import.rs, module `fxp`: the parts of the XML parser DigitizeIt import relies on, ported
+  so a malformed file is read or refused exactly as the app does. MIT License:
+
+  fast-xml-parser: Copyright (c) 2017 Amit Kumar Gupta
+  @nodable/entities: Amit Gupta (https://solothought.com)
+  xml-naming, is-unsafe: Copyright (c) 2026 Natural Intelligence
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+  the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and
+  to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all copies or substantial portions of
+  the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+  THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+  CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+  IN THE SOFTWARE.
+
 Third-party crates the Rust depends on: serde, serde_json, roxmltree, png and wasm-bindgen are "MIT OR Apache-2.0";
 miniz_oxide is "MIT OR Zlib OR Apache-2.0" (read from each crate's Cargo.toml, 2026-12-22).
