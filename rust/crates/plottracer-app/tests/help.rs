@@ -6,6 +6,7 @@ use common::*;
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
 use plottracer_app::challenge::Phase;
+use plottracer_app::workspace::Workspace;
 
 #[test]
 fn help_opens_from_its_button_and_from_f1_and_an_example_from_it() {
@@ -61,16 +62,30 @@ fn the_challenge_is_played_from_start_to_finish() {
     let dir = std::env::temp_dir().join(format!("plottracer-challenge-walk-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("challenge-seed.json"), "7").unwrap();
+    // a game that has the bar chart in it, for the category step no round shows
+    let with_bars = |seed: &u32| {
+        std::fs::write(dir.join("challenge-seed.json"), seed.to_string()).unwrap();
+        let mut w = Workspace::default();
+        w.challenge.dir = Some(dir.clone());
+        w.start_challenge();
+        w.challenge.rounds().contains(&"bar")
+    };
+    assert!((0..200).any(|seed| with_bars(&seed)));
     let mut h = open();
     h.state_mut().use_config_dir(dir.clone());
     press(&mut h, "Help (F1)");
     press(&mut h, "Take The Trace Challenge");
     shot(&mut h, "challenge-intro");
     press(&mut h, "Start the challenge");
+    let mut named = 0;
     for round in 0..4 {
         assert_eq!(h.state().w.challenge.phase, Some(Phase::Playing));
         assert!(h.query_by_label(&format!("Round {}/4", round + 1)).is_some());
+        // only the values are read in a round: no category step on the calibration card
+        if let Some(step) = &h.state().w.session.get_config().second_stage {
+            assert!(h.query_by_role_and_label(Role::Button, step.ending).is_none(), "round {round}");
+            named += 1;
+        }
         let img = h.state().w.image.clone().unwrap();
         click_figure(&mut h, img.width as f64 * 0.4, img.height as f64 * 0.4);
         if round == 0 {
@@ -81,6 +96,7 @@ fn the_challenge_is_played_from_start_to_finish() {
         shot(&mut h, &format!("challenge-reveal-{round}"));
         press(&mut h, if round == 3 { "See results \u{2192}" } else { "Next round \u{2192}" });
     }
+    assert!(named > 0, "one of these rounds has categories");
     h.event(egui::Event::Text("David".into()));
     h.run_steps(20);
     shot(&mut h, "challenge-results");

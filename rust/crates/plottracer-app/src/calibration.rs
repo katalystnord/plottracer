@@ -186,6 +186,11 @@ impl Workspace {
         })
     }
 
+    /// Is naming the categories offered? Not in the Trace Challenge: there only the values are read.
+    pub fn shows_category_stage(&self) -> bool {
+        self.session.supports_category_ticks() && self.challenge.phase.is_none()
+    }
+
     pub fn second_stage_complete(&self) -> bool {
         if self.is_heatmap() {
             !self.heatmap.cells.is_empty()

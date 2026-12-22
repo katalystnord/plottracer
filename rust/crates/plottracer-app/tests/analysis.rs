@@ -179,3 +179,92 @@ fn the_grid_goes_and_the_color_is_picked_off_the_figure() {
     assert_eq!(shade(&h.state().w.image.clone().unwrap(), 637), shade(&img, 637));
     shot(&mut h, "grid-removed");
 }
+
+#[test]
+fn the_ruler_by_keyboard_and_by_the_right_button() {
+    let mut h = scatter();
+    press(&mut h, "Measure");
+    press(&mut h, "Angle");
+    for (x, y) in [(300.0, 300.0), (500.0, 300.0), (300.0, 100.0)] {
+        click_figure(&mut h, x, y);
+    }
+    assert_eq!(h.state().w.measure_views()[0].value, "90\u{b0}");
+    // the corner is picked, then moved from the keys; the value follows
+    click_figure(&mut h, 500.0, 300.0);
+    for _ in 0..3 {
+        h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowDown);
+        h.run_steps(2);
+    }
+    assert_ne!(h.state().w.measure_views()[0].value, "90\u{b0}");
+    h.key_press(egui::Key::Delete);
+    h.run_steps(3);
+    assert!(h.state().w.measures.list.is_empty());
+
+    press(&mut h, "Area");
+    for (x, y) in [(400.0, 100.0), (600.0, 100.0), (600.0, 300.0)] {
+        click_figure(&mut h, x, y);
+    }
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(h.state().w.measures.list.len(), 1);
+    // half a measurement is dropped by Escape
+    click_figure(&mut h, 700.0, 500.0);
+    assert_eq!(h.state().w.ruler.pending.len(), 1);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(h.state().w.ruler.pending.is_empty());
+
+    let p = at(&h, 600.0, 300.0);
+    h.hover_at(p);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
+        h.run_steps(2);
+    }
+    h.run_steps(2);
+    shot(&mut h, "measure-menu");
+    h.get_by_label("Delete measurement").click();
+    h.run_steps(4);
+    assert!(h.state().w.measures.list.is_empty());
+}
+
+#[test]
+fn geometry_with_nothing_left_to_measure_says_so_in_the_bottom_bar() {
+    let mut h = scatter();
+    place_points(&mut h, &[(300.0, 420.0), (600.0, 260.0)]);
+    press(&mut h, "Geometry");
+    press(&mut h, "Compute");
+    press(&mut h, "Geometry");
+    h.state_mut().w.set_mode(plottracer_engine::tool_mode::ToolMode::PlacePoint);
+    h.run_steps(2);
+    click_figure(&mut h, 600.0, 260.0);
+    h.key_press(egui::Key::Delete);
+    h.run_steps(4);
+    assert_eq!(h.state().w.session.get_data_points().len(), 1);
+    shot(&mut h, "geometry-stale");
+    assert!(h.query_by_label("Series 1 \u{b7} geometry can\u{2019}t recompute - Need at least 2 points to compute geometry statistics.").is_some());
+}
+
+#[test]
+fn a_straightened_picture_carries_its_readings() {
+    let mut h = scatter();
+    place_points(&mut h, &[(300.0, 420.0)]);
+    let read = |h: &App| h.state().w.session.get_data_points()[0].data.clone().unwrap();
+    let before = read(&h);
+    press(&mut h, "Edit image (rotate / flip)");
+    let track = h.get_by_role_and_label(Role::Slider, "Straighten").rect();
+    let to = track.left() + track.width() * 0.7;
+    for (x, down) in [(track.center().x, true), (to, false)] {
+        let p = egui::pos2(x, track.center().y);
+        h.hover_at(p);
+        h.step();
+        if down { h.drag_at(p) } else { h.drop_at(p) }
+        h.run_steps(2);
+    }
+    assert!(h.state().w.image_editing.angle > 3.0);
+    press(&mut h, "Apply angle");
+    assert_eq!(h.state().w.image_editing.angle, 0.0);
+    assert!(h.state().w.image.as_ref().unwrap().width > 900);
+    let after = read(&h);
+    assert!((before[0] - after[0]).abs() < 1e-6 && (before[1] - after[1]).abs() < 1e-6, "{before:?} {after:?}");
+    shot(&mut h, "image-straightened");
+}
