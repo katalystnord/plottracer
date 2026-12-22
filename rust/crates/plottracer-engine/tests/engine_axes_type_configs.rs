@@ -1,6 +1,6 @@
 //! Replays rust/golden/data/engine_axes_type_configs.json: every graph-type declaration as data, and every
-//! function-valued field on seeded and realistic calibrations. Readings through the axes compare at 1e-9
-//! relative; everything the user reads (prompts, refusals, labels) compares exactly.
+//! function-valued field on seeded and realistic calibrations. Everything compares exactly, readings
+//! through the axes bit for bit and everything the user reads character for character.
 
 mod common;
 
@@ -219,5 +219,5 @@ fn axes_type_configs_match_the_typescript() {
     let zone = Utc;
     let now = 1709640000000.0; // Date.UTC(2024, 2, 5, 12), the generator's frozen clock
     let clock = Clock::new(now, &zone);
-    replay("engine_axes_type_configs", 1e-9, |c| run(c, &clock));
+    replay("engine_axes_type_configs", 0.0, |c| run(c, &clock));
 }

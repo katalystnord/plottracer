@@ -1,5 +1,5 @@
 //! Replays rust/golden/data/engine_value_columns.json: value column names and cells for every graph type, read
-//! through real axes. Values compare at 1e-9 relative.
+//! through real axes. Values compare exactly.
 
 mod common;
 
@@ -56,5 +56,5 @@ fn run(c: &Case) -> Option<Value> {
 
 #[test]
 fn value_columns_match_the_typescript() {
-    replay("engine_value_columns", 1e-9, run);
+    replay("engine_value_columns", 0.0, run);
 }

@@ -1,5 +1,5 @@
 //! Replays rust/golden/data/engine_calibration_preview.json: the lines and circles each type's calibration
-//! implies. Circle fits compare at 1e-9 relative; everything else is passed through.
+//! implies. Everything compares exactly, circle fits included.
 
 mod common;
 
@@ -51,5 +51,5 @@ fn run(c: &Case) -> Option<Value> {
 
 #[test]
 fn calibration_preview_matches_the_typescript() {
-    replay("engine_calibration_preview", 1e-9, run);
+    replay("engine_calibration_preview", 0.0, run);
 }
