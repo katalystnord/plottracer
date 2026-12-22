@@ -242,12 +242,21 @@ fn a_project_reopened_still_has_its_document_and_its_drawing() {
     capture(&mut h);
     until(&mut h, "the page is read", |a| a.w.extraction.inputs.drawing.is_some());
     // the axes from the figure's own labels, as the button does it
-    press(&mut h, "Automatic axis detection");
+    h.get_by_role_and_label(Role::Button, "Automatic axis detection").click();
+    // only the frames the app asks for, as in a window nobody touches
+    h.run();
     // the card's own, not the rail's
-    let ends = h.query_all_by_role_and_label(Role::Button, "Calibrate").max_by(|a, b| a.rect().left().total_cmp(&b.rect().left())).unwrap();
-    ends.click();
+    let ends = |h: &Window| h.query_all_by_role_and_label(Role::Button, "Calibrate").map(|n| n.rect().center()).max_by(|a, b| a.x.total_cmp(&b.x)).unwrap();
+    let at_rest = ends(&h);
+    h.hover_at(at_rest);
     h.run_steps(3);
-    assert!(h.state().w.session.is_calibrated(), "{:?}", h.state().w.calib.refusal);
+    assert_eq!(ends(&h), at_rest, "the card has come to rest before the pointer reaches it");
+    shot(&mut h, "7-detected");
+    h.drag_at(at_rest);
+    h.step();
+    h.drop_at(at_rest);
+    h.run_steps(3);
+    assert!(h.state().w.session.is_calibrated(), "{:?}", h.state().w.session.get_calibration_error());
     let labels = h.state().w.extraction.inputs.drawing.as_ref().map(|d| d.text.clone()).unwrap();
     h.state_mut().dialogs.answer_with(Some(at.clone()));
     press(&mut h, "Save Project");

@@ -103,19 +103,29 @@ fn graph_type_picker(ui: &mut Ui, icons: &mut Icons, w: &mut Workspace) {
             for (n, c) in types.iter().enumerate() {
                 let on = c.id == w.config_id;
                 let offered = suggested == Some(c.id);
-                // the cards of a row are of one height: the one with a note under its name sets it
-                let tall = types.iter().skip(n / 3 * 3).take(3).any(|t| suggested == Some(t.id));
-                let (rect, card) = ui.allocate_exact_size(vec2(108.0, if tall { 70.0 } else { 56.0 }), egui::Sense::click());
-                card.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, c.label));
+                // the cards of a row are of one height: a name on two lines or a note under it sets it
+                let name = |label: &str, ink| {
+                    let mut job = egui::text::LayoutJob::simple(label.to_string(), theme::font(11.0), ink, 98.0);
+                    job.halign = egui::Align::Center;
+                    ui.painter().layout_job(job)
+                };
+                let height = |t: &plottracer_engine::axes_type_configs::AxesTypeConfig| {
+                    43.0 + 13.0 * name(t.label, theme::TEXT).rows.len() as f32 + if suggested == Some(t.id) { 14.0 } else { 0.0 }
+                };
+                let tall = types.iter().skip(n / 3 * 3).take(3).map(height).fold(0.0, f32::max);
                 let ink = if on { Color32::WHITE } else { theme::TEXT };
+                let words = name(c.label, ink);
+                let (rect, card) = ui.allocate_exact_size(vec2(108.0, tall), egui::Sense::click());
+                card.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, c.label));
                 let edge = if offered { theme::SUGGESTED } else if on || card.hovered() { theme::PRIMARY } else { theme::BORDER };
                 ui.painter().rect(rect, theme::RADIUS, if on { theme::PRIMARY_CLICKED } else { theme::BG_PRIMARY }, Stroke::new(if offered { 2.0 } else { 1.0 }, edge), egui::StrokeKind::Inside);
                 let at = Rect::from_center_size(rect.center_top() + vec2(0.0, 19.0), vec2(22.0, 22.0));
                 icons.image(ui.ctx(), graph_type_icon(c.id), 22.0).tint(ink).paint_at(ui, at);
-                ui.painter().text(rect.center_top() + vec2(0.0, 48.0), egui::Align2::CENTER_BOTTOM, c.label, theme::font(11.0), ink);
+                let under = 35.0 + 13.0 * words.rows.len() as f32;
+                ui.painter().galley(rect.center_top() + vec2(0.0, under - words.size().y), words, ink);
                 if offered {
                     let ink = if on { Color32::WHITE } else { theme::SUGGESTED };
-                    ui.painter().text(rect.center_top() + vec2(0.0, 63.0), egui::Align2::CENTER_BOTTOM, "Suggested", theme::bold(10.0), ink);
+                    ui.painter().text(rect.center_top() + vec2(0.0, under + 15.0), egui::Align2::CENTER_BOTTOM, "Suggested", theme::bold(10.0), ink);
                 }
                 let card = card.on_hover_text(if offered { format!("{}: suggested from the captured figure", c.label) } else { c.label.to_string() });
                 if card.clicked() {
