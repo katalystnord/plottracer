@@ -1,14 +1,19 @@
 //! The document and what can be done to it, without a window: the state `Workspace.tsx` holds beside the engine's
 //! session, and its handlers. The screen modules read this and call its actions; nothing here draws.
 
+use crate::image_edits::ImageEditing;
+use crate::measures::{Measures, Ruler};
 use crate::raster::Raster;
+use crate::tracked::Tracked;
 use plottracer_engine::axes_type_configs::{all_axes_type_configs, calibration_compatible, common_origin_reuse, config_by_id, xy_axes_config};
 use plottracer_engine::calibration_card_model::keeps_card_open_after_calibrate;
 use plottracer_engine::calibration_session::{CalibrationClickResult, CalibrationSession, DataPointClickResult, SessionSnapshot};
 use plottracer_engine::canvas_click_route::{index_of_placed_point, route_canvas_click, CanvasClickInput, CanvasClickRoute, EyedropperTarget};
 use plottracer_engine::canvas_view::{fit_to_container, screen_to_image, zoom_by_factor, ViewState, DEFAULT_VIEW_LIMITS};
 use plottracer_engine::history::History;
+use plottracer_engine::image_edit::{crop_image, CropRect};
 use plottracer_engine::marks_visibility::inert_while_marks_hidden;
+use plottracer_engine::project_file::Provenance;
 use plottracer_engine::tool_mode::ToolMode;
 use std::sync::Arc;
 
@@ -18,6 +23,8 @@ pub struct Doc {
     pub config_id: String,
     pub session: SessionSnapshot,
     pub image: Option<Arc<Raster>>,
+    pub measures: Measures,
+    pub provenance: Provenance,
 }
 
 /// A question that stops everything until it is answered.
@@ -37,7 +44,10 @@ pub enum AfterDiscard {
 }
 
 pub struct Workspace {
-    pub session: CalibrationSession,
+    /// Read it freely. Any `&mut` use counts as a change (`session.revision()`), and the canvas builds its marks again
+    /// only then: use `session.quiet()` for a `&mut` method that only reads (`read_with_last_calibration`), and
+    /// `session.replace(..)` for another session.
+    pub session: Tracked<CalibrationSession>,
     pub config_id: String,
     pub image: Option<Arc<Raster>>,
     pub image_name: String,
@@ -66,6 +76,12 @@ pub struct Workspace {
     /// What went wrong, for the sidebar's warning line.
     pub error: Option<String>,
     pub notice: Option<String>,
+    /// The recorded measurements and their scale.
+    pub measures: Measures,
+    pub ruler: Ruler,
+    pub image_editing: ImageEditing,
+    /// Where the picture came from, and every edit made to it.
+    pub provenance: Provenance,
     history: History<Doc>,
     dirty: bool,
 }
@@ -73,9 +89,9 @@ pub struct Workspace {
 impl Default for Workspace {
     fn default() -> Self {
         let session = CalibrationSession::new(xy_axes_config());
-        let doc = Doc { config_id: "xy".into(), session: session.capture_state(), image: None };
+        let doc = Doc { config_id: "xy".into(), session: session.capture_state(), image: None, measures: Measures::default(), provenance: Provenance::default() };
         Workspace {
-            session,
+            session: Tracked::new(session),
             config_id: "xy".into(),
             image: None,
             image_name: String::new(),
@@ -98,6 +114,10 @@ impl Default for Workspace {
             confirm: None,
             error: None,
             notice: None,
+            measures: Measures::default(),
+            ruler: Ruler::default(),
+            image_editing: ImageEditing::default(),
+            provenance: Provenance::default(),
             history: History::new(doc),
             dirty: false,
         }
@@ -106,7 +126,7 @@ impl Default for Workspace {
 
 impl Workspace {
     fn doc(&self) -> Doc {
-        Doc { config_id: self.config_id.clone(), session: self.session.capture_state(), image: self.image.clone() }
+        Doc { config_id: self.config_id.clone(), session: self.session.capture_state(), image: self.image.clone(), measures: self.measures.clone(), provenance: self.provenance.clone() }
     }
 
     /// Record the document as it now stands: one undoable step.
@@ -146,10 +166,13 @@ impl Workspace {
 
     fn restore(&mut self, d: Doc) {
         if d.config_id != self.config_id {
-            self.session = CalibrationSession::new(config_by_id(&d.config_id).unwrap_or_else(xy_axes_config));
+            self.session.replace(CalibrationSession::new(config_by_id(&d.config_id).unwrap_or_else(xy_axes_config)));
             self.config_id = d.config_id;
         }
         self.session.restore_state(&d.session);
+        self.measures = d.measures;
+        self.provenance = d.provenance;
+        self.ruler.abandon();
         let same_image = match (&self.image, &d.image) {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
             (None, None) => true,
@@ -172,7 +195,15 @@ impl Workspace {
         self.fit_pending = true;
     }
 
+    /// The picture as an edit left it; `refit` shows the whole of it again.
+    pub(crate) fn replace_image(&mut self, image: Arc<Raster>, refit: bool) {
+        let pending = self.fit_pending;
+        self.set_image(Some(image));
+        self.fit_pending = refit || pending;
+    }
+
     pub fn clear_selection(&mut self) {
+        self.ruler.active = None;
         self.selected.clear();
         self.active_point = None;
         self.active_handle = None;
@@ -192,7 +223,10 @@ impl Workspace {
 
     /// A clean document over this image, under the graph type in use: nothing of the old figure is inherited.
     pub fn open_image(&mut self, raster: Arc<Raster>, name: String) {
-        self.session = CalibrationSession::new(config_by_id(&self.config_id).unwrap_or_else(xy_axes_config));
+        self.session.replace(CalibrationSession::new(config_by_id(&self.config_id).unwrap_or_else(xy_axes_config)));
+        self.clear_measurements();
+        self.provenance = Provenance::default();
+        self.image_editing = ImageEditing::default();
         self.set_image(Some(raster));
         self.image_name = name;
         self.figure_captured = false;
@@ -223,8 +257,9 @@ impl Workspace {
             return;
         };
         if (x, y, w, h) != (0, 0, img.width, img.height) {
-            match img.crop(x, y, w, h) {
-                Some(c) => self.set_image(Some(Arc::new(c))),
+            let rect = CropRect { x: x as f64, y: y as f64, width: w as f64, height: h as f64 };
+            match crop_image(&img.rgba, img.width, img.height, &rect) {
+                Some(c) => self.take_edited_image(c, true),
                 None => {
                     self.error = Some("That rectangle holds none of the figure.".into());
                     return;
@@ -254,6 +289,7 @@ impl Workspace {
     /// Switch graph type. A calibration the new type can use is kept, with the rectangles marked on the picture.
     pub fn change_type(&mut self, id: &str) {
         let next_config = all_axes_type_configs().into_iter().find(|c| c.id == id).unwrap_or_else(xy_axes_config);
+        self.clear_measurements();
         let keep = self.session.is_calibrated() && calibration_compatible(self.session.get_config(), &next_config);
         let inputs = keep.then(|| self.session.get_calibration_inputs());
         let id = next_config.id.to_string();
@@ -268,7 +304,7 @@ impl Workspace {
         if let Some(area) = self.session.get_data_area() {
             next.set_data_area(area);
         }
-        self.session = next;
+        self.session.replace(next);
         self.config_id = id;
         self.mode = if keep { ToolMode::Pan } else { ToolMode::Calibrate };
         self.calib_expanded = !keep;
@@ -367,7 +403,7 @@ impl Workspace {
 
     /// Reset, asking first when it would take data with it, and doing nothing when there is nothing to reset.
     pub fn request_reset(&mut self) {
-        if self.session.get_dataset_infos().iter().any(|d| d.point_count > 0) {
+        if !self.measures.is_empty() || self.session.get_dataset_infos().iter().any(|d| d.point_count > 0) {
             self.confirm = Some(Confirm::ResetCalibration);
         } else if self.session.is_calibrated() || !self.session.get_placed_points().0.is_empty() {
             self.reset_calibration();
@@ -377,6 +413,7 @@ impl Workspace {
     /// Start the calibration over; the points go with it, as in the web app.
     pub fn reset_calibration(&mut self) {
         self.session.reset();
+        self.clear_measurements();
         self.mode = ToolMode::Calibrate;
         self.calib_expanded = true;
         self.clear_selection();
@@ -422,6 +459,7 @@ impl Workspace {
                 Ok(DataPointClickResult::Ignored) => {}
                 Err(e) => self.error = Some(e.to_string()),
             },
+            CanvasClickRoute::Measure => self.measure_click(x, y),
             CanvasClickRoute::ClearSelection => self.clear_selection(),
             _ => {}
         }
@@ -513,14 +551,14 @@ pub fn point_index(id: &str) -> Option<usize> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     pub fn figure() -> Raster {
         Raster { rgba: vec![255; 400 * 300 * 4], width: 400, height: 300 }
     }
 
-    fn captured() -> Workspace {
+    pub fn captured() -> Workspace {
         let mut w = Workspace::default();
         w.request_open_image(figure(), "fig.png".into());
         w.canvas_size = (400.0, 300.0);
@@ -536,7 +574,7 @@ mod tests {
     }
 
     /// X1 and Y1 share the corner, so the walk is three clicks and four values.
-    fn calibrated() -> Workspace {
+    pub fn calibrated() -> Workspace {
         let mut w = captured();
         step(&mut w, 50.0, 250.0, "0");
         step(&mut w, 350.0, 250.0, "10");
