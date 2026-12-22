@@ -53,3 +53,5 @@ pub fn color_filter(
 pub fn mask_to_rgba(mask: &[u8], width: usize, height: usize, r: f64, g: f64, b: f64, a: f64) -> Vec<u8> {
     cf::mask_to_rgba(mask, width, height, [r, g, b, a])
 }
+
+mod simple;

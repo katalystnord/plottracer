@@ -10,7 +10,13 @@ const repo = path.resolve(__dirname, '../..');
 const bridges = path.join(repo, 'rust/wasm/bridge');
 
 /** The TypeScript modules with a bridge, by repository path without extension. */
-export const SWAPPED = ['algorithms/colorFilter'];
+export const SWAPPED = [
+  'algorithms/colorFilter',
+  'algorithms/interpolate',
+  'algorithms/histogram',
+  'algorithms/samplePixel',
+  'algorithms/gridRemoval',
+];
 
 export function rustSwap(modules: readonly string[] = SWAPPED): Plugin {
   const map = new Map(modules.map((m) => [path.join(repo, m) + '.ts', path.join(bridges, path.basename(m) + '.ts')]));

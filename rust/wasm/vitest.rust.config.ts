@@ -6,8 +6,16 @@ import { rustSwap, SWAPPED } from './rustSwap';
 
 const testsOf = (m: string) => `${path.dirname(m)}/__tests__/${path.basename(m)}*.test.ts`;
 
+/** A module's tests whose file names do not start with the module's name. */
+const OTHER_TESTS: Record<string, string[]> = {
+  'algorithms/samplePixel': ['algorithms/__tests__/sampleInk.test.ts'],
+  'algorithms/gridRemoval': ['algorithms/__tests__/segmentFillAndGridRemoval.test.ts'],
+  'algorithms/errorExtent': ['algorithms/__tests__/errorOnEachEndOfASpan.test.ts'],
+  'algorithms/categoryExtent': ['algorithms/__tests__/oneCategoryExtentTest.test.ts'],
+};
+
 export default defineConfig({
   root: path.resolve(__dirname, '../..'),
   plugins: [rustSwap()],
-  test: { include: SWAPPED.map(testsOf), environment: 'node' },
+  test: { include: SWAPPED.flatMap((m) => [testsOf(m), ...(OTHER_TESTS[m] ?? [])]), environment: 'node' },
 });
