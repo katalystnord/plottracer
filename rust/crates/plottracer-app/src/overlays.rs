@@ -402,6 +402,11 @@ fn clip_segment(a: Pos2, b: Pos2, r: Rect) -> Option<[Pos2; 2]> {
     (t0 <= t1).then(|| [a + d * t0, a + d * t1])
 }
 
+/// A circle whose line runs along its radius, as the web's canvas draws one: egui puts the line outside of it.
+pub fn circle_line(at: Pos2, r: f32, stroke: Stroke) -> Shape {
+    Shape::circle_stroke(at, r - stroke.width / 2.0, stroke)
+}
+
 fn dashed_circle(out: &mut Vec<Shape>, place: &Place, c: Pos2, r: f32, stroke: Stroke) {
     let n = ((r * 0.6) as usize).clamp(24, 720);
     let at = |i: usize| c + Vec2::angled(i as f32 / n as f32 * std::f32::consts::TAU) * r;
@@ -513,9 +518,9 @@ fn grip(out: &mut Vec<Shape>, place: &Place, g: &Grip) {
         }
         Some(MarkerKind::Calibration) => {
             if selected {
-                out.push(Shape::circle_stroke(at, 11.0, ring));
+                out.push(circle_line(at, 11.0, ring));
             }
-            out.push(Shape::circle_stroke(at, 7.0, Stroke::new(2.0, color)));
+            out.push(circle_line(at, 7.0, Stroke::new(2.0, color)));
             out.push(Shape::circle_filled(at, 1.6, color));
             for d in [vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0)] {
                 out.push(Shape::line_segment([at + d * 8.0, at + d * 12.0], Stroke::new(1.6, color)));
@@ -525,10 +530,10 @@ fn grip(out: &mut Vec<Shape>, place: &Place, g: &Grip) {
         _ => {
             let r = m.radius.unwrap_or(5.0) as f32;
             if selected {
-                out.push(Shape::circle_stroke(at, r + 4.0, ring));
+                out.push(circle_line(at, r + 4.0, ring));
             }
             let edge = if selected { Stroke::new(2.0, theme::PRIMARY) } else { Stroke::new(1.0, theme::OVERLAY_STROKE) };
-            out.push(egui::epaint::CircleShape { center: at, radius: r, fill: color, stroke: edge }.into());
+            out.push(egui::epaint::CircleShape { center: at, radius: r - edge.width / 2.0, fill: color, stroke: edge }.into());
             8.0
         }
     };
@@ -555,7 +560,7 @@ pub fn shapes<'m>(marks: impl Iterator<Item = &'m Mark>, place: &Place) -> Vec<S
                 if *dashed {
                     dashed_circle(&mut out, place, c, r, *stroke);
                 } else {
-                    out.push(Shape::circle_stroke(c, r, *stroke));
+                    out.push(circle_line(c, r, *stroke));
                 }
             }
             Mark::Text(t) => place.text(&mut out, place.at(t.at) + t.offset, t.align, &t.text, t.bold, t.color),

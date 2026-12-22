@@ -589,7 +589,7 @@ fn engine_marks(w: &Workspace, i: &Inputs) -> Vec<Mark> {
                 let q = p.at(at);
                 let arm = r * 1.9;
                 let line = |d: egui::Vec2| Shape::line_segment([q - d, q + d], Stroke::new(2.0, color));
-                vec![line(vec2(arm, 0.0)), line(vec2(0.0, arm)), Shape::circle_stroke(q, r, Stroke::new(2.5, color))]
+                vec![line(vec2(arm, 0.0)), line(vec2(0.0, arm)), crate::overlays::circle_line(q, r, Stroke::new(2.5, color))]
             })));
         } else {
             o.push(Mark::Circle { at, radius: Radius::Image(c.r), stroke: Stroke::new(1.5, alpha(color, 0.75)), dashed: true, fill: None });

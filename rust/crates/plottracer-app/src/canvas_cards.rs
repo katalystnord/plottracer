@@ -51,7 +51,7 @@ impl PlotTracerApp {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.set_min_width(112.0);
                 let wide = menu.items.iter().filter_map(|i| if let MenuItem::Do { label, .. } = i { Some(label) } else { None });
-                let width = wide.map(|l| ui.painter().layout_no_wrap(l.clone(), theme::font(14.0), theme::TEXT).size().x + 32.0).fold(112.0, f32::max);
+                let width = wide.map(|l| ui.painter().layout_no_wrap(l.clone(), theme::font(16.0), theme::TEXT).size().x + 32.0).fold(112.0, f32::max);
                 for (n, item) in menu.items.iter().enumerate() {
                     match item {
                         MenuItem::Divider => {
@@ -59,13 +59,13 @@ impl PlotTracerApp {
                             ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0, theme::BORDER));
                         }
                         MenuItem::Do { label, enabled, .. } => {
-                            let (r, b) = ui.allocate_exact_size(vec2(width, 32.0), if *enabled { egui::Sense::click() } else { egui::Sense::hover() });
+                            let (r, b) = ui.allocate_exact_size(vec2(width, 36.0), if *enabled { egui::Sense::click() } else { egui::Sense::hover() });
                             b.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, *enabled, label));
                             if *enabled && (b.hovered() || b.has_focus()) {
                                 ui.painter().rect_filled(r, 0.0, theme::BG_CANVAS);
                             }
                             let ink = if *enabled { theme::TEXT } else { theme::TEXT.gamma_multiply(0.4) };
-                            ui.painter().text(r.left_center() + vec2(16.0, 0.0), Align2::LEFT_CENTER, label, theme::font(14.0), ink);
+                            ui.painter().text(r.left_center() + vec2(16.0, 0.0), Align2::LEFT_CENTER, label, theme::font(16.0), ink);
                             if b.clicked() {
                                 run = Some(n);
                             }

@@ -33,8 +33,8 @@ pub fn show(ctx: &Context, scene: &Scene, avoid: Option<Rect>, card: Option<Rect
     let center = c.min + vec2(p.left as f32, p.top as f32) + Vec2::splat(SIZE / 2.0);
     let r = SIZE / 2.0;
 
-    // over the cards, under every menu and question
-    let painter = ctx.layer_painter(LayerId::new(Order::Middle, Id::unique("loupe"))).with_clip_rect(c);
+    // over the cards; while a menu or a question is open there is no magnifier
+    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("loupe"))).with_clip_rect(c);
     let shadow = Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(77) };
     painter.add(shadow.as_shape(Rect::from_center_size(center, Vec2::splat(SIZE)), CornerRadius::same(70)));
     painter.circle_filled(center, r, theme::BG_CANVAS);
@@ -55,7 +55,7 @@ pub fn show(ctx: &Context, scene: &Scene, avoid: Option<Rect>, card: Option<Rect
     }
     for (color, width) in [(Color32::from_white_alpha(230), 3.0), (theme::OVERLAY_STROKE, 1.5)] {
         let s = Stroke::new(width, color);
-        painter.circle_stroke(center, 12.0, s);
+        painter.add(crate::overlays::circle_line(center, 12.0, s));
         for d in [vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0)] {
             painter.line_segment([center + d * 15.0, center + d * 24.0], s);
         }

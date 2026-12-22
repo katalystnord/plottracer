@@ -18,21 +18,21 @@ pub fn bar_button(ui: &mut Ui, icons: &mut Icons, icon: Icon, label: &str, menu:
     let text_color = if enabled { theme::TEXT } else { theme::TEXT_LEGEND.gamma_multiply(0.5) };
     let galley = ui.painter().layout_no_wrap(label.to_string(), theme::font(theme::REGULAR), text_color);
     let text_w = if label.is_empty() { 0.0 } else { galley.size().x + 4.0 };
-    let width = 8.0 + 18.0 + text_w + if menu { 14.0 } else { 0.0 } + 8.0;
+    let width = 8.0 + 24.0 + text_w + if menu { 4.0 + 24.0 } else { 0.0 } + 8.0;
     let (rect, r) = ui.allocate_exact_size(vec2(width, 28.0), if enabled { Sense::click() } else { Sense::hover() });
     named(&r, enabled, if label.is_empty() { tip } else { label });
     if enabled && r.hovered() {
         ui.painter().rect_filled(rect, theme::RADIUS, theme::BG_CANVAS);
     }
     let tint = if enabled { theme::TEXT } else { text_color };
-    let at = egui::Rect::from_center_size(rect.left_center() + vec2(17.0, 0.0), vec2(18.0, 18.0));
-    icons.image(ui.ctx(), icon, 18.0).tint(tint).paint_at(ui, at);
+    let at = egui::Rect::from_center_size(rect.left_center() + vec2(20.0, 0.0), vec2(24.0, 24.0));
+    icons.image(ui.ctx(), icon, 24.0).tint(tint).paint_at(ui, at);
     if !label.is_empty() {
         ui.painter().galley(egui::pos2(at.right() + 4.0, rect.center().y - galley.size().y / 2.0), galley, text_color);
     }
     if menu {
-        let c = egui::Rect::from_center_size(rect.right_center() - vec2(13.0, 0.0), vec2(14.0, 14.0));
-        icons.image(ui.ctx(), Icon::ChevronDown, 14.0).tint(tint).paint_at(ui, c);
+        let c = egui::Rect::from_center_size(rect.right_center() - vec2(20.0, 0.0), vec2(24.0, 24.0));
+        icons.image(ui.ctx(), Icon::ChevronDown, 24.0).tint(tint).paint_at(ui, c);
     }
     r.on_hover_text(tip)
 }

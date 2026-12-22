@@ -329,6 +329,9 @@ fn the_zoom_menu_stays_open_while_it_is_used() {
     assert_eq!(h.state().w.view.scale, 1.0);
     key(&mut h, Key::Escape);
     assert!(h.query_by_role_and_label(Role::Button, "Zoom In").is_none());
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Equals);
+    h.run_steps(2);
+    assert!(h.state().w.view.scale > v * 1.2);
     h.key_press_modifiers(Modifiers::COMMAND, Key::Num0);
     h.run_steps(2);
     assert!((h.state().w.view.scale - v).abs() < 1e-9);
@@ -345,6 +348,28 @@ fn two_clicks_make_a_bin_and_its_mark() {
     click(&mut h, 260.0, 300.0);
     assert_eq!(h.state().w.session.get_tuple_glyphs().len(), 1);
     shot(&mut h, "12-bin");
+    // a type whose points are no line: the box picks from the active series
+    key(&mut h, Key::Num5);
+    drag(&mut h, &[(240.0, 280.0), (260.0, 300.0), (280.0, 320.0)]);
+    assert_eq!(h.state().w.selected, vec![1]);
+    key(&mut h, Key::Delete);
+    assert!(pixels(&h).len() < 2, "{:?}", pixels(&h));
+}
+
+/// Milliseconds a frame: laying out and drawing the whole window, table and magnifier included, and turning it into
+/// triangles. What the graphics card then does with them is not in it.
+fn frame_ms(h: &mut H, n: usize, mut act: impl FnMut(&mut H, usize)) -> (f64, f64) {
+    let (mut drawn, mut cut) = (0.0, 0.0);
+    for i in 0..n {
+        let t = std::time::Instant::now();
+        act(h, i);
+        drawn += t.elapsed().as_secs_f64();
+        let shapes = h.output().shapes.clone();
+        let t = std::time::Instant::now();
+        std::hint::black_box(h.ctx.tessellate(shapes, 1.0));
+        cut += t.elapsed().as_secs_f64();
+    }
+    (drawn * 1000.0 / n as f64, cut * 1000.0 / n as f64)
 }
 
 #[test]
@@ -357,16 +382,21 @@ fn thousands_of_points_stay_smooth() {
     }
     h.state_mut().w.set_mode(ToolMode::Select);
     h.run_steps(3);
-    let from = at(&h, 200.0, 200.0);
-    let t = std::time::Instant::now();
-    for i in 0..60 {
-        go(&mut h, from + vec2(i as f32, i as f32 * 0.5));
-    }
-    let each = t.elapsed().as_secs_f64() * 1000.0 / 60.0;
-    println!("5000 points: {each:.1} ms a frame");
-    // a debug build is many times slower: this only holds off a rebuild of the engine's marks at every frame
-    assert!(each < if cfg!(debug_assertions) { 120.0 } else { 12.0 }, "{each:.1} ms");
     shot(&mut h, "13-many-points");
+    let from = at(&h, 200.0, 200.0);
+    let hover = frame_ms(&mut h, 60, |h, i| go(h, from + vec2(i as f32, i as f32 * 0.5)));
+    let first = pixels(&h)[4999];
+    let p = at(&h, first.0, first.1);
+    go(&mut h, p);
+    button(&mut h, p, PointerButton::Primary, true, Modifiers::NONE);
+    let drag = frame_ms(&mut h, 60, |h, i| go(h, p + vec2(5.0 + i as f32, -(i as f32))));
+    assert!(h.state().w.canvas.drag.is_some(), "a point is held");
+    let change = frame_ms(&mut h, 1, |h, _| button(h, p + vec2(64.0, -59.0), PointerButton::Primary, false, Modifiers::NONE));
+    for (what, (drawn, cut)) in [("moving over the figure", hover), ("dragging a point", drag), ("dropping it", change)] {
+        println!("5000 points, {what}: {drawn:.1} ms to draw + {cut:.1} ms to triangles");
+    }
+    // a debug build is many times slower: this only holds off a rebuild of the engine's marks at every frame
+    assert!(hover.0 < if cfg!(debug_assertions) { 120.0 } else { 12.0 }, "{hover:?}");
 }
 
 /// A bundled bar figure, calibrated by its prompts and its categories marked, ready to place bars.
@@ -424,6 +454,8 @@ fn an_error_bar_is_linked_by_a_drag_and_its_cap_stays_on_its_line() {
     let c = pixels(&h).iter().rposition(|p| (p.1 - 320.0).abs() < 1.0).expect("the cap is a point of its own");
     let cap = pixels(&h)[c];
     hold(&mut h, &[cap, (cap.0 + 40.0, cap.1 - 20.0), (cap.0 + 80.0, cap.1 - 40.0)]);
+    let live = h.state().w.canvas.drag.clone().unwrap().at;
+    assert!((live.0 - cap.0).abs() < 0.01, "it is on its line while it is held: {live:?}");
     shot(&mut h, "19-cap-dragged");
     let end = at(&h, cap.0 + 80.0, cap.1 - 40.0);
     button(&mut h, end, PointerButton::Primary, false, Modifiers::NONE);

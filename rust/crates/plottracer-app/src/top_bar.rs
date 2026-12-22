@@ -75,7 +75,7 @@ impl PlotTracerApp {
                         foldout: false,
                     };
                     let b = tool_button(ui, icons, marks);
-                    bar_tip(ui.ctx(), b.rect, "H");
+                    bar_tip(ui.ctx(), b.rect, &shortcut("H", false));
                     if b.clicked() {
                         self.w.marks_hidden = !hidden;
                     }
