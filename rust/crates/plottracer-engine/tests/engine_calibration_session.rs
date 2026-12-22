@@ -702,6 +702,32 @@ impl Run {
                 se.set_label_read(i(0), read.as_ref());
                 undef()
             }
+            "addSpiderTracePoints" => {
+                let pts: Vec<Option<(f64, f64)>> =
+                    arg(0).as_array().map(|v| v.iter().map(|p| if p.is_null() { None } else { Some((num(&p["x"]), num(&p["y"]))) }).collect()).unwrap_or_default();
+                json!(se.add_spider_trace_points(&pts))
+            }
+            "addBarDetectBoxes" => {
+                let bx: Vec<((f64, f64), (f64, f64))> = arg(0)
+                    .as_array()
+                    .map(|v| v.iter().map(|b| ((num(&b["start"]["x"]), num(&b["start"]["y"])), (num(&b["end"]["x"]), num(&b["end"]["y"])))).collect())
+                    .unwrap_or_default();
+                json!(se.add_bar_detect_boxes(&bx))
+            }
+            "detectCategoryTicks" => {
+                let (data, w, h) = unrle(&arg(0));
+                let src = plottracer_core::algorithms::sample_pixel::PixelSource { data: &data, width: w, height: h };
+                se.detect_category_ticks(&src).map_or(Value::Null, |d| {
+                    json!({"positions": d.positions.iter().map(|x| enc(*x)).collect::<Vec<_>>(), "evenness": d.evenness.map_or(Value::Null, enc),
+                        "pitch": d.pitch.map_or(Value::Null, enc), "expected": d.expected, "fits": d.fits})
+                })
+            }
+            "categoryDividersForDetect" => se.category_dividers_for_detect().map_or(Value::Null, |d| {
+                json!({"dividers": d.dividers.iter().map(|x| enc(*x)).collect::<Vec<_>>(), "categoryAxis": d.category_axis.to_string(), "reversed": d.reversed})
+            }),
+            "baselinePixelForDetect" => se.baseline_pixel_for_detect().map_or(Value::Null, |l| json!({"atPixel": enc(l.at_pixel), "tolerancePx": enc(l.tolerance_px)})),
+            "severingRulePixelForDetect" => se.severing_rule_pixel_for_detect().map_or(Value::Null, |l| json!({"atPixel": enc(l.at_pixel), "tolerancePx": enc(l.tolerance_px)})),
+            "getTupleGlyphs" => Value::Array(se.get_tuple_glyphs().iter().map(|g| segs_json(g)).collect()),
             _ => return None,
         })
     }

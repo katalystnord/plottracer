@@ -77,6 +77,9 @@ const SUPPORTED = new Set<string>([
   'addFoundLines', 'getLinePoints', 'isGuidePointLine', 'foundLineId', 'seriesNamesForLine', 'closeLine', 'cutLineAt',
   'joinLines', 'movePointsToLine', 'eraseLinesInRect', 'eraseInRect', 'removeLinePoints', 'lineNearest',
   'moveSelectionToLine', 'replaceableFoundLines', 'getLabelRead', 'setLabelRead',
+  // automatic capture, the category detectors' inputs
+  'addSpiderTracePoints', 'addBarDetectBoxes', 'detectCategoryTicks', 'categoryDividersForDetect',
+  'baselinePixelForDetect', 'severingRulePixelForDetect', 'getTupleGlyphs',
 ]);
 
 /** Every method the recorder watches: the supported ones plus the ones not yet ported (so a script is cut there,
@@ -161,6 +164,14 @@ function note(session: object, name: string, args: unknown[]): void {
     else rec.script.ops.push([name, ...enc]);
     return;
   }
+  if (name === 'detectCategoryTicks' && args[0] && typeof args[0] === 'object') {
+    const img = rle(args[0] as { data: ArrayLike<number>; width: number; height: number });
+    if (img.__rle__.length > 12000) {
+      rec.open = false;
+      return;
+    }
+    args = [img];
+  }
   if ((name === 'findErrorBars' || name === 'findErrorBarsEverySeries') && args[0] && typeof args[0] === 'object') {
     const o = args[0] as { image?: { data: ArrayLike<number>; width: number; height: number } };
     if (o.image) {
@@ -240,6 +251,7 @@ function unrle(r: { __rle__: number[]; width: number; height: number }): { data:
 /** An op's arguments as the session takes them: run-length images decoded. */
 function liveArgs(args: unknown[]): unknown[] {
   return args.map((a) => {
+    if (a && typeof a === 'object' && '__rle__' in (a as object)) return unrle(a as { __rle__: number[]; width: number; height: number });
     if (a && typeof a === 'object' && 'image' in (a as object)) {
       const o = a as { image: { __rle__: number[]; width: number; height: number } };
       if (o.image && '__rle__' in o.image) return { ...o, image: unrle(o.image) };
@@ -449,6 +461,15 @@ function captureOp(
   }
   if (r() < 0.12) {
     lineOp(probe, run, r, pick, pix);
+    return;
+  }
+  if (r() < 0.1) {
+    const y = r();
+    if (y < 0.3) run(['addSpiderTracePoints', Array.from({ length: Math.floor(r() * 7) }, () => (r() < 0.2 ? null : { x: pix(), y: pix() }))]);
+    else if (y < 0.6)
+      run(['addBarDetectBoxes', Array.from({ length: Math.floor(r() * 4) }, () => ({ start: { x: pix(), y: pix() }, end: { x: pix(), y: pix() } }))]);
+    else if (y < 0.7) run(['detectCategoryTicks', barsImage(probe.getDatasets().flatMap((d) => d.getAllPixels()), r)]);
+    else run([pick(['categoryDividersForDetect', 'baselinePixelForDetect', 'severingRulePixelForDetect', 'getTupleGlyphs'])]);
     return;
   }
   const anyIndex = () => (n > 0 && r() < 0.9 ? Math.floor(r() * n) : Math.floor(r() * 5) - 1);

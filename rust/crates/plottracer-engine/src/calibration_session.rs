@@ -5038,6 +5038,188 @@ impl CalibrationSession {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Automatic capture into the session: spider traces, detected bars; the category detectors' inputs
+// ---------------------------------------------------------------------------------------------------------------
+
+/// What the category-tick detector found along the marked axis.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CategoryTickDetection {
+    /// Along the axis, 0 at the first clicked end and 1 at the second.
+    pub positions: Vec<f64>,
+    /// The largest departure from a constant pitch, reported and never a refusal (a log axis is uneven on purpose).
+    pub evenness: Option<f64>,
+    pub pitch: Option<f64>,
+    /// How many marks the axis's convention and count require.
+    pub expected: usize,
+    pub fits: bool,
+}
+
+/// The declared category dividers, along the category axis, for the bar detector.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeclaredDividers {
+    pub dividers: Vec<f64>,
+    /// 'x' or 'y'.
+    pub category_axis: char,
+    pub reversed: bool,
+}
+
+/// A pixel line the detector measures from, and how near counts as on it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DetectLine {
+    pub at_pixel: f64,
+    pub tolerance_px: f64,
+}
+
+impl CalibrationSession {
+    /// One traced spider profile into the active series: each point snapped onto its spoke and filed into the
+    /// cursor's tuple (a new one when the cursor starts one), never over a slot already filled. Returns how many.
+    pub fn add_spider_trace_points(&mut self, points: &[Option<(f64, f64)>]) -> usize {
+        if self.axes.is_none() || self.config.axes_kind.as_str() != "spider" {
+            return 0;
+        }
+        let ai = self.active_dataset_index;
+        if !self.datasets[ai].has_slots() {
+            return 0;
+        }
+        let mut tuple_index = self.cursors[ai].tuple_index;
+        let mut added = 0;
+        let slots = self.datasets[ai].get_slot_names().len();
+        for (g, point) in points.iter().enumerate().take(slots) {
+            let Some(point) = point else { continue };
+            if let Some(t) = tuple_index {
+                if tuple_at(&self.datasets[ai], t).and_then(|tp| slot_of(tp, g as i64)).is_some() {
+                    continue;
+                }
+            }
+            let snapped = self.snap_to_spoke(point.0, point.1, g as i64);
+            let d = &mut self.datasets[ai];
+            let pi = d.add_pixel(snapped.0, snapped.1, Default::default()) as i64;
+            let t = match tuple_index {
+                Some(t) => t,
+                None => {
+                    let t = d.get_all_tuples().len() as i64;
+                    d.add_empty_tuple_at(t);
+                    tuple_index = Some(t);
+                    t
+                }
+            };
+            let _ = d.add_to_tuple_at(t, g as i64, pi);
+            added += 1;
+        }
+        let c = self.compute_slot_cursor_for(&self.datasets[ai]);
+        self.cursors[ai] = c;
+        added
+    }
+
+    /// Detected bars (or histogram bins) into the active series, in order along the category axis, each as its two
+    /// corners through the ordinary capture. Returns how many boxes were given.
+    pub fn add_bar_detect_boxes(&mut self, boxes: &[((f64, f64), (f64, f64))]) -> usize {
+        if self.axes.is_none() || self.category_axis_incomplete() {
+            return 0;
+        }
+        let d = self.get_dataset();
+        let is_bar = self.captured_as_corners(d);
+        let is_bin = self.config.id == "histogram" && Self::own_slots(d).len() == crate::axes_type_configs::HISTOGRAM_SLOTS.len();
+        if !is_bar && !is_bin {
+            return 0;
+        }
+        let rotated = self.is_rotated_bar();
+        let mut sorted = boxes.to_vec();
+        plottracer_core::algorithms::find_lines::geom::js::sort_by(&mut sorted, |a, b| {
+            if rotated {
+                a.0 .1 + a.1 .1 - (b.0 .1 + b.1 .1)
+            } else {
+                a.0 .0 + a.1 .0 - (b.0 .0 + b.1 .0)
+            }
+        });
+        for (start, end) in sorted {
+            self.set_slot_cursor(None, 0);
+            let _ = self.add_data_point(start.0, start.1);
+            let _ = self.add_data_point(end.0, if is_bin { start.1 } else { end.1 });
+        }
+        boxes.len()
+    }
+
+    /// Looks for the figure's own tick marks along the marked category axis.
+    pub fn detect_category_ticks(&self, image: &plottracer_core::algorithms::sample_pixel::PixelSource) -> Option<CategoryTickDetection> {
+        use plottracer_core::algorithms::axis_ticks::{find_axis_ticks, DetectTicksOptions, Point2D as T};
+        let edges = *self.category_axis.get_axis_edges()?;
+        if !self.supports_category_ticks() {
+            return None;
+        }
+        let out = crate::category_tick_overlay::outward_normal(&edges)?;
+        let found = find_axis_ticks(image, T { x: edges[0].x, y: edges[0].y }, T { x: edges[1].x, y: edges[1].y }, T { x: out.x, y: out.y }, &DetectTicksOptions::default());
+        let expected = plottracer_core::model::banded_axis::tick_count_for(self.category_axis.get_convention(), self.category_axis.get_category_count() as f64);
+        Some(CategoryTickDetection {
+            positions: found.result.candidates.iter().map(|c| c.position).collect(),
+            evenness: found.result.evenness,
+            pitch: found.result.pitch,
+            expected,
+            fits: found.result.candidates.len() == expected,
+        })
+    }
+
+    /// The declared dividers along the category axis (sorted), which axis that is, and whether the categories run
+    /// against it.
+    pub fn category_dividers_for_detect(&self) -> Option<DeclaredDividers> {
+        if !self.supports_category_ticks() {
+            return None;
+        }
+        let edges = self.category_axis.get_axis_edges()?;
+        let horizontal = (edges[1].x - edges[0].x).abs() >= (edges[1].y - edges[0].y).abs();
+        let points = self.category_axis.get_divider_points();
+        if points.len() < 2 {
+            return None;
+        }
+        let along: Vec<f64> = points.iter().map(|p| if horizontal { p.x } else { p.y }).collect();
+        let reversed = along[along.len() - 1] < along[0];
+        let mut dividers = along;
+        plottracer_core::algorithms::find_lines::geom::js::sort_numbers(&mut dividers);
+        Some(DeclaredDividers { dividers, category_axis: if horizontal { 'x' } else { 'y' }, reversed })
+    }
+
+    /// The declared baseline's pixel line, for a type measured from the figure's origin.
+    pub fn baseline_pixel_for_detect(&self) -> Option<DetectLine> {
+        if self.config.measured_from_figure_origin != Some(true) {
+            return None;
+        }
+        let b = self.bar_axes().filter(|b| b.has_declared_baseline())?;
+        let point = b.data_to_pixel(b.get_baseline_value());
+        self.detect_line_at(point)
+    }
+
+    /// The value-0 pixel line a span's bars are severed at.
+    pub fn severing_rule_pixel_for_detect(&self) -> Option<DetectLine> {
+        self.config.interval_slots?;
+        let point = self.bar_axes()?.data_to_pixel(0.0);
+        self.detect_line_at(point)
+    }
+
+    fn detect_line_at(&self, point: (f64, f64)) -> Option<DetectLine> {
+        let declared = self.category_dividers_for_detect();
+        let at = if declared.is_some_and(|d| d.category_axis == 'y') { point.0 } else { point.1 };
+        at.is_finite().then_some(DetectLine { at_pixel: at, tolerance_px: plottracer_core::model::bar_interval::BASELINE_TOLERANCE_PX })
+    }
+
+    /// The active series' bins (histogram) or bars (bar, from the declared baseline) as glyphs.
+    pub fn get_tuple_glyphs(&self) -> Vec<Vec<crate::histogram_glyph::GlyphSegment>> {
+        use crate::histogram_glyph::Point2D as G;
+        let bar = if self.config.id == "bar" && !self.bar_axes().is_some_and(|b| b.is_stacked()) { self.baseline_pixel_for_detect() } else { None };
+        let rotated = self.is_rotated_bar();
+        let mut out = Vec::new();
+        for row in self.get_tuple_rows(None) {
+            let (Some(Some(a)), Some(Some(b))) = (row.points.first(), row.points.get(1)) else { continue };
+            if self.config.id == "histogram" {
+                out.push(crate::histogram_glyph::compute_bin_glyph(G { x: a.px, y: a.py }, G { x: b.px, y: b.py }));
+            } else if let Some(bar) = bar {
+                out.push(crate::bar_glyph::compute_bar_glyph(G { x: a.px, y: a.py }, G { x: b.px, y: b.py }, bar.at_pixel, rotated));
+            }
+        }
+        out
+    }
+}
+
 /// A bar's deltas in the bar's own shape, so one field reader serves both forms.
 fn deltas_bar(bar: &ErrorBarPoint) -> ErrorBarPoint {
     let d = plottracer_core::algorithms::error_extent::deltas_from_bar(bar);
