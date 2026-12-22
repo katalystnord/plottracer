@@ -81,6 +81,10 @@ pub struct Workspace {
     pub measures: Measures,
     pub ruler: Ruler,
     pub image_editing: ImageEditing,
+    /// The readers' settings, runs and answers, the legend's armed drag, and the error bars card.
+    pub extraction: crate::extraction::Extraction,
+    pub legend_drag: Option<crate::legend_card::LegendDrag>,
+    pub error_bars: crate::error_bars_card::ErrorBars,
     /// Where the picture came from, and every edit made to it.
     pub provenance: Provenance,
     history: History<Doc>,
@@ -118,6 +122,9 @@ impl Default for Workspace {
             measures: Measures::default(),
             ruler: Ruler::default(),
             image_editing: ImageEditing::default(),
+            extraction: Default::default(),
+            legend_drag: None,
+            error_bars: Default::default(),
             provenance: Provenance::default(),
             history: History::new(doc),
             dirty: false,
@@ -182,6 +189,8 @@ impl Workspace {
         if !same_image {
             self.set_image(d.image);
         }
+        self.extraction.document_restored();
+        self.put_down_unusable_tool();
         self.clear_selection();
         self.prefill_values();
         self.dirty = true;
@@ -229,6 +238,9 @@ impl Workspace {
         self.provenance = Provenance::default();
         self.image_editing = ImageEditing::default();
         self.set_image(Some(raster));
+        self.extraction.forget_figure();
+        self.error_bars.forget_figure();
+        self.legend_drag = None;
         self.image_name = name;
         self.figure_captured = false;
         self.mode = ToolMode::Calibrate;
@@ -309,6 +321,9 @@ impl Workspace {
         }
         self.session.replace(next);
         self.config_id = id;
+        self.extraction.forget_figure();
+        self.error_bars.forget_figure();
+        self.legend_drag = None;
         self.mode = if keep { ToolMode::Pan } else { ToolMode::Calibrate };
         self.calib_expanded = !keep;
         self.clear_selection();

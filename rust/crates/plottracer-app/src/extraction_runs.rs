@@ -1,0 +1,959 @@
+//! The readers of the Data extraction card, as a run's thread carries them out on its copy of the document
+//! (`colorTraceWith`, `findLinesWith` and `autoExtractAll` in `Workspace.tsx`). Nothing here commits: `extraction.rs`
+//! takes a finished run over as one undo step.
+
+use crate::extraction::{as_box, bars_from_boxes, FigureDrawing};
+use crate::format::rgb_to_hex;
+use crate::places::{append_places, LinePlace, ListedBy, PlaceSort};
+use crate::raster::Raster;
+use crate::workspace::Workspace;
+use plottracer_core::algorithms::blob_detect::BlobDetectOptions;
+use plottracer_core::algorithms::category_extent::CategoryAxis;
+use plottracer_core::algorithms::color_filter::ColorFilterMode;
+use plottracer_core::algorithms::detected_bars::DetectedBarProposal;
+use plottracer_core::algorithms::find_lines::from_drawing::{error_bars_in_drawing, find_lines_from_drawing, markers_from_drawing};
+use plottracer_core::algorithms::find_lines::geom::js as v8;
+use plottracer_core::algorithms::find_lines::ink::{Box, Rgb};
+use plottracer_core::algorithms::find_lines::labels::{label_slots, read_slots, slot_crop, LabelSlot, RawRead};
+use plottracer_core::algorithms::find_lines::lines::{find_lines, FindLinesOptions, Place, PlaceKind, PointRole};
+use plottracer_core::algorithms::grid_removal::hex_to_rgb;
+use plottracer_core::algorithms::line_style::{ink_test, paper_colour, style_along, style_of_sample, SampleBox as StyleBox};
+use plottracer_core::algorithms::rule_join::SeveringRule;
+use plottracer_core::algorithms::segment_fill::Point2D;
+use plottracer_core::algorithms::spider_trace::{SpiderTraceOptions, SpokeReason};
+use plottracer_core::model::math_functions::js;
+use plottracer_core::model::plot_data_axes::AnyAxes;
+use plottracer_engine::auto_extract::{
+    auto_extract_footer, auto_extract_line, auto_extract_not_read, entries_from_bars, entries_from_inks, error_bars_seen_text, plan_auto_extract, AreaRect, AutoExtractStep, AutoExtractTool,
+    ErrorBarsSeen, ReadCounts, ReadInto, ScoredBox,
+};
+use plottracer_engine::axes_type_configs::{option_bool, AutoExtractKind, ExportShape};
+use plottracer_engine::bar_detect_run::{partition_swatch_suspects, run_bar_detect, BarDetectBaseline, BarDetectCategories};
+use plottracer_engine::bars_from_drawing::bars_from_drawing;
+use plottracer_engine::blob_detect_run::run_blob_detect;
+use plottracer_engine::calibration_session::CalibrationSession;
+use plottracer_engine::color_trace_report::{
+    bar_trace_report, blob_trace_report, category_miss_report, color_trace_refusal, curve_trace_report, empty_category_names, spider_trace_report, ReadingReason, ReportedReading,
+};
+use plottracer_engine::color_trace_run::run_color_trace;
+use plottracer_engine::contour_label::LabelRead;
+use plottracer_engine::image_edit::CropRect;
+use plottracer_engine::legend_read::{read_legend_from_drawing, read_legend_from_pixels, LegendEntry};
+use plottracer_engine::line_edits::{thin_found_line, FoundRole, THIN_STEP};
+use plottracer_engine::marker_series::{self, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
+use plottracer_engine::picture_axes::legend_from_detections;
+use plottracer_engine::spider_trace_run::run_spider_trace;
+use plottracer_engine::style_series::{plan_style_series, LeftLine, StyledLine};
+use plottracer_engine::tool_mode::{find_lines_kind, FindLinesKind};
+use std::sync::Arc;
+
+/// What a run says where nothing on this machine can read the picture.
+const NO_READER: &str = "Reading text needs its model files, which this build does not have.";
+
+#[derive(Default)]
+pub struct FindOptions {
+    /// Keep only the line through this pixel; the lines already found stay.
+    pub at: Option<[f64; 2]>,
+    /// Add to the places listed, instead of replacing them.
+    pub add_places: bool,
+    /// The other series' colors, so their ink is not read as this one's.
+    pub other_inks: Vec<Rgb>,
+}
+
+pub struct FoundLines {
+    pub lines: usize,
+    pub gaps: usize,
+    pub places: usize,
+    /// The series they became.
+    pub created: Vec<usize>,
+    /// The series a second press took away first, in that order: every index after one of them has moved.
+    pub removed: Vec<usize>,
+}
+
+pub struct FindAnswer {
+    pub text: String,
+    pub found: Option<FoundLines>,
+}
+
+fn s(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
+}
+
+fn detector_baseline(l: plottracer_engine::calibration_session::DetectLine) -> BarDetectBaseline {
+    BarDetectBaseline { at_pixel: l.at_pixel, tolerance_px: l.tolerance_px }
+}
+
+/// The marker reader files through the session's own doors; the trait only names them.
+struct Filing<'a>(&'a mut CalibrationSession);
+
+impl MarkerSeriesSession for Filing<'_> {
+    fn get_dataset_infos(&self) -> Vec<marker_series::DatasetInfo> {
+        self.0.get_dataset_infos().into_iter().map(|d| marker_series::DatasetInfo { index: d.index, name: d.name, point_count: d.point_count }).collect()
+    }
+    fn get_active_dataset_index(&self) -> usize {
+        self.0.get_active_dataset_index()
+    }
+    fn set_active_dataset(&mut self, index: usize) {
+        self.0.set_active_dataset(index as i64);
+    }
+    fn clear_points(&mut self) {
+        self.0.clear_points();
+    }
+    fn add_dataset(&mut self) -> usize {
+        self.0.add_dataset(None)
+    }
+    fn rename_dataset(&mut self, index: usize, name: &str) -> Option<String> {
+        self.0.rename_dataset(index, name)
+    }
+    fn set_dataset_color(&mut self, index: usize, rgb: Rgb) {
+        self.0.set_dataset_color(index, rgb);
+    }
+    fn add_segment_fill_points(&mut self, points: &[Point2D]) -> usize {
+        self.0.add_segment_fill_points(&points.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>())
+    }
+    fn give_back_name(&mut self, index: usize, relations_stay: bool) {
+        self.0.give_back_name(index, relations_stay);
+    }
+}
+
+/// Series followed through removals: the TypeScript holds the series itself, here an index is moved with every change.
+fn after_removal(followed: &mut [Option<usize>], removed: usize) {
+    for f in followed {
+        *f = match *f {
+            Some(i) if i == removed => None,
+            Some(i) if i > removed => Some(i - 1),
+            keep => keep,
+        };
+    }
+}
+
+impl Workspace {
+    fn drawing(&self) -> Option<Arc<FigureDrawing>> {
+        self.extraction.inputs.drawing.clone()
+    }
+
+    /// The search region as a box, the whole picture when there is none.
+    fn region_box(&self, w: usize, h: usize) -> Box {
+        self.search_region().map_or(Box { x0: 0.0, y0: 0.0, x1: w as f64, y1: h as f64 }, |r| Box { x0: r.x, y0: r.y, x1: r.x + r.width, y1: r.y + r.height })
+    }
+
+    fn mask_boxes(&self, margin: f64) -> Vec<Box> {
+        let regions = self.session.get_not_data_regions();
+        regions.iter().map(|r| Box { x0: r.x - margin, y0: r.y - margin, x1: r.x + r.width + margin, y1: r.y + r.height + margin }).collect()
+    }
+
+    /// The detector's bars, asked once per picture. None when it could not run; that is not kept, so a next press asks
+    /// again.
+    fn bars_on_figure(&mut self) -> Option<Vec<DetectedBarProposal>> {
+        let img = self.image.clone()?;
+        if let Some((of, bars)) = &self.extraction.inputs.bars_seen {
+            if Arc::ptr_eq(of, &img) {
+                return Some(bars.clone());
+            }
+        }
+        let bars = self.extraction.inputs.readers.clone()?.bars(&img).ok()?;
+        self.extraction.inputs.bars_seen = Some((img, bars.clone()));
+        Some(bars)
+    }
+
+    /// The drawing's markers of a color, and how many error bars of that color it draws; None on a picture.
+    fn drawn_markers(&self, target: Rgb, w: usize, h: usize) -> Option<(Vec<(f64, f64)>, usize)> {
+        let d = self.drawing()?;
+        let (region, masks) = (self.region_box(w, h), self.mask_boxes(0.0));
+        let markers = markers_from_drawing(&d.placed, target, &region, &masks).iter().map(|p| (p[0], p[1])).collect();
+        Some((markers, error_bars_in_drawing(&d.placed, target, &region, &masks)))
+    }
+
+    // ---------------------------------------------------------------- Colour trace
+
+    /// Trace a color into the active series, as this graph type reads one. Returns whether anything was recorded; what
+    /// happened is in `said.info`. `detected`: the detector's bars, asked for here when not given.
+    pub(crate) fn trace_color(&mut self, hex: &str, scattered: bool, detected: Option<&[DetectedBarProposal]>) -> bool {
+        let img = self.reading_image();
+        let kind = self.session.get_config().auto_extract_kind;
+        if let Some(why) = color_trace_refusal(self.session.get_axes().is_some(), kind, self.session.has_slots(), img.is_some()) {
+            self.extraction.said.info = Some(why.into());
+            return false;
+        }
+        let Some(img) = img else { return false };
+        let Some(target) = hex_to_rgb(hex).map(|c| c.map(f64::from)) else {
+            self.extraction.said.info =
+                Some(format!("\"{hex}\" is not a colour - type a hex value such as #1f77b4, or use the eyedropper to pick the curve's own ink off the figure."));
+            return false;
+        };
+        let read = match kind {
+            Some(AutoExtractKind::AlongAxes) => self.trace_spider(&img, target),
+            Some(AutoExtractKind::BoundingBox) => self.trace_bars(&img, target, detected),
+            _ if scattered => self.trace_markers(&img, target),
+            _ => self.trace_curve(&img, target),
+        };
+        let (said, recorded) = read.unwrap_or_else(|e| (e, false));
+        self.extraction.said.info = Some(said);
+        if recorded {
+            // the series takes the ink the figure drew it in: that says which series it is
+            let i = self.session.get_active_dataset_index();
+            self.session.set_dataset_color(i, target);
+        }
+        recorded
+    }
+
+    fn trace_spider(&mut self, img: &Raster, target: Rgb) -> Result<(String, bool), String> {
+        let axes = match self.session.get_axes() {
+            Some(AnyAxes::Spider(s)) => Some(s),
+            _ => None,
+        };
+        let region = self.search_region();
+        let r = run_spider_trace(
+            &img.rgba,
+            img.width,
+            img.height,
+            axes,
+            target,
+            self.extraction.inputs.tolerance,
+            ColorFilterMode::Foreground,
+            region.as_ref(),
+            &SpiderTraceOptions::default(),
+        )?;
+        let placed = self.session.add_spider_trace_points(&r.readings.iter().map(|x| x.point).collect::<Vec<_>>());
+        let readings: Vec<ReportedReading> = r
+            .readings
+            .iter()
+            .map(|x| ReportedReading {
+                index: x.index,
+                name: x.name.clone(),
+                has_point: x.point.is_some(),
+                reason: x.reason.map(|r| match r {
+                    SpokeReason::NoneFound => ReadingReason::NoneFound,
+                    SpokeReason::Ambiguous => ReadingReason::Ambiguous,
+                    SpokeReason::Clipped => ReadingReason::Clipped,
+                }),
+            })
+            .collect();
+        Ok((spider_trace_report(&readings, placed, r.matched as f64, img.width as f64, img.height as f64), placed > 0))
+    }
+
+    /// One box per bar, both its ends measured, filed through the door a dragged box uses.
+    fn trace_bars(&mut self, img: &Raster, target: Rgb, detected: Option<&[DetectedBarProposal]>) -> Result<(String, bool), String> {
+        let noun = self.session.get_config().tuple_noun.unwrap_or("bar");
+        let declared = self.session.category_dividers_for_detect();
+        let category_axis = if declared.as_ref().is_some_and(|d| d.category_axis == 'y') { CategoryAxis::Y } else { CategoryAxis::X };
+        let expected = self.session.get_category_axis().has_declared_count().then(|| self.session.get_category_axis().get_category_count());
+        let baseline = self.session.baseline_pixel_for_detect().map(detector_baseline);
+        let severed_by = self.session.severing_rule_pixel_for_detect().map(|l| SeveringRule { at_pixel: l.at_pixel, tolerance_px: l.tolerance_px });
+        if let Some(d) = self.drawing() {
+            let drawn = bars_from_drawing(&d.placed, target, self.region_box(img.width, img.height), category_axis, baseline, &self.mask_boxes(0.0));
+            if !drawn.boxes.is_empty() {
+                let (file, hold_back) = partition_swatch_suspects(&drawn);
+                let added = self.session.add_bar_detect_boxes(&bars_from_boxes(&file));
+                self.extraction.said.held_back = hold_back;
+                return Ok((format!("Read from the figure\u{2019}s drawing: placed {added} {noun}{} (one per drawn rectangle).", s(added)), true));
+            }
+        }
+        // asked for only here, after every refusal and after a drawn figure has been read from its drawing
+        let asked;
+        let detected = match detected {
+            Some(d) => d,
+            None => {
+                asked = self.bars_on_figure().unwrap_or_default();
+                &asked
+            }
+        };
+        let categories = declared.as_ref().map(|d| BarDetectCategories { dividers: d.dividers.clone(), category_axis, expected });
+        let region = self.search_region();
+        let opts = BlobDetectOptions { min_diameter: Some(self.extraction.inputs.min_blob), ..Default::default() };
+        let r = run_bar_detect(
+            &img.rgba,
+            img.width,
+            img.height,
+            target,
+            self.extraction.inputs.tolerance,
+            ColorFilterMode::Foreground,
+            region.as_ref(),
+            opts,
+            categories.as_ref(),
+            baseline,
+            severed_by,
+            detected,
+        )?;
+        let (file, hold_back) = partition_swatch_suspects(&r);
+        let added = self.session.add_bar_detect_boxes(&bars_from_boxes(&file));
+        self.extraction.said.held_back = hold_back;
+        let bands: Vec<f64> = r.expectation.map(|e| e.empty_bands.iter().map(|&b| b as f64).collect()).unwrap_or_default();
+        let reversed = declared.as_ref().is_some_and(|d| d.reversed);
+        let missing = empty_category_names(&bands, &|b| self.session.category_index_of_band(b as i64, reversed), self.session.get_category_axis().get_categories());
+        Ok((bar_trace_report(added, noun, r.matched as f64, img.width as f64, img.height as f64) + &category_miss_report(&missing), true))
+    }
+
+    fn trace_markers(&mut self, img: &Raster, target: Rgb) -> Result<(String, bool), String> {
+        if let Some((markers, bars)) = self.drawn_markers(target, img.width, img.height).filter(|d| !d.0.is_empty()) {
+            self.session.add_segment_fill_points(&markers);
+            let bars_said = match bars {
+                0 => String::new(),
+                n => format!(
+                    " {n} error bar{} in this colour {} not read: they are not data. To capture them, use Error bars (add to a traced series).",
+                    s(n),
+                    if n == 1 { "is" } else { "are" }
+                ),
+            };
+            let n = markers.len();
+            return Ok((format!("Read from the figure\u{2019}s drawing: placed {n} point{} (one per marker).{bars_said}", s(n)), true));
+        }
+        let region = self.search_region();
+        let opts = BlobDetectOptions { min_diameter: Some(self.extraction.inputs.min_blob), ..Default::default() };
+        let r = run_blob_detect(&img.rgba, img.width, img.height, target, self.extraction.inputs.tolerance, ColorFilterMode::Foreground, region.as_ref(), opts)?;
+        self.session.add_segment_fill_points(&r.points.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>());
+        Ok((blob_trace_report(r.blobs, r.matched as f64, img.width as f64, img.height as f64), true))
+    }
+
+    fn trace_curve(&mut self, img: &Raster, target: Rgb) -> Result<(String, bool), String> {
+        let region = self.search_region();
+        let i = &self.extraction.inputs;
+        let r = run_color_trace(&img.rgba, img.width, img.height, target, i.tolerance, ColorFilterMode::Foreground, region.as_ref(), i.points_per_trace)?;
+        self.session.add_segment_fill_points(&r.points.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>());
+        Ok((curve_trace_report(r.points.len(), r.matched as f64, img.width as f64, img.height as f64), true))
+    }
+
+    // ---------------------------------------------------------------- Find lines
+
+    /// Every line of one color as its own series, its label read, and every place it was unsure of listed. What it did
+    /// is in `said.summary` and in the answer. `hex` None is the card's own color.
+    pub(crate) fn find_lines(&mut self, hex: Option<&str>, o: &FindOptions) -> FindAnswer {
+        let (text, found) = match self.find_lines_in(hex, o) {
+            Ok((text, found)) => (text, Some(found)),
+            Err(why) => (why, None),
+        };
+        self.extraction.said.summary = Some(text.clone());
+        FindAnswer { text, found }
+    }
+
+    fn find_lines_in(&mut self, hex: Option<&str>, o: &FindOptions) -> Result<(String, FoundLines), String> {
+        let kind = find_lines_kind(&self.config_id);
+        let (Some(kind), Some(img), true) = (kind, self.reading_image(), self.session.get_axes().is_some()) else {
+            return Err("Calibrate the axes first - Find lines gives the lines their values from the calibration.".into());
+        };
+        let hex = hex.map_or_else(|| self.extraction.inputs.color.clone(), str::to_string);
+        let Some(target) = hex_to_rgb(&hex).map(|c| c.map(f64::from)) else {
+            return Err("Pick the lines\u{2019} colour first (Pick from image takes it off the figure).".into());
+        };
+        self.extraction.tell("Finding lines\u{2026}".into());
+        let area = self.session.get_data_area();
+        let plot = area.as_ref().map_or(Box { x0: 0.0, y0: 0.0, x1: img.width as f64, y1: img.height as f64 }, as_box);
+        // the margin the research measured round what is not data
+        let masks = self.mask_boxes(4.0);
+        let contours = kind == FindLinesKind::Contours;
+        let has_key = contours && option_bool(self.session.get_options(), "hasColourKey");
+        let drawn = self.drawing().map(|d| find_lines_from_drawing(&d.placed, target, plot, &masks)).filter(|r| !r.lines.is_empty());
+        let from_drawing = drawn.is_some();
+        let mut res = drawn.unwrap_or_else(|| {
+            let opts = FindLinesOptions { contour: contours, masks, colours_are_levels: has_key, residual_tolerance: None, other_inks: o.other_inks.clone() };
+            find_lines(&img.rgba, img.width, img.height, target, plot, &opts)
+        });
+        if res.lines.is_empty() {
+            let place = if area.is_some() { "inside the data area" } else { "on the figure" };
+            return Err(format!("No line of that colour was found {place}. Repick the colour from a line."));
+        }
+        if let Some(at) = o.at {
+            let (mut best, mut near) = (None, 8.0);
+            for (k, l) in res.lines.iter().enumerate() {
+                for p in &l.points {
+                    let d = v8::hypot(&[p[0] - at[0], p[1] - at[1]]);
+                    if d < near {
+                        (best, near) = (Some(k), d);
+                    }
+                }
+            }
+            let Some(best) = best else {
+                return Err("No line runs through where you clicked. Press Find this line again and click on the line itself.".into());
+            };
+            res.lines = vec![res.lines.swap_remove(best)];
+            res.places.retain(|p| p.lines.contains(&best));
+            for p in &mut res.places {
+                p.lines = vec![0];
+            }
+        }
+        // every label is read before anything is changed
+        let slots = if contours && !has_key && self.extraction.inputs.read_contour_labels { label_slots(&res.lines, &res.label_ink, res.line_width) } else { Vec::new() };
+        let mut raw = Vec::with_capacity(slots.len());
+        for (i, slot) in slots.iter().enumerate() {
+            self.extraction.tell(format!("Reading labels {} of {}\u{2026}", i + 1, slots.len()));
+            let (rgba, width, height) = slot_crop(&img.rgba, img.width, img.height, slot, 48.0, 12, Some(0.75));
+            let read = self.extraction.inputs.readers.as_ref().and_then(|r| r.label(&Raster { rgba, width, height }).ok());
+            raw.push(read.unwrap_or(RawRead { text: Some(String::new()), confidence: None }));
+        }
+        let reads = read_slots(&raw, self.extraction.inputs.label_confidence);
+        // a second press replaces what the last one found; the figure always keeps one series
+        let mut removed = Vec::new();
+        if o.at.is_none() {
+            let mut old = self.session.replaceable_found_lines();
+            old.sort_unstable_by(|a, b| b.cmp(a));
+            for i in old {
+                if self.session.get_dataset_count() > 1 {
+                    self.session.remove_dataset(i as i64);
+                    removed.push(i);
+                } else {
+                    self.session.set_active_dataset(i as i64);
+                    self.session.clear_points();
+                }
+            }
+        }
+        let role = |r: &PointRole| match r {
+            PointRole::Measured => FoundRole::Measured,
+            PointRole::Bridged => FoundRole::Bridged,
+            PointRole::Shared => FoundRole::Shared,
+        };
+        let lines: Vec<_> = res.lines.iter().map(|l| thin_found_line(&l.points, &l.roles.iter().map(role).collect::<Vec<_>>(), THIN_STEP)).collect();
+        let created = self.session.add_found_lines(&lines);
+        let from_key = self.read_levels_from_key();
+        let ids = |w: &Workspace, k: usize| -> Vec<f64> { created.get(k).and_then(|&i| w.session.found_line_id(i as i64)).into_iter().collect() };
+        let mut places: Vec<LinePlace> = res.places.iter().map(|p| said_place(p, p.lines.iter().flat_map(|&k| ids(self, k)).collect())).collect();
+        let (mut read, mut not_read) = (0, 0);
+        for k in 0..res.lines.len() {
+            let mine: Vec<(&LabelSlot, _)> = slots.iter().zip(&reads).filter(|(sl, _)| sl.line == k).collect();
+            let Some(first) = mine.first() else { continue };
+            let mid = |sl: &LabelSlot| [(sl.p0[0] + sl.p1[0]) / 2.0, (sl.p0[1] + sl.p1[1]) / 2.0];
+            let ok: Vec<_> = mine.iter().filter(|(_, r)| r.value.is_some()).collect();
+            let mut values: Vec<f64> = Vec::new();
+            for v in ok.iter().filter_map(|(_, r)| r.value) {
+                if !values.contains(&v) {
+                    values.push(v);
+                }
+            }
+            let lr = match values.len() {
+                0 => LabelRead { text: first.1.text.clone(), value: None, refused: first.1.refused.clone(), at: mid(first.0) },
+                1 => LabelRead { text: ok[0].1.text.clone(), value: Some(values[0]), refused: None, at: mid(ok[0].0) },
+                _ => LabelRead {
+                    text: ok.iter().map(|x| x.1.text.as_str()).collect::<Vec<_>>().join(" / "),
+                    value: None,
+                    refused: Some(format!("its labels read {}", values.iter().map(|v| js::number_to_string(*v)).collect::<Vec<_>>().join(" and "))),
+                    at: mid(ok[0].0),
+                },
+            };
+            if let Some(&i) = created.get(k) {
+                self.session.set_label_read(i as i64, Some(&lr));
+            }
+            if lr.value.is_some() {
+                read += 1;
+                continue;
+            }
+            not_read += 1;
+            let what = if lr.text.is_empty() { "could not be read".to_string() } else { format!("read as \u{201c}{}\u{201d}", lr.text) };
+            let why = lr.refused.filter(|r| !r.is_empty()).map_or(String::new(), |r| format!(" - {r}"));
+            places.push(LinePlace::about(PlaceSort::Label, lr.at, ids(self, k), move |names| format!("{}: the label {what} was not used{why}. Type its level.", or(names, "A line"))));
+        }
+        let gaps: usize = res.lines.iter().map(|l| l.gaps.len()).sum();
+        let found = FoundLines { lines: res.lines.len(), gaps, places: places.len(), created, removed };
+        if !o.add_places {
+            self.extraction.places.clear();
+        }
+        append_places(&mut self.extraction.places, places);
+
+        let mut t = String::new();
+        if from_drawing {
+            t += "Read from the figure\u{2019}s drawing: ";
+        }
+        t += &match o.at {
+            Some(_) => format!("Found the line you clicked, {gaps} gap{} bridged", s(gaps)),
+            None => format!("{} line{} found, {gaps} gap{} bridged", found.lines, s(found.lines), s(gaps)),
+        };
+        match from_key {
+            Some((set, off)) => {
+                t += &format!("; levels read off the colour key on {set} line{}", s(set));
+                if off > 0 {
+                    t += &format!(", {off} not on the key");
+                }
+            }
+            None if contours => t += &format!("; labels read on {read} line{}, not used on {not_read} - the read is offered beside each line's Level", s(read)),
+            None => {}
+        }
+        let small = res.label_ink.len();
+        if small > 0 {
+            t += &format!("; {small} small mark{} (label text and the like) left out", s(small));
+        }
+        t += &match found.places {
+            0 => ". Nothing it was unsure of. Undo removes the whole result.".to_string(),
+            n => format!(". {n} place{} to check, listed on the right. Undo removes the whole result.", s(n)),
+        };
+        Ok((t, found))
+    }
+
+    // ---------------------------------------------------------------- the legend
+
+    /// Find the legend's box with the chart-element detector, on the picture itself: an old legend mark must not hide it.
+    pub(crate) fn detect_legend(&mut self) -> bool {
+        let Some(img) = self.image.clone() else { return false };
+        let found = match &self.extraction.inputs.readers {
+            None => Err(NO_READER.into()),
+            Some(r) => r.elements(&img),
+        };
+        match found.map(|d| legend_from_detections(&d)) {
+            Err(e) => self.extraction.said.refusal = Some(e),
+            Ok(None) => self.extraction.said.refusal = Some("No legend could be found on this figure - mark it with Mark legend.".into()),
+            Ok(Some(rect)) => {
+                self.session.set_legend_region(rect);
+                return true;
+            }
+        }
+        false
+    }
+
+    // ---------------------------------------------------------------- Auto-extract all series
+
+    /// Read every series the legend names, each with the tool that suits it, into a series of its name.
+    pub(crate) fn auto_extract(&mut self) -> bool {
+        self.extraction.said.auto = None;
+        match self.auto_extract_in() {
+            Ok(()) => true,
+            Err(why) => {
+                self.extraction.said.refusal = Some(why);
+                false
+            }
+        }
+    }
+
+    /// The series to read: from the legend, or with none from the bars or the inks themselves.
+    fn entries_to_read(&mut self, img: &Raster) -> Result<(Vec<LegendEntry>, Vec<Option<ErrorBarsSeen>>), String> {
+        let bare = |e: Vec<LegendEntry>| {
+            let none = e.iter().map(|_| None).collect();
+            (e, none)
+        };
+        let legend = self.session.get_legend_region();
+        let Some(legend) = legend else {
+            let seen = self.reading_image().ok_or("Load an image first.")?;
+            if self.session.get_config().auto_extract_kind == Some(AutoExtractKind::BoundingBox) {
+                let bars = if self.drawing().is_some() { None } else { self.bars_on_figure() };
+                let bars = bars.ok_or("The bar detector could not run on this figure, and no legend is marked - pick each bar colour with Colour trace, or mark the legend (Legend, 3).")?;
+                let bars: Vec<ScoredBox> = bars.iter().map(|b| ScoredBox { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, score: Some(b.score) }).collect();
+                let area = self.search_region().map(|r| AreaRect { x: r.x, y: r.y, width: r.width, height: r.height });
+                let entries = entries_from_bars(&bars, &seen.rgba, seen.width, seen.height, area);
+                if entries.is_empty() {
+                    return Err("No bars were found on this figure, and no legend is marked - pick each bar colour with Colour trace, or mark the legend (Legend, 3).".into());
+                }
+                return Ok(bare(entries));
+            }
+            let area = self.session.get_data_area().ok_or("Mark the data area or the legend first (Calibration) - with no legend, Auto-extract reads the inks inside the data area.")?;
+            let inks = entries_from_inks(&seen.rgba, seen.width, seen.height, AreaRect { x: area.x, y: area.y, width: area.width, height: area.height });
+            if inks.is_empty() {
+                return Err("No series ink was found in the data area, and no legend is marked - pick a colour with Find lines or Colour trace, or mark the legend (Legend, 3).".into());
+            }
+            return Ok(inks.into_iter().map(|i| (i.entry, i.error_bars)).unzip());
+        };
+        let bx = as_box(&legend);
+        let entries = self.drawing().map(|d| read_legend_from_drawing(&d.placed, &d.text, &bx)).unwrap_or_default();
+        if !entries.is_empty() {
+            return Ok(bare(entries));
+        }
+        // the picture itself: the legend is masked for every reader, never for its own read
+        let part = CropRect { x: legend.x, y: legend.y, width: legend.width, height: legend.height };
+        let words = self.extraction.inputs.readers.as_ref().ok_or(NO_READER)?.words(img, &part, true)?;
+        Ok(bare(read_legend_from_pixels(&words, &img.rgba, img.width, img.height, &bx)))
+    }
+
+    fn auto_extract_in(&mut self) -> Result<(), String> {
+        let img = self.image.clone().ok_or("Open an image first.")?;
+        if self.session.get_axes().is_none() {
+            return Err("Calibrate the axes first - Auto-extract gives the series their values from the calibration.".into());
+        }
+        let (entries, error_bars) = self.entries_to_read(&img)?;
+        let plan = plan_auto_extract(&self.session.auto_extract_config(), &entries, &self.session.plan_series());
+        if plan.is_empty() {
+            return Err("No series could be read from the legend - check the legend is marked round its entries, or use the tools below one series at a time.".into());
+        }
+        let bars = match self.session.get_config().auto_extract_kind {
+            // the detector is not asked about a figure whose bars are in its drawing
+            Some(AutoExtractKind::BoundingBox) if self.drawing().is_some() => Vec::new(),
+            Some(AutoExtractKind::BoundingBox) => self.bars_on_figure().unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        let mut run = AutoRun {
+            into_of: plan
+                .iter()
+                .map(|st| match st {
+                    AutoExtractStep::Read { into: ReadInto::Series(i), .. } => Some(*i),
+                    _ => None,
+                })
+                .collect(),
+            said: vec![None; entries.len()],
+            places: Vec::new(),
+            read_any: false,
+            lines_read: false,
+            any_places: false,
+            entries,
+            error_bars,
+            plan,
+            bars,
+            img,
+        };
+        for n in 0..run.plan.len() {
+            self.auto_step(&mut run, n);
+        }
+        append_places(&mut self.extraction.places, std::mem::take(&mut run.places));
+        let mut said: Vec<String> = run.said.into_iter().flatten().collect();
+        said.push(auto_extract_footer(run.any_places));
+        self.extraction.said.auto = Some(said);
+        if !run.read_any {
+            self.extraction.said.refusal = Some("No series could be read: none of the legend\u{2019}s colours was found inside the data area.".into());
+        }
+        Ok(())
+    }
+
+    fn points_in(&self, series: &[usize]) -> usize {
+        let infos = self.session.get_dataset_infos();
+        series.iter().map(|&i| infos.get(i).map_or(0, |d| d.point_count)).sum()
+    }
+
+    fn auto_step(&mut self, run: &mut AutoRun, n: usize) {
+        let (entry, name, colour, tool, shares) = match run.plan[n].clone() {
+            AutoExtractStep::Skip { entry, name, skip } => return run.not_read(entry, format!("{name}: {skip}")),
+            // read by the step that reads its ink
+            AutoExtractStep::ReadWith { .. } => return,
+            AutoExtractStep::Read { entry, name, colour, tool, shares, .. } => (entry, name, colour, tool, shares.unwrap_or_default()),
+        };
+        let shared: Vec<String> = shares.iter().map(|&e| run.name(e)).collect();
+        if tool == AutoExtractTool::Lines {
+            // read again, a color's further lines go with its series, and so do the entries' that share its ink
+            for i in (0..self.session.get_dataset_count()).rev() {
+                let of = self.session.get_datasets()[i].name.clone();
+                let mine = std::iter::once(&name).chain(&shared).any(|nm| {
+                    if of == *nm {
+                        return *nm != name;
+                    }
+                    of.strip_prefix(nm.as_str()).and_then(|r| r.strip_prefix(' ')).is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()))
+                });
+                if mine && self.session.found_line_id(i as i64).is_some() {
+                    let before = self.session.get_dataset_count();
+                    self.session.remove_dataset(i as i64);
+                    if self.session.get_dataset_count() < before {
+                        after_removal(&mut run.into_of, i);
+                    }
+                }
+            }
+        }
+        let into = run.into_of[n].unwrap_or_else(|| self.session.add_dataset(None));
+        self.session.set_active_dataset(into as i64);
+        if self.points_in(&[into]) > 0 {
+            self.session.clear_points();
+        }
+        self.session.rename_dataset(into, &name);
+        self.session.set_dataset_color(into, colour);
+        let hex = rgb_to_hex(colour);
+        match tool {
+            AutoExtractTool::Lines => self.auto_lines(run, n, into, entry, &name, colour, &hex, &shares),
+            AutoExtractTool::Points if !shares.is_empty() => self.auto_shared_markers(run, into, entry, &name, colour, &hex, &shares),
+            _ => {
+                self.extraction.said.info = None;
+                let bars = std::mem::take(&mut run.bars);
+                self.trace_color(&hex, tool == AutoExtractTool::Points, Some(&bars));
+                run.bars = bars;
+                let points = self.points_in(&[into]);
+                if points == 0 {
+                    return run.not_read(entry, format!("{name}: {}", self.extraction.said.info.clone().unwrap_or_default()));
+                }
+                // a bar is two corners in the record, and is said as one bar
+                let whole = matches!(self.session.get_export_shape(), ExportShape::Tuples | ExportShape::Bins).then(|| {
+                    let rows = self.session.get_tuple_rows(Some(into));
+                    (rows.iter().filter(|r| r.points.iter().all(Option::is_some)).count() as f64, self.session.get_config().tuple_noun.unwrap_or("box"))
+                });
+                run.said[entry] = Some(auto_extract_line(&name, &ReadCounts { points: points as f64, lines: None, gaps: None, shapes: whole }));
+                run.read_any = true;
+                if let Some(eb) = &run.error_bars[entry] {
+                    let text = error_bars_seen_text(&name, eb.count as f64);
+                    run.places.push(LinePlace::new(PlaceSort::ErrorBars, eb.at, text).from(ListedBy::ErrorBarsSeen(name)));
+                    run.any_places = true;
+                }
+            }
+        }
+        if !run.places.is_empty() {
+            run.any_places = true;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn auto_lines(&mut self, run: &mut AutoRun, n: usize, into: usize, entry: usize, name: &str, colour: Rgb, hex: &str, shares: &[usize]) {
+        let other_inks = run
+            .plan
+            .iter()
+            .enumerate()
+            .filter_map(|(k, o)| match o {
+                AutoExtractStep::Read { colour, .. } if k != n => Some(*colour),
+                _ => None,
+            })
+            .collect();
+        // the first lines' places replace those listed; each after adds to them
+        let res = self.find_lines(Some(hex), &FindOptions { at: None, add_places: run.lines_read, other_inks });
+        let Some(found) = res.found else {
+            run.not_read(entry, format!("{name}: {}", res.text));
+            for &e in shares {
+                let nm = run.name(e);
+                run.not_read(e, format!("{nm}: {}", res.text));
+            }
+            return;
+        };
+        let mut into = [Some(into)];
+        for &r in &found.removed {
+            after_removal(&mut run.into_of, r);
+            after_removal(&mut into, r);
+        }
+        let into = into[0].or(found.created.first().copied()).unwrap_or(0);
+        let extras: Vec<usize> = found.created.iter().copied().filter(|&i| i != into).collect();
+        run.read_any = true;
+        run.lines_read = true;
+        if found.places > 0 {
+            run.any_places = true;
+        }
+        let group: Vec<usize> = std::iter::once(entry).chain(shares.iter().copied()).collect();
+        let mut line_sets: Vec<Option<usize>> = std::iter::once(into).chain(extras.iter().copied()).map(Some).collect();
+
+        // one ink told apart by line style: each line goes to the entry whose legend sample it matches
+        let mut styled: Vec<(StyledLine, [f64; 2])> = Vec::new();
+        let mut entry_styles = Vec::new();
+        if group.len() > 1 {
+            let img = run.img.clone();
+            let ink = ink_test(&img.rgba, img.width, img.height, colour, paper_colour(&img.rgba, img.width, img.height));
+            entry_styles = group.iter().map(|&e| run.entries[e].sample_box.and_then(|b| style_of_sample(StyleBox { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }, &ink))).collect();
+            for set in line_sets.iter().flatten() {
+                let pts: Vec<[f64; 2]> = self.session.get_line_points(*set as i64).unwrap_or_default().iter().map(|p| [p.x, p.y]).collect();
+                let style = style_along(&pts, &ink);
+                let line = StyledLine { style, x_min: v8::min_of(pts.iter().map(|p| p[0])), x_max: v8::max_of(pts.iter().map(|p| p[0])) };
+                styled.push((line, pts.get(pts.len() / 2).copied().unwrap_or([0.0, 0.0])));
+            }
+        }
+        let lines: Vec<StyledLine> = styled.iter().map(|x| x.0.clone()).collect();
+        let plan = if group.len() > 1 { plan_style_series(&lines, &entry_styles) } else { None };
+        let Some(plan) = plan else {
+            // one entry, or entries the style cannot tell apart: every line of the ink is the first entry's
+            for (k, &i) in extras.iter().enumerate() {
+                self.session.rename_dataset(i, &format!("{name} {}", k + 2));
+                self.session.set_dataset_color(i, colour);
+            }
+            self.session.rename_dataset(into, name);
+            self.session.set_dataset_color(into, colour);
+            let all: Vec<usize> = std::iter::once(into).chain(extras).collect();
+            let counts = ReadCounts { points: self.points_in(&all) as f64, lines: Some(found.lines as f64), gaps: Some(found.gaps as f64), shapes: None };
+            run.said[entry] = Some(auto_extract_line(name, &counts));
+            let measured = entry_styles.iter().flatten().count();
+            for &e in shares {
+                let nm = run.name(e);
+                let why = if measured < group.len() {
+                    format!("{nm}: the same colour as {name}, and the line styles could not be measured in the legend, so they cannot be told apart: its data was all read into {name}. Move each to its own series in the series list.")
+                } else {
+                    format!("{nm}: the same colour and the same line style as {name}, so neither can tell them apart: its data was all read into {name}. Move each to its own series in the series list.")
+                };
+                run.not_read(e, why);
+            }
+            return;
+        };
+        // named for the first entry before anyone knew whose it is: the line gives that name back
+        self.session.give_back_name(into, true);
+        // the lines no entry takes first, so that a join below cannot remove them from under their places
+        let mut left_ids: Vec<f64> = Vec::new();
+        for lf in &plan.left {
+            let (line, owner) = match *lf {
+                LeftLine::Unmatched { line } => (line, None),
+                LeftLine::Overlaps { line, entry } => (line, Some(run.name(group[entry]))),
+            };
+            let Some(i) = line_sets[line] else { continue };
+            self.session.set_dataset_color(i, colour);
+            let ids: Vec<f64> = self.session.found_line_id(i as i64).into_iter().collect();
+            left_ids.extend(&ids);
+            let say = move |names: &str| match &owner {
+                Some(o) => format!("{} has the line style of {o} but runs alongside {o}\u{2019}s line, so it was not joined to it. If it is part of {o}, pick {o} in the series list and choose this line in Join with; if not, Delete it.", or(names, "This line")),
+                None => format!("{}: its line style matches no legend entry closely enough, so it was given to none. If it belongs to a series, pick that series in the series list and choose this line in Join with.", or(names, "This line")),
+            };
+            run.places.push(LinePlace::about(PlaceSort::Style, styled[line].1, ids, say));
+        }
+        for (gi, &e) in group.iter().enumerate() {
+            let nm = run.name(e);
+            let mine = &plan.per_entry[gi];
+            let Some(&first) = mine.first() else {
+                let why = if let Some(&(_, as_)) = plan.same_style_as.iter().find(|x| x.0 == gi) {
+                    let other = run.name(group[as_]);
+                    format!("{nm}: the same colour and the same line style as {other}, so the two cannot be told apart: what has that style was read into {other}. Move {nm}'s part to its own series in the series list.")
+                } else if run.entries[e].sample_box.is_none() || entry_styles[gi].is_none() {
+                    format!("{nm}: its line style could not be measured in the legend, so no line was given to it. Pick its colour with Find lines and give the line it finds the name {nm}.")
+                } else {
+                    format!("{nm}: no line of this colour has its line style, so it was not read. Pick its colour with Find lines and give the line it finds the name {nm}.")
+                };
+                run.not_read(e, why);
+                continue;
+            };
+            // the pieces joined end to end, as Join with joins them; the lower-numbered one stays
+            let mut series = first;
+            for &piece in &mine[1..] {
+                let (Some(a), Some(b)) = (line_sets[series], line_sets[piece]) else { continue };
+                if self.session.join_lines(a as i64, b as i64).is_none() {
+                    if b < a {
+                        series = piece;
+                    }
+                    after_removal(&mut line_sets, a.max(b));
+                    after_removal(&mut run.into_of, a.max(b));
+                }
+            }
+            let Some(at) = line_sets[series] else { continue };
+            let refused = self.session.rename_dataset(at, &nm);
+            self.session.set_dataset_color(at, colour);
+            if let Some(refused) = refused {
+                let is = self.session.get_datasets()[at].name.clone();
+                run.at_entry(e, format!("{nm}: its line was read, but {refused} It is in {is}."));
+            }
+            run.said[e] = Some(auto_extract_line(&nm, &ReadCounts { points: self.points_in(&[at]) as f64, lines: Some(1.0), gaps: None, shapes: None }));
+        }
+        // an end a join has closed is no place where a line stops, and a piece given to no entry is one place, not three
+        let ends: Vec<(f64, f64)> = (0..self.session.get_dataset_count())
+            .filter_map(|i| self.session.get_line_points(i as i64).filter(|p| !p.is_empty()))
+            .flat_map(|p| [(p[0].x, p[0].y), (p[p.len() - 1].x, p[p.len() - 1].y)])
+            .collect();
+        self.extraction.places.retain(|p| {
+            if p.sort != PlaceSort::End {
+                return true;
+            }
+            if !p.line_ids.is_empty() && p.line_ids.iter().all(|id| left_ids.contains(id)) {
+                return false;
+            }
+            ends.iter().any(|q| v8::hypot(&[q.0 - p.at[0], q.1 - p.at[1]]) < 12.0)
+        });
+    }
+
+    /// One ink told apart by marker: each marker goes to the entry whose legend marker it is most like.
+    #[allow(clippy::too_many_arguments)]
+    fn auto_shared_markers(&mut self, run: &mut AutoRun, into: usize, entry: usize, name: &str, colour: Rgb, hex: &str, shares: &[usize]) {
+        let group: Vec<usize> = std::iter::once(entry).chain(shares.iter().copied()).collect();
+        let names: Vec<String> = group.iter().map(|&e| run.name(e)).collect();
+        let img = run.img.clone();
+        let plan = self.reading_image().map(|seen| {
+            read_marker_series(&MarkerSeriesInput {
+                data: &seen.rgba,
+                legend_data: &img.rgba,
+                width: img.width,
+                height: img.height,
+                target: colour,
+                region: self.search_region(),
+                min_diameter: self.extraction.inputs.min_blob,
+                samples: group.iter().map(|&e| run.entries[e].sample_box.map(|b| SampleBox { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 })).collect(),
+            })
+        });
+        let Some(plan) = plan.as_ref().filter(|p| p.told) else {
+            // every marker of the ink is the first entry's, and the others' series from a press before are emptied
+            file_marker_series(&mut Filing(&mut self.session), into, &names, colour, None);
+            self.extraction.said.info = None;
+            self.trace_color(hex, true, None);
+            let points = self.points_in(&[into]);
+            if points > 0 {
+                run.said[entry] = Some(auto_extract_line(name, &ReadCounts { points: points as f64, lines: None, gaps: None, shapes: None }));
+                run.read_any = true;
+            } else {
+                run.not_read(entry, format!("{name}: {}", self.extraction.said.info.clone().unwrap_or_default()));
+            }
+            for (k, &e) in shares.iter().enumerate() {
+                let nm = run.name(e);
+                let why = match plan.as_ref().filter(|p| p.unmeasured.is_empty()) {
+                    None => format!("{nm}: the same colour as {name}, and the markers could not be measured in the legend, so they cannot be told apart: its data was all read into {name}. Move each to its own series in the series list."),
+                    Some(p) => {
+                        let other = p.same_marker_as.iter().find(|x| x.0 == k + 1).map_or(0, |x| x.1);
+                        format!("{nm}: the same colour and the same marker as {}, so neither can tell them apart: its data was all read into {name}. Move each to its own series in the series list.", names[other])
+                    }
+                };
+                run.not_read(e, why);
+            }
+            return;
+        };
+        let drawn = self.drawn_markers(colour, img.width, img.height).filter(|d| !d.0.is_empty());
+        let per_entry = match &drawn {
+            Some((markers, _)) => on_drawn_markers(&plan.per_entry, markers),
+            None => plan.per_entry.clone(),
+        };
+        let filed = file_marker_series(&mut Filing(&mut self.session), into, &names, colour, Some(&per_entry));
+        for (gi, (&e, got)) in group.iter().zip(&filed).enumerate() {
+            let nm = &names[gi];
+            if got.points == 0 {
+                let why = if let Some(&(_, other)) = plan.same_marker_as.iter().find(|x| x.0 == gi) {
+                    let other = &names[other];
+                    format!("{nm}: the same colour and the same marker as {other}, so the two cannot be told apart: what has that marker was read into {other}. Move {nm}'s part to its own series in the series list.")
+                } else if plan.unmeasured.contains(&gi) {
+                    format!("{nm}: its marker could not be measured in the legend, so no markers were given to it: they are in the other series of this colour. Select them there and move them with Move selected to.")
+                } else {
+                    format!("{nm}: no marker of this colour is like its legend marker, so it was not read.")
+                };
+                run.not_read(e, why);
+                continue;
+            }
+            if let Some(refused) = &got.refused {
+                let is = usize::try_from(got.at).ok().and_then(|i| self.session.get_datasets().get(i)).map_or(String::new(), |d| d.name.clone());
+                run.at_entry(e, format!("{nm}: its markers were read, but {refused} They are in {is}."));
+            }
+            run.said[e] = Some(auto_extract_line(nm, &ReadCounts { points: got.points as f64, lines: None, gaps: None, shapes: None }));
+            run.read_any = true;
+        }
+        for d in &plan.doubtful {
+            let (nm, like) = (&names[d.entry], &names[d.like]);
+            let (are, them) = if d.count == 1 { ("1 of its markers is".to_string(), "it") } else { (format!("{} of its markers are", d.count), "them") };
+            run.places.push(LinePlace::new(PlaceSort::Shape, [d.at.x, d.at.y], format!("{nm}: {are} nearly as like {like}\u{2019}s legend marker. Check {them}, and move any that are {like}\u{2019}s with Move selected to.")));
+        }
+    }
+}
+
+/// One press of Auto-extract, under way.
+struct AutoRun {
+    plan: Vec<AutoExtractStep>,
+    entries: Vec<LegendEntry>,
+    error_bars: Vec<Option<ErrorBarsSeen>>,
+    /// Where each step's points go, followed through every removal.
+    into_of: Vec<Option<usize>>,
+    /// One short line per entry, in the legend's order.
+    said: Vec<Option<String>>,
+    places: Vec<LinePlace>,
+    read_any: bool,
+    lines_read: bool,
+    any_places: bool,
+    bars: Vec<DetectedBarProposal>,
+    img: Arc<Raster>,
+}
+
+impl AutoRun {
+    fn name(&self, entry: usize) -> String {
+        match &self.plan[entry] {
+            AutoExtractStep::Read { name, .. } | AutoExtractStep::ReadWith { name, .. } | AutoExtractStep::Skip { name, .. } => name.clone(),
+        }
+    }
+
+    /// A problem with an entry as a whole is placed at the entry, in the legend.
+    fn at_entry(&mut self, entry: usize, text: String) {
+        let b = self.entries[entry].text_box;
+        self.places.push(LinePlace::new(PlaceSort::Legend, [(b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0], text));
+        self.any_places = true;
+    }
+
+    fn not_read(&mut self, entry: usize, why: String) {
+        let own = js::trim(&self.entries[entry].name).to_string();
+        let own = if own.is_empty() { self.name(entry) } else { own };
+        self.said[entry] = Some(auto_extract_not_read(&own));
+        self.at_entry(entry, why);
+    }
+}
+
+fn or<'a>(names: &'a str, else_: &'a str) -> &'a str {
+    if names.is_empty() { else_ } else { names }
+}
+
+/// A place Find lines reported, said with its lines' names as they are when it is shown.
+fn said_place(p: &Place, ids: Vec<f64>) -> LinePlace {
+    let with = |names: &str| if names.is_empty() { String::new() } else { format!(" ({names})") };
+    match (p.kind, p.counts, p.bars) {
+        (PlaceKind::Markers, Some((corners, markers)), _) => LinePlace::about(PlaceSort::Markers, p.at, ids, move |names| {
+            format!("{} has {corners} corners and {markers} markers on it: the markers may be the data. To take them as their own series, use Colour trace with Scattered points on their colour.", or(names, "This line"))
+        }),
+        (PlaceKind::Errorbars, _, Some(n)) if n > 0 => LinePlace::about(PlaceSort::ErrorBars, p.at, ids, move |_| {
+            format!("{n} error bar{} in this colour {} not read: they are not data. To capture them, use Error bars (add to a traced series).", s(n), if n == 1 { "is" } else { "are" })
+        }),
+        (PlaceKind::Bridge, ..) => LinePlace::about(PlaceSort::Bridge, p.at, ids, move |names| format!("Lines meet here and were joined across it{} - check each carries on the right way.", with(names))),
+        (PlaceKind::Split, ..) => LinePlace::about(PlaceSort::Split, p.at, ids, move |names| {
+            format!("Unsure how the lines carry on here, so the pieces were left apart{} - if they are one line, pick one in the series list and choose the other in Join with.", with(names))
+        }),
+        (PlaceKind::Overlap, ..) => LinePlace::about(PlaceSort::Overlap, p.at, ids, move |names| {
+            format!("These lines lie on top of each other{}: the figure draws both. If they are one series, pick the one to drop in the series list and press Delete.", with(names))
+        }),
+        (PlaceKind::End, ..) => LinePlace::about(PlaceSort::End, p.at, ids, move |names| {
+            format!("{} stops here, inside the plot - if it carries on, pick it in the series list and choose the next piece in Join with.", or(names, "A line"))
+        }),
+        _ => LinePlace::about(PlaceSort::Unresolved, p.at, ids, |_| "Lines run together closer than the pixels can separate - this stretch is not recorded as a line.".into()),
+    }
+}

@@ -71,6 +71,8 @@ impl Workspace {
         self.session.transform_all_pixels(map);
         self.measures.transform(map);
         self.active_point = None;
+        // the places to check are image pixels too
+        self.extraction.places.clear();
     }
 
     pub fn edit_image(&mut self, op: ImageEditOp) {
