@@ -58,3 +58,6 @@ mod simple;
 mod marshal;
 mod pixels;
 mod fit;
+mod errors;
+mod ticks;
+mod color;

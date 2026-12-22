@@ -20,6 +20,13 @@ export const SWAPPED = [
   'algorithms/blobDetect',
   'algorithms/curveFit',
   'algorithms/geometry',
+  'algorithms/errorBar',
+  'algorithms/errorExtent',
+  'algorithms/errorCapture',
+  'algorithms/errorBarFind',
+  'algorithms/axisTicks',
+  'algorithms/colorBar',
+  'algorithms/colorScale',
 ];
 
 export function rustSwap(modules: readonly string[] = SWAPPED): Plugin {

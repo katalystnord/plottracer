@@ -132,3 +132,71 @@ pub(crate) fn tuples(lengths: &[u32], entries: &[i32]) -> Vec<Vec<Option<usize>>
         })
         .collect()
 }
+
+/// An error role from its TypeScript string.
+pub(crate) fn role(s: &str) -> Result<plottracer_core::algorithms::error_bar::ErrorRole, JsError> {
+    plottracer_core::algorithms::error_bar::ErrorRole::parse(s).ok_or_else(|| JsError::new(&format!("not an error role: {s}")))
+}
+
+/// Numbers per error bar (see `bars_flat`).
+pub(crate) const BAR_STRIDE: usize = 9;
+
+/// Error bars as nine numbers each: x, y, yUpper, yLower, xLeft, xRight, tupleIndex, valueIndex, and a bit mask of
+/// which optional fields are present (bit 0 y through bit 6 valueIndex).
+pub(crate) fn bars_flat(bars: &[plottracer_core::algorithms::error_bar::ErrorBarPoint]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(bars.len() * BAR_STRIDE);
+    for b in bars {
+        let opts = [b.y, b.y_upper, b.y_lower, b.x_left, b.x_right, b.tuple_index.map(|v| v as f64), b.value_index.map(|v| v as f64)];
+        let mut mask = 0u32;
+        out.push(b.x);
+        for (i, o) in opts.iter().enumerate() {
+            if o.is_some() {
+                mask |= 1 << i;
+            }
+            out.push(o.unwrap_or(f64::NAN));
+        }
+        out.push(mask as f64);
+    }
+    out
+}
+
+/// The inverse of `bars_flat`.
+pub(crate) fn bars_of(flat: &[f64]) -> Vec<plottracer_core::algorithms::error_bar::ErrorBarPoint> {
+    flat.chunks_exact(BAR_STRIDE)
+        .map(|b| {
+            let mask = b[8] as u32;
+            let at = |i: usize| (mask & (1 << i) != 0).then_some(b[i + 1]);
+            plottracer_core::algorithms::error_bar::ErrorBarPoint {
+                x: b[0],
+                y: at(0),
+                y_upper: at(1),
+                y_lower: at(2),
+                x_left: at(3),
+                x_right: at(4),
+                tuple_index: at(5).map(|v| v as usize),
+                value_index: at(6).map(|v| v as usize),
+            }
+        })
+        .collect()
+}
+
+#[wasm_bindgen]
+extern "C" {
+    /// A JavaScript object with `at(i)`, answering a point as `[x, y]` or an empty array for none.
+    pub type PointLookup;
+    #[wasm_bindgen(method)]
+    pub fn at(this: &PointLookup, i: usize) -> Vec<f64>;
+
+    /// A JavaScript object with `test(i)`, a yes-or-no question about an index.
+    pub type IndexTest;
+    #[wasm_bindgen(method)]
+    pub fn test(this: &IndexTest, i: usize) -> bool;
+
+    /// A JavaScript object with `toData(x, y)` and `toPixel(x, y)`: an axes' two directions, each answering a
+    /// Float64Array.
+    pub type Axes2;
+    #[wasm_bindgen(method, js_name = toData)]
+    pub fn to_data(this: &Axes2, x: f64, y: f64) -> Vec<f64>;
+    #[wasm_bindgen(method, js_name = toPixel)]
+    pub fn to_pixel(this: &Axes2, x: f64, y: f64) -> Vec<f64>;
+}

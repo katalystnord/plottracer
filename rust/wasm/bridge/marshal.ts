@@ -104,3 +104,57 @@ export function datasetSeam(dataset: {
 export function pixelToDataMap(axes: { pixelToData(x: number, y: number): number[] }): { map(x: number, y: number): Float64Array } {
   return { map: (x, y) => Float64Array.from(axes.pixelToData(x, y)) };
 }
+
+/** Numbers per error bar (see plottracer-wasm's marshal.rs, bars_flat). */
+const BAR_STRIDE = 9;
+const BAR_FIELDS = ['y', 'yUpper', 'yLower', 'xLeft', 'xRight', 'tupleIndex', 'valueIndex'] as const;
+
+interface BarShape {
+  x: number;
+  y?: number;
+  yUpper?: number;
+  yLower?: number;
+  xLeft?: number;
+  xRight?: number;
+  tupleIndex?: number;
+  valueIndex?: number;
+}
+
+/** Error bars into the wasm: x, the seven optional fields (NaN when absent) and a mask of the present ones. */
+export function barsIn(bars: readonly BarShape[]): Float64Array {
+  const out = new Float64Array(bars.length * BAR_STRIDE);
+  bars.forEach((b, i) => {
+    const o = i * BAR_STRIDE;
+    out[o] = b.x;
+    let mask = 0;
+    BAR_FIELDS.forEach((f, k) => {
+      const v = b[f];
+      if (v !== undefined) mask |= 1 << k;
+      out[o + 1 + k] = v ?? NaN;
+    });
+    out[o + 8] = mask;
+  });
+  return out;
+}
+
+/** Error bars from the wasm, with only the present fields set. */
+export function barsOut(flat: ArrayLike<number>): BarShape[] {
+  const out: BarShape[] = [];
+  for (let o = 0; o < flat.length; o += BAR_STRIDE) {
+    const bar: BarShape = { x: flat[o]! };
+    const mask = flat[o + 8]!;
+    BAR_FIELDS.forEach((f, k) => {
+      if (mask & (1 << k)) bar[f] = flat[o + 1 + k]!;
+    });
+    out.push(bar);
+  }
+  return out;
+}
+
+/** Tuples as their lengths and their entries concatenated, -1 for an empty slot. */
+export function tuplesIn(tuples: readonly (readonly (number | null | undefined)[])[]): { lengths: Uint32Array; entries: Int32Array } {
+  return {
+    lengths: Uint32Array.from(tuples, (t) => t.length),
+    entries: Int32Array.from(tuples.flat(), (e) => e ?? -1),
+  };
+}
