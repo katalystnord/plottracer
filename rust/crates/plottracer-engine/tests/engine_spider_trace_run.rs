@@ -59,7 +59,7 @@ fn axes(v: &Value) -> Option<SpiderAxes> {
 
 #[test]
 fn matches_the_typescript() {
-    replay("engine_spider_trace_run", 1e-9, |c| {
+    replay("engine_spider_trace_run", 0.0, |c| {
         let i = &c.input;
         Some(match c.fn_name.as_str() {
             "runSpiderTrace" => {
