@@ -1,5 +1,6 @@
 //! Bindings for gridDetect and heatmapRead.
 
+use crate::check;
 use crate::color::scale;
 use crate::marshal::Axes2;
 use plottracer_core::algorithms::color_bar::Point2D;
@@ -33,13 +34,16 @@ impl DividerScan {
 /// `detectDividers`: the box's four corners flat, `axis` "x" or "y", options `[crossSamples, mergeWithin,
 /// minStrength]` with NaN for the default.
 #[wasm_bindgen(js_name = detectDividers)]
-pub fn detect_dividers(src: &[u8], width: usize, height: usize, corners: &[f64], axis: &str, opts: &[f64]) -> DividerScan {
+pub fn detect_dividers(src: &[u8], width: usize, height: usize, corners: &[f64], axis: &str, opts: &[f64]) -> Result<DividerScan, JsError> {
+    check::image(src, width, height)?;
+    let corners: [f64; 8] = check::first(corners, "plot box")?;
+    let opts: [f64; 3] = check::first(opts, "divider options")?;
     let p = |i: usize| Point2D { x: corners[2 * i], y: corners[2 * i + 1] };
     let opt = |v: f64| (!v.is_nan()).then_some(v);
     let options = DetectDividersOptions { cross_samples: opt(opts[0]), merge_within: opt(opts[1]), min_strength: opt(opts[2]) };
     let axis = if axis == "y" { ScanAxis::Y } else { ScanAxis::X };
     let r = grid_detect::detect_dividers(src, width, height, &[p(0), p(1), p(2), p(3)], axis, &options);
-    DividerScan { candidates: r.candidates.iter().flat_map(|c| [c.position, c.strength]).collect(), profile: r.profile }
+    Ok(DividerScan { candidates: r.candidates.iter().flat_map(|c| [c.position, c.strength]).collect(), profile: r.profile })
 }
 
 /// `reconcileWithCount`: `[agrees, found, expected, missing]`.
@@ -88,11 +92,16 @@ pub fn read_heatmap(
     geometry: &[f64],
     log: bool,
     opts: &[f64],
-) -> Option<Vec<f64>> {
+) -> Result<Option<Vec<f64>>, JsError> {
+    check::image(src, width, height)?;
+    let opts: [f64; 3] = check::first(opts, "heatmap options")?;
+    if !opts[1].is_nan() {
+        check::room::<[f64; 3]>((opts[1] * opts[1]).min(f64::MAX), "samples per cell")?; // endless is too many as well
+    }
     let opt = |v: f64| (!v.is_nan()).then_some(v);
     let options = ReadHeatmapOptions { inset: opt(opts[0]), max_samples_per_axis: opt(opts[1]), tolerance: opt(opts[2]) };
-    let s = scale(samples, geometry, log);
-    let cells = heatmap_read::read_heatmap(src, width, height, &Projector(axes), x_dividers, y_dividers, &s, &options)?;
+    let s = scale(samples, geometry, log)?;
+    let Some(cells) = heatmap_read::read_heatmap(src, width, height, &Projector(axes), x_dividers, y_dividers, &s, &options) else { return Ok(None) };
     let mut out = Vec::with_capacity(cells.len() * READING_STRIDE);
     for c in &cells {
         out.extend_from_slice(&[
@@ -113,5 +122,5 @@ pub fn read_heatmap(
             c.samples as f64,
         ]);
     }
-    Some(out)
+    Ok(Some(out))
 }

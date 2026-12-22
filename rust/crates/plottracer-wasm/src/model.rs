@@ -5,6 +5,7 @@
 //! exactly as the TypeScript does in whatever zone the process runs in. The locale's month names cross as two
 //! lists of twelve.
 
+use crate::check;
 use plottracer_core::model::calibration::CalValue;
 use plottracer_core::model::date_conversion::{self as dc, Clock, MonthNames, TimeZone};
 use plottracer_core::model::input_parser::{InputParser as CoreParser, Parsed};
@@ -27,8 +28,12 @@ impl TimeZone for JsZone<'_> {
     }
 }
 
-fn arr4(m: &[f64]) -> [f64; 4] {
-    [m[0], m[1], m[2], m[3]]
+fn arr4(m: &[f64]) -> Result<[f64; 4], JsError> {
+    check::first(m, "matrix")
+}
+
+fn arr2(v: &[f64]) -> Result<[f64; 2], JsError> {
+    check::first(v, "vector")
 }
 
 fn vec2s(xy: &[f64]) -> Vec<Vec2> {
@@ -51,28 +56,28 @@ pub fn dist_2d(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
 }
 
 #[wasm_bindgen(js_name = matDet2x2)]
-pub fn mat_det2x2(m: &[f64]) -> f64 {
-    mat::det2x2(arr4(m))
+pub fn mat_det2x2(m: &[f64]) -> Result<f64, JsError> {
+    Ok(mat::det2x2(arr4(m)?))
 }
 
 #[wasm_bindgen(js_name = matInv2x2)]
-pub fn mat_inv2x2(m: &[f64]) -> Vec<f64> {
-    mat::inv2x2(arr4(m)).to_vec()
+pub fn mat_inv2x2(m: &[f64]) -> Result<Vec<f64>, JsError> {
+    Ok(mat::inv2x2(arr4(m)?).to_vec())
 }
 
 #[wasm_bindgen(js_name = matMult2x2)]
-pub fn mat_mult2x2(a: &[f64], b: &[f64]) -> Vec<f64> {
-    mat::mult2x2(arr4(a), arr4(b)).to_vec()
+pub fn mat_mult2x2(a: &[f64], b: &[f64]) -> Result<Vec<f64>, JsError> {
+    Ok(mat::mult2x2(arr4(a)?, arr4(b)?).to_vec())
 }
 
 #[wasm_bindgen(js_name = matMult2x2Vec)]
-pub fn mat_mult2x2_vec(m: &[f64], v: &[f64]) -> Vec<f64> {
-    mat::mult2x2_vec(arr4(m), [v[0], v[1]]).to_vec()
+pub fn mat_mult2x2_vec(m: &[f64], v: &[f64]) -> Result<Vec<f64>, JsError> {
+    Ok(mat::mult2x2_vec(arr4(m)?, arr2(v)?).to_vec())
 }
 
 #[wasm_bindgen(js_name = matMultVec2x2)]
-pub fn mat_mult_vec2x2(v: &[f64], m: &[f64]) -> Vec<f64> {
-    mat::mult_vec2x2([v[0], v[1]], arr4(m)).to_vec()
+pub fn mat_mult_vec2x2(v: &[f64], m: &[f64]) -> Result<Vec<f64>, JsError> {
+    Ok(mat::mult_vec2x2(arr2(v)?, arr4(m)?).to_vec())
 }
 
 fn circle_flat(c: Circle) -> Vec<f64> {
@@ -81,8 +86,9 @@ fn circle_flat(c: Circle) -> Vec<f64> {
 
 /// `getCircleFrom3Pts`: three points flat; `[x0, y0, radius]`.
 #[wasm_bindgen(js_name = getCircleFrom3Pts)]
-pub fn get_circle_from_3pts(xy: &[f64]) -> Vec<f64> {
-    circle_flat(mfn::get_circle_from_3pts([[xy[0], xy[1]], [xy[2], xy[3]], [xy[4], xy[5]]]))
+pub fn get_circle_from_3pts(xy: &[f64]) -> Result<Vec<f64>, JsError> {
+    let xy: [f64; 6] = check::first(xy, "three points")?;
+    Ok(circle_flat(mfn::get_circle_from_3pts([[xy[0], xy[1]], [xy[2], xy[3]], [xy[4], xy[5]]])))
 }
 
 /// `fitCircle`: `[x0, y0, radius]`, or empty for null.
@@ -126,10 +132,10 @@ pub fn get_format_string(date_string: &str) -> String {
 
 /// `formatDateNumber`, with the locale's long and short month names.
 #[wasm_bindgen(js_name = formatDateNumber)]
-pub fn format_date_number(date_number: f64, format_string: &str, long: Vec<String>, short: Vec<String>) -> String {
-    let l: [&str; 12] = std::array::from_fn(|i| long[i].as_str());
-    let s: [&str; 12] = std::array::from_fn(|i| short[i].as_str());
-    dc::format_date_number(date_number, format_string, &MonthNames { long: l, short: s })
+pub fn format_date_number(date_number: f64, format_string: &str, long: Vec<String>, short: Vec<String>) -> Result<String, JsError> {
+    let l: [String; 12] = check::first(&long, "month names")?;
+    let s: [String; 12] = check::first(&short, "short month names")?;
+    Ok(dc::format_date_number(date_number, format_string, &MonthNames { long: l.each_ref().map(String::as_str), short: s.each_ref().map(String::as_str) }))
 }
 
 /// `InputParser`: the state the TypeScript class keeps, and its `parse`.

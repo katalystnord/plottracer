@@ -19,7 +19,8 @@ pub struct MarkerShape {
     pub area: usize,
 }
 
-const DIRS: usize = 16;
+/// How many directions a marker's reach is measured in.
+pub const DIRS: usize = 16;
 
 /// Closer than this, two markers are one marker, whatever their sizes (measured: the same marker within 0.88;
 /// different kinds at least 1.23 generated, 1.47 on real figures).

@@ -27,5 +27,5 @@ const OTHER_TESTS: Record<string, string[]> = {
 export default defineConfig({
   root: path.resolve(__dirname, '../..'),
   plugins: [rustSwap()],
-  test: { include: SWAPPED.flatMap((m) => [testsOf(m), ...(OTHER_TESTS[m] ?? [])]), environment: 'node' },
+  test: { include: [...SWAPPED.flatMap((m) => [testsOf(m), ...(OTHER_TESTS[m] ?? [])]), 'rust/wasm/nopanic/classes.test.ts'], environment: 'node' },
 });

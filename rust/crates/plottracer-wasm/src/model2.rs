@@ -1,6 +1,7 @@
 //! Bindings for exportPrecision, barInterval, measurementValues, heatmapLabels and axes/logScale. An axes object
 //! crosses as `marshal::Axes2` (its pixelToData and dataToPixel as callbacks).
 
+use crate::check;
 use crate::marshal::Axes2;
 use plottracer_core::model::axes::log_scale;
 use plottracer_core::model::bar_interval::{self as bi, BarEnd, BarInterval};
@@ -70,9 +71,9 @@ pub fn bar_interval(v1: f64, v2: f64, baseline: f64, resolution: f64) -> Vec<f64
 
 /// `barSeating`: the two ends as `[value, px, py]`; answered as `barInterval`.
 #[wasm_bindgen(js_name = barSeating)]
-pub fn bar_seating(a: &[f64], b: &[f64], baseline: f64, axes: &Axes2) -> Vec<f64> {
-    let end = |e: &[f64]| BarEnd { value: e[0], px: e[1], py: e[2] };
-    interval_flat(bi::bar_seating(end(a), end(b), baseline, &JsAxes(axes)))
+pub fn bar_seating(a: &[f64], b: &[f64], baseline: f64, axes: &Axes2) -> Result<Vec<f64>, JsError> {
+    let end = |e: &[f64]| check::first(e, "bar's end").map(|[value, px, py]| BarEnd { value, px, py });
+    Ok(interval_flat(bi::bar_seating(end(a)?, end(b)?, baseline, &JsAxes(axes))))
 }
 
 fn tool(s: &str) -> Result<MeasureTool, JsError> {
@@ -153,8 +154,9 @@ pub fn label_at(labels: Vec<String>, index: f64) -> String {
 }
 
 #[wasm_bindgen(js_name = reindexLabels)]
-pub fn reindex_labels(labels: Vec<String>, cell_count: f64, reversed: bool) -> Vec<String> {
-    hl::reindex_labels(&labels, cell_count, reversed)
+pub fn reindex_labels(labels: Vec<String>, cell_count: f64, reversed: bool) -> Result<Vec<String>, JsError> {
+    check::room::<String>(cell_count, "labels")?;
+    Ok(hl::reindex_labels(&labels, cell_count, reversed))
 }
 
 #[wasm_bindgen(js_name = labelCoverage)]

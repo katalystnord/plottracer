@@ -7,8 +7,11 @@ use plottracer_core::algorithms::blob_detect::{marker_centres, Blob, BlobBox};
 use plottracer_core::algorithms::category_extent::CategoryAxis;
 use plottracer_core::algorithms::color_bar::{self, sample_color_bar};
 use plottracer_core::algorithms::curve_fit::solve_linear_system;
+use plottracer_core::algorithms::error_bar_find::{find_error_ends, AbsentWhy, ErrorEnd, RasterImage};
+use plottracer_core::algorithms::error_capture;
+use plottracer_core::algorithms::geometry::{eval_spline, fit_natural_spline, NaturalSpline};
 use plottracer_core::algorithms::grid_detect::{detect_dividers, ScanAxis};
-use plottracer_core::algorithms::marker_fit::{split_blob, template_of, MarkerTemplate};
+use plottracer_core::algorithms::marker_fit::{fit_markers, split_blob, template_of, MarkerTemplate};
 use plottracer_core::algorithms::marker_shape::marker_shape;
 use plottracer_core::algorithms::nonlinear_fit::FIT_MODELS;
 use plottracer_core::algorithms::sample_pixel::PixelSource;
@@ -129,4 +132,35 @@ fn a_system_whose_matrix_does_not_match_is_refused() {
     assert_eq!(solve_linear_system(&a, &[3.0, 4.0]), Ok(vec![3.0, 4.0]));
     assert!(solve_linear_system(&a, &[3.0, 4.0, 5.0]).is_err());
     assert!(solve_linear_system(&[vec![1.0], vec![0.0]], &[3.0, 4.0]).is_err());
+}
+
+#[test]
+fn an_image_with_no_pixels_has_no_error_bars() {
+    let at = |x: f64, y: f64| error_capture::Point2D { x, y };
+    for (width, height) in [(0, 0), (0, 5), (5, 0)] {
+        let img = RasterImage { data: &[], width, height };
+        let ends = find_error_ends(&img, at(1.0, 1.0), at(0.0, 1.0), [255.0; 3], 50.0, 50.0);
+        assert_eq!(ends, [ErrorEnd::Absent { why: AbsentWhy::NoStem }; 2]);
+    }
+}
+
+#[test]
+fn a_blob_with_a_pixel_far_from_the_rest_fits_no_markers() {
+    let w = 40;
+    let block: Vec<i64> = (0..25).map(|k| (3 + k / 5) * w + 4 + k % 5).collect();
+    let template = [template_of(&block, w)];
+    assert_eq!(fit_markers(&block, w, &template).len(), 1);
+    for stray in [i64::MAX, i64::MIN, 1 << 40] {
+        let mut damaged = block.clone();
+        damaged[3] = stray;
+        assert_eq!(fit_markers(&damaged, w, &template), vec![]);
+    }
+}
+
+#[test]
+fn a_spline_missing_a_knot_has_no_value() {
+    let whole = fit_natural_spline(&[0.0, 1.0, 4.0, 9.0]);
+    assert!(eval_spline(&whole, 1.5).value.is_finite());
+    assert!(eval_spline(&NaturalSpline { values: vec![], m: vec![] }, 1.5).value.is_nan());
+    assert!(eval_spline(&NaturalSpline { values: whole.values, m: vec![0.0] }, 1.5).value.is_nan());
 }

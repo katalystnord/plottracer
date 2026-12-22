@@ -49,6 +49,9 @@ PLOTTRACER_RUST=1 npm run ui:build                              # the app with R
 
 Before the Electron e2e on a new machine: `npm run models` (without `detector.onnx`, 18 automatic detection tests
 fail). On the Rust build, 2026-12-22 on brick: 481 of 499, and the 18 once the model was there.
+With the boundary check in: 498 of 499, the last one passing when run again. That is an intermittent timeout in the
+suite itself, a different test each time, not the Rust: running the project save/load group under the same load, it
+hit 1 run of 8 on the plain TypeScript build and 1 of 4 on the Rust. Cause not found yet.
 Electron e2e on brick: run on a virtual display (`Xvfb :97 &`, then `DISPLAY=:97 PLOTTRACER_OZONE_PLATFORM=x11`),
 never on the screen. The GTX 1650 belongs to brick's llama.cpp router; this work needs only the CPU.
 
@@ -67,18 +70,19 @@ Each fix: golden data regenerated, the Rust replay seen failing, the fix ported,
 
 ## Then, in this order (each to be agreed with David)
 
-1. **No panics on input a caller can give.** One panic in the wasm blanked the whole window (the bridge bug
-   f87ba95). Where the TypeScript throws, the Rust should return an error the app can show.
-   **Check:** `rust/wasm/nopanic` (one file at a time under a memory cap, e.g. `systemd-run --user --scope
-   -p MemoryMax=6G`; run whole it once took brick out of memory).
-   **Done:** the core faults that have an answer of their own (`tests/damaged_input.rs`): no width, walks without an
-   end, grids sized by a stray pixel, missing fit parameters, a matrix that does not match. Findings 1842 to 1213,
-   hangs 122 to 4.
-   **Left, all for one shared check at the wasm boundary:** arrays shorter than their size says (most of it), option
-   values no caller passes (`levenbergMarquardt`'s iterations, `readHeatmap`'s samples, `fitPolynomial`'s degree), and
-   counts called with directly (`equalDividers`, `generateTickParams`, `reindexLabels`). A count a user types is refused
-   before it gets there, in both languages: no more bands than the axis has pixels (`bandsBeyondPixels`, David
-   2026-12-22).
+1. **No panics on input a caller can give. DONE 2026-12-22.** One panic in the wasm blanked the whole window (the
+   bridge bug f87ba95). `rust/wasm/nopanic` damages one argument at a time of every exported function (165) and every
+   exported class: 29,982 damaged calls, findings 1842 at first, none now.
+   - Faults with an answer of their own are in the core (`tests/damaged_input.rs`).
+   - Everything else is one shared check, `crates/plottracer-wasm/src/check.rs`: an array shorter than its size or its
+     counts, or a count there is no memory for, is thrown as an Error. It sets no limit of its own choosing. A new
+     binding that takes an array with a size beside it goes through it.
+   - A new export no swapped module's test calls gets an ordinary call in `nopanic/unreached.test.ts`.
+   - A count a user types is refused before any of this, in both languages: no more bands than the axis has pixels
+     (`bandsBeyondPixels`, David 2026-12-22).
+   - Run one test file at a time under a memory cap (`systemd-run --user --scope -p MemoryMax=5G`), a few at once.
+   - **Still true of both builds:** the app has no React error boundary, so an Error thrown while the screen is being
+     DRAWN (not in a click handler) still empties the window. What it should show instead is a design question.
 2. **The egui app (stage 2).** David's house GUI is egui (pagelifter uses eframe 0.38; on brick a test window
    built and drew on Xvfb with `eframe::run_ui_native`, the 0.38 entry point; `run_simple_native` is gone). Design goes **card by
    card with David**, one labeled suggestion at a time; never write a proposal as his decision

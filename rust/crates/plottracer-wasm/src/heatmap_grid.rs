@@ -1,5 +1,6 @@
 //! Bindings for core/heatmapGrid. A SpanMap crosses as a JavaScript object with `toParam(v)` and `toValue(t)`.
 
+use crate::check;
 use plottracer_core::model::heatmap_grid::{self as hg, SpanMap};
 use wasm_bindgen::prelude::*;
 
@@ -57,8 +58,9 @@ pub fn check_dividers(values: &[f64]) -> DividerCheck {
 }
 
 #[wasm_bindgen(js_name = equalDividers)]
-pub fn equal_dividers(from: f64, to: f64, count: f64) -> Option<Vec<f64>> {
-    hg::equal_dividers(from, to, count)
+pub fn equal_dividers(from: f64, to: f64, count: f64) -> Result<Option<Vec<f64>>, JsError> {
+    check::room::<f64>(count + 1.0, "dividers")?;
+    Ok(hg::equal_dividers(from, to, count))
 }
 
 #[wasm_bindgen(js_name = moveDivider)]

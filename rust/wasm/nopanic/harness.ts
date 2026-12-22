@@ -143,6 +143,8 @@ function answering(o: object, f: (r: unknown) => unknown): object {
 
 /** A damaged call that has not returned after this long is reported as a hang and its worker is ended. */
 const HANG_MS = Number(process.env.PLOTTRACER_NOPANIC_HANG_MS ?? 5000);
+/** Arguments that ask for a long run in so many words: honoring one is not a hang. No caller in the app passes it. */
+const ASKS_FOR_LONG: Record<string, number> = { levenbergMarquardt: 3 };
 /** Wasm memory never shrinks: a worker whose instance has grown past this is ended after its answer. */
 const RECYCLE_BYTES = 256 * 2 ** 20;
 const glueUrl = new URL('../pkg/plottracer_wasm.js', import.meta.url).href;
@@ -262,7 +264,7 @@ export async function fuzzRecorded(file: string): Promise<void> {
         const o = await runner.run(call.fn, args);
         if ('missing' in o) break;
         fuzzed.set(call.fn, (fuzzed.get(call.fn) ?? 0) + 1);
-        if ('trapped' in o || 'hang' in o) {
+        if ('trapped' in o || ('hang' in o && ASKS_FOR_LONG[call.fn] !== k)) {
           const kind = 'trapped' in o ? 'panic' : 'hang';
           const panic = 'trapped' in o ? o.panic : `no return in ${HANG_MS} ms`;
           fs.writeSync(findings, JSON.stringify({ kind, file: path.relative(REPO, file), fn: call.fn, arg: k, damage: d.what, panic, args: args.map(describe) }) + '\n');

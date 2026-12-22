@@ -74,6 +74,10 @@ pub fn fit_markers(blob: &[i64], w: i64, templates: &[MarkerTemplate]) -> Vec<Fi
         min_y = min_y.min(y);
         max_y = max_y.max(y);
     }
+    // one connected blob spans no more pixels than it has; one that does is damaged, and would size the grid
+    if max_x.saturating_sub(min_x).max(max_y.saturating_sub(min_y)) >= blob.len() as i64 {
+        return Vec::new();
+    }
     let (ox, oy) = (min_x - reach, min_y - reach);
     let gw = max_x - min_x + 1 + 2 * reach;
     let gh = max_y - min_y + 1 + 2 * reach;

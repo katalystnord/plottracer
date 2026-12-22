@@ -46,7 +46,8 @@ pub struct SplineEval {
     pub d2: f64,
 }
 
-/// The spline and its first and second derivatives (with respect to t) at t. Needs at least two knots.
+/// The spline and its first and second derivatives (with respect to t) at t. NaN where a knot is missing (fewer
+/// than two, or second derivatives for fewer than there are values).
 pub fn eval_spline(spline: &NaturalSpline, t: f64) -> SplineEval {
     let n = spline.values.len() as f64;
     let mut i = t.floor();
@@ -58,7 +59,8 @@ pub fn eval_spline(spline: &NaturalSpline, t: f64) -> SplineEval {
     }
     let s = t - i;
     let k = i as usize;
-    let (v0, v1, m0, m1) = (spline.values[k], spline.values[k + 1], spline.m[k], spline.m[k + 1]);
+    let at = |list: &[f64], k: usize| list.get(k).copied().unwrap_or(f64::NAN);
+    let (v0, v1, m0, m1) = (at(&spline.values, k), at(&spline.values, k + 1), at(&spline.m, k), at(&spline.m, k + 1));
     let value = v0 * (1.0 - s) + v1 * s + (((1.0 - s).powf(3.0) - (1.0 - s)) * m0) / 6.0 + ((s.powf(3.0) - s) * m1) / 6.0;
     let d1 = -v0 + v1 + ((-3.0 * (1.0 - s) * (1.0 - s) + 1.0) * m0) / 6.0 + ((3.0 * s * s - 1.0) * m1) / 6.0;
     let d2 = (1.0 - s) * m0 + s * m1;

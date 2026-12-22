@@ -1,5 +1,6 @@
 //! Bindings for errorBar, errorExtent, errorCapture and errorBarFind. A role crosses as its TypeScript string.
 
+use crate::check;
 use crate::marshal::{bars_flat, bars_of, points_of, role, tuples, Axes2, FromXy, IndexTest, PointLookup};
 use plottracer_core::algorithms::error_bar::{self, ErrorBarCorner, ErrorCapSeries};
 use plottracer_core::algorithms::error_bar_find::{self, ErrorEnd, RasterImage};
@@ -21,11 +22,10 @@ pub fn match_cap_to_datum(data: &[f64], cx: f64, cy: f64, r: &str) -> Result<i32
 #[wasm_bindgen(js_name = resolveErrorBars)]
 pub fn resolve_error_bars(data: &[f64], roles: Vec<String>, counts: &[u32], caps: &[f64]) -> Result<Vec<f64>, JsError> {
     let all = corners(caps);
-    let mut at = 0;
+    let each = check::pieces(counts.iter().map(|&n| n as usize), 1, &all, "list of error caps")?;
     let mut series = Vec::new();
-    for (r, &n) in roles.iter().zip(counts) {
-        series.push(ErrorCapSeries { role: role(r)?, caps: all[at..at + n as usize].to_vec() });
-        at += n as usize;
+    for (r, caps) in roles.iter().zip(each) {
+        series.push(ErrorCapSeries { role: role(r)?, caps: caps.to_vec() });
     }
     Ok(bars_flat(&error_bar::resolve_error_bars(&corners(data), &series)))
 }
@@ -81,24 +81,25 @@ pub fn error_slot_names(base: &str, own_slots: Vec<String>, group_labels: Vec<St
 
 /// `errorBarsFromTuples`: tuples as lengths and entries (-1 empty), `pointAt` as a lookup.
 #[wasm_bindgen(js_name = errorBarsFromTuples)]
-pub fn error_bars_from_tuples(lengths: &[u32], entries: &[i32], point_at: &PointLookup, slot_names: Vec<String>) -> Vec<f64> {
-    let t = tuples(lengths, entries);
+pub fn error_bars_from_tuples(lengths: &[u32], entries: &[i32], point_at: &PointLookup, slot_names: Vec<String>) -> Result<Vec<f64>, JsError> {
+    let t = tuples(lengths, entries)?;
     let lookup = |i: usize| {
         let p = point_at.at(i);
         (p.len() == 2).then(|| (p[0], p[1]))
     };
-    bars_flat(&error_extent::error_bars_from_tuples(&t, lookup, &slot_names))
+    Ok(bars_flat(&error_extent::error_bars_from_tuples(&t, lookup, &slot_names)))
 }
 
 /// `deltasFromBar`: one bar as `bars_flat` writes it; answers `[yUpper, yLower, xLeft, xRight, mask]`.
 #[wasm_bindgen(js_name = deltasFromBar)]
-pub fn deltas_from_bar(bar: &[f64]) -> Vec<f64> {
-    let d = error_extent::deltas_from_bar(&bars_of(bar)[0]);
+pub fn deltas_from_bar(bar: &[f64]) -> Result<Vec<f64>, JsError> {
+    let [bar] = check::first(&bars_of(bar), "error bar")?;
+    let d = error_extent::deltas_from_bar(&bar);
     let all = [d.y_upper, d.y_lower, d.x_left, d.x_right];
     let mask = all.iter().enumerate().fold(0u32, |m, (i, v)| if v.is_some() { m | 1 << i } else { m });
     let mut out: Vec<f64> = all.iter().map(|v| v.unwrap_or(f64::NAN)).collect();
     out.push(mask as f64);
-    out
+    Ok(out)
 }
 
 /// `roleFromDrag`: the role's string, or undefined for null.
@@ -176,15 +177,19 @@ fn end_flat(e: ErrorEnd) -> [f64; 4] {
 
 #[wasm_bindgen(js_name = findErrorEnd)]
 #[allow(clippy::too_many_arguments)]
-pub fn find_error_end(data: &[u8], width: usize, height: usize, x: f64, y: f64, dx: f64, dy: f64, paper: &[f64], max_length: f64) -> Vec<f64> {
+pub fn find_error_end(data: &[u8], width: usize, height: usize, x: f64, y: f64, dx: f64, dy: f64, paper: &[f64], max_length: f64) -> Result<Vec<f64>, JsError> {
+    check::image(data, width, height)?;
+    let paper = check::first(paper, "paper color")?;
     let img = RasterImage { data, width, height };
-    end_flat(error_bar_find::find_error_end(&img, Point2D { x, y }, Point2D { x: dx, y: dy }, [paper[0], paper[1], paper[2]], max_length)).to_vec()
+    Ok(end_flat(error_bar_find::find_error_end(&img, Point2D { x, y }, Point2D { x: dx, y: dy }, paper, max_length)).to_vec())
 }
 
 #[wasm_bindgen(js_name = findErrorEnds)]
 #[allow(clippy::too_many_arguments)]
-pub fn find_error_ends(data: &[u8], width: usize, height: usize, x: f64, y: f64, dx: f64, dy: f64, paper: &[f64], max_forward: f64, max_back: f64) -> Vec<f64> {
+pub fn find_error_ends(data: &[u8], width: usize, height: usize, x: f64, y: f64, dx: f64, dy: f64, paper: &[f64], max_forward: f64, max_back: f64) -> Result<Vec<f64>, JsError> {
+    check::image(data, width, height)?;
+    let paper = check::first(paper, "paper color")?;
     let img = RasterImage { data, width, height };
-    let [a, b] = error_bar_find::find_error_ends(&img, Point2D { x, y }, Point2D { x: dx, y: dy }, [paper[0], paper[1], paper[2]], max_forward, max_back);
-    [end_flat(a), end_flat(b)].concat()
+    let [a, b] = error_bar_find::find_error_ends(&img, Point2D { x, y }, Point2D { x: dx, y: dy }, paper, max_forward, max_back);
+    Ok([end_flat(a), end_flat(b)].concat())
 }

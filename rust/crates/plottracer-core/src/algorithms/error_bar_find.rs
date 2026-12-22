@@ -281,7 +281,8 @@ fn ink_at(img: &RasterImage, datum: Point2D, dir: Point2D, paper: Rgb) -> Option
 /// there is none. `max_length` bounds the walk; a bar reaching it is reported as running on.
 pub fn find_error_end(img: &RasterImage, datum: Point2D, dir: Point2D, paper: Rgb, max_length: f64) -> ErrorEnd {
     let len = js_hypot(&[dir.x, dir.y]);
-    if !(len > 0.0) {
+    // no direction to walk, or no pixels to walk over
+    if !(len > 0.0) || img.width == 0 || img.height == 0 {
         return NO_STEM;
     }
     let d = Point2D { x: dir.x / len, y: dir.y / len };

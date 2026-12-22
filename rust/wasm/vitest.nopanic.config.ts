@@ -38,5 +38,5 @@ function wasmProbe(): Plugin {
 export default mergeConfig(rustConfig, defineConfig({
   plugins: [wasmProbe()],
   // Few at a time: a damaged size can grow one wasm instance to 4 GB before it is refused.
-  test: { maxWorkers: 3, setupFiles: [path.join(here, 'nopanic/setup.ts')], testTimeout: 600_000, hookTimeout: 3_600_000 },
+  test: { include: ['rust/wasm/nopanic/unreached.test.ts'], maxWorkers: 3, setupFiles: [path.join(here, 'nopanic/setup.ts')], testTimeout: 600_000, hookTimeout: 3_600_000 },
 }));

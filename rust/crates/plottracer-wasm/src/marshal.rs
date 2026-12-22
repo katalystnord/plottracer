@@ -4,6 +4,7 @@
 //! per blob (`BLOB_STRIDE`: centroid x and y, area, diameter, bbox min x, min y, max x, max y, member count or -1
 //! for no members) plus every blob's members concatenated in one Int32Array.
 
+use crate::check;
 use plottracer_core::algorithms::blob_detect::{Blob, BlobBox};
 use plottracer_core::algorithms::segment_fill::Point2D;
 use wasm_bindgen::prelude::*;
@@ -23,16 +24,14 @@ pub(crate) fn opt(v: f64) -> Option<f64> {
 
 pub(crate) const BLOB_STRIDE: usize = 9;
 
-pub(crate) fn blobs(meta: &[f64], members: &[i32]) -> Vec<Blob> {
-    let mut at = 0usize;
-    meta.chunks_exact(BLOB_STRIDE)
-        .map(|m| {
-            let members = (m[8] >= 0.0).then(|| {
-                let n = m[8] as usize;
-                let s = members[at..at + n].to_vec();
-                at += n;
-                s
-            });
+pub(crate) fn blobs(meta: &[f64], members: &[i32]) -> Result<Vec<Blob>, JsError> {
+    // a blob without members has -1 of them, which as a size is none
+    let each = check::pieces(meta.chunks_exact(BLOB_STRIDE).map(|m| m[8] as usize), 1, members, "list of blob members")?;
+    Ok(meta
+        .chunks_exact(BLOB_STRIDE)
+        .zip(each)
+        .map(|(m, own)| {
+            let members = (m[8] >= 0.0).then(|| own.to_vec());
             Blob {
                 centroid: Point2D { x: m[0], y: m[1] },
                 area: m[2],
@@ -41,7 +40,7 @@ pub(crate) fn blobs(meta: &[f64], members: &[i32]) -> Vec<Blob> {
                 members,
             }
         })
-        .collect()
+        .collect())
 }
 
 /// A list of blobs on its way back to the bridge.
@@ -121,16 +120,9 @@ extern "C" {
 }
 
 /// Tuples crossing as their lengths and their entries concatenated, -1 for an empty slot.
-pub(crate) fn tuples(lengths: &[u32], entries: &[i32]) -> Vec<Vec<Option<usize>>> {
-    let mut at = 0;
-    lengths
-        .iter()
-        .map(|&n| {
-            let t = entries[at..at + n as usize].iter().map(|&e| (e >= 0).then_some(e as usize)).collect();
-            at += n as usize;
-            t
-        })
-        .collect()
+pub(crate) fn tuples(lengths: &[u32], entries: &[i32]) -> Result<Vec<Vec<Option<usize>>>, JsError> {
+    let each = check::pieces(lengths.iter().map(|&n| n as usize), 1, entries, "list of tuple entries")?;
+    Ok(each.into_iter().map(|t| t.iter().map(|&e| (e >= 0).then_some(e as usize)).collect()).collect())
 }
 
 /// An error role from its TypeScript string.

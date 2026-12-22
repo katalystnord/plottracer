@@ -4,18 +4,19 @@
 //! array `[fromX, fromY, toX, toY, thickness, tick0X, tick0Y, tick0Value, tick1X, tick1Y, tick1Value]` and `log`.
 //! A refusal crosses as its TypeScript string, or undefined for none.
 
+use crate::check;
 use plottracer_core::algorithms::axis_ticks::Point2D;
 use plottracer_core::algorithms::color_bar::{self, ColorBarBand, ColorBarSample, ColorBarStrip};
 use plottracer_core::algorithms::color_filter::Rgb;
 use plottracer_core::algorithms::color_scale::{self, ColorScale, ColorScaleTick, ColorValueBand};
 use wasm_bindgen::prelude::*;
 
-fn rgb(c: &[f64]) -> Rgb {
-    [c[0], c[1], c[2]]
+fn rgb(c: &[f64]) -> Result<Rgb, JsError> {
+    check::first(c, "color")
 }
 
 fn rgbs(flat: &[f64]) -> Vec<Rgb> {
-    flat.chunks_exact(3).map(rgb).collect()
+    flat.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()
 }
 
 fn samples(flat: &[f64]) -> Vec<ColorBarSample> {
@@ -26,13 +27,14 @@ fn samples_flat(s: &[ColorBarSample]) -> Vec<f64> {
     s.iter().flat_map(|s| [s.t, s.rgb[0], s.rgb[1], s.rgb[2], s.noise]).collect()
 }
 
-pub(crate) fn scale(flat: &[f64], g: &[f64], log: bool) -> ColorScale {
+pub(crate) fn scale(flat: &[f64], g: &[f64], log: bool) -> Result<ColorScale, JsError> {
+    let g: [f64; 11] = check::first(g, "color key's geometry")?;
     let p = |i: usize| Point2D { x: g[i], y: g[i + 1] };
-    ColorScale {
+    Ok(ColorScale {
         strip: ColorBarStrip { samples: samples(flat), from: p(0), to: p(2), thickness: g[4] },
         ticks: [ColorScaleTick { point: p(5), value: g[7] }, ColorScaleTick { point: p(8), value: g[10] }],
         log,
-    }
+    })
 }
 
 fn opt_flat(v: Option<f64>) -> Vec<f64> {
@@ -45,8 +47,8 @@ pub fn percentile_of_sorted(sorted: &[f64], p: f64) -> f64 {
 }
 
 #[wasm_bindgen(js_name = colorDistance)]
-pub fn color_distance(a: &[f64], b: &[f64]) -> f64 {
-    color_bar::color_distance(rgb(a), rgb(b))
+pub fn color_distance(a: &[f64], b: &[f64]) -> Result<f64, JsError> {
+    Ok(color_bar::color_distance(rgb(a)?, rgb(b)?))
 }
 
 /// `medoidColor`: the colors flat, three numbers each; answers the medoid's index (so the bridge can return the
@@ -109,12 +111,13 @@ impl SampledStrip {
 /// `sampleColorBar`: `thickness` NaN for the default.
 #[wasm_bindgen(js_name = sampleColorBar)]
 #[allow(clippy::too_many_arguments)]
-pub fn sample_color_bar(src: &[u8], width: usize, height: usize, fx: f64, fy: f64, tx: f64, ty: f64, thickness: f64) -> SampledStrip {
+pub fn sample_color_bar(src: &[u8], width: usize, height: usize, fx: f64, fy: f64, tx: f64, ty: f64, thickness: f64) -> Result<SampledStrip, JsError> {
+    check::image(src, width, height)?;
     let th = (!thickness.is_nan()).then_some(thickness);
-    match color_bar::sample_color_bar(src, width, height, Point2D { x: fx, y: fy }, Point2D { x: tx, y: ty }, th) {
+    Ok(match color_bar::sample_color_bar(src, width, height, Point2D { x: fx, y: fy }, Point2D { x: tx, y: ty }, th) {
         Ok(s) => SampledStrip { reason: None, samples: samples_flat(&s.samples), thickness: s.thickness },
         Err(r) => SampledStrip { reason: Some(r.code().to_string()), samples: vec![], thickness: f64::NAN },
-    }
+    })
 }
 
 /// `positionOnStrip`: one number, or empty for null.
@@ -135,25 +138,25 @@ fn band_flat(b: &ColorBarBand) -> [f64; 4] {
 
 /// `invertColor`: the reading's band `[t, tLow, tHigh, distance]` then each rival's, or empty for null.
 #[wasm_bindgen(js_name = invertColor)]
-pub fn invert_color(s: &[f64], c: &[f64]) -> Vec<f64> {
-    color_bar::invert_color(&samples(s), rgb(c)).map_or(vec![], |r| {
+pub fn invert_color(s: &[f64], c: &[f64]) -> Result<Vec<f64>, JsError> {
+    Ok(color_bar::invert_color(&samples(s), rgb(c)?).map_or(vec![], |r| {
         let mut out = band_flat(&r.band).to_vec();
         for rival in &r.rivals {
             out.extend_from_slice(&band_flat(rival));
         }
         out
-    })
+    }))
 }
 
 /// `lookupColor`: one number, or empty for null.
 #[wasm_bindgen(js_name = lookupColor)]
-pub fn lookup_color(s: &[f64], c: &[f64], sample_noise: f64) -> Vec<f64> {
-    opt_flat(color_bar::lookup_color(&samples(s), rgb(c), sample_noise))
+pub fn lookup_color(s: &[f64], c: &[f64], sample_noise: f64) -> Result<Vec<f64>, JsError> {
+    Ok(opt_flat(color_bar::lookup_color(&samples(s), rgb(c)?, sample_noise)))
 }
 
 #[wasm_bindgen(js_name = checkColorScale)]
-pub fn check_color_scale(s: &[f64], g: &[f64], log: bool) -> Option<String> {
-    color_scale::check_color_scale(&scale(s, g, log)).map(|r| r.code().to_string())
+pub fn check_color_scale(s: &[f64], g: &[f64], log: bool) -> Result<Option<String>, JsError> {
+    Ok(color_scale::check_color_scale(&scale(s, g, log)?).map(|r| r.code().to_string()))
 }
 
 #[wasm_bindgen(js_name = checkColorScaleValues)]
@@ -162,8 +165,8 @@ pub fn check_color_scale_values(a: f64, b: f64, log: bool) -> Option<String> {
 }
 
 #[wasm_bindgen(js_name = positionAtValue)]
-pub fn position_at_value(s: &[f64], g: &[f64], log: bool, value: f64) -> Vec<f64> {
-    opt_flat(color_scale::position_at_value(&scale(s, g, log), value))
+pub fn position_at_value(s: &[f64], g: &[f64], log: bool, value: f64) -> Result<Vec<f64>, JsError> {
+    Ok(opt_flat(color_scale::position_at_value(&scale(s, g, log)?, value)))
 }
 
 #[wasm_bindgen(js_name = valueAtParam)]
@@ -172,8 +175,8 @@ pub fn value_at_param(t: f64, ta: f64, tb: f64, va: f64, vb: f64, log: bool) -> 
 }
 
 #[wasm_bindgen(js_name = valueAtPosition)]
-pub fn value_at_position(s: &[f64], g: &[f64], log: bool, t: f64) -> Vec<f64> {
-    opt_flat(color_scale::value_at_position(&scale(s, g, log), t))
+pub fn value_at_position(s: &[f64], g: &[f64], log: bool, t: f64) -> Result<Vec<f64>, JsError> {
+    Ok(opt_flat(color_scale::value_at_position(&scale(s, g, log)?, t)))
 }
 
 fn value_band_flat(b: &ColorValueBand) -> [f64; 4] {
@@ -183,13 +186,13 @@ fn value_band_flat(b: &ColorValueBand) -> [f64; 4] {
 /// `readColor`: `[atKeyLimit]` then `[value, low, high, distance]` for the reading and each rival, or
 /// empty for null.
 #[wasm_bindgen(js_name = readColor)]
-pub fn read_color(s: &[f64], g: &[f64], log: bool, c: &[f64]) -> Vec<f64> {
-    color_scale::read_color(&scale(s, g, log), rgb(c)).map_or(vec![], |r| {
+pub fn read_color(s: &[f64], g: &[f64], log: bool, c: &[f64]) -> Result<Vec<f64>, JsError> {
+    Ok(color_scale::read_color(&scale(s, g, log)?, rgb(c)?).map_or(vec![], |r| {
         let mut out = vec![if r.at_key_limit { 1.0 } else { 0.0 }];
         out.extend_from_slice(&value_band_flat(&r.band));
         for rival in &r.rivals {
             out.extend_from_slice(&value_band_flat(rival));
         }
         out
-    })
+    }))
 }

@@ -1,5 +1,6 @@
 //! Bindings for curveFit and geometry.
 
+use crate::check;
 use crate::marshal::{flat, points_of, tuples, FromXy, PointMap};
 use plottracer_core::algorithms::error_capture::Point2D;
 use plottracer_core::algorithms::{curve_fit, geometry};
@@ -14,6 +15,7 @@ pub fn solve_linear_system(a: &[f64], cols: usize, b: &[f64]) -> Result<Vec<f64>
 
 #[wasm_bindgen(js_name = fitPolynomial)]
 pub fn fit_polynomial(xy: &[f64], degree: usize) -> Result<Vec<f64>, JsError> {
+    check::room::<f64>((degree as f64 + 1.0).powi(2), "polynomial terms")?;
     curve_fit::fit_polynomial(&points_of!(Point2D, xy), degree).map_err(|e| JsError::new(&e))
 }
 
@@ -37,18 +39,18 @@ pub fn compute_fit_stats(xy: &[f64], coefficients: &[f64]) -> Vec<f64> {
 /// `getFitPoints` through its seam: the dataset's pixels flat, its tuples (lengths and entries, -1 empty) when it
 /// has slots, and the axes' `pixelToData`.
 #[wasm_bindgen(js_name = getFitPoints)]
-pub fn get_fit_points(pixels: &[f64], has_slots: bool, lengths: &[u32], entries: &[i32], axes: &PointMap) -> Vec<f64> {
+pub fn get_fit_points(pixels: &[f64], has_slots: bool, lengths: &[u32], entries: &[i32], axes: &PointMap) -> Result<Vec<f64>, JsError> {
     let px: Vec<(f64, f64)> = pixels.chunks_exact(2).map(|p| (p[0], p[1])).collect();
-    let t = has_slots.then(|| tuples(lengths, entries));
-    flat(&curve_fit::get_fit_points(&px, t.as_deref(), &|x, y| axes.map(x, y)))
+    let t = if has_slots { Some(tuples(lengths, entries)?) } else { None };
+    Ok(flat(&curve_fit::get_fit_points(&px, t.as_deref(), &|x, y| axes.map(x, y))))
 }
 
 /// `getGeometryPoints`, the same seam as `getFitPoints`.
 #[wasm_bindgen(js_name = getGeometryPoints)]
-pub fn get_geometry_points(pixels: &[f64], has_slots: bool, lengths: &[u32], entries: &[i32], axes: &PointMap) -> Vec<f64> {
+pub fn get_geometry_points(pixels: &[f64], has_slots: bool, lengths: &[u32], entries: &[i32], axes: &PointMap) -> Result<Vec<f64>, JsError> {
     let px: Vec<(f64, f64)> = pixels.chunks_exact(2).map(|p| (p[0], p[1])).collect();
-    let t = has_slots.then(|| tuples(lengths, entries));
-    flat(&geometry::get_geometry_points(&px, t.as_deref(), &|x, y| axes.map(x, y)))
+    let t = if has_slots { Some(tuples(lengths, entries)?) } else { None };
+    Ok(flat(&geometry::get_geometry_points(&px, t.as_deref(), &|x, y| axes.map(x, y))))
 }
 
 #[wasm_bindgen(js_name = formatPolynomial)]

@@ -41,17 +41,19 @@ pub fn color_filter(
     tolerance: f64,
     background: bool,
     region: &[f64],
-) -> ColorFilterResult {
+) -> Result<ColorFilterResult, JsError> {
+    check::image(src, width, height)?;
     let region = (region.len() == 4).then(|| cf::FilterRegion { x: region[0], y: region[1], width: region[2], height: region[3] });
     let mode = if background { cf::ColorFilterMode::Background } else { cf::ColorFilterMode::Foreground };
     let r = cf::color_filter(src, width, height, [tr, tg, tb], tolerance, mode, region.as_ref());
-    ColorFilterResult { mask: r.mask, count: r.count }
+    Ok(ColorFilterResult { mask: r.mask, count: r.count })
 }
 
 /// `maskToRGBA(mask, width, height, rgba)`.
 #[wasm_bindgen(js_name = maskToRGBA)]
-pub fn mask_to_rgba(mask: &[u8], width: usize, height: usize, r: f64, g: f64, b: f64, a: f64) -> Vec<u8> {
-    cf::mask_to_rgba(mask, width, height, [r, g, b, a])
+pub fn mask_to_rgba(mask: &[u8], width: usize, height: usize, r: f64, g: f64, b: f64, a: f64) -> Result<Vec<u8>, JsError> {
+    check::mask(mask, width, height)?;
+    Ok(cf::mask_to_rgba(mask, width, height, [r, g, b, a]))
 }
 
 #[wasm_bindgen]
@@ -67,6 +69,7 @@ pub fn start() {
     std::panic::set_hook(Box::new(|info| console_error(&format!("plottracer-wasm {info}"))));
 }
 
+mod check;
 mod simple;
 mod marshal;
 mod pixels;

@@ -1,6 +1,7 @@
 //! Bindings for core/bandedAxis: its functions and the BandedAxis class. A point crosses as x and y, a list of
 //! points flat, a convention and a clicks kind as their TypeScript strings.
 
+use crate::check;
 use plottracer_core::model::banded_axis::{self as ba, CategoryAxisPoint as P, CategoryClicks, Outside, TickConvention};
 use wasm_bindgen::prelude::*;
 
@@ -23,6 +24,7 @@ pub fn tick_count_for(c: &str, category_count: f64) -> Result<usize, JsError> {
 
 #[wasm_bindgen(js_name = generateTickParams)]
 pub fn generate_tick_params(c: &str, category_count: f64) -> Result<Vec<f64>, JsError> {
+    check::room::<f64>(category_count, "ticks")?;
     Ok(ba::generate_tick_params(convention(c)?, category_count))
 }
 
@@ -67,14 +69,16 @@ pub fn value_of_span(t: f64, from: f64, to: f64) -> f64 {
 
 /// `pointAtParam`: the edges as `[ax, ay, bx, by]`.
 #[wasm_bindgen(js_name = pointAtParam)]
-pub fn point_at_param(edges: &[f64], t: f64) -> Vec<f64> {
+pub fn point_at_param(edges: &[f64], t: f64) -> Result<Vec<f64>, JsError> {
+    let edges: [f64; 4] = check::first(edges, "axis's edges")?;
     let p = ba::point_at_param(&[P { x: edges[0], y: edges[1] }, P { x: edges[2], y: edges[3] }], t);
-    vec![p.x, p.y]
+    Ok(vec![p.x, p.y])
 }
 
 #[wasm_bindgen(js_name = paramAtPoint)]
-pub fn param_at_point(edges: &[f64], x: f64, y: f64) -> f64 {
-    ba::param_at_point(&[P { x: edges[0], y: edges[1] }, P { x: edges[2], y: edges[3] }], P { x, y })
+pub fn param_at_point(edges: &[f64], x: f64, y: f64) -> Result<f64, JsError> {
+    let edges: [f64; 4] = check::first(edges, "axis's edges")?;
+    Ok(ba::param_at_point(&[P { x: edges[0], y: edges[1] }, P { x: edges[2], y: edges[3] }], P { x, y }))
 }
 
 /// The BandedAxis class.
@@ -130,8 +134,9 @@ impl BandedAxis {
         self.inner.clear_bands()
     }
     #[wasm_bindgen(js_name = setCount)]
-    pub fn set_count(&mut self, count: f64) -> bool {
-        self.inner.set_count(count)
+    pub fn set_count(&mut self, count: f64) -> Result<bool, JsError> {
+        check::room::<f64>(count, "ticks")?;
+        Ok(self.inner.set_count(count))
     }
     pub fn regenerate(&mut self) -> bool {
         self.inner.regenerate()
@@ -267,8 +272,9 @@ impl CategoryAxis {
         TickConvention::parse(c).is_some_and(|c| self.inner.set_convention(c))
     }
     #[wasm_bindgen(js_name = setCategoryCount)]
-    pub fn set_category_count(&mut self, count: f64) -> bool {
-        self.inner.set_category_count(count)
+    pub fn set_category_count(&mut self, count: f64) -> Result<bool, JsError> {
+        check::room::<String>(count, "categories")?;
+        Ok(self.inner.set_category_count(count))
     }
     #[wasm_bindgen(js_name = regenerateTicks)]
     pub fn regenerate_ticks(&mut self) -> bool {
