@@ -47,6 +47,7 @@ export const SWAPPED = [
   'core/measurementValues',
   'core/heatmapLabels',
   'core/axes/logScale',
+  'core/connectedPoints',
 ];
 
 /**

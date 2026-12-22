@@ -19,6 +19,8 @@ const OTHER_TESTS: Record<string, string[]> = {
   'core/dateConversion': ['core/__tests__/dateFormatting*.test.ts'],
   'core/inputParser': ['core/__tests__/foundation.test.ts'],
   'core/axes/logScale': ['core/__tests__/logScale.test.ts'],
+  // the measurement containers are tested through the project file that holds them
+  'core/connectedPoints': ['core/__tests__/plotData{Relations,Accessors,Serialize,Fixtures}.test.ts'],
 };
 
 export default defineConfig({

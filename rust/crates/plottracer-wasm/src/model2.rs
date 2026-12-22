@@ -171,3 +171,44 @@ pub fn log_endpoints_usable(a: Option<f64>, b: Option<f64>) -> bool {
 pub fn log_positive_endpoints_usable(a: Option<f64>, b: Option<f64>) -> bool {
     log_scale::log_positive_endpoints_usable(a, b)
 }
+
+/// A measurement container (`ConnectedPoints` and its three subclasses, which differ only in connectivity).
+#[wasm_bindgen]
+pub struct ConnectedPoints {
+    inner: plottracer_core::model::connected_points::ConnectedPoints,
+}
+
+#[wasm_bindgen]
+impl ConnectedPoints {
+    #[wasm_bindgen(constructor)]
+    pub fn new(connectivity: i32) -> ConnectedPoints {
+        ConnectedPoints { inner: plottracer_core::model::connected_points::ConnectedPoints::new(connectivity) }
+    }
+    #[wasm_bindgen(getter)]
+    pub fn connectivity(&self) -> i32 {
+        self.inner.connectivity()
+    }
+    #[wasm_bindgen(js_name = addConnection)]
+    pub fn add_connection(&mut self, plist: Vec<f64>) {
+        self.inner.add_connection(plist);
+    }
+    /// The connection, or undefined; a fractional index finds none, as the TypeScript's integer test.
+    #[wasm_bindgen(js_name = getConnectionAt)]
+    pub fn get_connection_at(&self, index: f64) -> Option<Vec<f64>> {
+        if index.fract() != 0.0 || !index.is_finite() {
+            return None;
+        }
+        self.inner.get_connection_at(index as i64).map(|c| c.to_vec())
+    }
+    #[wasm_bindgen(js_name = connectionCount)]
+    pub fn connection_count(&self) -> usize {
+        self.inner.connection_count()
+    }
+    #[wasm_bindgen(js_name = getDistance)]
+    pub fn get_distance(&self, index: f64) -> Option<f64> {
+        if index.fract() != 0.0 || !index.is_finite() {
+            return None;
+        }
+        self.inner.get_distance(index as i64)
+    }
+}
