@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/plottracer-core", "crates/plottracer-wasm"]
+members = ["crates/plottracer-core", "crates/plottracer-engine", "crates/plottracer-wasm"]
 
 [workspace.package]
 edition = "2021"
