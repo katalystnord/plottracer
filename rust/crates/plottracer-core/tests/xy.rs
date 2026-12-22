@@ -27,11 +27,10 @@ fn pairs(v: &Value) -> Vec<(f64, f64)> {
     v.as_array().unwrap().iter().map(|p| (num(&p[0]), num(&p[1]))).collect()
 }
 
-/// 1e-12 relative: the affine map is the same IEEE arithmetic in the same order, but log10 and pow come from the
-/// platform's libm rather than V8's.
+/// Exact: the affine map is the same IEEE arithmetic in the same order, and log10 and pow are V8's (`js`).
 #[test]
 fn matches_the_typescript() {
-    replay("xy", 1e-12, |c| {
+    replay("xy", 0.0, |c| {
         if c.fn_name != "xy" {
             return None;
         }

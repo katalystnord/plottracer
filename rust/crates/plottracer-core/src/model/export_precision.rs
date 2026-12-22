@@ -53,8 +53,8 @@ pub fn round_to_resolution(v: f64, half_step: f64) -> f64 {
     if !half_step.is_finite() || half_step <= 0.0 {
         return v;
     }
-    let decimals = (-half_step.log10()).ceil().max(0.0).min(12.0);
-    let f = 10f64.powi(decimals as i32);
+    let decimals = (-js::log10(half_step)).ceil().max(0.0).min(12.0);
+    let f = js::pow(10.0, decimals);
     js::round(v * f) / f
 }
 

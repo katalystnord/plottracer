@@ -283,7 +283,7 @@ impl PixelReadableAxes for CircularChartRecorderAxes {
         let d = self.chart_to_pen_dist;
         let cos_alpha = (d * d + r_px * r_px - self.r_pen * self.r_pen) / (2.0 * d * r_px);
         // `Math.min(1, Math.max(-1, x))` passes NaN through, as f64::clamp does.
-        let alpha = cos_alpha.clamp(-1.0, 1.0).acos();
+        let alpha = js::acos(cos_alpha.clamp(-1.0, 1.0));
         let screen = taninverse(dy, dx);
         let paper = normalize_angle_deg((screen - self.pen_side * alpha) * DEG);
 

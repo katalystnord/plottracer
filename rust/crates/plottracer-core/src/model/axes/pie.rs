@@ -187,7 +187,7 @@ impl PieAxes {
     pub fn angle_at(&self, px: f64, py: f64, apex: Option<(f64, f64)>) -> f64 {
         match self.frame_coords(px, py, apex) {
             None => 0.0,
-            Some((u, v, ..)) => normalize_angle(v.atan2(u)),
+            Some((u, v, ..)) => normalize_angle(js::atan2(v, u)),
         }
     }
 

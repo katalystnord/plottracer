@@ -38,7 +38,7 @@ fn cell(v: &ExportValue) -> Value {
 
 #[test]
 fn matches_the_typescript() {
-    replay("export_values", 1e-9, |c| {
+    replay("export_values", 0.0, |c| {
         if c.fn_name != "valueAtPixel" {
             return None;
         }

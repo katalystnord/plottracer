@@ -21,10 +21,10 @@ fn projection(p: Option<SpokeProjection>) -> Value {
     })
 }
 
-/// 1e-12 relative: a log spoke uses ln and exp from the platform's libm.
+/// Exact: a log spoke uses V8's ln and exp (`js`).
 #[test]
 fn matches_the_typescript() {
-    replay("spider", 1e-12, |c| {
+    replay("spider", 0.0, |c| {
         if c.fn_name != "spider" {
             return None;
         }

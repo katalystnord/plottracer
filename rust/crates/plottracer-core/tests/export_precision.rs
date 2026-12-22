@@ -36,11 +36,10 @@ fn encs(xs: Vec<f64>) -> Value {
     Value::Array(xs.into_iter().map(enc).collect())
 }
 
-/// 1e-12 relative: resolutions pass through log10 and pow from the platform's libm. A rounding that lands on a
-/// different decimal count would differ by far more than that.
+/// Exact: resolutions pass through log10 and pow, taken as V8 computes them (`js`).
 #[test]
 fn matches_the_typescript() {
-    replay("export_precision", 1e-12, |c| {
+    replay("export_precision", 0.0, |c| {
         let i = &c.input;
         Some(match c.fn_name.as_str() {
             "roundToResolution" => enc(round_to_resolution(num(&i[0]), num(&i[1]))),

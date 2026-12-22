@@ -8,7 +8,7 @@ use super::types::{Axes, AxesMetadata, PixelReadableAxes};
 use crate::model::calibration::{CalValue, Calibration};
 use crate::model::date_conversion::Clock;
 use crate::model::export_precision::DataMappableAxes;
-use crate::model::math_functions::{mat, Mat2x2, Vec2};
+use crate::model::math_functions::{js, mat, Mat2x2, Vec2};
 
 /// How a value maps onto its axis coordinate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,16 +20,16 @@ enum Scale {
 
 fn to_axis(scale: Scale, v: f64) -> f64 {
     match scale {
-        Scale::Log => v.log10(),
-        Scale::NegLog => (-v).log10(),
+        Scale::Log => js::log10(v),
+        Scale::NegLog => js::log10(-v),
         Scale::Linear => v,
     }
 }
 
 fn from_axis(scale: Scale, u: f64) -> f64 {
     match scale {
-        Scale::Log => 10f64.powf(u),
-        Scale::NegLog => -10f64.powf(u),
+        Scale::Log => js::pow(10.0, u),
+        Scale::NegLog => -js::pow(10.0, u),
         Scale::Linear => u,
     }
 }

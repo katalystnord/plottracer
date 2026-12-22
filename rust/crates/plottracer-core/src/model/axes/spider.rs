@@ -180,7 +180,7 @@ impl SpiderAxes {
             if !(value > 0.0) {
                 return (f64::NAN, f64::NAN);
             }
-            (value.ln() - spoke.centre_value.ln()) / (spoke.known_value.ln() - spoke.centre_value.ln())
+            (js::ln(value) - js::ln(spoke.centre_value)) / (js::ln(spoke.known_value) - js::ln(spoke.centre_value))
         } else {
             (value - spoke.centre_value) / (spoke.known_value - spoke.centre_value)
         };
@@ -192,8 +192,8 @@ impl SpiderAxes {
     fn value_at_distance(&self, spoke: &Spoke, along_px: f64) -> f64 {
         let fraction = along_px / spoke.length_px;
         if self.is_log_scale {
-            let log_centre = spoke.centre_value.ln();
-            return (log_centre + (spoke.known_value.ln() - log_centre) * fraction).exp();
+            let log_centre = js::ln(spoke.centre_value);
+            return js::exp(log_centre + (js::ln(spoke.known_value) - log_centre) * fraction);
         }
         spoke.centre_value + (spoke.known_value - spoke.centre_value) * fraction
     }

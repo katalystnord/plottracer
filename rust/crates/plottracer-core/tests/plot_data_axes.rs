@@ -38,7 +38,7 @@ fn axes_summary(ax: &PlotAxes) -> Value {
 
 #[test]
 fn matches_the_typescript() {
-    replay("plot_data_axes", 1e-9, |c| {
+    replay("plot_data_axes", 0.0, |c| {
         if c.fn_name != "axesFromEntry" {
             return None;
         }

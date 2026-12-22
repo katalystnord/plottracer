@@ -30,10 +30,10 @@ fn orientation(o: Orientation) -> Value {
     })
 }
 
-/// 1e-12 relative: log10, pow and atan2 come from the platform's libm rather than V8's.
+/// Exact: log10, pow and atan2 are V8's (`js`), not the platform libm's.
 #[test]
 fn matches_the_typescript() {
-    replay("bar", 1e-12, |c| {
+    replay("bar", 0.0, |c| {
         if c.fn_name != "bar" {
             return None;
         }

@@ -12,6 +12,9 @@ const TWO_PI: f64 = 2.0 * PI;
 
 /// JavaScript semantics the TypeScript depends on, reproduced exactly.
 pub mod js {
+    /// V8's `Math.atan2`, `sin`, `cos`, `log10`, `log`, `exp`, `acos` and `pow`, to the bit (see the module they live in).
+    pub use crate::algorithms::find_lines::geom::js::{acos, atan2, cos, exp, ln, log10, pow, sin};
+
     /// `Math.hypot(a, b)` as V8 computes it: normalized by the larger magnitude, summed with Kahan compensation.
     /// Not `f64::hypot`, which rounds differently in the last place; the axes compare distances for equality.
     pub fn hypot(a: f64, b: f64) -> f64 {
@@ -242,7 +245,7 @@ pub mod js {
 /// Anything not strictly above the x axis is shifted by a full turn, and a result of a full turn or more collapses
 /// to 0. The polar axes depend on the consequence for signed zeros: (-0, x < 0) gives pi while (+0, x < 0) gives 0.
 pub fn taninverse(y: f64, x: f64) -> f64 {
-    let t = y.atan2(x);
+    let t = js::atan2(y, x);
     let angle = if y > 0.0 { t } else { t + TWO_PI };
     if angle >= TWO_PI { 0.0 } else { angle }
 }
@@ -468,7 +471,7 @@ pub fn fit_ellipse(pts: &[Vec2]) -> Option<Ellipse> {
     let cx = (b * e - 2.0 * c * d) / -disc;
     let cy = (b * d - 2.0 * a * e) / -disc;
     let f = -1.0 + (d * cx + e * cy) / 2.0;
-    let theta = b.atan2(a - c) / 2.0;
+    let theta = js::atan2(b, a - c) / 2.0;
     let q = ((a - c) * (a - c) + b * b).max(0.0).sqrt();
     let r1 = (-f / ((a + c + q) / 2.0)).sqrt();
     let r2 = (-f / ((a + c - q) / 2.0)).sqrt();
@@ -476,8 +479,8 @@ pub fn fit_ellipse(pts: &[Vec2]) -> Option<Ellipse> {
         return None;
     }
 
-    let mut co = theta.cos();
-    let mut si = theta.sin();
+    let mut co = js::cos(theta);
+    let mut si = js::sin(theta);
     let mut major = r1;
     let mut minor = r2;
     if r2 > r1 {

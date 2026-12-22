@@ -32,10 +32,10 @@ fn calibration(points: &Value) -> Calibration {
     cal
 }
 
-/// 1e-12 relative: atan2, sin, cos, log10 and pow come from the platform's libm rather than V8's.
+/// Exact: atan2, sin, cos, log10 and pow are V8's (`js`), not the platform libm's.
 #[test]
 fn matches_the_typescript() {
-    replay("polar", 1e-12, |c| {
+    replay("polar", 0.0, |c| {
         if c.fn_name != "polar" {
             return None;
         }

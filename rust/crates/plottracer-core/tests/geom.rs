@@ -71,3 +71,34 @@ fn sort_is_stable_and_total() {
     js::sort_by(&mut w, |a, b| a.0 - b.0);
     assert!(w.windows(2).all(|p| p[0].0 < p[1].0 || (p[0].0 == p[1].0 && p[0].1 < p[1].1)));
 }
+
+/// Node's `Math.pow` and `Math.acos` on arguments where the platform's libm, or fdlibm's pow, gives other bits
+/// (the full comparison ran on 400,000 and 250,000 arguments; these keep the distinguishing cases).
+#[test]
+fn pow_and_acos_are_v8s() {
+    let same = |a: f64, b: f64| a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan());
+    for (x, y, want) in [
+        (0.9608962163329124, 2.0, 0.9233215385629072),
+        (1.3494087655562907, 0.5, 1.161640549204568),
+        (10.0, 19.189130710437894, 15457195877067713000.0),
+        (27.91905771009624, -4.345679224934429, 5.206898615152374e-7),
+        (0.9163759702350944, -3.5, 1.357506997248082),
+        (10.0, -7.25, 5.6234132519034905e-8),
+        (1.0, f64::NAN, f64::NAN),
+        (-1.0, f64::INFINITY, f64::NAN),
+        (-0.0, 0.5, 0.0),
+        (f64::NEG_INFINITY, 0.5, f64::INFINITY),
+    ] {
+        assert!(same(js::pow(x, y), want), "pow({x}, {y}): {} against Node's {want}", js::pow(x, y));
+    }
+    for (x, want) in [
+        (0.4376859301701188, 1.11777295300445),
+        (0.9999996525281395, 0.0008336328695889446),
+        (-0.4782381150871515, 2.0694437642054444),
+        (-0.9999, 3.127450400112281),
+        (1e-20, 1.5707963267948966),
+        (-1.0, 3.141592653589793),
+    ] {
+        assert!(same(js::acos(x), want), "acos({x}): {} against Node's {want}", js::acos(x));
+    }
+}

@@ -44,7 +44,7 @@ fn opt(x: Option<f64>) -> Value {
 }
 
 fn run(name: &str, zone: &dyn TimeZone) {
-    replay(name, 1e-9, |c| {
+    replay(name, 0.0, |c| {
         if c.fn_name != "ccr" {
             return None;
         }
@@ -76,9 +76,8 @@ fn run(name: &str, zone: &dyn TimeZone) {
     });
 }
 
-/// 1e-9 relative: acos and atan2 come from the platform's libm, and acos near +-1 (a point at the end of the pen's
-/// reach) turns a last-place difference into about 5e-11 relative (measured on one case). Times compare with the same
-/// relative tolerance, about 1.7 s at today's epoch values, so a period an hour off still fails.
+/// Exact, times included: acos and atan2 are V8's fdlibm (`js`). With the platform's acos, a point at the end of the
+/// pen's reach (acos near +-1) turned a last-place difference into about 5e-11 relative.
 #[test]
 fn matches_the_typescript_in_utc() {
     run("circular_chart_recorder_utc", &Utc);

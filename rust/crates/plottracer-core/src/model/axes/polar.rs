@@ -87,7 +87,7 @@ fn angle_gap(a: f64, b: f64) -> f64 {
 /// Radial coordinate and angle in radians for a distorted figure.
 fn read_distorted(frame: &Frame, unmap: Mat2x2, rho0: f64, sigma: f64, s: f64, px: f64, py: f64) -> (f64, f64) {
     let [u, v] = mat::mult2x2_vec(unmap, [px - frame.x0, py - frame.y0]);
-    let mut theta = s * v.atan2(u);
+    let mut theta = s * js::atan2(v, u);
     if theta < 0.0 {
         theta += TWO_PI;
     }
@@ -164,7 +164,7 @@ impl PolarAxes {
         let frame = Frame { x0: o.px, y0: o.py, degrees: self.degrees, log_r: self.log_r };
         let to_rad = if self.degrees { PI / 180.0 } else { 1.0 };
         let theta1 = theta1_typed * to_rad;
-        let rho = |r: f64| if self.log_r { r.log10() } else { r };
+        let rho = |r: f64| if self.log_r { js::log10(r) } else { r };
         let rho1 = rho(r1);
         let rho2 = rho(r2);
 
@@ -220,8 +220,8 @@ impl PolarAxes {
         let s = if self.clockwise { -1.0 } else { 1.0 };
 
         // Where the two references sit on an undistorted plot.
-        let q1: Vec2 = [a1.abs() * (s * theta1).cos(), a1.abs() * (s * theta1).sin()];
-        let q2: Vec2 = [a2.abs() * (s * theta2).cos(), a2.abs() * (s * theta2).sin()];
+        let q1: Vec2 = [a1.abs() * js::cos(s * theta1), a1.abs() * js::sin(s * theta1)];
+        let q2: Vec2 = [a2.abs() * js::cos(s * theta2), a2.abs() * js::sin(s * theta2)];
         let cross = q1[0] * q2[1] - q1[1] * q2[0];
         if !cross.is_finite() || sine_between(q1[0], q1[1], q2[0], q2[1]) < MIN_READABLE_SINE {
             return None;
@@ -295,7 +295,7 @@ impl PixelReadableAxes for PolarAxes {
                 (rho, theta)
             }
         };
-        let r = if frame.log_r { 10f64.powf(rho) } else { rho };
+        let r = if frame.log_r { js::pow(10.0, rho) } else { rho };
         vec![r, if frame.degrees { (theta * 180.0) / PI } else { theta }]
     }
 }

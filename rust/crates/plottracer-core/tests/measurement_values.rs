@@ -31,8 +31,8 @@ fn enc_value(v: Option<MeasurementValue>) -> Value {
 
 #[test]
 fn matches_the_typescript() {
-    // 1e-9: hypot, atan2 and pow may differ from V8's by an ulp or two.
-    replay("measurement_values", 1e-9, |c| {
+    // Exact: hypot and atan2 are V8's (`js`).
+    replay("measurement_values", 0.0, |c| {
         let i = &c.input;
         Some(match c.fn_name.as_str() {
             "measurementValue" => {

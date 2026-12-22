@@ -25,11 +25,11 @@ fn circle(c: &Circle) -> Value {
     json!({ "x0": enc(c.x0), "y0": enc(c.y0), "radius": enc(c.radius) })
 }
 
-/// 1e-12 relative: atan2, sin and cos come from the platform's libm, which differs from V8's fdlibm in the last
-/// place (measured: taninverse 1.5708674923384083 against 1.570867492338408). Everything else matches bit for bit.
+/// Exact: atan2, sin and cos are V8's fdlibm (`js`), not the platform's libm, which differs in the last place
+/// (taninverse 1.5708674923384083 against 1.570867492338408 was one such case).
 #[test]
 fn matches_the_typescript() {
-    replay("math_functions", 1e-12, |c| {
+    replay("math_functions", 0.0, |c| {
         let i = &c.input;
         let a = |k: usize| n(&i[k]);
         Some(match c.fn_name.as_str() {

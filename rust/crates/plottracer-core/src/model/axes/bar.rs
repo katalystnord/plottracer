@@ -171,7 +171,7 @@ impl BarAxes {
                 y2 = a.py;
             }
         }
-        let w = |v: f64| if is_log { v.log10() } else { v };
+        let w = |v: f64| if is_log { js::log10(v) } else { v };
         Some(Fit {
             calibrated: true,
             x1: a.px,
@@ -195,7 +195,7 @@ impl BarAxes {
         if !f.calibrated || (f.log && !(value > 0.0)) || span == 0.0 {
             return (f64::NAN, f64::NAN);
         }
-        let t = ((if f.log { value.log10() } else { value }) - f.w1) / span;
+        let t = ((if f.log { js::log10(value) } else { value }) - f.w1) / span;
         (f.x1 + t * (f.x2 - f.x1), f.y1 + t * (f.y2 - f.y1))
     }
 
@@ -271,7 +271,7 @@ impl PixelReadableAxes for BarAxes {
         let dy = f.y2 - f.y1;
         let t = ((to_pixel(px) - f.x1) * dx + (to_pixel(py) - f.y1) * dy) / (dx * dx + dy * dy);
         let w = f.w1 + t * (f.w2 - f.w1);
-        vec![if f.log { 10f64.powf(w) } else { w }]
+        vec![if f.log { js::pow(10.0, w) } else { w }]
     }
 }
 

@@ -8,6 +8,8 @@
 //! Field names follow WebPlotDigitizer's file contract where one exists (`Distance`, `Angle`, `Area`); `Slope` is
 //! ours. Values are numbers, never strings, and the unit is reported beside them; formatting stays in the UI.
 
+use super::math_functions::js;
+
 /// The Measure tools. Slope is ours; the rest mirror WebPlotDigitizer's measurement types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MeasureTool {
@@ -152,7 +154,7 @@ pub fn measurement_value(tool: MeasureTool, points: &[Point2D], ctx: MeasureCont
                 return None;
             }
             let (a, b) = (points[0], points[1]);
-            let px = (b.x - a.x).hypot(b.y - a.y);
+            let px = js::hypot(b.x - a.x, b.y - a.y);
             // No scale is not a failure: a length in pixels is an honest measurement.
             Some(match ctx.scale {
                 Some(s) => value("Distance", px * s.unit_per_px, s.unit.clone()),
@@ -178,7 +180,7 @@ pub fn measurement_value(tool: MeasureTool, points: &[Point2D], ctx: MeasureCont
             let (ux, uy) = (a.x - v.x, a.y - v.y);
             let (wx, wy) = (b.x - v.x, b.y - v.y);
             // atan2 of the cross/dot pair, not acos of the normalized dot: accurate near 0 and 180 degrees.
-            let deg = ((ux * wy - uy * wx).atan2(ux * wx + uy * wy)).abs() * 180.0 / std::f64::consts::PI;
+            let deg = js::atan2(ux * wy - uy * wx, ux * wx + uy * wy).abs() * 180.0 / std::f64::consts::PI;
             Some(value("Angle", deg, "°".into()))
         }
         MeasureTool::Slope => {

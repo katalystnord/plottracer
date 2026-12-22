@@ -8,7 +8,7 @@ pub type Pt = [f64; 2];
 
 /// JavaScript's number semantics where Rust's differ.
 ///
-/// `exp`, `ln`, `log10`, `atan2`, `sin`, `cos` and `tan` are fdlibm, the library V8's `Math` uses
+/// `exp`, `ln`, `log10`, `atan2`, `sin`, `cos`, `tan` and `acos` are fdlibm, the library V8's `Math` uses
 /// (`src/base/ieee754.cc`), so they return V8's bits rather than the platform libm's (which differ from V8's in
 /// 1 to 17 percent of arguments). Checked bit for bit against Node on 500,000 arguments. The constants and the
 /// method are fdlibm's, as kept in FreeBSD's msun and the Rust `libm` crate:
@@ -247,9 +247,47 @@ pub mod js {
         sum.sqrt() * max
     }
 
-    /// `Math.pow` and `**`: the platform's pow returned V8's bits on every argument tried (squares, cubes, fourth
-    /// powers, square roots and powers of ten, 300,000 each).
+    /// `Math.acos`: fdlibm's __ieee754_acos, as V8 has it. Checked bit for bit against Node on 250,000 arguments
+    /// (the platform's acos differs in about 2 percent).
+    pub fn acos(x: f64) -> f64 {
+        const PIO2_HI: f64 = 1.57079632679489655800e+00; const PIO2_LO: f64 = 6.12323399573676603587e-17;
+        const PS0: f64 = 1.66666666666666657415e-01; const PS1: f64 = -3.25565818622400915405e-01; const PS2: f64 = 2.01212532134862925881e-01; const PS3: f64 = -4.00555345006794114027e-02; const PS4: f64 = 7.91534994289814532176e-04; const PS5: f64 = 3.47933107596021167570e-05;
+        const QS1: f64 = -2.40339491173441421878e+00; const QS2: f64 = 2.02094576023350569471e+00; const QS3: f64 = -6.88283971605453293030e-01; const QS4: f64 = 7.70381505559019352791e-02;
+        let r = |z: f64| {
+            let p = z * (PS0 + z * (PS1 + z * (PS2 + z * (PS3 + z * (PS4 + z * PS5)))));
+            let q = 1.0 + z * (QS1 + z * (QS2 + z * (QS3 + z * QS4)));
+            p / q
+        };
+        let hx = hi(x); let ix = hx & 0x7fffffff;
+        if ix >= 0x3ff00000 {
+            if ((ix - 0x3ff00000) | lo(x)) == 0 { return if hx >> 31 != 0 { PIO2_HI + PIO2_HI + PIO2_LO + PIO2_LO } else { 0.0 }; }
+            return f64::NAN;
+        }
+        if ix < 0x3fe00000 {
+            if ix <= 0x3c600000 { return PIO2_HI + PIO2_LO; }
+            return PIO2_HI - (x - (PIO2_LO - x * r(x * x)));
+        }
+        if hx >> 31 != 0 {
+            let z = (1.0 + x) * 0.5; let s = z.sqrt(); let w = r(z) * s - PIO2_LO;
+            return 2.0 * (PIO2_HI - (s + w));
+        }
+        let z = (1.0 - x) * 0.5; let s = z.sqrt();
+        let df = f64::from_bits(s.to_bits() & 0xFFFF_FFFF_0000_0000);
+        let c = (z - df * df) / (s + df);
+        2.0 * (df + (r(z) * s + c))
+    }
+
+    /// `Math.pow` and `**`, as V8's `math::pow` (`src/numbers/ieee754.cc`, `--use-std-math-pow`, on by default):
+    /// the C library's pow after JavaScript's special cases, with y = 2 answered as x * x and y = 0.5 as
+    /// sqrt(x + 0), the shortcuts its optimizing compilers take. Not fdlibm: V8 keeps fdlibm's pow only behind
+    /// that flag. So Node's bits are the platform pow's, and `f64::powf` calls the same one (on wasm it does not).
+    /// Checked bit for bit against Node on 400,000 arguments (powers of ten, squares, square roots and general
+    /// ones); fdlibm's pow differs on 9 percent of them, a bare `powf` on the squares and square roots.
     pub fn pow(x: f64, y: f64) -> f64 {
+        if y.is_nan() { return f64::NAN; }
+        if y.is_infinite() && (x == 1.0 || x == -1.0) { return f64::NAN; }
+        if y == 2.0 { return x * x; }
+        if y == 0.5 { return if x.is_infinite() { f64::INFINITY } else { (x + 0.0).sqrt() }; }
         x.powf(y)
     }
 

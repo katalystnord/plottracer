@@ -9,10 +9,10 @@ fn xy((x, y): (f64, f64)) -> Value {
     json!({ "x": enc(x), "y": enc(y) })
 }
 
-/// 1e-12 relative: the circle and ellipse fits use atan2, sin and cos from the platform's libm.
+/// Exact: the circle and ellipse fits use V8's atan2, sin and cos (`js`).
 #[test]
 fn matches_the_typescript() {
-    replay("pie", 1e-12, |c| {
+    replay("pie", 0.0, |c| {
         if c.fn_name != "pie" {
             return None;
         }

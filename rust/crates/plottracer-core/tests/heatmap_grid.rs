@@ -1,4 +1,5 @@
 mod common;
+use plottracer_core::model::math_functions::js;
 use common::*;
 use plottracer_core::model::heatmap_grid::*;
 use serde_json::{json, Value};
@@ -22,10 +23,10 @@ struct LogMap {
 
 impl SpanMap for LogMap {
     fn to_param(&self, v: f64) -> f64 {
-        (v / self.v1).ln() / (self.v2 / self.v1).ln()
+        js::ln(v / self.v1) / js::ln(self.v2 / self.v1)
     }
     fn to_value(&self, t: f64) -> f64 {
-        self.v1 * (self.v2 / self.v1).powf(t)
+        self.v1 * js::pow(self.v2 / self.v1, t)
     }
 }
 
@@ -50,8 +51,8 @@ fn map_of(kind: &Value, v1: f64, v2: f64) -> Option<Box<dyn SpanMap>> {
 
 #[test]
 fn matches_the_typescript() {
-    // 1e-9: divider arithmetic, logs and powers are computed; refusals and cell indexes compare exactly.
-    replay("heatmap_grid", 1e-9, |c| {
+    // Exact: the log map uses V8's Math.log and pow (math_functions::js), so every number is the TypeScript's to the bit.
+    replay("heatmap_grid", 0.0, |c| {
         let i = &c.input;
         Some(match c.fn_name.as_str() {
             "checkDividers" => match check_dividers(&nums(&i[0])) {

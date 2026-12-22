@@ -154,78 +154,23 @@ fn maps_keep_order() -> bool {
 
 thread_local! {
     static TEXTS: Cell<usize> = const { Cell::new(0) };
-    static NUMBER_ONLY: Cell<usize> = const { Cell::new(0) };
     static ORDER_ONLY: Cell<usize> = const { Cell::new(0) };
 }
 
-/// A JSON text as tokens: numbers as values, everything else (strings with their quotes, punctuation, literals)
-/// as the exact text.
-#[derive(Debug, PartialEq)]
-enum Token {
-    Num(f64),
-    Text(String),
-}
-
-fn tokens(s: &str) -> Vec<Token> {
-    let b = s.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < b.len() {
-        let c = b[i];
-        if c == b'"' {
-            let start = i;
-            i += 1;
-            while b[i] != b'"' {
-                i += if b[i] == b'\\' { 2 } else { 1 };
-            }
-            i += 1;
-            out.push(Token::Text(s[start..i].to_string()));
-        } else if c == b'-' || c.is_ascii_digit() {
-            let start = i;
-            while i < b.len() && matches!(b[i], b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9') {
-                i += 1;
-            }
-            out.push(Token::Num(s[start..i].parse().unwrap()));
-        } else if c.is_ascii_alphabetic() {
-            let start = i;
-            while i < b.len() && b[i].is_ascii_alphabetic() {
-                i += 1;
-            }
-            out.push(Token::Text(s[start..i].to_string()));
-        } else {
-            out.push(Token::Text((c as char).to_string()));
-            i += 1;
-        }
-    }
-    out
-}
-
-/// The written text against the TypeScript's. Byte for byte is the expectation; two departures are accepted and
-/// counted, each for a stated reason:
-///
-/// * a number differing in its last digits (within 1e-9 relative) with every other token identical: the `value`
-///   each point carries is `pixel_to_data`, which the axes ports reproduce to 1e-9, not to the bit;
-/// * keys in a different order inside objects that came from a parsed file (metadata, autoDetectionData, misc):
-///   without serde_json's `preserve_order` feature its maps sort their keys, so the order they were read in is
-///   gone. With the feature on, this allowance is never used.
+/// The written text against the TypeScript's. Byte for byte is the expectation, numbers included (the axes ports
+/// give `pixel_to_data` to the bit, so every point's `value` is written with the same digits). One departure is
+/// accepted and counted: keys in a different order inside objects that came from a parsed file (metadata,
+/// autoDetectionData, misc), which only happens without serde_json's `preserve_order` feature, whose maps sort
+/// their keys. With the feature on, this allowance is never used.
 fn text_value(expected: &Value, actual: String) -> Value {
     TEXTS.with(|n| n.set(n.get() + 1));
     let Some(e) = expected.as_str() else { return Value::String(actual) };
     if e == actual {
         return Value::String(actual);
     }
-    let (te, ta) = (tokens(e), tokens(&actual));
-    let close = |a: &Token, b: &Token| match (a, b) {
-        (Token::Num(x), Token::Num(y)) => (x - y).abs() <= 1e-9 * x.abs().max(y.abs()).max(1.0),
-        _ => a == b,
-    };
-    if te.len() == ta.len() && te.iter().zip(&ta).all(|(a, b)| close(a, b)) {
-        NUMBER_ONLY.with(|n| n.set(n.get() + 1));
-        return expected.clone();
-    }
     if !maps_keep_order() {
         let (a, b): (Value, Value) = (serde_json::from_str(e).unwrap(), serde_json::from_str(&actual).unwrap());
-        if diff(&a, &b, 1e-9, "").is_none() {
+        if diff(&a, &b, 0.0, "").is_none() {
             ORDER_ONLY.with(|n| n.set(n.get() + 1));
             return expected.clone();
         }
@@ -311,7 +256,7 @@ fn edit(c: &Case, clock: &Clock) -> Value {
 
 #[test]
 fn matches_the_typescript() {
-    replay("plot_data", 1e-9, |c| {
+    replay("plot_data", 0.0, |c| {
         let clock = Clock::new(num(&c.input["now"]), &Utc);
         match c.fn_name.as_str() {
             "read" => Some(read_and_write(&c.input["project"], &clock, &c.output)),
@@ -319,9 +264,9 @@ fn matches_the_typescript() {
             _ => None,
         }
     });
-    let (texts, numbers, order) = (TEXTS.with(Cell::get), NUMBER_ONLY.with(Cell::get), ORDER_ONLY.with(Cell::get));
+    let (texts, order) = (TEXTS.with(Cell::get), ORDER_ONLY.with(Cell::get));
     eprintln!(
-        "plot_data: {texts} written texts: {} byte for byte, {numbers} differing only in the last digits of a number, {order} only in the key order of parsed objects",
-        texts - numbers - order
+        "plot_data: {texts} written texts: {} byte for byte, {order} only in the key order of parsed objects",
+        texts - order
     );
 }

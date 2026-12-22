@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 #[test]
 fn matches_the_typescript() {
-    replay("display_precision", 1e-9, |c| {
+    replay("display_precision", 0.0, |c| {
         if c.fn_name != "rounder" {
             return None;
         }
