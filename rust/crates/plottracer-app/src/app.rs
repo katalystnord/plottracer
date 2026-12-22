@@ -2,24 +2,25 @@
 
 use crate::canvas::Canvas;
 use crate::icons::{Icon, Icons};
-use crate::raster::Raster;
 use crate::widgets::ending_button;
 use crate::workspace::{Confirm, Workspace};
 use crate::theme;
-use egui::{vec2, Align, Color32, Key, Layout, Modifiers, Rect, RichText, Ui};
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Receiver};
-
-const IMAGE_EXTENSIONS: [&str; 9] = ["png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff", "svg"];
+use egui::{vec2, Align, Color32, Layout, Rect, RichText, Ui};
 
 #[derive(Default)]
 pub struct PlotTracerApp {
     pub w: Workspace,
     pub(crate) icons: Icons,
     canvas: Canvas,
-    picking: Option<Receiver<Option<PathBuf>>>,
     canvas_rect: Option<Rect>,
+    pub dialogs: crate::dialogs::Dialogs,
+    pub errand: crate::documents::Errand,
+    pub export_menu: crate::export_menu::ExportMenu,
     pub rail_state: crate::rail::Rail,
+    pub sidebar_state: crate::sidebar::SidebarState,
+    pub auto_axes: crate::auto_axes::AutoAxes,
+    pub settings: crate::settings::SettingsStore,
+    pub help_open: bool,
 }
 
 impl PlotTracerApp {
@@ -47,7 +48,9 @@ impl PlotTracerApp {
             Confirm::Capture => "Capture the figure to work from.\n\nIs the ENTIRE figure - plot, axes, tick labels and title - clearly visible in the view? Zoom or pan first if any of it is off-screen or too small.\n\nThe captured figure becomes the image you calibrate and trace on.",
             Confirm::ClearPoints => "Clear every point in the active series? This can be undone with Ctrl+Z.",
             Confirm::ResetCalibration => "Reset calibration will also clear every data point, series and measurement - the values depend on the calibration. This can be undone with Ctrl+Z. Continue?",
-            Confirm::Discard(_) => "You have unsaved work. Continue and lose it?",
+            Confirm::DeleteSeries { name, points, .. } => &format!("Delete series \"{name}\" and its {points} point{}? This can be undone with Ctrl+Z.", if *points == 1 { "" } else { "s" }),
+            Confirm::RemoveFigure => "Remove this figure? Its calibration, points and measurements will be discarded.",
+            Confirm::Discard(_) => crate::documents::UNSAVED_WORK,
         };
         let mut answer = None;
         let shown = egui::Modal::new(egui::Id::unique("question")).show(ctx, |ui| {
@@ -79,34 +82,41 @@ impl PlotTracerApp {
             open = ui.add(egui::Button::image_and_text(image, text).fill(theme::PRIMARY).corner_radius(theme::RADIUS).min_size(vec2(0.0, 32.0))).clicked();
         });
         if open {
-            self.pick_image(ctx);
+            self.w.ask_for(crate::documents::Wanted::PickImage);
         }
     }
 }
 
 impl eframe::App for PlotTracerApp {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         // a name can hold any character: one that no font draws is a box, never the end of the program
         ctx.set_missing_glyph_policy(egui::epaint::text::MissingGlyphPolicy::Tofu);
-        self.incoming_files(&ctx);
+        self.documents_frame(&ctx, frame);
         self.keys(&ctx);
+        self.open_pdf_example();
+        self.w.refresh_analysis();
+        self.w.refresh_color_key();
+        self.w.follow_calibration();
+        self.follow_reader(&ctx);
         let bar = |x, y| egui::Frame::new().fill(theme::BG_PANEL).inner_margin(egui::Margin::symmetric(x, y));
         egui::Panel::top("top").frame(bar(10, 5)).show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("bottom").frame(bar(12, 5)).show(ui, |ui| self.bottom_bar(ui));
-        egui::Panel::right("right").frame(bar(12, 10)).default_size(320.0).size_range(240.0..=900.0).show(ui, |ui| self.sidebar(ui));
+        self.right_panel(ui);
         let canvas = egui::CentralPanel::no_frame().show(ui, |ui| self.canvas.show(ui, &mut self.w)).inner;
         self.canvas_rect = Some(canvas);
+        if self.drawing_picture(&ctx) {
+            self.take_picture(&ctx, canvas);
+            return;
+        }
         self.rail(&ctx, canvas);
         self.foldouts(&ctx);
+        self.figure_controls(&ctx, canvas);
         if self.w.image.is_some() {
             self.calibration_card(&ctx, canvas);
         } else {
             self.empty_canvas(&ctx, canvas);
         }
-        self.question(&ctx);
-    }
-}
         self.names_window(&ctx);
         self.figure_jumper(&ctx, canvas);
         self.gesture_banner(&ctx, canvas);
@@ -119,3 +129,6 @@ impl eframe::App for PlotTracerApp {
         }
         self.challenge_screens(&ctx);
         self.help_overlay(&ctx);
+        self.question(&ctx);
+    }
+}

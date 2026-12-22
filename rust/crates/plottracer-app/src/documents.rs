@@ -1,0 +1,807 @@
+//! Opening and saving: images, PlotTracer projects, other programs' projects, a dropped or pasted file, and the
+//! question before unsaved work is lost (`openProject`, `saveProject`, `openFileContent` in `Workspace.tsx`, and the
+//! Electron shell's dialogs and close guard).
+//!
+//! Everything that leaves the drawing thread is a [`Wanted`]: a button or a key asks for it (`Workspace::ask_for`,
+//! which puts the question first when work would be lost), and `documents_frame` carries it out at the start of the
+//! next frame. What comes back is an [`Arrived`]. A file is told by its content, never by its name.
+
+use crate::app::PlotTracerApp;
+use crate::clock;
+use crate::dialogs::{write_whole, Filter};
+use crate::figures::{picture_of, FigureSlot, FigureState, Figures};
+use crate::measures::Measures;
+use crate::raster::Raster;
+use crate::theme;
+use crate::workspace::{AfterDiscard, Confirm, Workspace};
+use egui::{Align2, Key, Modifiers, Rect, Stroke};
+use plottracer_core::model::category_axis::CategoryAxis;
+use plottracer_core::model::dataset::Dataset;
+use plottracer_core::model::plot_data_axes::PlotAxes;
+use plottracer_engine::axes_type_configs::{config_by_id, xy_axes_config};
+use plottracer_engine::base64::{base64_to_bytes, bytes_to_base64};
+use plottracer_engine::calibration_session::CalibrationSession;
+use plottracer_engine::import_registry::{identify_project, list_project, unsupported_file_message, ForeignFigure, ImportFormatId, ImportedFigure, ListedProject};
+use plottracer_engine::pdf_detect::{paged_document_format, PagedFormat};
+use plottracer_engine::project_container::{
+    deserialize_multi_figure_zip, deserialize_project_zip, is_multi_figure_container, is_zip_container, serialize_multi_figure_zip, serialize_project_zip,
+};
+use plottracer_engine::project_file::{self, deserialize_project, serialize_multi_figure_project, serialize_project, DeserializedMultiFigureProject, DeserializedProject, FigureToSave, ProjectStamp};
+use plottracer_engine::project_save_inputs::{figures_for_opened_project, shared_project_source, source_descriptor, SourceDocument};
+use plottracer_engine::starry_import::ImportError;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::sync::Arc;
+
+pub const IMAGE_EXTENSIONS: [&str; 10] = ["png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "pdf", "tif", "tiff"];
+const SUPPORTED_IMAGE_FORMATS: &str = "PNG, JPG, GIF, BMP, WEBP, SVG, PDF, TIFF";
+
+pub const UNSAVED_WORK: &str = "You have unsaved work (calibration and/or data points) that has not been saved or exported. Continue and discard it?";
+
+pub(crate) fn cannot_open(name: &str) -> String {
+    let what = if name.is_empty() { "that file".to_string() } else { format!("\"{name}\"") };
+    format!("Can't open {what} - PlotTracer reads {SUPPORTED_IMAGE_FORMATS}.")
+}
+
+// -------------------------------------------------------------------- the picture's own bytes
+
+/// The picture as it was opened, so that saving writes the very file that came in instead of a copy of its pixels.
+#[derive(Clone)]
+pub struct Original {
+    /// `data:<mime>;base64,<bytes>`
+    pub url: Arc<str>,
+    /// The pixels made from it; None until they are needed.
+    raster: Option<Arc<Raster>>,
+}
+
+impl Original {
+    pub fn new(url: Arc<str>, raster: Option<Arc<Raster>>) -> Self {
+        Original { url, raster }
+    }
+
+    /// These pixels are the opened picture, not an edit of it.
+    pub fn is_of(&self, image: &Arc<Raster>) -> bool {
+        self.raster.as_ref().is_some_and(|r| Arc::ptr_eq(r, image))
+    }
+
+    pub fn decode(&mut self) -> Result<Arc<Raster>, String> {
+        if let Some(r) = &self.raster {
+            return Ok(r.clone());
+        }
+        let r = Arc::new(decode_data_url(&self.url)?);
+        self.raster = Some(r.clone());
+        Ok(r)
+    }
+}
+
+fn decode_data_url(url: &str) -> Result<Raster, String> {
+    let (_, b64) = url.split_once(";base64,").ok_or("The image is not in a form PlotTracer reads.")?;
+    Raster::decode(&base64_to_bytes(b64)?)
+}
+
+/// A picture on its way into a project file.
+pub(crate) enum Picture {
+    AsOpened(Arc<str>),
+    Pixels(Arc<Raster>),
+}
+
+impl Picture {
+    fn data_url(&self) -> Result<String, String> {
+        match self {
+            Picture::AsOpened(u) => Ok(u.to_string()),
+            Picture::Pixels(r) => Ok(format!("data:image/png;base64,{}", bytes_to_base64(&r.to_png()?))),
+        }
+    }
+}
+
+// -------------------------------------------------------------------- what is asked for, and what comes back
+
+/// Which door a file came through: each button opens its own kind, a drop or the command line opens either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Door {
+    Image,
+    Project,
+    Any,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Wanted {
+    PickImage,
+    PickProject,
+    File(PathBuf, Door),
+    /// What was read while the document changed under it (`Documents::parked`).
+    Parked,
+    SaveProject,
+    ExtractAnother,
+    /// One figure of the project the picker lists.
+    ForeignFigure(usize),
+    Export(crate::export_menu::ExportFormat),
+    CloseWindow,
+}
+
+/// A file as read, ready to be put in hand.
+pub enum Arrived {
+    /// A dialog was closed without choosing.
+    Nothing,
+    Image { raster: Arc<Raster>, original: Option<Original>, name: String },
+    /// A PDF: `pdf.rs` draws its pages.
+    Pdf { bytes: Vec<u8>, name: String },
+    Project(Box<DeserializedProject>, Option<Arc<Raster>>),
+    Figures(Box<DeserializedMultiFigureProject>, Option<Arc<Raster>>),
+    /// Another program's project with more to choose from than one figure.
+    Foreign(Arc<ListedProject>),
+    ForeignFigure(Box<ImportedFigure>, String, Option<Arc<Raster>>),
+    /// It could not be opened, and why.
+    Refused(String),
+    /// Written. `edits` is the document as it was then: clean, if nothing has changed since.
+    Written { edits: Option<u64> },
+}
+
+/// The document's side of files: what it was opened from, and the figures that wait.
+#[derive(Default)]
+pub struct Documents {
+    /// The PDF or TIFF the figure was captured from. Saved with the project.
+    pub source: Option<Arc<SourceDocument>>,
+    pub(crate) original: Option<Original>,
+    pub figures: Figures,
+    pub wanted: Option<Wanted>,
+    /// Another program's project whose figures are listed for choosing.
+    pub picker: Option<Arc<ListedProject>>,
+    parked: Option<Arrived>,
+    /// Counts changes to the document, so a save knows whether it holds the last of them.
+    edits: u64,
+}
+
+impl Documents {
+    /// Another document is coming in: nothing of the old one's files stays.
+    pub(crate) fn forget(&mut self) {
+        self.source = None;
+        self.original = None;
+        self.picker = None;
+        self.figures = Figures::default();
+    }
+}
+
+/// A project ready to be written, but for the pictures: those are packed off the drawing thread.
+pub struct ProjectToSave {
+    file: ProjectKind,
+    pictures: Vec<Picture>,
+    /// What the file is called unless the person says otherwise.
+    pub file_name: String,
+}
+
+enum ProjectKind {
+    One(project_file::ProjectFile),
+    Several(project_file::MultiFigureProjectFile),
+}
+
+impl ProjectToSave {
+    pub fn bytes(self) -> Result<Vec<u8>, String> {
+        let urls = self.pictures.iter().map(Picture::data_url).collect::<Result<Vec<_>, _>>()?;
+        let clock = clock::now();
+        match self.file {
+            ProjectKind::One(mut f) => {
+                f.image_data_url = urls.into_iter().next().unwrap_or_default();
+                serialize_project_zip(&f, &clock)
+            }
+            ProjectKind::Several(mut f) => {
+                for (figure, url) in f.figures.iter_mut().zip(urls) {
+                    figure.image_data_url = url;
+                }
+                serialize_multi_figure_zip(&f, &clock)
+            }
+        }
+    }
+}
+
+/// `/\.[^.]+$/` off: the name without its extension.
+pub(crate) fn stem(name: &str) -> &str {
+    match name.rfind('.') {
+        Some(i) if i + 1 < name.len() => &name[..i],
+        _ => name,
+    }
+}
+
+fn project_file_name(stem: &str) -> String {
+    let mut safe = String::new();
+    for c in stem.chars() {
+        match c {
+            '/' | '\\' if safe.ends_with('\u{0}') => {}
+            '/' | '\\' => safe.push('\u{0}'),
+            c => safe.push(c),
+        }
+    }
+    let safe = safe.replace('\u{0}', "_");
+    format!("project_{}.zip", if safe.is_empty() { "figures" } else { &safe })
+}
+
+// -------------------------------------------------------------------- reading a file
+
+fn why(e: ImportError) -> String {
+    match e {
+        ImportError::Refused(m) => m,
+        ImportError::Threw(m) => format!("Could not open the project - {m}"),
+    }
+}
+
+pub fn read_file(path: &Path, door: Door) -> Arrived {
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    match std::fs::read(path) {
+        Ok(bytes) => read_bytes(bytes, name, door),
+        Err(e) => Arrived::Refused(format!("Could not open {} - {e}", if door == Door::Project { "the project" } else { "the image" })),
+    }
+}
+
+pub fn read_bytes(bytes: Vec<u8>, name: String, door: Door) -> Arrived {
+    if door != Door::Project {
+        // a TIFF is a paged document too (`pdf.rs`); its first page opens as an image until that reads them all
+        if paged_document_format(&bytes) == Some(PagedFormat::Pdf) {
+            return Arrived::Pdf { bytes, name };
+        }
+    }
+    let format = if door == Door::Image { None } else { identify_project(&bytes) };
+    match format {
+        Some(f) => read_project(f.id, &bytes).unwrap_or_else(Arrived::Refused),
+        None if door == Door::Project => Arrived::Refused(unsupported_file_message()),
+        None => read_image(&bytes, name),
+    }
+}
+
+fn read_image(bytes: &[u8], name: String) -> Arrived {
+    let Ok(raster) = Raster::decode(bytes) else { return Arrived::Refused(cannot_open(&name)) };
+    let raster = Arc::new(raster);
+    let original = Raster::mime(bytes).map(|m| Original::new(format!("data:{m};base64,{}", bytes_to_base64(bytes)).into(), Some(raster.clone())));
+    Arrived::Image { raster, original, name }
+}
+
+fn read_project(id: ImportFormatId, bytes: &[u8]) -> Result<Arrived, String> {
+    let clock = clock::now();
+    if let Some(listed) = list_project(id, bytes, &clock) {
+        return read_foreign(Arc::new(listed.map_err(why)?));
+    }
+    let picture = |url: &str| decode_data_url(url).ok().map(Arc::new);
+    if is_zip_container(bytes) {
+        if is_multi_figure_container(bytes) {
+            let multi = deserialize_multi_figure_zip(bytes, &clock)?;
+            let active = multi.figures.get(multi.active_figure as usize).or(multi.figures.first());
+            let raster = active.and_then(|f| picture(&f.project.image_data_url));
+            return Ok(Arrived::Figures(Box::new(multi), raster));
+        }
+        let p = deserialize_project_zip(bytes, &clock)?;
+        let raster = picture(&p.image_data_url);
+        return Ok(Arrived::Project(Box::new(p), raster));
+    }
+    // from before the archive: the project as plain JSON
+    let text = String::from_utf8_lossy(bytes);
+    let json = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|_| "Could not open project - not a PlotTracer project (.zip) or valid JSON.")?;
+    let p = deserialize_project(&json, &clock)?;
+    let raster = picture(&p.image_data_url);
+    Ok(Arrived::Project(Box::new(p), raster))
+}
+
+/// One figure that can be opened is opened. Anything else is a choice, or the file's own reason why not.
+fn read_foreign(listed: Arc<ListedProject>) -> Result<Arrived, String> {
+    let figures = listed.figures();
+    match figures.as_slice() {
+        [one] if one.config_id.is_none() => Err(one.unsupported_reason.clone().unwrap_or_else(|| "This project holds no figure PlotTracer can open yet.".into())),
+        [one] => read_foreign_figure(&listed, one),
+        [] => Err("This project holds no figure PlotTracer can open yet.".into()),
+        _ => Ok(Arrived::Foreign(listed)),
+    }
+}
+
+fn read_foreign_figure(listed: &ListedProject, f: &ForeignFigure) -> Result<Arrived, String> {
+    let figure = listed.open(f.index as i64, &clock::now()).map_err(why)?;
+    let raster = figure.image_data_url.as_deref().and_then(|u| decode_data_url(u).ok()).map(Arc::new);
+    Ok(Arrived::ForeignFigure(Box::new(figure), f.name.clone(), raster))
+}
+
+// -------------------------------------------------------------------- the document
+
+/// What a file gives of one figure.
+struct Loaded {
+    config_id: String,
+    axes: PlotAxes,
+    datasets: Vec<Dataset>,
+    category_axis: Option<CategoryAxis>,
+    heatmap_layer: Option<plottracer_core::model::plot_data_format::HeatmapLayer>,
+    not_data_regions: Vec<plottracer_core::model::plot_data_format::NotDataRegion>,
+    data_area: Option<plottracer_core::model::plot_data_format::Rect>,
+}
+
+/// A calibrated session from a file. `height` is the picture's: a map measures up from its foot.
+fn session_of(l: Loaded, height: Option<usize>) -> CalibrationSession {
+    let mut s = new_session(&l.config_id);
+    if let Some(h) = height {
+        s.set_image_height(h as f64);
+    }
+    let area = l.data_area.map(|r| plottracer_engine::data_area::DataArea { x: r.x, y: r.y, width: r.width, height: r.height });
+    s.load_calibrated(l.axes, l.datasets, l.category_axis, l.heatmap_layer, &l.not_data_regions, area);
+    s
+}
+
+/// An empty session of this graph type, reading times in this computer's zone.
+pub fn new_session(config_id: &str) -> CalibrationSession {
+    let mut s = CalibrationSession::new(config_by_id(config_id).unwrap_or_else(xy_axes_config));
+    s.set_clock(None, &clock::LOCAL);
+    s
+}
+
+fn figure_of(p: DeserializedProject, raster: Option<Arc<Raster>>, source: Option<Arc<SourceDocument>>) -> FigureState {
+    let measures = Measures::from_project(&p.measurements, p.measure_scale.as_ref());
+    let height = raster.as_ref().map(|r| r.height);
+    let loaded = Loaded {
+        config_id: p.config_id,
+        axes: p.axes,
+        datasets: p.datasets,
+        category_axis: Some(p.category_axis),
+        heatmap_layer: p.heatmap_layer,
+        not_data_regions: p.not_data_regions,
+        data_area: p.data_area,
+    };
+    FigureState {
+        session: session_of(loaded, height),
+        image: raster.clone(),
+        original: Some(Original::new(p.image_data_url.into(), raster)),
+        image_name: p.image_file_name.unwrap_or_default(),
+        measures,
+        provenance: p.provenance,
+        captured: true,
+        source,
+    }
+}
+
+impl Workspace {
+    /// Something was changed that a save would keep.
+    pub(crate) fn mark_unsaved(&mut self) {
+        self.dirty = true;
+        self.documents.edits += 1;
+    }
+
+    /// Undo starts here: the document as it stands is the first state.
+    pub(crate) fn start_history(&mut self) {
+        let doc = self.doc();
+        self.history.reset(doc);
+    }
+
+    /// What belonged to the figure that is going and must not show over the next one.
+    pub(crate) fn reset_figure_ui(&mut self) {
+        self.forget_card();
+        self.clear_selection();
+        self.ruler.abandon();
+        self.image_editing = Default::default();
+        self.forget_card();
+        self.extraction.forget_figure();
+        self.error_bars.forget_figure();
+        self.legend_drag = None;
+        self.off_axis = None;
+        self.eyedropper = None;
+        self.marks_hidden = false;
+        self.common_origin = true;
+        self.error = None;
+        self.notice = None;
+        self.documents.picker = None;
+        self.documents.figures.name_draft = None;
+        self.documents.figures.name_notice = None;
+    }
+
+    /// Ask for one of the file actions; it is carried out at the start of the next frame. One that replaces the
+    /// document puts the question first when work would be lost.
+    pub fn ask_for(&mut self, what: Wanted) {
+        let replaces = matches!(what, Wanted::PickImage | Wanted::PickProject | Wanted::File(..) | Wanted::CloseWindow | Wanted::Parked);
+        if replaces && self.is_dirty() {
+            self.confirm = Some(Confirm::Discard(Box::new(AfterDiscard::Do(what))));
+        } else {
+            self.documents.wanted = Some(what);
+        }
+    }
+
+    fn arrived(&mut self, a: Arrived) {
+        match a {
+            Arrived::Nothing | Arrived::Pdf { .. } => {}
+            Arrived::Refused(why) => self.error = Some(why),
+            Arrived::Written { edits } => {
+                if edits == Some(self.documents.edits) {
+                    self.mark_clean();
+                }
+            }
+            Arrived::Image { raster, original, name } => {
+                self.open_image(raster, name);
+                self.documents.original = original;
+            }
+            Arrived::Project(p, raster) => self.open_project(*p, raster),
+            Arrived::Figures(m, raster) => self.open_figures(*m, raster),
+            Arrived::Foreign(listed) => {
+                self.error = None;
+                self.notice = None;
+                self.documents.picker = Some(listed);
+            }
+            Arrived::ForeignFigure(f, name, raster) => self.open_foreign_figure(*f, name, raster),
+        }
+    }
+
+    fn open_project(&mut self, p: DeserializedProject, raster: Option<Arc<Raster>>) {
+        if config_by_id(&p.config_id).is_none() {
+            self.error = Some(format!("Unsupported axes type: {}", p.config_id));
+            return;
+        }
+        let notice = p.notice.clone();
+        let source = p.source_document.clone().map(|s| Arc::new(SourceDocument { name: s.name, bytes: s.bytes }));
+        self.documents.figures = Figures::default();
+        self.install_figure(figure_of(p, raster, source));
+        let layered = self.session.get_layered_notice().map(str::to_string);
+        let said: Vec<String> = notice.into_iter().chain(layered).collect();
+        self.notice = (!said.is_empty()).then(|| said.join(" "));
+        self.mark_clean();
+    }
+
+    fn open_figures(&mut self, m: DeserializedMultiFigureProject, active_raster: Option<Arc<Raster>>) {
+        let source = m.source_document.map(|s| Arc::new(SourceDocument { name: s.name, bytes: s.bytes }));
+        let relabeled: Vec<String> = m.figures.iter().filter_map(|f| f.project.notice.as_ref().map(|n| format!("{}: {n}", f.name))).collect();
+        let order: Vec<usize> = (0..m.figures.len()).collect();
+        let opened = figures_for_opened_project(&order, m.active_figure as i64);
+        let shown = opened.restore.unwrap_or(0);
+        let mut list: Vec<FigureSlot> = Vec::new();
+        for (i, f) in m.figures.into_iter().enumerate() {
+            // only a figure that came from the source document claims it
+            let own = source.clone().filter(|_| f.project.provenance.source.is_some());
+            let raster = active_raster.clone().filter(|_| i == shown);
+            list.push(FigureSlot { name: f.name, waiting: Some(Box::new(figure_of(f.project, raster, own))) });
+        }
+        let Some(state) = list.get_mut(shown).and_then(|s| s.waiting.take()) else { return };
+        let several = !opened.figures.is_empty();
+        self.documents.figures = if several { Figures { list, active: opened.active, ..Default::default() } } else { Figures::default() };
+        self.install_figure(*state);
+        self.notice = (!relabeled.is_empty()).then(|| relabeled.join(" "));
+        self.mark_clean();
+    }
+
+    fn open_foreign_figure(&mut self, f: ImportedFigure, name: String, raster: Option<Arc<Raster>>) {
+        if config_by_id(&f.config_id).is_none() {
+            self.error = Some(format!("Unsupported axes type: {}", f.config_id));
+            return;
+        }
+        let original = f.image_data_url.filter(|u| !u.is_empty()).map(|u| Original::new(u.into(), raster.clone()));
+        let height = raster.as_ref().map(|r| r.height);
+        let loaded = Loaded { config_id: f.config_id, axes: f.axes, datasets: f.datasets, category_axis: None, heatmap_layer: None, not_data_regions: Vec::new(), data_area: None };
+        self.documents.figures = Figures::default();
+        self.install_figure(FigureState {
+            session: session_of(loaded, height),
+            image: raster,
+            original,
+            image_name: name,
+            measures: Measures::default(),
+            provenance: Default::default(),
+            captured: true,
+            source: None,
+        });
+        self.notice = (!f.notes.is_empty()).then(|| f.notes.join(" "));
+        self.mark_clean();
+    }
+
+    /// The document as a project file, or why it cannot be saved yet.
+    pub fn project_to_save(&self) -> Result<ProjectToSave, String> {
+        let stamp = ProjectStamp { app_version: Some(env!("CARGO_PKG_VERSION").into()), saved_at: Some(clock::iso_now()) };
+        let describe = |s: Option<&Arc<SourceDocument>>| {
+            let d = source_descriptor(s.map(Arc::as_ref), |b| paged_document_format(b).map(|f| f.as_str().to_string()))?;
+            Some(project_file::SourceDocument { name: d.name, mime: d.mime.into(), bytes: d.bytes })
+        };
+        let docs = &self.documents;
+        if docs.figures.several() {
+            let mut pictures = Vec::new();
+            let mut figures = Vec::new();
+            for slot in &docs.figures.list {
+                // the figure in hand is the workspace itself, never an older copy of it
+                let (session, image, original, image_name, measures, provenance) = match &slot.waiting {
+                    Some(f) => (&f.session, &f.image, &f.original, &f.image_name, &f.measures, &f.provenance),
+                    None => (&*self.session, &self.image, &docs.original, &self.image_name, &self.measures, &self.provenance),
+                };
+                let nothing = || Picture::AsOpened("".into());
+                pictures.push(picture_of(image.as_ref(), original.as_ref()).unwrap_or_else(nothing));
+                figures.push(FigureToSave {
+                    name: slot.name.clone(),
+                    session,
+                    image_data_url: String::new(),
+                    image_file_name: Some(image_name.clone()),
+                    measures: Some(measures.to_project()),
+                    provenance: Some(provenance.clone()),
+                });
+            }
+            let waiting: Vec<Option<Arc<SourceDocument>>> = docs.figures.list.iter().map(|s| s.waiting.as_ref().and_then(|f| f.source.clone())).collect();
+            let source = describe(shared_project_source(&waiting, docs.source.clone()).as_ref());
+            let file = serialize_multi_figure_project(&figures, docs.figures.active as f64, source.as_ref(), Some(&stamp))?;
+            let file_name = project_file_name(docs.figures.active_name().unwrap_or("figures"));
+            return Ok(ProjectToSave { file: ProjectKind::Several(file), pictures, file_name });
+        }
+        let Some(picture) = picture_of(self.image.as_ref(), docs.original.as_ref()) else {
+            return Err("Load an image before saving a project.".into());
+        };
+        let source = describe(docs.source.as_ref());
+        let file = serialize_project(&*self.session, "", Some(&self.image_name), Some(&self.measures.to_project()), Some(&self.provenance), source.as_ref(), Some(&stamp))?;
+        let name = if self.image_name.is_empty() { "figure" } else { stem(&self.image_name) };
+        Ok(ProjectToSave { file: ProjectKind::One(file), pictures: vec![picture], file_name: project_file_name(name) })
+    }
+
+    pub(crate) fn edits(&self) -> u64 {
+        self.documents.edits
+    }
+}
+
+// -------------------------------------------------------------------- the window
+
+/// The work that is off the drawing thread now. One thing at a time.
+#[derive(Default)]
+pub struct Errand {
+    rx: Option<Receiver<Arrived>>,
+    /// The document as it was when it left.
+    edits: u64,
+}
+
+impl Errand {
+    pub fn is_out(&self) -> bool {
+        self.rx.is_some()
+    }
+}
+
+impl PlotTracerApp {
+    /// Open a file now, on this thread: the command line, and tests.
+    pub fn open_path(&mut self, path: &Path) {
+        self.take_in(read_file(path, Door::Any), None);
+    }
+
+    /// Do some slow work off the drawing thread; what it gives is taken in when it is there.
+    pub(crate) fn send_out(&mut self, ctx: &egui::Context, work: impl FnOnce() -> Arrived + Send + 'static) {
+        let (tx, rx) = channel();
+        let ctx = ctx.clone();
+        self.errand = Errand { rx: Some(rx), edits: self.w.edits() };
+        std::thread::spawn(move || {
+            let _ = tx.send(work());
+            ctx.request_repaint();
+        });
+    }
+
+    /// `left_at`: the edits when the work left. A document changed since then is asked about before it is replaced.
+    fn take_in(&mut self, a: Arrived, left_at: Option<u64>) {
+        let replaces = !matches!(a, Arrived::Nothing | Arrived::Refused(_) | Arrived::Written { .. } | Arrived::Foreign(_));
+        if replaces && self.w.is_dirty() && left_at != Some(self.w.edits()) {
+            self.w.documents.parked = Some(a);
+            self.w.ask_for(Wanted::Parked);
+            return;
+        }
+        match a {
+            Arrived::Pdf { bytes, name } => self.open_pdf(bytes, name),
+            a => self.w.arrived(a),
+        }
+    }
+
+    /// Everything about files that happens between frames: what was asked for, what came back, what was dropped or
+    /// pasted, the file keys, and the window being closed.
+    pub(crate) fn documents_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        match self.errand.rx.as_ref().map(Receiver::try_recv) {
+            Some(Ok(a)) => {
+                let left_at = self.errand.edits;
+                self.errand.rx = None;
+                self.take_in(a, Some(left_at));
+            }
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.errand.rx = None;
+                self.w.error = Some("The file could not be read or written: the work on it stopped unexpectedly.".into());
+            }
+            Some(Err(TryRecvError::Empty)) | None => {}
+        }
+        if ctx.input(|i| i.viewport().close_requested()) && self.w.is_dirty() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            if self.w.confirm.is_none() {
+                self.w.ask_for(Wanted::CloseWindow);
+            }
+        }
+        if self.w.confirm.is_none() {
+            self.incoming(ctx);
+            self.file_keys(ctx);
+        }
+        if !self.errand.is_out() {
+            if let Some(w) = self.w.documents.wanted.take() {
+                self.carry_out(w, ctx, frame);
+            }
+        }
+    }
+
+    fn incoming(&mut self, ctx: &egui::Context) {
+        if let Some(p) = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) {
+            self.w.ask_for(Wanted::File(p, Door::Any));
+            return;
+        }
+        // a paste into a text box is that box's own
+        if ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        let pasted = ctx.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::PasteImage(img) => Some(Ok(img.clone())),
+                egui::Event::Paste(t) => pasted_file(t).map(Err),
+                _ => None,
+            })
+        });
+        match pasted {
+            Some(Ok(img)) => {
+                let rgba = img.pixels().iter().flat_map(|p| p.to_srgba_unmultiplied()).collect();
+                let raster = Arc::new(Raster { rgba, width: img.resolution()[0], height: img.resolution()[1] });
+                self.take_in(Arrived::Image { raster, original: None, name: "image.png".into() }, None);
+            }
+            Some(Err(p)) => self.w.ask_for(Wanted::File(p, Door::Any)),
+            None => {}
+        }
+    }
+
+    fn file_keys(&mut self, ctx: &egui::Context) {
+        let ctrl = Modifiers::COMMAND;
+        let shift = ctrl | Modifiers::SHIFT;
+        // the longer chord first: Ctrl+O would take Ctrl+Shift+O too
+        let keys = [
+            (shift, Key::O, Wanted::PickProject),
+            (ctrl, Key::O, Wanted::PickImage),
+            (shift, Key::S, Wanted::Export(crate::export_menu::ExportFormat::CSV)),
+            (ctrl, Key::S, Wanted::SaveProject),
+        ];
+        for (mods, key, what) in keys {
+            if ctx.input_mut(|i| i.consume_key(mods, key)) {
+                self.w.ask_for(what);
+                return;
+            }
+        }
+    }
+
+    fn carry_out(&mut self, w: Wanted, ctx: &egui::Context, frame: &eframe::Frame) {
+        match w {
+            Wanted::PickImage => {
+                let filters: [Filter; 3] = [("Images, PDF & TIFF", IMAGE_EXTENSIONS.to_vec()), ("Scanned documents (PDF, TIFF)", vec!["pdf", "tif", "tiff"]), ("All Files", vec!["*"])];
+                let asked = self.dialogs.open_file(&filters, frame);
+                self.send_out(ctx, move || asked.wait().map_or(Arrived::Nothing, |p| read_file(&p, Door::Image)));
+            }
+            Wanted::PickProject => {
+                let filters: [Filter; 2] = [("Project files", plottracer_engine::import_registry::import_dialog_extensions()), ("All Files", vec!["*"])];
+                let asked = self.dialogs.open_file(&filters, frame);
+                self.send_out(ctx, move || asked.wait().map_or(Arrived::Nothing, |p| read_file(&p, Door::Project)));
+            }
+            Wanted::File(p, door) => self.send_out(ctx, move || read_file(&p, door)),
+            Wanted::ForeignFigure(i) => {
+                let Some(listed) = self.w.documents.picker.clone() else { return };
+                self.send_out(ctx, move || {
+                    let figures = listed.figures();
+                    let Some(f) = figures.iter().find(|f| f.index == i) else { return Arrived::Nothing };
+                    read_foreign_figure(&listed, f).unwrap_or_else(Arrived::Refused)
+                });
+            }
+            Wanted::Parked => {
+                if let Some(a) = self.w.documents.parked.take() {
+                    let now = self.w.edits();
+                    self.take_in(a, Some(now));
+                }
+            }
+            Wanted::SaveProject => match self.w.project_to_save() {
+                Err(e) => self.w.error = Some(e),
+                Ok(p) => {
+                    self.w.error = None;
+                    let asked = self.dialogs.save_file(&p.file_name, &[("PlotTracer Project", vec!["zip"]), ("All Files", vec!["*"])], frame);
+                    self.write_out(ctx, asked, "Could not save the project", true, move || p.bytes());
+                }
+            },
+            Wanted::Export(f) => self.export(f, ctx, frame),
+            Wanted::ExtractAnother => self.extract_another(),
+            Wanted::CloseWindow => {
+                self.w.mark_clean();
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+    }
+
+    /// Write what `make` gives to the file the person chooses. `saves`: writing it means the work is saved.
+    pub(crate) fn write_out(&mut self, ctx: &egui::Context, asked: crate::dialogs::Asked, what: &'static str, saves: bool, make: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static) {
+        let edits = saves.then(|| self.w.edits());
+        self.send_out(ctx, move || {
+            let Some(path) = asked.wait() else { return Arrived::Nothing };
+            match make().and_then(|b| write_whole(&path, &b).map_err(|e| e.to_string())) {
+                Ok(()) => Arrived::Written { edits },
+                Err(e) => Arrived::Refused(format!("{what} - {e}")),
+            }
+        });
+    }
+
+    /// A PDF was opened. ⚑ The call point for `pdf.rs`: draw page 1, then `Workspace::open_source`.
+    pub(crate) fn open_pdf(&mut self, _bytes: Vec<u8>, _name: String) {
+        self.w.error = Some("Could not open that PDF.".into());
+    }
+
+    /// "+ Extract another graph". ⚑ The call point for `pdf.rs`: draw page 1 of `documents.source`, then
+    /// `Workspace::another_figure`.
+    pub(crate) fn extract_another(&mut self) {
+        self.w.error = Some("Could not reopen the source PDF.".into());
+    }
+
+    /// Over the canvas while a file is held above the window.
+    pub(crate) fn drop_hint(&self, ctx: &egui::Context, canvas: Rect) {
+        if ctx.input(|i| i.raw.hovered_files.is_empty()) {
+            return;
+        }
+        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop-hint")));
+        p.rect(canvas, 0.0, theme::PRIMARY.gamma_multiply(0.06), Stroke::new(2.0, theme::PRIMARY), egui::StrokeKind::Inside);
+        let c = canvas.center();
+        p.text(c - egui::vec2(0.0, 2.0), Align2::CENTER_BOTTOM, "Drop an image to digitize", theme::bold(15.0), theme::PRIMARY);
+        p.text(c + egui::vec2(0.0, 2.0), Align2::CENTER_TOP, SUPPORTED_IMAGE_FORMATS, theme::font(12.0), theme::PRIMARY.gamma_multiply(0.75));
+    }
+
+    /// The figures of another program's project, to choose one from.
+    pub(crate) fn figure_picker(&mut self, ctx: &egui::Context) {
+        let Some(listed) = self.w.documents.picker.clone() else { return };
+        let figures = listed.figures();
+        let mut chosen = None;
+        let mut close = false;
+        let shown = egui::Modal::new(egui::Id::unique("figure-picker")).show(ctx, |ui| {
+            ui.set_width(384.0);
+            ui.label(egui::RichText::new("Choose a figure to import").font(theme::bold(theme::REGULAR)));
+            let what = format!("This project holds {} figures. Import one - you can open the project again to import another.", figures.len());
+            ui.label(egui::RichText::new(what).size(theme::SMALL).color(theme::TEXT_LEGEND));
+            ui.add_space(4.0);
+            egui::ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.7 - 110.0).show(ui, |ui| {
+                for f in &figures {
+                    if foreign_row(ui, f) {
+                        chosen = Some(f.index);
+                    }
+                }
+            });
+            if ui.button("Cancel").clicked() {
+                close = true;
+            }
+        });
+        if let Some(i) = chosen {
+            self.w.ask_for(Wanted::ForeignFigure(i));
+        } else if close || shown.should_close() {
+            self.w.documents.picker = None;
+        }
+    }
+}
+
+fn foreign_row(ui: &mut egui::Ui, f: &ForeignFigure) -> bool {
+    use egui::text::{LayoutJob, TextFormat};
+    let openable = f.config_id.is_some();
+    let ink = if openable { theme::TEXT } else { theme::TEXT_LEGEND };
+    let part = |font, color| TextFormat { font_id: font, color, ..Default::default() };
+    let mut job = LayoutJob::default();
+    job.append(&f.name, 0.0, part(theme::bold(theme::REGULAR), ink));
+    if let Some(c) = f.config_id.as_deref().and_then(config_by_id) {
+        job.append(&format!(" \u{b7} {}", c.label), 0.0, part(theme::font(theme::REGULAR), theme::TEXT_LEGEND));
+    }
+    let under = match (openable, f.dataset_names.is_empty()) {
+        (true, false) => f.dataset_names.join(", "),
+        (true, true) => "no data series".into(),
+        (false, _) => f.unsupported_reason.clone().unwrap_or_default(),
+    };
+    job.append(&format!("\n{under}"), 0.0, part(theme::font(theme::SMALL), theme::TEXT_LEGEND));
+    let b = egui::Button::new(job).wrap().fill(theme::BG_PRIMARY).corner_radius(theme::RADIUS).min_size(egui::vec2(ui.available_width(), 40.0));
+    let r = ui.add_enabled(openable, b);
+    crate::widgets::name(ui, &r, &f.name);
+    let tip = if openable { format!("Import \"{}\"", f.name) } else { f.unsupported_reason.clone().unwrap_or_default() };
+    r.on_hover_text(&tip).on_disabled_hover_text(&tip).clicked()
+}
+
+/// A file copied in a file manager arrives as text: its path, or its address.
+fn pasted_file(text: &str) -> Option<PathBuf> {
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty() && !matches!(*l, "copy" | "cut" | "x-special/nautilus-clipboard"))?;
+    let path = match line.strip_prefix("file://") {
+        Some(p) => PathBuf::from(percent_decoded(p)),
+        None => PathBuf::from(line),
+    };
+    (path.is_absolute() && path.is_file()).then_some(path)
+}
+
+fn percent_decoded(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = (b[i] == b'%').then(|| s.get(i + 1..i + 3)).flatten().and_then(|h| u8::from_str_radix(h, 16).ok());
+        out.push(hex.unwrap_or(b[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}

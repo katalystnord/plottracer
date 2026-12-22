@@ -1,0 +1,394 @@
+//! The Export menu, and what an export writes (`ExportMenu.tsx`; `exportData`, `saveImage` in `Workspace.tsx`). What a
+//! file holds is the engine's (`export_assembly`); here is what the person chose and where the bytes go.
+
+use crate::app::PlotTracerApp;
+use crate::clock;
+use crate::dialogs::Asked;
+use crate::documents::{stem, Wanted};
+use crate::icons::Icon;
+use crate::raster::Raster;
+use crate::theme;
+use crate::widgets::bar_button;
+use crate::workspace::Workspace;
+use egui::{vec2, Color32, Rect, RichText, Sense, Shape, Stroke, Ui};
+use plottracer_core::model::export_precision::PrecisionMode;
+use plottracer_core::model::measurement_values::{measurement_value, MeasureContext, MeasureTool, PixelToData};
+use plottracer_engine::axes_type_configs::option_bool;
+use plottracer_engine::colour_measure::colour_measure_reading;
+use plottracer_engine::csv_export::MeasurementCsvRow;
+use plottracer_engine::curve_fit_panel::get_curve_fit_state;
+use plottracer_engine::export_assembly::{build_export_json, build_export_sections, ExportAssemblyInput, ExportScope};
+use plottracer_engine::export_capability::{export_omission_note, format_limitation_note, ExportContent, ExportTarget};
+use plottracer_engine::export_naming::{export_base_name, export_filter_name, NamedExportFormat};
+use plottracer_engine::geometry_panel::get_geometry_state;
+use plottracer_engine::ods_export::sections_to_ods;
+use plottracer_engine::table_formats::{render_table, RenderOptions, TableFormat, TableSection};
+use plottracer_engine::xlsx_export::sections_to_xlsx;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportFormat {
+    Data(ExportTarget),
+    /// The figure with its marks, not the numbers.
+    Picture,
+}
+
+impl ExportFormat {
+    pub const CSV: ExportFormat = ExportFormat::Data(ExportTarget::Table(TableFormat::Csv));
+}
+
+/// In the menu's order; a spreadsheet is no text, so it has no copy button.
+const FORMATS: [(ExportTarget, &str, bool); 9] = [
+    (ExportTarget::Table(TableFormat::Csv), "CSV (.csv)", true),
+    (ExportTarget::Table(TableFormat::Tsv), "TSV (.tsv)", true),
+    (ExportTarget::Json, "JSON (.json)", true),
+    (ExportTarget::Ods, "OpenDocument (.ods)", false),
+    (ExportTarget::Xlsx, "Excel (.xlsx)", false),
+    (ExportTarget::Table(TableFormat::Latex), "LaTeX table (.tex)", true),
+    (ExportTarget::Table(TableFormat::Matlab), "MATLAB (.m)", true),
+    (ExportTarget::Table(TableFormat::Python), "Python (.py)", true),
+    (ExportTarget::Table(TableFormat::R), "R (.R)", true),
+];
+
+/// The part of the sidebar's grip that stands on the canvas.
+const GRIP: f32 = 4.0;
+
+const COPIED_FOR: Duration = Duration::from_millis(1500);
+
+#[derive(Default)]
+pub struct ExportMenu {
+    /// As ticked in the menu; None: the starting value from Settings.
+    pub full_precision: Option<bool>,
+    copied: Option<(ExportTarget, Instant)>,
+    picture: Snapshot,
+}
+
+/// Saving the picture of the figure: one frame is drawn without what floats over it, and that frame is the picture.
+#[derive(Default)]
+enum Snapshot {
+    #[default]
+    No,
+    /// The next frame leaves the floating things out and is taken.
+    Asked(Asked),
+    Drawing,
+}
+
+/// The rendered export: text, or a workbook still to be packed.
+pub enum Rendered {
+    Text(String),
+    Ods(Vec<TableSection>),
+    Xlsx(Vec<TableSection>),
+}
+
+impl Rendered {
+    fn bytes(self) -> Result<Vec<u8>, String> {
+        match self {
+            Rendered::Text(t) => Ok(t.into_bytes()),
+            Rendered::Ods(s) => sections_to_ods(&s, &clock::now()),
+            Rendered::Xlsx(s) => sections_to_xlsx(&s, &clock::now()),
+        }
+    }
+}
+
+/// The dialog's filter name and the extension.
+fn file_kind(t: ExportTarget) -> (&'static str, &'static str) {
+    match t {
+        ExportTarget::Json => (export_filter_name(NamedExportFormat::Json), "json"),
+        ExportTarget::Ods => ("OpenDocument spreadsheet", "ods"),
+        ExportTarget::Xlsx => ("Excel workbook", "xlsx"),
+        ExportTarget::Table(f) => (export_filter_name(NamedExportFormat::Table(f)), f.extension()),
+    }
+}
+
+impl Workspace {
+    /// The measurements as an export writes them: the raw number and its unit, never the card's wording.
+    pub fn measurement_rows(&self) -> Vec<MeasurementCsvRow> {
+        let to_data = |x: f64, y: f64| self.session.get_axes().map(|a| a.pixel_to_data(x, y)).unwrap_or_default();
+        let axes: Option<&dyn PixelToData> = if self.session.is_calibrated() { Some(&to_data) } else { None };
+        let row = |m: &crate::measures::Measurement| {
+            let tool = m.tool.as_str().to_string();
+            let Some(kind) = MeasureTool::parse(&tool) else {
+                let rgb = m.rgb?;
+                let read = colour_measure_reading(rgb, self.color_key());
+                return Some(MeasurementCsvRow { tool, value: read.value, unit: String::new(), colour: Some(crate::measures::rgb_to_hex(rgb)) });
+            };
+            let v = measurement_value(kind, &m.points, MeasureContext { scale: self.measures.scale.as_ref(), axes })?;
+            Some(MeasurementCsvRow { tool, value: v.values.first().copied(), unit: v.unit.to_string(), colour: None })
+        };
+        self.measures.list.iter().filter_map(row).collect()
+    }
+
+    /// What the export would hold, for the note over the formats.
+    pub fn export_content(&self) -> ExportContent {
+        let ds = self.session.get_dataset();
+        let (fit, geometry) = (get_curve_fit_state(ds).is_some(), get_geometry_state(ds).is_some());
+        let measured = !self.measures.is_empty();
+        ExportContent {
+            section_count: 1.0 + [measured, fit, geometry].into_iter().filter(|b| *b).count() as f64,
+            has_text_cells: self.session.get_dataset_infos().len() > 1 || measured || fit,
+            has_source_document: self.documents.source.is_some(),
+        }
+    }
+
+    pub fn render_export(&mut self, target: ExportTarget, full_precision: bool, decimal_comma: bool) -> Result<Rendered, String> {
+        self.refresh_color_key();
+        let Some(axes) = self.session.get_axes() else { return Err("Calibrate the axes before exporting data.".into()) };
+        let measures = self.measurement_rows();
+        let (cells, key) = self.heatmap_export();
+        let input = ExportAssemblyInput {
+            session: &*self.session,
+            axes,
+            config_id: &self.config_id,
+            scope: if self.export_all { ExportScope::All } else { ExportScope::Active },
+            precision: if full_precision { PrecisionMode::Full } else { PrecisionMode::Auto },
+            measures: &measures,
+            heatmap_cells: Some(&cells),
+            heatmap_key: key.as_ref(),
+        };
+        Ok(match target {
+            ExportTarget::Json => Rendered::Text(build_export_json(&input)),
+            ExportTarget::Ods => Rendered::Ods(build_export_sections(&input)),
+            ExportTarget::Xlsx => Rendered::Xlsx(build_export_sections(&input)),
+            ExportTarget::Table(f) => Rendered::Text(render_table(&build_export_sections(&input), f, RenderOptions { decimal_comma })),
+        })
+    }
+
+    pub fn export_file_name(&self, target: ExportTarget) -> String {
+        let source = self.provenance.source.as_ref().and_then(|s| s.name.as_deref());
+        format!("{}.{}", export_base_name(Some(&self.image_name), source), file_kind(target).1)
+    }
+}
+
+impl PlotTracerApp {
+    pub(crate) fn export(&mut self, f: ExportFormat, ctx: &egui::Context, frame: &eframe::Frame) {
+        let target = match f {
+            ExportFormat::Data(t) => t,
+            ExportFormat::Picture => return self.save_picture(frame),
+        };
+        let rendered = match self.w.render_export(target, self.full_precision(), self.decimal_comma()) {
+            Ok(r) => r,
+            Err(e) => {
+                self.w.error = Some(e);
+                return;
+            }
+        };
+        self.w.error = None;
+        let (filter, ext) = file_kind(target);
+        let asked = self.dialogs.save_file(&self.w.export_file_name(target), &[(filter, vec![ext]), ("All Files", vec!["*"])], frame);
+        self.write_out(ctx, asked, "Could not export the data", true, move || rendered.bytes());
+    }
+
+    fn copy_export(&mut self, target: ExportTarget, ctx: &egui::Context) {
+        match self.w.render_export(target, self.full_precision(), self.decimal_comma()) {
+            Ok(Rendered::Text(t)) => {
+                self.w.error = None;
+                ctx.copy_text(t);
+                self.export_menu.copied = Some((target, Instant::now()));
+                ctx.request_repaint_after(COPIED_FOR);
+            }
+            Ok(_) => {}
+            Err(e) => self.w.error = Some(e),
+        }
+    }
+
+    fn save_picture(&mut self, frame: &eframe::Frame) {
+        if self.w.image.is_none() {
+            self.w.error = Some("Open an image before saving a snapshot.".into());
+            return;
+        }
+        self.w.error = None;
+        let source = if self.w.image_name.is_empty() { "figure" } else { stem(&self.w.image_name) };
+        let name = format!("{source}-annotated.png");
+        let asked = self.dialogs.save_file(&name, &[("PNG image", vec!["png"]), ("All Files", vec!["*"])], frame);
+        self.export_menu.picture = Snapshot::Asked(asked);
+    }
+
+    /// This frame is the picture being saved: what floats over the canvas stays out of it.
+    pub(crate) fn drawing_picture(&mut self, ctx: &egui::Context) -> bool {
+        match self.export_menu.picture {
+            Snapshot::No => false,
+            Snapshot::Asked(_) => {
+                egui::Popup::close_all(ctx);
+                true
+            }
+            Snapshot::Drawing => true,
+        }
+    }
+
+    /// At the end of the frame `drawing_picture` was true for: take it, cut the canvas out of it, and write it.
+    pub(crate) fn take_picture(&mut self, ctx: &egui::Context, canvas: Rect) {
+        match std::mem::take(&mut self.export_menu.picture) {
+            Snapshot::No => {}
+            Snapshot::Asked(asked) => {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let k = ctx.pixels_per_point();
+                let repaint = ctx.clone();
+                ctx.request_screenshot(move |img| {
+                    let _ = tx.send(img);
+                    repaint.request_repaint();
+                });
+                self.export_menu.picture = Snapshot::Drawing;
+                self.write_out(ctx, asked, "Could not save the image", false, move || {
+                    let img = rx.recv().map_err(|_| "the window gave no picture")?;
+                    let px = |v: f32| (v * k).round().max(0.0) as usize;
+                    let rgba: Vec<u8> = img.pixels().iter().flat_map(|p| p.to_srgba_unmultiplied()).collect();
+                    let whole = Raster { rgba, width: img.resolution()[0], height: img.resolution()[1] };
+                    let (x, y) = (px(canvas.left()), px(canvas.top()));
+                    whole.crop(x, y, px(canvas.right() - GRIP).saturating_sub(x), px(canvas.bottom()).saturating_sub(y)).ok_or("the canvas is not on the window")?.to_png()
+                });
+                ctx.request_repaint();
+            }
+            Snapshot::Drawing => {}
+        }
+    }
+
+    pub(crate) fn export_group(&mut self, ui: &mut Ui) {
+        let enabled = self.w.session.is_calibrated() || self.w.image.is_some();
+        let r = bar_button(ui, &mut self.icons, Icon::Export, "Export", true, enabled, "Export the extracted data (CSV/TSV/JSON) or a PNG snapshot of the figure");
+        crate::keys::bar_tip(ui.ctx(), r.rect, &crate::keys::shortcut("S", true));
+        if r.clicked() {
+            self.export_menu.copied = None;
+        }
+        let ctx = ui.ctx().clone();
+        let mut picked = None;
+        let mut copy = None;
+        let menu = egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        // it holds a check box and wrapped text: a menu's own style draws no box and stretches the words
+        menu.style(egui::style::StyleModifier::default()).layout(egui::Layout::top_down(egui::Align::Min)).show(|ui| {
+            ui.set_width(272.0);
+            ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
+            let small = |t: String| egui::Label::new(RichText::new(t).size(theme::SMALL).color(theme::TEXT_SECONDARY)).wrap();
+            let label = RichText::new("Full precision").size(theme::SMALL).color(theme::TEXT_SECONDARY);
+            let mut full = self.full_precision();
+            if ui.checkbox(&mut full, label).on_hover_text("Off: round each value to the figure's own resolution (~half a pixel). On: export every computed digit.").changed() {
+                self.export_menu.full_precision = Some(full);
+            }
+            if self.decimal_comma() {
+                ui.add(small("CSV and TSV: decimal comma, and ; between CSV fields (Settings).".into()));
+            }
+            ui.separator();
+            let content = self.w.export_content();
+            ui.add(small(export_omission_note(&content)));
+            ui.add_space(4.0);
+            for (target, label, copyable) in FORMATS {
+                ui.horizontal(|ui| {
+                    let width = ui.available_width() - if copyable { 31.0 } else { 0.0 };
+                    let r = menu_row(ui, label, width);
+                    let note = format_limitation_note(target, &content);
+                    let r = if note.is_empty() { r } else { r.on_hover_text(note) };
+                    if r.clicked() {
+                        picked = Some(ExportFormat::Data(target));
+                    }
+                    if copyable {
+                        let done = self.export_menu.copied.is_some_and(|(t, at)| t == target && at.elapsed() < COPIED_FOR);
+                        if copy_button(ui, label, done).clicked() {
+                            copy = Some(target);
+                        }
+                    }
+                });
+            }
+            ui.separator();
+            ui.add(small("The figure itself, not the numbers".into()));
+            if menu_row(ui, "PNG image (.png)", ui.available_width()).clicked() {
+                picked = Some(ExportFormat::Picture);
+            }
+            if picked.is_some() {
+                ui.close();
+            }
+        });
+        if let Some(t) = copy {
+            self.copy_export(t, &ctx);
+        }
+        if let Some(f) = picked {
+            self.w.ask_for(Wanted::Export(f));
+        }
+    }
+
+    /// Open and Save Project, a pair in one group.
+    pub(crate) fn project_group(&mut self, ui: &mut Ui) {
+        let b = bar_button(ui, &mut self.icons, Icon::Open, "Open Project", false, true, "Open a saved project");
+        crate::keys::bar_tip(ui.ctx(), b.rect, &crate::keys::shortcut("O", true));
+        if b.clicked() {
+            self.w.ask_for(Wanted::PickProject);
+        }
+        let save = "Save the whole project - image, calibration and points - as a PlotTracer project file you can reopen later";
+        let b = bar_button(ui, &mut self.icons, Icon::Save, "Save Project", false, true, save);
+        crate::keys::bar_tip(ui.ctx(), b.rect, &crate::keys::shortcut("S", false));
+        if b.clicked() {
+            self.w.ask_for(Wanted::SaveProject);
+        }
+    }
+}
+
+fn menu_row(ui: &mut Ui, label: &str, width: f32) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    if r.hovered() {
+        ui.painter().rect_filled(rect, theme::RADIUS, theme::BG_CANVAS);
+    }
+    ui.painter().text(rect.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, label, theme::font(theme::REGULAR), theme::TEXT);
+    r
+}
+
+/// Two overlapping cards; a tick once copied.
+fn copy_button(ui: &mut Ui, label: &str, done: bool) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(vec2(29.0, 26.0), Sense::click());
+    let what = label.split(" (").next().unwrap_or(label);
+    let tip = if done { "Copied to clipboard".to_string() } else { format!("Copy {what} to the clipboard") };
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &tip));
+    if r.hovered() {
+        ui.painter().rect_filled(rect, theme::RADIUS, theme::BG_CANVAS);
+    }
+    let k = 13.0 / 16.0;
+    let at = |x: f32, y: f32| rect.center() + vec2(x - 8.0, y - 8.0) * k;
+    if done {
+        ui.painter().add(Shape::line(vec![at(3.0, 8.5), at(6.5, 12.0), at(13.0, 4.0)], Stroke::new(1.8 * k, theme::PRIMARY)));
+    } else {
+        let ink = Stroke::new(1.4 * k, theme::TEXT);
+        ui.painter().rect_stroke(Rect::from_min_max(at(5.0, 5.0), at(13.0, 13.0)), 1.0, ink, egui::StrokeKind::Middle);
+        ui.painter().add(Shape::line(vec![at(3.0, 11.0), at(3.0, 2.0), at(11.0, 2.0)], ink));
+    }
+    r.on_hover_text(tip)
+}
+
+impl Workspace {
+    /// The heatmap's cells and key as an export writes them.
+    fn heatmap_export(&self) -> (Vec<plottracer_engine::csv_export::HeatmapExportCell>, Option<plottracer_engine::csv_export::HeatmapKeyExport>) {
+        use plottracer_engine::csv_export::{HeatmapExportCell, HeatmapKeyExport, HeatmapValueSource};
+        use plottracer_engine::heatmap_run::CellSource;
+        let cell = |r: &plottracer_engine::heatmap_run::HeatmapRow| HeatmapExportCell {
+            col: r.col as f64,
+            row: r.row as f64,
+            x_min: r.x_min,
+            x_max: r.x_max,
+            y_min: r.y_min,
+            y_max: r.y_max,
+            x_centre: r.x_centre,
+            y_centre: r.y_centre,
+            value: r.value,
+            uniformity: r.uniformity,
+            source: Some(match r.source {
+                CellSource::Colour => HeatmapValueSource::Colour,
+                CellSource::User => HeatmapValueSource::User,
+                CellSource::Ocr => HeatmapValueSource::Ocr,
+            }),
+            x_label: Some(r.x_label.clone()),
+            y_label: Some(r.y_label.clone()),
+            x_is_category: Some(r.x_is_category),
+            y_is_category: Some(r.y_is_category),
+        };
+        let log = option_bool(self.session.get_options(), "isLogValue");
+        let key = self.key_span().map(|k| HeatmapKeyExport { from: k.from, to: k.to, log, half_step: Some(k.half_step) });
+        (self.heatmap.cells.iter().map(cell).collect(), key)
+    }
+}
+
+impl PlotTracerApp {
+    fn full_precision(&self) -> bool {
+        self.export_menu.full_precision.unwrap_or(self.settings.now.export_full_precision)
+    }
+
+    fn decimal_comma(&self) -> bool {
+        self.settings.now.decimal_comma
+    }
+}

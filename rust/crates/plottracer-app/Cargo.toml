@@ -21,6 +21,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 resvg = "0.47"
 # the system's own file dialogs
 rfd = "0.18"
+# this computer's time zone, for a project's file times (MIT or Apache-2.0)
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["eframe", "wgpu"] }

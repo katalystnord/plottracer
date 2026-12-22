@@ -32,14 +32,21 @@ pub enum Confirm {
     Capture,
     ClearPoints,
     ResetCalibration,
+    DeleteSeries { index: usize, name: String, points: usize },
+    /// The figure in hand, out of the several there are.
+    RemoveFigure,
     /// Unsaved work would be lost by this.
     Discard(Box<AfterDiscard>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AfterDiscard {
+    /// One of the file actions (`documents.rs`).
+    Do(crate::documents::Wanted),
     ChangeType(String),
     OpenImage { raster: Arc<Raster>, name: String },
+    OpenExample(&'static str),
+    StartChallenge,
 }
 
 pub struct Workspace {
@@ -55,9 +62,9 @@ pub struct Workspace {
     pub figure_captured: bool,
     pub mode: ToolMode,
     pub view: ViewState,
-    /// The canvas's size in points, as last drawn; (0, 0) before the first frame.
     /// The canvas's own state: hover, live drag, selection across lines, the menu.
     pub canvas: crate::canvas_ui::CanvasUi,
+    /// The canvas's size in points, as last drawn; (0, 0) before the first frame.
     pub canvas_size: (f64, f64),
     /// Fit the image at the next draw, once the canvas's size is known.
     pub fit_pending: bool,
@@ -77,23 +84,35 @@ pub struct Workspace {
     /// What went wrong, for the sidebar's warning line.
     pub error: Option<String>,
     pub notice: Option<String>,
+    /// What the last spider click has to say about where it landed.
+    pub off_axis: Option<crate::table_actions::OffAxis>,
     /// The recorded measurements and their scale.
     pub measures: Measures,
     pub ruler: Ruler,
     pub image_editing: ImageEditing,
+    /// What the calibration card holds beside the session, and the heatmap's cells (`calibration.rs`, `heatmap.rs`).
+    pub calib: crate::calibration::Calibration,
     /// The readers' settings, runs and answers, the legend's armed drag, and the error bars card.
     pub extraction: crate::extraction::Extraction,
     pub legend_drag: Option<crate::legend_card::LegendDrag>,
     pub error_bars: crate::error_bars_card::ErrorBars,
+    pub heatmap: crate::heatmap::Heatmap,
+    pub analysis: crate::analysis::Analysis,
+    /// An example that is a PDF was asked for.
+    pub pdf_example: Option<&'static crate::examples::Example>,
+    pub grid_removal: crate::grid_removal::GridRemoval,
+    pub challenge: crate::challenge::Challenge,
     /// Where the picture came from, and every edit made to it.
     pub provenance: Provenance,
-    history: History<Doc>,
-    dirty: bool,
+    /// What it was opened from, and the other figures (`documents.rs`, `figures.rs`).
+    pub documents: crate::documents::Documents,
+    pub(crate) history: History<Doc>,
+    pub(crate) dirty: bool,
 }
 
 impl Default for Workspace {
     fn default() -> Self {
-        let session = CalibrationSession::new(xy_axes_config());
+        let session = crate::documents::new_session("xy");
         let doc = Doc { config_id: "xy".into(), session: session.capture_state(), image: None, measures: Measures::default(), provenance: Provenance::default() };
         Workspace {
             session: Tracked::new(session),
@@ -104,6 +123,7 @@ impl Default for Workspace {
             figure_captured: false,
             mode: ToolMode::Pan,
             view: ViewState { scale: 1.0, offset_x: 0.0, offset_y: 0.0 },
+            canvas: Default::default(),
             canvas_size: (0.0, 0.0),
             fit_pending: false,
             calib_expanded: true,
@@ -119,13 +139,21 @@ impl Default for Workspace {
             confirm: None,
             error: None,
             notice: None,
+            off_axis: None,
             measures: Measures::default(),
             ruler: Ruler::default(),
             image_editing: ImageEditing::default(),
+            calib: Default::default(),
             extraction: Default::default(),
             legend_drag: None,
             error_bars: Default::default(),
+            heatmap: Default::default(),
+            analysis: Default::default(),
+            pdf_example: None,
+            grid_removal: Default::default(),
+            challenge: Default::default(),
             provenance: Provenance::default(),
+            documents: Default::default(),
             history: History::new(doc),
             dirty: false,
         }
@@ -133,7 +161,7 @@ impl Default for Workspace {
 }
 
 impl Workspace {
-    fn doc(&self) -> Doc {
+    pub(crate) fn doc(&self) -> Doc {
         Doc { config_id: self.config_id.clone(), session: self.session.capture_state(), image: self.image.clone(), measures: self.measures.clone(), provenance: self.provenance.clone() }
     }
 
@@ -141,7 +169,7 @@ impl Workspace {
     pub fn commit(&mut self) {
         let doc = self.doc();
         self.history.commit(doc);
-        self.dirty = true;
+        self.mark_unsaved();
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -174,7 +202,7 @@ impl Workspace {
 
     fn restore(&mut self, d: Doc) {
         if d.config_id != self.config_id {
-            self.session.replace(CalibrationSession::new(config_by_id(&d.config_id).unwrap_or_else(xy_axes_config)));
+            self.session.replace(crate::documents::new_session(&d.config_id));
             self.config_id = d.config_id;
         }
         self.session.restore_state(&d.session);
@@ -189,20 +217,22 @@ impl Workspace {
         if !same_image {
             self.set_image(d.image);
         }
+        self.restore_card();
         self.extraction.document_restored();
         self.put_down_unusable_tool();
         self.clear_selection();
         self.prefill_values();
-        self.dirty = true;
+        self.mark_unsaved();
     }
 
-    fn set_image(&mut self, image: Option<Arc<Raster>>) {
+    pub(crate) fn set_image(&mut self, image: Option<Arc<Raster>>) {
         if let Some(i) = &image {
             self.session.set_image_height(i.height as f64);
         }
         self.image = image;
         self.image_revision += 1;
         self.fit_pending = true;
+        self.restore_heatmap();
     }
 
     /// The picture as an edit left it; `refit` shows the whole of it again.
@@ -215,6 +245,8 @@ impl Workspace {
     pub fn clear_selection(&mut self) {
         self.ruler.active = None;
         self.selected.clear();
+        self.canvas.lines.clear();
+        self.canvas.picked = None;
         self.active_point = None;
         self.active_handle = None;
     }
@@ -233,11 +265,31 @@ impl Workspace {
 
     /// A clean document over this image, under the graph type in use: nothing of the old figure is inherited.
     pub fn open_image(&mut self, raster: Arc<Raster>, name: String) {
-        self.session.replace(CalibrationSession::new(config_by_id(&self.config_id).unwrap_or_else(xy_axes_config)));
+        self.start_document(Some(raster), name);
+    }
+
+    /// How the app opens: an XY graph and no image.
+    pub fn close_document(&mut self) {
+        self.config_id = "xy".into();
+        self.start_document(None, String::new());
+        self.mode = ToolMode::Pan;
+    }
+
+    /// Undo starts again from the document as it now stands, with nothing unsaved.
+    pub(crate) fn restart_history(&mut self) {
+        self.prefill_values();
+        self.history.reset(self.doc());
+        self.dirty = false;
+    }
+
+    fn start_document(&mut self, raster: Option<Arc<Raster>>, name: String) {
+        self.session.replace(crate::documents::new_session(&self.config_id));
         self.clear_measurements();
         self.provenance = Provenance::default();
         self.image_editing = ImageEditing::default();
-        self.set_image(Some(raster));
+        self.documents.forget();
+        self.set_image(raster);
+        self.forget_card();
         self.extraction.forget_figure();
         self.error_bars.forget_figure();
         self.legend_drag = None;
@@ -263,8 +315,6 @@ impl Workspace {
         (x1 - x0 >= 1.0 && y1 - y0 >= 1.0).then_some((x0 as usize, y0 as usize, (x1 - x0) as usize, (y1 - y0) as usize))
     }
 
-        self.canvas.lines.clear();
-        self.canvas.picked = None;
     /// Freeze what the window shows as the figure of record. The whole image in view is kept as it is.
     pub fn capture_figure(&mut self) {
         let (Some(img), Some((x, y, w, h))) = (self.image.clone(), self.view_image_rect()) else {
@@ -308,7 +358,7 @@ impl Workspace {
         let keep = self.session.is_calibrated() && calibration_compatible(self.session.get_config(), &next_config);
         let inputs = keep.then(|| self.session.get_calibration_inputs());
         let id = next_config.id.to_string();
-        let mut next = CalibrationSession::new(next_config);
+        let mut next = crate::documents::new_session(&id);
         if let Some(i) = &self.image {
             next.set_image_height(i.height as f64);
         }
@@ -321,9 +371,11 @@ impl Workspace {
         }
         self.session.replace(next);
         self.config_id = id;
+        self.forget_card();
         self.extraction.forget_figure();
         self.error_bars.forget_figure();
         self.legend_drag = None;
+        self.restore_heatmap();
         self.mode = if keep { ToolMode::Pan } else { ToolMode::Calibrate };
         self.calib_expanded = !keep;
         self.clear_selection();
@@ -394,6 +446,8 @@ impl Workspace {
 
     pub fn choose_step(&mut self, key: &str) {
         self.mode = ToolMode::Calibrate;
+        self.calib.data_area_chosen = false;
+        self.active_handle = None;
         if self.session.choose_step(key) {
             self.prefill_values();
         }
@@ -403,20 +457,13 @@ impl Workspace {
         if !self.session.run_calibration() {
             return;
         }
-        let stage = self.session.get_config().second_stage.as_ref().map(|s| plottracer_engine::calibration_card_model::SecondStage {
-            label: s.label.to_string(),
-            ending: s.ending.to_string(),
-            done: s.done.map(str::to_string),
-            precondition: None,
-        });
-        let done = self.session.get_category_axis().categories_marked();
-        if keeps_card_open_after_calibrate(stage.as_ref(), done) {
+        if self.keeps_card_open() {
             self.calib_expanded = true;
         } else {
             self.mode = ToolMode::Pan;
             self.calib_expanded = false;
         }
-        self.commit();
+        self.after_calibrate();
     }
 
     /// Reset, asking first when it would take data with it, and doing nothing when there is nothing to reset.
@@ -431,6 +478,8 @@ impl Workspace {
     /// Start the calibration over; the points go with it, as in the web app.
     pub fn reset_calibration(&mut self) {
         self.session.reset();
+        self.forget_card();
+        self.restore_heatmap();
         self.clear_measurements();
         self.mode = ToolMode::Calibrate;
         self.calib_expanded = true;
@@ -495,9 +544,14 @@ impl Workspace {
             Confirm::Capture => self.capture_figure(),
             Confirm::ClearPoints => self.clear_points(),
             Confirm::ResetCalibration => self.reset_calibration(),
+            Confirm::DeleteSeries { index, .. } => self.delete_series(index),
+            Confirm::RemoveFigure => self.remove_figure(),
             Confirm::Discard(then) => match *then {
+                AfterDiscard::Do(what) => self.documents.wanted = Some(what),
                 AfterDiscard::ChangeType(id) => self.change_type(&id),
                 AfterDiscard::OpenImage { raster, name } => self.open_image(raster, name),
+                AfterDiscard::OpenExample(id) => self.open_example(id),
+                AfterDiscard::StartChallenge => self.start_challenge(),
             },
         }
     }

@@ -2,18 +2,25 @@
 
 use crate::app::PlotTracerApp;
 use crate::theme;
+use crate::widgets::warning_line;
 use egui::{Align, Layout, RichText, Ui};
 use plottracer_engine::calibration_session::GuidanceUi;
+use plottracer_engine::canvas_click_route::EyedropperTarget;
+use plottracer_engine::guidance_tip::Eyedropper;
 
 impl PlotTracerApp {
     pub(crate) fn tip(&self) -> String {
         let w = &self.w;
+        if w.data_area_step() {
+            return crate::calibration::DATA_AREA_TIP.into();
+        }
+        let reused = w.pixel_reused_from();
         w.session.guidance_tip(&GuidanceUi {
             canvas_has_image: w.image.is_some(),
             marks_hidden: w.marks_hidden,
-            heatmap_has_grid: false,
-            heatmap_has_cells: false,
-            heatmap_cell_picked: false,
+            heatmap_has_grid: w.shown_grid().is_some(),
+            heatmap_has_cells: !w.heatmap.cells.is_empty(),
+            heatmap_cell_picked: w.picked_cell().is_some(),
             mode: w.mode,
             figure_captured: w.figure_captured,
             eyedropper: w.eyedropper.map(|e| match e {
@@ -78,10 +85,12 @@ impl PlotTracerApp {
                 let v = self.w.view;
                 grey(ui, format!("scale: {:.3}, offset: ({:.1}, {:.1})", v.scale, v.offset_x, v.offset_y));
                 grey(ui, format!("{}%", (v.scale * 100.0).round()));
+                self.document_status(ui);
+                let state = end - ui.cursor().right();
+                ui.data_mut(|d| d.insert_temp(kept, hints + state + 12.0));
             });
         });
     }
-}
 
     /// The key tips' own sign: what appears only on a key would else be known only to who was told. It steps aside,
     /// keeping its place, while they are shown.
@@ -98,3 +107,4 @@ impl PlotTracerApp {
             ui.label(small("for shortcuts"));
         });
     }
+}

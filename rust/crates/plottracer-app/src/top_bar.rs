@@ -10,30 +10,45 @@ use egui::{vec2, Align, Color32, Layout, Rect, Stroke, Ui};
 use plottracer_engine::axes_type_configs::all_axes_type_configs;
 use plottracer_engine::marks_visibility::marks_toggle_label;
 
+/// Buttons that belong together, on one ground. All as tall as the icon buttons, so that they stand on one line.
+fn group(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    theme::group_frame().show(ui, |ui| {
+        ui.set_min_height(36.0);
+        ui.horizontal_centered(add);
+    });
+}
+
 impl PlotTracerApp {
     pub(crate) fn top_bar(&mut self, ui: &mut Ui) {
-        let ctx = ui.ctx().clone();
         let has_image = self.w.image.is_some();
-            // the row's height first, or what is placed early is centered on less than the rest
-            ui.set_min_height(38.0);
         ui.horizontal(|ui| {
+            // the row's height first, or what is placed early is centered on less than the rest
+            ui.set_min_height(40.0);
             ui.spacing_mut().item_spacing.x = 4.0;
             let icons = &mut self.icons;
             let has_points = !self.w.session.get_data_points().is_empty();
-            theme::group_frame().show(ui, |ui| {
+            group(ui, |ui| {
                 if bar_button(ui, icons, Icon::Delete, "", false, has_points, "Clear all points in the active series").clicked() {
                     self.w.confirm = Some(Confirm::ClearPoints);
                 }
             });
             let mut open = false;
-            theme::group_frame().show(ui, |ui| {
+            group(ui, |ui| {
                 let b = bar_button(ui, icons, Icon::Image, "Open Image", false, true, "Open an image or PDF to digitize - PNG, JPG, GIF, BMP, WEBP, SVG, PDF (or drag-and-drop / paste one)");
                 bar_tip(ui.ctx(), b.rect, &shortcut("O", false));
                 open = b.clicked();
             });
-            theme::group_frame().show(ui, |ui| graph_type_picker(ui, icons, &mut self.w));
+            group(ui, |ui| graph_type_picker(ui, icons, &mut self.w));
+            group(ui, |ui| self.project_group(ui));
+            group(ui, |ui| self.export_group(ui));
+            group(ui, |ui| self.grid_removal_menu(ui));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                theme::group_frame().show(ui, |ui| {
+                group(ui, |ui| {
+                    self.help_menu(ui);
+                    self.settings_menu(ui);
+                });
+                let icons = &mut self.icons;
+                group(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 1.0;
                     let redo = ToolButton { icon: Icon::Redo, label: "Redo (Ctrl+Y or Ctrl+Shift+Z)", shortcut: "", pressed: false, refused: (!self.w.can_redo()).then_some("Nothing to redo"), foldout: false };
                     let b = tool_button(ui, icons, redo);
@@ -48,7 +63,7 @@ impl PlotTracerApp {
                         self.w.undo();
                     }
                 });
-                theme::group_frame().show(ui, |ui| {
+                group(ui, |ui| {
                     let hidden = self.w.marks_hidden;
                     let label = format!("{} (H)", marks_toggle_label(hidden));
                     let marks = ToolButton {
@@ -68,44 +83,41 @@ impl PlotTracerApp {
                 });
             });
             if open {
-                self.pick_image(&ctx);
+                self.w.ask_for(crate::documents::Wanted::PickImage);
             }
         });
     }
 }
 
 fn graph_type_picker(ui: &mut Ui, icons: &mut Icons, w: &mut Workspace) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        ui.add_space(8.0);
-        ui.label("Graph type");
-        let label = w.session.get_config().label;
-        let r = bar_button(ui, icons, graph_type_icon(&w.config_id), label, true, true, "Choose the graph type");
-        let mut pick = None;
-        egui::Popup::menu(&r).show(|ui| {
-        ui.set_min_height(30.0);
-            egui::Grid::new("types").num_columns(3).spacing(vec2(6.0, 6.0)).show(ui, |ui| {
-                for (n, c) in all_axes_type_configs().iter().enumerate() {
-                    let on = c.id == w.config_id;
-                    let (rect, card) = ui.allocate_exact_size(vec2(108.0, 56.0), egui::Sense::click());
-                    card.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, c.label));
-                    let ink = if on { Color32::WHITE } else { theme::TEXT };
-                    let edge = if on || card.hovered() { theme::PRIMARY } else { theme::BORDER };
-                    ui.painter().rect(rect, theme::RADIUS, if on { theme::PRIMARY_CLICKED } else { theme::BG_PRIMARY }, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
-                    let at = Rect::from_center_size(rect.center_top() + vec2(0.0, 19.0), vec2(22.0, 22.0));
-                    icons.image(ui.ctx(), graph_type_icon(c.id), 22.0).tint(ink).paint_at(ui, at);
-                    ui.painter().text(rect.center_bottom() - vec2(0.0, 8.0), egui::Align2::CENTER_BOTTOM, c.label, theme::font(11.0), ink);
-                    if card.clicked() {
-                        pick = Some(c.id);
-                    }
-                    if n % 3 == 2 {
-                        ui.end_row();
-                    }
+    ui.spacing_mut().item_spacing.x = 6.0;
+    ui.add_space(8.0);
+    ui.label("Graph type");
+    let label = w.session.get_config().label;
+    let r = bar_button(ui, icons, graph_type_icon(&w.config_id), label, true, true, "Choose the graph type");
+    let mut pick = None;
+    egui::Popup::menu(&r).show(|ui| {
+        egui::Grid::new("types").num_columns(3).spacing(vec2(6.0, 6.0)).show(ui, |ui| {
+            for (n, c) in all_axes_type_configs().iter().enumerate() {
+                let on = c.id == w.config_id;
+                let (rect, card) = ui.allocate_exact_size(vec2(108.0, 56.0), egui::Sense::click());
+                card.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, c.label));
+                let ink = if on { Color32::WHITE } else { theme::TEXT };
+                let edge = if on || card.hovered() { theme::PRIMARY } else { theme::BORDER };
+                ui.painter().rect(rect, theme::RADIUS, if on { theme::PRIMARY_CLICKED } else { theme::BG_PRIMARY }, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+                let at = Rect::from_center_size(rect.center_top() + vec2(0.0, 19.0), vec2(22.0, 22.0));
+                icons.image(ui.ctx(), graph_type_icon(c.id), 22.0).tint(ink).paint_at(ui, at);
+                ui.painter().text(rect.center_bottom() - vec2(0.0, 8.0), egui::Align2::CENTER_BOTTOM, c.label, theme::font(11.0), ink);
+                if card.clicked() {
+                    pick = Some(c.id);
                 }
-            });
+                if n % 3 == 2 {
+                    ui.end_row();
+                }
+            }
         });
-        if let Some(id) = pick {
-            w.request_type(id);
-        }
     });
+    if let Some(id) = pick {
+        w.request_type(id);
+    }
 }

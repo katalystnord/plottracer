@@ -20,9 +20,33 @@ impl Raster {
         if looks_like_svg(bytes) {
             return Raster::from_svg(bytes);
         }
-        let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?.to_rgba8();
+        let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
+        let mut decoder = reader.into_decoder().map_err(|e| e.to_string())?;
+        // a camera stores which way is up beside the pixels, and a browser shows the picture that way up
+        let up = image::ImageDecoder::orientation(&mut decoder).unwrap_or(image::metadata::Orientation::NoTransforms);
+        let mut img = image::DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
+        img.apply_orientation(up);
+        let img = img.to_rgba8();
         let (w, h) = img.dimensions();
         Ok(Raster { rgba: img.into_raw(), width: w as usize, height: h as usize })
+    }
+
+    /// What kind of picture these bytes are, for a project that keeps them as they came; None for one the web app
+    /// cannot show from its own bytes.
+    pub fn mime(bytes: &[u8]) -> Option<&'static str> {
+        use image::ImageFormat as F;
+        if looks_like_svg(bytes) {
+            return Some("image/svg+xml");
+        }
+        let f = image::guess_format(bytes).ok()?;
+        matches!(f, F::Png | F::Jpeg | F::Gif | F::Bmp | F::WebP).then(|| f.to_mime_type())
+    }
+
+    pub fn to_png(&self) -> Result<Vec<u8>, String> {
+        let mut out = Vec::new();
+        let enc = image::codecs::png::PngEncoder::new(&mut out);
+        image::ImageEncoder::write_image(enc, &self.rgba, self.width as u32, self.height as u32, image::ExtendedColorType::Rgba8).map_err(|e| e.to_string())?;
+        Ok(out)
     }
 
     pub fn open(path: &Path) -> Result<Raster, String> {
