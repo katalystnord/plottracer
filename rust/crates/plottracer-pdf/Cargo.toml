@@ -1,0 +1,27 @@
+[package]
+name = "plottracer-pdf"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The pages of a PDF or a TIFF for PlotTracer: their pictures, and a PDF page's drawing and text"
+
+[dependencies]
+plottracer-core = { path = "../plottracer-core" }
+plottracer-engine = { path = "../plottracer-engine" }
+serde_json = "1"
+# PDF in pure Rust, without unsafe (all Apache-2.0 or MIT): the pages' pictures, and under them the file's objects,
+# its content streams and its fonts
+hayro = "0.10"
+hayro-font = "0.6"
+# what a letter is: a space, a combining mark (MIT or Apache-2.0)
+unicode-properties = { version = "0.1", default-features = false, features = ["general-category"] }
+# ligatures and presentation forms written out as their letters (MIT or Apache-2.0)
+unicode-normalization = "0.1"
+# scans of many pages (MIT; the `image` crate the app uses reads its TIFFs with it too, but only the first page)
+tiff = "0.11"
+# the fax packing `tiff` does not call on itself: Group 3 (MIT, already here through `tiff`)
+fax = "0.2"
+
+[dev-dependencies]
+serde_json = "1"

@@ -1,0 +1,44 @@
+//! Small PDFs written here, for what no paper in the repository has.
+
+use plottracer_pdf::PdfFile;
+
+fn pdf(font: &str, text: &str) -> PdfFile {
+    let content = format!("BT /F1 10 Tf 100 200 Td {text} Tj ET");
+    let parts = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".into(),
+        format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+        font.into(),
+    ];
+    let mut out = String::from("%PDF-1.4\n");
+    let mut at = Vec::new();
+    for (i, p) in parts.iter().enumerate() {
+        at.push(out.len());
+        out += &format!("{} 0 obj\n{p}\nendobj\n", i + 1);
+    }
+    let start = out.len();
+    out += &format!("xref\n0 {}\n0000000000 65535 f \n", at.len() + 1);
+    for a in &at {
+        out += &format!("{a:010} 00000 n \n");
+    }
+    out += &format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF", at.len() + 1);
+    PdfFile::open(out.into_bytes()).unwrap()
+}
+
+#[test]
+fn letters_named_by_number_are_read() {
+    let f = pdf("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 1 /LastChar 4 /Widths [700 550 400 550] /Encoding << /Type /Encoding /Differences [1 /C82 /C117 /C176 /cent] >> >>", "<01020304>");
+    let t = f.text_items(1).unwrap();
+    assert_eq!((t[0].str.as_str(), t[0].width), ("Ru\u{b0}\u{a2}", 22.0));
+    // one that is no decimal number makes them all hexadecimal
+    let f = pdf("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 1 /LastChar 2 /Widths [700 550] /Encoding << /Type /Encoding /Differences [1 /C52 /C6F] >> >>", "<0102>");
+    assert_eq!(f.text_items(1).unwrap()[0].str, "Ro");
+}
+
+#[test]
+fn a_letter_outside_the_widths_takes_no_room() {
+    let f = pdf("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 65 /LastChar 65 /Widths [600] /Encoding /WinAnsiEncoding >>", "(AB\\255)");
+    let t = f.text_items(1).unwrap();
+    assert_eq!((t[0].str.as_str(), t[0].width), ("AB-", 6.0));
+}

@@ -40,5 +40,19 @@ exceljs 4.4.0
   word and its refusals and XML encoding reproduced. MIT License, Copyright (c) 2014-2019 Guyon Roche; the license
   text is as for fast-xml-parser above.
 
+pdf.js 4.10.38, Copyright Mozilla Foundation, Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+  plottracer-pdf: the operator walk (drawing.rs, content.rs, color.rs) and the cutting of text into pieces (text.rs)
+  are rewritten in Rust from its getOperatorList, getTextContent, _simpleFontToUnicode and color spaces, so the engine
+  is handed what the app's pdf.js hands it.
+
+utif2 4.1.0, Copyright (c) 2017 Photopea, MIT License (text as for fast-xml-parser above)
+  plottracer-pdf: tiff_pages.rs makes a page's colors as its toRGBA8 does.
+
+PaddleX 3, Copyright (c) PaddlePaddle Authors, Apache License 2.0
+  plottracer-models: paddle.rs is ported from the app's own port of its text detection and recognition steps.
+
 Third-party crates the Rust depends on: serde, serde_json, roxmltree, png and wasm-bindgen are "MIT OR Apache-2.0";
 miniz_oxide is "MIT OR Zlib OR Apache-2.0" (read from each crate's Cargo.toml, 2026-12-22).
+hayro, hayro-font (and the hayro crates and vello_cpu under them), ort, unicode-properties and unicode-normalization
+are "MIT OR Apache-2.0"; tiff and fax are "MIT". ort links ONNX Runtime, Copyright (c) Microsoft Corporation, MIT; its
+third-party notices are in ui/ocr-model/onnxruntime/ThirdPartyNotices.txt.

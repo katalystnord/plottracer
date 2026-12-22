@@ -3052,6 +3052,8 @@ dependencies = [
  "image",
  "plottracer-core",
  "plottracer-engine",
+ "plottracer-models",
+ "plottracer-pdf",
  "resvg",
  "rfd",
  "serde_json",
@@ -3093,11 +3095,13 @@ dependencies = [
 name = "plottracer-pdf"
 version = "0.1.0"
 dependencies = [
+ "fax",
  "hayro",
  "hayro-font",
  "plottracer-core",
  "plottracer-engine",
  "serde_json",
+ "tiff",
  "unicode-normalization",
  "unicode-properties",
 ]
