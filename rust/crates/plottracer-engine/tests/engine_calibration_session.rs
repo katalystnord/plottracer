@@ -7,7 +7,9 @@ mod common;
 
 use common::{diff, enc, load, num};
 use plottracer_core::model::category_axis::{CategoryAxisPoint, TickConvention};
-use plottracer_core::model::date_conversion::Utc;
+use plottracer_core::model::date_conversion::{Clock, Utc};
+use plottracer_core::model::plot_data::PlotData;
+use plottracer_core::model::plot_data_layers::read_heatmap_layer;
 use plottracer_core::model::plot_data_format::NotDataRegion;
 use plottracer_engine::axes_type_configs::{config_by_id, step_json, StrMap};
 use plottracer_engine::calibration_session::{CalibrationInputs, CalibrationSession, Placed, SessionSnapshot};
@@ -415,6 +417,24 @@ impl Run {
                 se.clear_points();
                 undef()
             }
+            "loadCalibrated" => {
+                let doc = arg(0);
+                let mut pd = PlotData::new();
+                pd.deserialize(&doc["__plotData__"], &Clock::new(1709640000000.0, &Utc));
+                let axes = pd.get_axes_coll().first().map(|(_, a)| a.clone()).expect("a document with axes");
+                let datasets = pd.get_datasets().iter().map(|(_, d)| d.clone()).collect();
+                let cat = if doc["cat"] == true { pd.get_category_axis_coll().first().map(|(_, c)| c.clone()) } else { None };
+                let regions: Vec<NotDataRegion> = arg(2).as_array().map(|v| v.iter().map(region_from).collect()).unwrap_or_default();
+                let area = if arg(3).is_object() { Some(area_from(&arg(3))) } else { None };
+                let layer = if arg(1).is_null() { None } else { read_heatmap_layer(Some(&arg(1))) };
+                se.load_calibrated(axes, datasets, cat, layer, &regions, area);
+                undef()
+            }
+            "transformAllPixels" => {
+                let m: Vec<f64> = arg(0)["__affine__"].as_array().unwrap().iter().map(num).collect();
+                se.transform_all_pixels(|x, y| (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]));
+                undef()
+            }
             _ => return None,
         })
     }
@@ -471,6 +491,17 @@ fn replay_scripts(name: &str) {
             for k in prev.keys() {
                 if !now.contains_key(k) {
                     delta.insert(k.clone(), json!("__gone__"));
+                }
+            }
+            // a key the TypeScript saw change only in its members' ORDER (a JSON object's insertion order, which a
+            // serde map does not keep) is compared on its value
+            if let Some(exp) = expected["obs"].as_object() {
+                for k in exp.keys() {
+                    if !delta.contains_key(k) {
+                        if let Some(v) = now.get(k) {
+                            delta.insert(k.clone(), v.clone());
+                        }
+                    }
                 }
             }
             if let Some(d) = diff(&expected["obs"], &Value::Object(delta), 0.0, "obs") {

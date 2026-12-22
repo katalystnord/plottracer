@@ -23,6 +23,9 @@ import path from 'node:path';
 import { CalibrationSession, ALL_AXES_TYPE_CONFIGS } from '../../../engine/calibrationSession';
 import type { AxesTypeConfig, CalibratedAxes } from '../../../engine/calibrationSession';
 import { Golden, encode, rng } from './_golden';
+import { PlotData } from '../../../core/plotData';
+import type { Dataset } from '../../../core/dataset';
+import type { CategoryAxis } from '../../../core/categoryAxis';
 
 const NOW = Date.UTC(2024, 2, 5, 12);
 
@@ -57,6 +60,8 @@ const SUPPORTED = new Set<string>([
   'removeDataPoints', 'activeHasErrorSeries', 'removeTuple', 'canSortByNearestNeighbour', 'sortByNearestNeighbour',
   'errorCapDragLine', 'updateDataPointPixel', 'setDataPointValue', 'getSuppliedDimsFor', 'setStackedHeight',
   'clearPoints',
+  // loading, image edits
+  'loadCalibrated', 'transformAllPixels',
 ]);
 
 /** Every method the recorder watches: the supported ones plus the ones not yet ported (so a script is cut there,
@@ -135,12 +140,63 @@ function note(session: object, name: string, args: unknown[]): void {
     rec.script.ops.push([name, { __snap__: at }]);
     return;
   }
+  if (name === 'loadCalibrated') {
+    const enc = loadArgs(args);
+    if (!enc) rec.open = false;
+    else rec.script.ops.push([name, ...enc]);
+    return;
+  }
   if (!args.every((a) => plain(a))) {
     rec.open = false;
     return;
   }
   rec.script.ops.push([name, ...(JSON.parse(JSON.stringify(args, (_k, v) => (v === undefined ? '__undefined__' : v))) as unknown[])]);
 }
+
+/** loadCalibrated's objects as plain data: the axes, datasets and category axis through the project model's own
+ * serializer (which the replay reads back on both sides), the layers as they are. */
+function loadArgs(args: unknown[]): unknown[] | null {
+  const [axes, datasets, cat, layer, regions, area] = args as [unknown, Dataset[], CategoryAxis | undefined, unknown, unknown, unknown];
+  if (!axes || !Array.isArray(datasets) || ![layer, regions, area].every((a) => plain(a))) return null;
+  try {
+    const pd = new PlotData();
+    pd.addAxes(axes as never);
+    if (cat) pd.addCategoryAxis(cat);
+    for (const d of datasets) {
+      pd.addDataset(d);
+      pd.setAxesForDataset(d, axes as never);
+    }
+    const doc = JSON.parse(JSON.stringify(pd.serialize()));
+    return [{ __plotData__: doc, cat: !!cat }, ...JSON.parse(JSON.stringify([layer ?? null, regions ?? null, area ?? null]))];
+  } catch {
+    return null;
+  }
+}
+
+/** The replay's side of loadArgs. Null when the document holds no axes. */
+function loadObjects(args: unknown[]): unknown[] | null {
+  const [doc, layer, regions, area] = args as [{ __plotData__: unknown; cat: boolean }, unknown, unknown, unknown];
+  const pd = new PlotData();
+  pd.deserialize(structuredClone(doc.__plotData__) as never);
+  const axes = pd.getAxesColl()[0];
+  if (!axes) return null;
+  return [axes, pd.getDatasets(), doc.cat ? pd.getCategoryAxisColl()[0] : undefined, layer ?? undefined, regions ?? undefined, area ?? undefined];
+}
+
+/** transformAllPixels' map as plain data: x' = a x + c y + e, y' = b x + d y + f. */
+function affine(m: number[]): (px: number, py: number) => { x: number; y: number } {
+  const [a, b, c, d, e, f] = m as [number, number, number, number, number, number];
+  return (x, y) => ({ x: a * x + c * y + e, y: b * x + d * y + f });
+}
+
+const AFFINES = [
+  [0, 1, -1, 0, 600, 0], // a quarter turn clockwise
+  [0, -1, 1, 0, 0, 480], // anticlockwise
+  [-1, 0, 0, 1, 640, 0], // flipped left to right
+  [1, 0, 0, -1, 0, 480], // top to bottom
+  [-1, 0, 0, -1, 640, 480], // a half turn
+  [1.5, 0, 0, 1.5, -3.25, 7], // a scale and shift
+];
 
 const testDir = path.resolve(__dirname, '../../../engine/__tests__');
 const testFiles = readdirSync(testDir)
@@ -181,6 +237,15 @@ function seededScripts(): Script[] {
           return;
         }
         try {
+          if (op[0] === 'loadCalibrated') {
+            const objs = loadObjects(op.slice(1));
+            if (objs) (probe.loadCalibrated as (...a: unknown[]) => void)(...objs);
+            return;
+          }
+          if (op[0] === 'transformAllPixels') {
+            probe.transformAllPixels(affine((op[1] as { __affine__: number[] }).__affine__));
+            return;
+          }
           const out = (probe as unknown as Record<string, (...a: unknown[]) => unknown>)[op[0]]!(...op.slice(1));
           if (op[0] === 'captureState') snaps.set(ops.length - 1, out as never);
         } catch {
@@ -260,6 +325,8 @@ function seededScripts(): Script[] {
           else run(['applyDetectedCategoryTicks', [0, 0.3, 0.6, 1].slice(0, Math.floor(r() * 5))]);
         } else if (x < 0.99) {
           run(['reset']);
+        } else if (r() < 0.5) {
+          run(['transformAllPixels', { __affine__: pick(AFFINES) }]);
         } else {
           run(['getCalibrationInputs']);
         }
@@ -312,8 +379,15 @@ function captureOp(
   else if (x < 0.95) run(['getPointLabels', 0]);
   else if (x < 0.96) run(['addDataset']);
   else if (x < 0.97) run(['setActiveDataset', Math.floor(r() * 3)]);
-  else if (x < 0.98) run(['captureState']);
-  else run(['getDataPointRoles']);
+  else if (x < 0.975) run(['captureState']);
+  else if (x < 0.98) run(['transformAllPixels', { __affine__: pick(AFFINES) }]);
+  else if (x < 0.99) {
+    // reopen the session's own document, with layers of the caller's choosing
+    const doc = JSON.parse(JSON.stringify(probe.captureState().plotData));
+    const area = pick([null, { x: 10, y: 20, width: 300, height: 200 }, { x: 0, y: 0, width: 0, height: 5 }]);
+    const regions = pick([null, [], [{ x: 5, y: 6, width: 7, height: 8, kind: 'legend' }]]);
+    run(['loadCalibrated', { __plotData__: doc, cat: r() < 0.7 }, null, regions, area]);
+  } else run(['getDataPointRoles']);
 }
 
 /** A plausible value for a step's field, so most walks calibrate. */
@@ -416,6 +490,12 @@ function replay(script: Script): { ops: Op[]; steps: unknown[] } | null {
         kept = ['restoreState', { __snap__: k }];
         s.restoreState(structuredClone(snap) as never);
         ret = undefined;
+      } else if (name === 'loadCalibrated') {
+        const objs = loadObjects(args);
+        if (!objs) return false;
+        ret = (s.loadCalibrated as (...a: unknown[]) => unknown)(...objs);
+      } else if (name === 'transformAllPixels') {
+        ret = s.transformAllPixels(affine((args[0] as { __affine__: number[] }).__affine__));
       } else {
         ret = (s as unknown as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
         if (name === 'captureState') snaps.set(ops.length, structuredClone(ret));

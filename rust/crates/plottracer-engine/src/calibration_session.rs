@@ -2982,6 +2982,192 @@ impl CalibrationSession {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Loading a calibrated project, image edits
+// ---------------------------------------------------------------------------------------------------------------
+
+/// `String(v)` of a calibration value as the TypeScript's `getPoint` hands it over: absent is `null`.
+fn cal_value_string(v: &Option<CalValue>) -> String {
+    match v {
+        None => "null".into(),
+        Some(CalValue::Str(s)) => s.clone(),
+        Some(CalValue::Num(n)) => js::number_to_string(*n),
+    }
+}
+
+impl CalibrationSession {
+    /// Enters an already-calibrated state from a built axes and its datasets (the load half of the project file),
+    /// bypassing the walk. `placed` is rebuilt from the axes' own calibration points in step order, so handles
+    /// render and drag; options and global fields come back from the axes. Falls back to one fresh dataset when
+    /// given none (a session always has one).
+    ///
+    /// Rules kept from the TypeScript, each a past defect:
+    /// - A load is explicit: a layer, region list or data area the caller did not supply means the file had none.
+    /// - The SHAPE comes from the file: a 9-spoke spider's repeat count is read off its calibration before the
+    ///   step list is read, or reopening would walk the default 3 and re-save with six axes deleted.
+    /// - Options before the `placed` rebuild (the step list depends on them), with the defaults underneath what the
+    ///   axes reports, so an option the axes has no home for keeps its default rather than going blank.
+    /// - The guards run here too (the model has more than one entrance), and so does the axes' own verdict; both
+    ///   are SURFACED, not refused: the points still render, the reason is on screen, and a drag re-guards.
+    /// - Clashing series names are de-duplicated (the first keeps its name, so error relations still resolve to
+    ///   the series the file meant), and relations are deliberately not retargeted.
+    /// - A point outside every tuple on a type whose tuples are the axes is not a datum and is dropped, AFTER the
+    ///   slots are named from the axes.
+    pub fn load_calibrated(
+        &mut self,
+        axes: PlotAxes,
+        datasets: Vec<Dataset>,
+        category_axis: Option<CategoryAxis>,
+        heatmap_layer: Option<HeatmapLayer>,
+        not_data_regions: &[NotDataRegion],
+        data_area: Option<DataArea>,
+    ) {
+        self.category_axis = category_axis.unwrap_or_default();
+        self.not_data_regions = not_data_regions.to_vec();
+        self.data_area = data_area.filter(|a| {
+            [a.x, a.y, a.width, a.height].iter().all(|n| n.is_finite()) && a.width > 0.0 && a.height > 0.0
+        });
+        self.heatmap_layer = heatmap_layer;
+        self.placed = Placed::default();
+        self.reused_step_keys.clear();
+        self.global_values = self.config.extract_global_values(&axes.axes).unwrap_or_default();
+        let mut options = default_option_values(&self.config);
+        if let Some(extracted) = self.config.extract_options(&axes.axes) {
+            for (k, v) in extracted {
+                options.insert(k, v);
+            }
+        }
+        self.option_values = options;
+        let cal = axes.axes.as_axes().calibration().cloned();
+        if let (Some(cal), Some(r)) = (&cal, &self.config.repeating_step) {
+            let fixed = self.config.fixed_steps.len();
+            self.repeat_count = r.min.max(cal.get_count().saturating_sub(fixed));
+        }
+        if let Some(cal) = &cal {
+            for (i, step) in self.get_steps().iter().enumerate() {
+                let Some(cp) = cal.get_point(i as i64) else { continue };
+                let values = step
+                    .value_fields
+                    .iter()
+                    .map(|vf| match vf.field {
+                        ValueSlot::Dx => cal_value_string(&cp.dx),
+                        ValueSlot::Dy => cal_value_string(&cp.dy),
+                        ValueSlot::Dz => cp.dz.as_ref().map_or(String::new(), |v| cal_value_string(&Some(v.clone()))),
+                    })
+                    .collect();
+                self.placed.set(&step.key, PlacedCalibPoint { px: cp.px, py: cp.py, values });
+            }
+        }
+        // A file with no data area opens with the box round its calibration points (what the searches used before
+        // the data area existed), only on XY and bar axes, whose points span the data.
+        if self.data_area.is_none() && matches!(self.config.axes_kind.as_str(), "xy" | "bar") {
+            let pts: Vec<(f64, f64)> = self.placed.0.iter().map(|(_, p)| (p.px, p.py)).collect();
+            self.data_area = crate::data_area::box_round_points(&pts);
+        }
+        self.step_index = self.get_steps().len();
+        self.pending_pixel = None;
+        // A file has no notion of an exploded slice mid-capture: a plain reset, or a stale tuple index would point
+        // into a dataset that has nothing to do with it.
+        self.clear_exploded();
+        self.calibration_error = match &cal {
+            Some(cal) => check_guards(&self.config, cal, &self.option_values, &self.global_values, &self.get_steps(), &self.clock()),
+            None => None,
+        };
+        if self.calibration_error.is_none() && !axes.axes.as_axes().is_calibrated() {
+            self.calibration_error = Some(
+                "This project\u{2019}s calibration could not be read - check the calibration values, then press Calibrate to redo it.".into(),
+            );
+        }
+        self.axes = Some(axes);
+        self.last_axes = None;
+        let mut datasets = datasets;
+        if datasets.is_empty() {
+            datasets.push(Dataset::new(Some(self.config.data_dim)));
+        }
+        let names: Vec<String> = datasets.iter().map(|d| d.name.clone()).collect();
+        let settled = crate::series_names::dedupe_dataset_names(&names);
+        for (d, n) in datasets.iter_mut().zip(settled) {
+            d.name = n;
+        }
+        self.cursors = datasets.iter().map(|d| self.compute_slot_cursor_for(d)).collect();
+        self.datasets = datasets;
+        self.active_dataset_index = 0;
+        self.apply_axes_derived_slots();
+        self.drop_axisless_points();
+    }
+
+    /// Drops the points that belong to no tuple on a type whose tuples ARE the axes (`tupleMembers: independent`),
+    /// returning how many went. No `has_slots` guard: a series with no slots has no tuples, so every one of its
+    /// points is axis-less, which is exactly the case this is for.
+    fn drop_axisless_points(&mut self) -> usize {
+        if self.config.tuple_members != Some(crate::axes_type_configs::TupleMembers::Independent) {
+            return 0;
+        }
+        let mut dropped = 0;
+        for di in 0..self.datasets.len() {
+            let d = &mut self.datasets[di];
+            let owned: std::collections::HashSet<i64> = d.get_all_tuples().iter().flatten().flat_map(|t| t.iter().flatten().copied()).collect();
+            // highest first, so the earlier indices stay valid
+            for i in (0..d.get_count() as i64).rev() {
+                if owned.contains(&i) {
+                    continue;
+                }
+                d.remove_pixel_at_index(i);
+                d.refresh_tuples_after_pixel_removal(i);
+                dropped += 1;
+            }
+            let c = self.compute_slot_cursor_for(&self.datasets[di]);
+            self.cursors[di] = c;
+        }
+        dropped
+    }
+
+    /// Carries every stored pixel (calibration handles, the pending pixel, the category axis's two edges, the masked
+    /// regions, the data area, every series' points) through a map of the picture (a rotate or flip), then
+    /// re-calibrates, so the readings stay. The category ticks are parameters along the axis, so moving the edges
+    /// carries them; the ticks the user dragged are kept rather than regenerated.
+    pub fn transform_all_pixels(&mut self, map: impl Fn(f64, f64) -> (f64, f64)) {
+        for (_, p) in self.placed.0.iter_mut() {
+            let (x, y) = map(p.px, p.py);
+            p.px = x;
+            p.py = y;
+        }
+        if let Some((x, y)) = self.pending_pixel {
+            self.pending_pixel = Some(map(x, y));
+        }
+        if let Some(edges) = self.category_axis.get_axis_edges().cloned() {
+            let a = map(edges[0].x, edges[0].y);
+            let b = map(edges[1].x, edges[1].y);
+            let ticks = self.category_axis.get_tick_params().to_vec();
+            let adjusted = self.category_axis.has_adjustments();
+            if self.category_axis.set_axis_edges(CategoryAxisPoint { x: a.0, y: a.1 }, CategoryAxisPoint { x: b.0, y: b.1 }) {
+                self.category_axis.restore_tick_params(&ticks, adjusted);
+            }
+        }
+        self.not_data_regions = self
+            .not_data_regions
+            .iter()
+            .map(|r| {
+                let m = crate::data_area::mapped_rect(&DataArea { x: r.x, y: r.y, width: r.width, height: r.height }, &map);
+                NotDataRegion { x: m.x, y: m.y, width: m.width, height: m.height, legend: r.legend }
+            })
+            .collect();
+        if let Some(a) = self.data_area {
+            self.data_area = Some(crate::data_area::mapped_rect(&a, &map));
+        }
+        for d in self.datasets.iter_mut() {
+            let pts: Vec<(f64, f64)> = d.get_all_pixels().iter().map(|p| (p.x, p.y)).collect();
+            for (i, (x, y)) in pts.into_iter().enumerate() {
+                let (mx, my) = map(x, y);
+                d.set_pixel_at(i as i64, mx, my);
+            }
+        }
+        if self.axes.is_some() {
+            self.run_calibration();
+        }
+    }
+}
+
 /// `Number(v)` for a metadata value.
 fn js_number_of(v: &Value) -> f64 {
     match v {
