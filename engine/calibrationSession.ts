@@ -3861,7 +3861,8 @@ export class CalibrationSession<A extends CalibratedAxes> {
         // What was left behind was therefore a second marker sitting exactly on the
         // first, in no tuple, riding into the project file for good.
         const open = entry.slotCursor.tupleIndex;
-        if (open !== null && dataset.getAllTuples()[open]?.some((v) => v === null)) {
+        const openTuple = open === null ? undefined : dataset.getAllTuples()[open];
+        if (open !== null && openTuple && this.ownSlotValues(dataset, openTuple).some((v) => v === null)) {
           this.discardTuple(open);
         }
         // Start a fresh tuple for this slice; its apex rides on the tuple, and the
@@ -3980,7 +3981,8 @@ export class CalibrationSession<A extends CalibratedAxes> {
           // name -- see the apex branch above for why this could not happen earlier.
         }
         // Hold the suppression until this slice's SECOND edge lands, then release.
-        if (dataset.getAllTuples()[t]?.every((v) => v !== null)) {
+        const slice = dataset.getAllTuples()[t];
+        if (slice && this.ownSlotValues(dataset, slice).every((v) => v !== null)) {
           this.pendingExplodedTuple = null;
           this.pendingApex = null;
         }
@@ -5128,6 +5130,17 @@ export class CalibrationSession<A extends CalibratedAxes> {
     return ownSlotNames(dataset.getSlotNames());
   }
 
+  /**
+   * A tuple's OWN slots, an empty one as null. Whether a tuple is complete is a question about these only: an
+   * error slot is filled by the Error bars tool's drag, never by a click, so an empty one never leaves a tuple
+   * open (v2.9.1: a pie with error on one slice stopped chaining, because its full-length tuples carried empty
+   * error slots). Reading by index also sees a hole, which a tuple written past its end by slot index has, the
+   * same as a null.
+   */
+  private ownSlotValues(dataset: Dataset, tuple: readonly (number | null)[]): (number | null)[] {
+    return Array.from({ length: this.ownSlots(dataset).length }, (_, g) => tuple[g] ?? null);
+  }
+
   /** The session's canonical category list (v2.0) -- see the field's own
    * comment for why this exists on every session rather than only bar ones. */
   getCategoryAxis(): CategoryAxis {
@@ -5710,7 +5723,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
     // The tuple the pixel just landed in, and only if it is now complete.
     const owning = tuples.findIndex((t) => t.includes(pixelIndex));
     if (owning === -1) return;
-    if (tuples[owning]!.some((v) => v === null)) return;
+    if (this.ownSlotValues(dataset, tuples[owning]!).some((v) => v === null)) return;
     // Open the next tuple and give it its OWN copy of the shared boundary, so the
     // record says outright which pixels each sector is made of.
     const shared = dataset.getPixel(pixelIndex);
@@ -5926,11 +5939,14 @@ export class CalibrationSession<A extends CalibratedAxes> {
   previousSlot(): void {
     const cursor = this.activeEntry.slotCursor;
     if (cursor.tupleIndex === 0 && cursor.groupIndex === 0) return;
-    const tuples = this.activeEntry.dataset.getAllTuples();
+    const dataset = this.activeEntry.dataset;
+    const tuples = dataset.getAllTuples();
+    const ownCount = this.ownSlots(dataset).length;
     const inTuple = cursor.tupleIndex !== null;
     const start = cursor.tupleIndex ?? tuples.length - 1;
-    // Search backward, every slot counting (error slots included). In the
-    // cursor's own tuple only the slots before it; elsewhere from the last.
+    // Search backward through OWN slots only, as nextSlot does (v2.9.1). Error slots used to count here, so Del on
+    // the newest point parked the cursor on one: the tips bar asked for "SD right" and the next drag recorded
+    // nothing. In the cursor's own tuple only the slots before it; elsewhere from the last own slot.
     for (let t = start; t >= 0; t -= 1) {
       const tuple = tuples[t];
       if (!tuple) {
@@ -5938,7 +5954,8 @@ export class CalibrationSession<A extends CalibratedAxes> {
         cursor.groupIndex = 0;
         return;
       }
-      const from = inTuple && t === start ? cursor.groupIndex - 1 : tuple.length - 1;
+      const last = Math.min(ownCount, tuple.length) - 1;
+      const from = inTuple && t === start ? Math.min(cursor.groupIndex - 1, last) : last;
       for (let g = from; g >= 0; g -= 1) {
         if (tuple[g] === null) {
           cursor.tupleIndex = t;

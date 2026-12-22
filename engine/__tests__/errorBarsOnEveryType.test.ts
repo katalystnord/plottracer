@@ -212,3 +212,41 @@ describe('a spider chart does not have error bars - settled, not missing', () =>
     expect(spider, 'spider must still be a type this sweep covers').toBeDefined();
   });
 });
+
+/**
+ * v2.9.1 (found 2026-12-22 by the Rust port's replays): error on one datum must not change how capture goes on.
+ * Completeness and the cursor's walk back counted error slots too, and an error slot is never a click's
+ * destination, so after error was added to one datum a pie stopped chaining and Del parked the cursor on an error
+ * slot. The e2e twin of the second is "after Del takes back a bar, the next drag is a bar again".
+ */
+describe('error on one datum does not change how capture goes on', () => {
+  const configOf = (id: string) => ALL_TYPES.find(([i]) => i === id)![1];
+  const rim = (a: number): [number, number] => [300 + 150 * Math.cos(a), 300 + 150 * Math.sin(a)];
+
+  it('a pie still chains its slices after one slice carries error', () => {
+    const s = calibratedHealthy('pie', configOf('pie'));
+    s.addDataPoint(...rim(0));
+    s.addDataPoint(...rim(1));
+    const d = s.getDataPoints()[s.getDatumPixelIndices(0)[0]!]!;
+    expect(s.captureErrorCap({ targetIndex: 0, datumPixel: { x: d.px, y: d.py }, capPixel: { x: d.px, y: d.py - 20 }, baseName: 'SD' })).toBeNull();
+    s.addDataPoint(...rim(2));
+    s.addDataPoint(...rim(3));
+    // Four clicks on the rim, chained: four slices, the last one open at its end.
+    expect(s.getTupleRows()).toHaveLength(4);
+    expect(s.getCurrentSlotLabel()).toBe('Sector end');
+  });
+
+  it('Del on the newest point walks the cursor back to an own slot, never an error slot', () => {
+    const s = calibratedHealthy('bar', configOf('bar'));
+    for (const [x, y] of [[200, 300], [230, 300]] as const) s.addDataPoint(x, y);
+    const d = s.getDataPoints()[s.getDatumPixelIndices(0)[0]!]!;
+    expect(s.captureErrorCap({ targetIndex: 0, datumPixel: { x: d.px, y: d.py }, capPixel: { x: d.px, y: d.py - 20 }, baseName: 'SD' })).toBeNull();
+    s.addDataPoint(320, 200);
+    s.addDataPoint(350, 200);
+    s.removeLastPoint();
+    expect(s.getCurrentSlotLabel()).not.toMatch(/SD/);
+    s.addDataPoint(355, 205);
+    expect(s.getTupleRows()).toHaveLength(2);
+    expect(s.getCurrentSlotLabel()).not.toMatch(/SD/);
+  });
+});
