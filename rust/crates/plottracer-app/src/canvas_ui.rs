@@ -28,8 +28,6 @@ pub struct CanvasUi {
     pub picked: Option<usize>,
     /// Names offered under the category ticks, one per tick.
     pub offered_names: Option<Vec<Option<String>>>,
-    /// The series error caps are linked to while the Error bars tool is on; None is the active one.
-    pub link_target: Option<usize>,
     /// "Edit value" was picked on this point: the table opens its editor there and takes the request.
     pub edit_value: Option<usize>,
     pub menu: Option<Menu>,

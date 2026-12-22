@@ -1,6 +1,9 @@
 //! The canvas, the Select tool, the Eraser and the keyboard, driven as a user drives them. Pictures go to
 //! `target/screenshots`.
 
+mod driver;
+
+use driver::{px, truth, App};
 use egui::accesskit::Role;
 use egui::{vec2, Event, Key, Modifiers, PointerButton, Pos2};
 use egui_kittest::kittest::Queryable;
@@ -332,25 +335,15 @@ fn the_zoom_menu_stays_open_while_it_is_used() {
 }
 
 #[test]
-fn a_bar_is_dragged_corner_to_corner() {
+fn two_clicks_make_a_bin_and_its_mark() {
     let mut h = calibrated();
     h.state_mut().w.change_type("histogram");
     h.run_steps(3);
-    assert!(h.state().w.session.is_calibrated());
     press(&mut h, "Data extraction");
-    h.state_mut().w.set_mode(ToolMode::PlacePoint);
-    h.run_steps(2);
-    let boxed = h.state().w.session.get_config().captures_as_box == Some(true);
-    let path = [(200.0, 490.0), (230.0, 400.0), (260.0, 300.0)];
-    if boxed {
-        hold(&mut h, &path);
-        shot(&mut h, "11-bar-box");
-        drag(&mut h, &path);
-    } else {
-        click(&mut h, 200.0, 300.0);
-        click(&mut h, 260.0, 300.0);
-    }
-    assert_eq!(pixels(&h).len(), 2);
+    press(&mut h, "Place points");
+    click(&mut h, 200.0, 300.0);
+    click(&mut h, 260.0, 300.0);
+    assert_eq!(h.state().w.session.get_tuple_glyphs().len(), 1);
     shot(&mut h, "12-bin");
 }
 
@@ -374,4 +367,124 @@ fn thousands_of_points_stay_smooth() {
     // a debug build is many times slower: this only holds off a rebuild of the engine's marks at every frame
     assert!(each < if cfg!(debug_assertions) { 120.0 } else { 12.0 }, "{each:.1} ms");
     shot(&mut h, "13-many-points");
+}
+
+/// A bundled bar figure, calibrated by its prompts and its categories marked, ready to place bars.
+fn bars(kind: &str, sample: &str) -> App {
+    let t = truth(sample);
+    let mut a = App::over(kind, sample);
+    let anchors = &t["calibration"]["anchors"];
+    let (p1, p2, c2) = (px(&anchors["p1"]), px(&anchors["p2"]), px(&anchors["c2"]));
+    a.mark((p2.0, p2.1), (c2.0.max(885.0), p1.1));
+    a.walk_anchors(&t);
+    a.calibrate();
+    a.press("Mark categories");
+    a.press("Data extraction");
+    a.press("Place points");
+    a
+}
+
+#[test]
+fn a_bar_is_one_drag_and_a_corner_of_it_can_be_moved() {
+    let mut a = bars("Bar", "bar-tensile-strength");
+    assert_eq!(a.w().session.get_config().captures_as_box, Some(true));
+    hold(&mut a.0, &[(300.0, 500.0), (320.0, 400.0), (350.0, 300.0)]);
+    a.shot("canvas-14-bar-box");
+    let end = at(&a.0, 350.0, 300.0);
+    button(&mut a.0, end, PointerButton::Primary, false, Modifiers::NONE);
+    a.0.run_steps(2);
+    assert_eq!(pixels(&a.0).len(), 2);
+    a.shot("canvas-15-bar-placed");
+    hold(&mut a.0, &[(350.0, 300.0), (360.0, 260.0), (370.0, 220.0)]);
+    a.shot("canvas-16-bar-corner-dragged");
+    let end = at(&a.0, 370.0, 220.0);
+    button(&mut a.0, end, PointerButton::Primary, false, Modifiers::NONE);
+    a.0.run_steps(2);
+    assert!(near(pixels(&a.0)[1], (370.0, 220.0)), "{:?}", pixels(&a.0));
+    a.0.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    a.0.run_steps(3);
+    assert!(near(pixels(&a.0)[1], (350.0, 300.0)));
+}
+
+#[test]
+fn an_error_bar_is_linked_by_a_drag_and_its_cap_stays_on_its_line() {
+    let mut h = with_points(&FOUR);
+    key(&mut h, Key::Num6);
+    assert_eq!(h.state().w.mode, ToolMode::ErrorBars);
+    h.state_mut().w.error_bars.base_name = "SD".into();
+    hold(&mut h, &[FOUR[1], (402.0, 340.0), (404.0, 320.0)]);
+    shot(&mut h, "17-linking-a-cap");
+    let end = at(&h, 404.0, 320.0);
+    button(&mut h, end, PointerButton::Primary, false, Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(h.state().w.session.get_error_columns(0).len(), 2, "{:?}", h.state().w.error_bars.notice);
+    assert!(near(pixels(&h)[1], FOUR[1]), "the point itself has not moved");
+    shot(&mut h, "18-whisker");
+    key(&mut h, Key::Num5);
+    let c = pixels(&h).iter().rposition(|p| (p.1 - 320.0).abs() < 1.0).expect("the cap is a point of its own");
+    let cap = pixels(&h)[c];
+    hold(&mut h, &[cap, (cap.0 + 40.0, cap.1 - 20.0), (cap.0 + 80.0, cap.1 - 40.0)]);
+    shot(&mut h, "19-cap-dragged");
+    let end = at(&h, cap.0 + 80.0, cap.1 - 40.0);
+    button(&mut h, end, PointerButton::Primary, false, Modifiers::NONE);
+    h.run_steps(3);
+    let now = pixels(&h)[c];
+    assert!((now.0 - cap.0).abs() < 0.6 && (now.1 - cap.1 + 40.0).abs() < 0.6, "{cap:?} to {now:?}");
+}
+
+#[test]
+fn the_data_area_is_reshaped_by_a_corner_and_follows_it() {
+    let mut h = with_points(&FOUR[..2]);
+    key(&mut h, Key::Num2);
+    // clear of the axis handle that shares the corner: the one corner no axis step was placed on
+    hold(&mut h, &[(700.0, 100.0), (720.0, 80.0), (740.0, 60.0)]);
+    shot(&mut h, "20-area-corner");
+    let end = at(&h, 740.0, 60.0);
+    button(&mut h, end, PointerButton::Primary, false, Modifiers::NONE);
+    h.run_steps(3);
+    let r = h.state().w.session.get_data_area().unwrap();
+    assert!((r.x + r.width - 740.0).abs() < 1.0 && (r.y - 60.0).abs() < 1.0 && (r.y + r.height - 500.0).abs() < 1.0, "{r:?}");
+}
+
+#[test]
+fn edit_value_opens_the_points_number_in_the_table() {
+    let mut h = with_points(&FOUR);
+    click_with(&mut h, FOUR[2].0, FOUR[2].1, PointerButton::Secondary, Modifiers::NONE);
+    press(&mut h, "Edit value\u{2026}");
+    shot(&mut h, "21-edit-value");
+    value(&mut h, "8");
+    let x = pixels(&h)[2].0;
+    assert!((x - 580.0).abs() < 1.0, "8 on the X axis is pixel 580: {x}");
+}
+
+#[test]
+fn whole_series_takes_the_line_that_is_clicked() {
+    let mut h = with_points(&FOUR);
+    key(&mut h, Key::Num5);
+    let rail = "Select - Rectangle: Click a point, or drag a box. Click for more modes; Del removes, arrows nudge.";
+    press(&mut h, rail);
+    shot(&mut h, "22-picker");
+    let way = h.get_by_role_and_label(Role::Button, "Whole series - Click any point \u{2192} select the whole series").rect().center();
+    h.hover_at(way);
+    h.step();
+    h.drag_at(way);
+    h.step();
+    h.drop_at(way);
+    h.run_steps(3);
+    click(&mut h, FOUR[0].0, FOUR[0].1);
+    assert_eq!(h.state().w.selected.len(), 4);
+}
+
+#[test]
+fn the_wheel_zooms_about_the_pointer() {
+    let mut h = with_points(&FOUR[..1]);
+    let p = at(&h, 640.0, 207.0);
+    go(&mut h, p);
+    for _ in 0..4 {
+        h.event(Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: vec2(0.0, 1.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel });
+        h.run_steps(20);
+    }
+    // four notches of a browser's 100
+    assert!((h.state().w.view.scale - 0.4f64.exp()).abs() < 0.03, "{}", h.state().w.view.scale);
+    assert!((at(&h, 640.0, 207.0) - p).length() < 1.0);
 }

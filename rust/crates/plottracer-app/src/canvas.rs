@@ -45,7 +45,7 @@ struct Inputs {
     selected: Vec<usize>,
     lines: Vec<(i64, i64)>,
     names: Option<Vec<Option<String>>>,
-    link_target: Option<usize>,
+    error_target: i64,
     boxing: bool,
     over_grips: bool,
 }
@@ -150,7 +150,7 @@ impl Canvas {
             selected: w.selected.clone(),
             lines: w.canvas.lines.clone(),
             names: w.canvas.offered_names.clone(),
-            link_target: w.canvas.link_target,
+            error_target: w.error_target() as i64,
             boxing: gesture.is_some_and(|g| matches!(g.kind, GestureKind::Box { .. })),
             over_grips: gesture.is_some_and(|g| g.over_grips && matches!(g.kind, GestureKind::Box { .. })),
         };
@@ -457,6 +457,14 @@ fn layers(w: &Workspace) -> (Vec<Mark>, Vec<Mark>) {
 fn wheel(ui: &Ui, resp: &egui::Response, rect: Rect, w: &mut Workspace) {
     let Some(h) = resp.hover_pos() else { return };
     let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta().y as f64, i.zoom_delta() as f64));
+    // a notch of a wheel is 100 to the web app and 40 to egui; a touchpad's points are the same to both
+    let id = egui::Id::unique("wheel-notches");
+    let unit = ui.input(|i| i.events.iter().rev().find_map(|e| if let Event::MouseWheel { unit, .. } = e { Some(*unit) } else { None }));
+    if let Some(u) = unit {
+        ui.data_mut(|d| d.insert_temp(id, u != egui::MouseWheelUnit::Point));
+    }
+    let notches = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    let scroll = if notches { scroll * 2.5 } else { scroll };
     let at = h - rect.min;
     let (x, y) = (at.x as f64, at.y as f64);
     if scroll != 0.0 {
@@ -575,7 +583,7 @@ fn engine_marks(w: &Workspace, i: &Inputs) -> Vec<Mark> {
         active_handle_key: i.handle.as_deref(),
         active_point_index: i.point,
         selected_point_indices: &i.selected,
-        error_target_index: i.link_target.map_or(active, |t| t as i64),
+        error_target_index: i.error_target,
         pending_pixel_color: theme::PENDING_MARKER_FILL,
         fallback_color: "#333333",
     });
