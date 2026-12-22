@@ -42,7 +42,8 @@ use crate::axes_type_configs::{
     check_guards, default_option_values, must_differ, AxesTypeConfig, BuildAxesContext, CalibStepInfo,
     RepeatingStepInfo, StrMap, ValueSlot,
 };
-pub use crate::canvas_overlays::{CapHandle, PlacedCalibPoint, PointRole};
+pub use crate::canvas_overlays::{CapHandle, DragLine, PlacedCalibPoint, PointRole};
+use crate::histogram_glyph::Point2D as P2;
 use crate::data_area::{with_corner_moved, Corner, DataArea};
 use crate::error_relation::{clear_error_relations_to, retarget_error_relations};
 use crate::series_names::{dataset_name_error, unique_dataset_name};
@@ -1582,12 +1583,18 @@ pub fn datum_count(dataset: &Dataset) -> usize {
 /// own bound, so the guard does not depend on the UI having snapped).
 pub const CAP_DATUM_MATCH_PX: f64 = 20.0;
 
-/// The line an error cap's drag is confined to, image space.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct CapLine {
-    pub origin: (f64, f64),
-    pub direction: (f64, f64),
+/// A line removal given a found ring's closing repeat and no other point of that ring. The TypeScript reads past
+/// the ring there and throws; the message is its TypeError's, so a replay can compare the two.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RingClosingOnly;
+
+impl std::fmt::Display for RingClosingOnly {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Cannot read properties of undefined (reading 'gone')")
+    }
 }
+
+impl std::error::Error for RingClosingOnly {}
 
 /// What a spider click would be captured as, when it sits nearer a different spoke than the one it fills.
 #[derive(Debug, Clone, PartialEq)]
@@ -2663,12 +2670,13 @@ impl CalibrationSession {
     }
 
     /// The line a cap's drag is confined to (its own tuple's datum, or its error series' datum), or None.
-    pub fn error_cap_drag_line(&self, dataset_index: usize, point_index: i64) -> Option<CapLine> {
+    pub fn error_cap_drag_line(&self, dataset_index: usize, point_index: i64) -> Option<DragLine> {
         use plottracer_core::algorithms::error_capture::{cap_free_direction, Point2D};
         let d = self.datasets.get(dataset_index)?;
         let axes = self.axes_any()?;
         let line = |origin: (f64, f64), role| {
-            cap_free_direction(&Mapping(axes), Point2D { x: origin.0, y: origin.1 }, role).map(|dir| CapLine { origin, direction: (dir.x, dir.y) })
+            cap_free_direction(&Mapping(axes), Point2D { x: origin.0, y: origin.1 }, role)
+                .map(|dir| DragLine { origin: P2 { x: origin.0, y: origin.1 }, direction: P2 { x: dir.x, y: dir.y } })
         };
         if let Some(own) = self.cap_role_in_tuples(d, point_index) {
             let datum = d.get_pixel(own.datum_pixel_index)?;
@@ -2701,7 +2709,7 @@ impl CalibrationSession {
         let on_bar = match self.error_cap_drag_line(ai, index) {
             Some(l) => {
                 use plottracer_core::algorithms::error_capture::{constrain_cap, Point2D};
-                let p = constrain_cap(Point2D { x: l.origin.0, y: l.origin.1 }, Point2D { x: px, y: py }, Some(Point2D { x: l.direction.0, y: l.direction.1 }));
+                let p = constrain_cap(Point2D { x: l.origin.x, y: l.origin.y }, Point2D { x: px, y: py }, Some(Point2D { x: l.direction.x, y: l.direction.y }));
                 (p.x, p.y)
             }
             None => (px, py),
@@ -3477,10 +3485,7 @@ impl CalibrationSession {
             for value_index in 0..groups {
                 for role in ERROR_ROLES {
                     let Some(pi) = slot_of(t, slot_for_role(role, slots, value_index) as i64) else { continue };
-                    let line = self.error_cap_drag_line(index as usize, pi).map(|l| crate::canvas_overlays::DragLine {
-                        origin: crate::histogram_glyph::Point2D { x: l.origin.0, y: l.origin.1 },
-                        direction: crate::histogram_glyph::Point2D { x: l.direction.0, y: l.direction.1 },
-                    });
+                    let line = self.error_cap_drag_line(index as usize, pi);
                     if let Some(slot) = usize::try_from(pi).ok().and_then(|i| caps.get_mut(i)) {
                         *slot = Some(CapHandle { role, line });
                     }
@@ -4840,7 +4845,8 @@ impl CalibrationSession {
 
     /// The Eraser on lines: removes every line point inside the rectangle.
     pub fn erase_lines_in_rect(&mut self, rect: DataArea) -> usize {
-        self.remove_line_points_where(&|_, _, p| inside(&rect, p.x, p.y), None)
+        // a ring's closing repeat is its first point, so a rectangle takes both or neither: never the refusal
+        self.remove_line_points_where(&|_, _, p| inside(&rect, p.x, p.y), None).unwrap_or(0)
     }
 
     /// The Eraser on everything: a slotted or error-linked series loses its points through the ordinary removal
@@ -4866,12 +4872,15 @@ impl CalibrationSession {
         let ai = if keep < self.datasets.len() { keep } else { self.active_dataset_index.min(self.datasets.len() - 1) };
         self.switch_active_dataset(ai);
         let plain: Vec<bool> = self.datasets.iter().map(|d| !linked(self, d)).collect();
-        self.remove_line_points_where(&|_, _, p| inside(&rect, p.x, p.y), Some(&plain));
+        // as in erase_lines_in_rect, a rectangle cannot take a ring's closing repeat alone
+        let _ = self.remove_line_points_where(&|_, _, p| inside(&rect, p.x, p.y), Some(&plain));
         before - total(self)
     }
 
-    /// Removes the selected line points, (series, point) pairs.
-    pub fn remove_line_points(&mut self, selection: &[(i64, i64)]) -> usize {
+    /// Removes the selected line points, (series, point) pairs. Refused, like the TypeScript's throw, when the
+    /// selection holds a found ring's closing repeat and no other point of that ring (series before it in the list
+    /// have already been edited, as there).
+    pub fn remove_line_points(&mut self, selection: &[(i64, i64)]) -> Result<usize, RingClosingOnly> {
         let pick: std::collections::HashSet<(i64, i64)> = selection.iter().copied().collect();
         self.remove_line_points_where(&|i, k, _| pick.contains(&(i as i64, k as i64)), None)
     }
@@ -4879,12 +4888,16 @@ impl CalibrationSession {
     /// The one removal for line points. A found line splits where points went (each run a series of its own; a
     /// closed line opens at the first gap); any other line just loses them; a line left empty goes (unless it is
     /// the last series). `only`, by original index, limits which series are touched.
-    fn remove_line_points_where(&mut self, remove: &dyn Fn(usize, usize, &LinePoint) -> bool, only: Option<&[bool]>) -> usize {
-        self.remove_line_points_tracked(remove, only).0
+    fn remove_line_points_where(&mut self, remove: &dyn Fn(usize, usize, &LinePoint) -> bool, only: Option<&[bool]>) -> Result<usize, RingClosingOnly> {
+        self.remove_line_points_tracked(remove, only).map(|r| r.0)
     }
 
     /// `remove_line_points_where`, also answering where each original series now is (None once removed).
-    fn remove_line_points_tracked(&mut self, remove: &dyn Fn(usize, usize, &LinePoint) -> bool, only: Option<&[bool]>) -> (usize, Vec<Option<usize>>) {
+    fn remove_line_points_tracked(
+        &mut self,
+        remove: &dyn Fn(usize, usize, &LinePoint) -> bool,
+        only: Option<&[bool]>,
+    ) -> Result<(usize, Vec<Option<usize>>), RingClosingOnly> {
         let mut removed = 0;
         let n0 = self.datasets.len();
         let mut slots = Slots((0..n0).map(Some).collect());
@@ -4925,11 +4938,15 @@ impl CalibrationSession {
             if crate::line_edits::is_closed_line(&pts) {
                 seq.pop();
                 let first_gone = seq.iter().position(|q| q.1).map_or(-1, |i| i as i64);
+                // only the closing repeat went: the TypeScript reads `seq[-1]` here and throws
+                if first_gone < 0 && !seq.is_empty() {
+                    return Err(RingClosingOnly);
+                }
                 let mut start = first_gone;
                 while start >= 0 && (start as usize) < seq.len() && seq[start as usize].1 {
                     start += 1;
                 }
-                // `slice(-1)` counts from the end, as the TypeScript's does when no point went
+                // `slice(-1)` of an empty ring
                 let st = if start < 0 { seq.len().saturating_sub((-start) as usize) } else { (start as usize).min(seq.len()) };
                 let mut rot = seq[st..].to_vec();
                 rot.extend_from_slice(&seq[..st]);
@@ -4964,7 +4981,7 @@ impl CalibrationSession {
         }
         let ai = keep.unwrap_or_else(|| self.active_dataset_index.min(self.datasets.len() - 1));
         self.switch_active_dataset(ai);
-        (removed, slots.0)
+        Ok((removed, slots.0))
     }
 
     /// The line nearest (x, y) within `radius`, by distance to its segments, or -1.
@@ -4991,9 +5008,9 @@ impl CalibrationSession {
     }
 
     /// Moves the selected points of other lines onto line `to`, each inserted where it fits.
-    pub fn move_selection_to_line(&mut self, selection: &[(i64, i64)], to: i64) -> usize {
+    pub fn move_selection_to_line(&mut self, selection: &[(i64, i64)], to: i64) -> Result<usize, RingClosingOnly> {
         if self.entry_at(to).is_none() || self.get_line_points(to).is_none() || self.is_guide_point_line(to) {
-            return 0;
+            return Ok(0);
         }
         let from: Vec<(i64, i64)> = selection.iter().copied().filter(|&(i, _)| i != to && !self.is_guide_point_line(i)).collect();
         let moving: Vec<LinePoint> = from
@@ -5001,18 +5018,18 @@ impl CalibrationSession {
             .filter_map(|&(i, k)| self.get_line_points(i).and_then(|p| usize::try_from(k).ok().and_then(|k| p.get(k).cloned())))
             .collect();
         if moving.is_empty() {
-            return 0;
+            return Ok(0);
         }
         let pick: std::collections::HashSet<(i64, i64)> = from.iter().copied().collect();
-        let (_, now) = self.remove_line_points_tracked(&|i, k, _| pick.contains(&(i as i64, k as i64)), None);
-        let Some(ti) = now.get(to as usize).copied().flatten() else { return moving.len() };
+        let (_, now) = self.remove_line_points_tracked(&|i, k, _| pick.contains(&(i as i64, k as i64)), None)?;
+        let Some(ti) = now.get(to as usize).copied().flatten() else { return Ok(moving.len()) };
         let mut next = self.get_line_points(ti as i64).unwrap_or_default();
         for p in &moving {
             let at = crate::line_edits::insertion_index(&next, p.x, p.y);
             next.insert(at, p.clone());
         }
         self.write_line_points(ti, &next);
-        moving.len()
+        Ok(moving.len())
     }
 
     /// Found lines a new Find lines may replace: given names and no level a person typed or a label gave.
@@ -5427,4 +5444,423 @@ fn js_number_of(v: &Value) -> f64 {
         Value::Null => 0.0,
         _ => f64::NAN,
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// What the screen draws and says from the session's state: the seams the overlay, tool rail, progress, heatmap,
+// tips bar and auto-extract modules take as plain data, filled from the session the way the Workspace fills them
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The tool state the canvas markers depend on that the session does not hold (the Workspace's).
+#[derive(Debug, Clone, Copy)]
+pub struct OverlayUi<'a> {
+    pub mode: &'a str,
+    /// The calibration card is open: its handles can be selected and dragged only then.
+    pub calibration_card_open: bool,
+    pub active_handle_key: Option<&'a str>,
+    pub active_point_index: Option<usize>,
+    pub selected_point_indices: &'a [usize],
+    /// The series error caps are being linked to.
+    pub error_target_index: i64,
+    pub pending_pixel_color: &'a str,
+    /// The color when no series is active (never reached in practice).
+    pub fallback_color: &'a str,
+}
+
+/// The tips bar's inputs that are the Workspace's state rather than the session's. Optional TypeScript booleans
+/// are `false` when absent.
+#[derive(Debug, Clone, Copy)]
+pub struct GuidanceUi<'a> {
+    pub canvas_has_image: bool,
+    pub marks_hidden: bool,
+    pub heatmap_has_grid: bool,
+    pub heatmap_has_cells: bool,
+    pub heatmap_cell_picked: bool,
+    pub mode: crate::tool_mode::ToolMode,
+    pub figure_captured: bool,
+    pub eyedropper: Option<crate::guidance_tip::Eyedropper>,
+    pub crop_mode: bool,
+    pub has_crop_rect: bool,
+    pub has_active_measure: bool,
+    pub setting_scale: bool,
+    pub pending_measure_count: usize,
+    pub has_scale_draft: bool,
+    pub measure_error: Option<&'a str>,
+    pub measure_tool: Option<crate::guidance_tip::GuidanceMeasureTool>,
+    pub has_colour_key: bool,
+    pub measure_scale_unit: Option<&'a str>,
+    pub pixel_reused_from: Option<&'a str>,
+    pub selected_point_count: usize,
+    pub active_point_index: Option<usize>,
+    pub has_active_handle: bool,
+}
+
+/// What the tips bar reads of the session, owned, so a [`crate::guidance_tip::GuidanceTipInput`] can borrow it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GuidanceFacts {
+    pub config: crate::guidance_tip::GuidanceConfig<'static>,
+    pub is_calibrated: bool,
+    pub has_pending_pixel: bool,
+    /// The step in hand: its label, prompt and reused-pixel sentence.
+    pub current_step: Option<(String, String, Option<String>)>,
+    pub pending_value_field_count: usize,
+    pub step_index: usize,
+    pub step_count: usize,
+    pub data_point_count: usize,
+    pub roles: Vec<Option<PointRole>>,
+    pub cap_roles: Vec<Option<CapHandle>>,
+    pub has_slots: bool,
+    pub current_group_label: String,
+    pub current_tuple_index: Option<usize>,
+    pub tuple_noun: String,
+    pub capture_progress_text: Option<String>,
+    pub category_axis_unplaced: bool,
+}
+
+impl GuidanceFacts {
+    /// The tips bar's whole input: the session's facts with the Workspace's state. `is_calibrating` is exactly
+    /// "a step is in hand", so the two can never disagree.
+    pub fn tip_input<'a>(&'a self, ui: &GuidanceUi<'a>) -> crate::guidance_tip::GuidanceTipInput<'a> {
+        crate::guidance_tip::GuidanceTipInput {
+            canvas_has_image: ui.canvas_has_image,
+            marks_hidden: ui.marks_hidden,
+            category_axis_unplaced: self.category_axis_unplaced,
+            heatmap_has_grid: ui.heatmap_has_grid,
+            heatmap_has_cells: ui.heatmap_has_cells,
+            heatmap_cell_picked: ui.heatmap_cell_picked,
+            mode: ui.mode,
+            figure_captured: ui.figure_captured,
+            eyedropper: ui.eyedropper,
+            crop_mode: ui.crop_mode,
+            has_crop_rect: ui.has_crop_rect,
+            has_active_measure: ui.has_active_measure,
+            setting_scale: ui.setting_scale,
+            pending_measure_count: ui.pending_measure_count,
+            has_scale_draft: ui.has_scale_draft,
+            measure_error: ui.measure_error,
+            measure_tool: ui.measure_tool,
+            has_colour_key: ui.has_colour_key,
+            measure_scale_unit: ui.measure_scale_unit,
+            is_calibrated: self.is_calibrated,
+            config: self.config,
+            is_calibrating: self.current_step.is_some(),
+            has_pending_pixel: self.has_pending_pixel,
+            current_step: self.current_step.as_ref().map(|(label, prompt, reused)| crate::guidance_tip::GuidanceStep {
+                label,
+                prompt,
+                reused_prompt: reused.as_deref(),
+            }),
+            pixel_reused_from: ui.pixel_reused_from,
+            pending_value_field_count: self.pending_value_field_count,
+            step_index: self.step_index,
+            step_count: self.step_count,
+            selected_point_count: ui.selected_point_count,
+            data_point_count: self.data_point_count,
+            active_point_index: ui.active_point_index,
+            cap_roles: Some(&self.cap_roles),
+            active_point_is_anchor: ui
+                .active_point_index
+                .is_some_and(|i| self.roles.get(i).copied().flatten() == Some(PointRole::Anchor)),
+            has_active_handle: ui.has_active_handle,
+            has_slots: self.has_slots,
+            current_group_label: &self.current_group_label,
+            current_tuple_index: self.current_tuple_index,
+            tuple_noun: &self.tuple_noun,
+            capture_progress_text: self.capture_progress_text.as_deref(),
+        }
+    }
+}
+
+/// The session's axes as the heatmap frame's projector. Every TypeScript axes class has a `dataToPixel` (the
+/// polar, ternary, map, pie and chart recorder ones are stubs answering (0, 0)), so this always offers the way
+/// back, as the TypeScript's always does: the frame then measures along the iso-line through whatever it answers.
+pub struct AxesProjector<'a>(pub &'a AnyAxes);
+
+impl crate::heatmap_run::DataProjector for AxesProjector<'_> {
+    fn pixel_to_data(&self, px: f64, py: f64) -> Vec<f64> {
+        self.0.pixel_to_data(px, py)
+    }
+    fn data_to_pixel(&self, x: f64, y: f64) -> Option<plottracer_core::algorithms::axis_ticks::Point2D> {
+        let (px, py) = self.0.as_mappable().data_to_pixel(x, y);
+        Some(plottracer_core::algorithms::axis_ticks::Point2D { x: px, y: py })
+    }
+}
+
+/// `rgb(...)`'s channel as a byte, as the canvas's color strings are built from them.
+fn byte(v: f64) -> u8 {
+    v as u8
+}
+
+impl CalibrationSession {
+    /// Every series as the overlay reads it (identity, color, pixels, roles) and the series list's colors.
+    fn overlay_series(&self) -> (Vec<crate::canvas_overlays::OverlaySeries>, Vec<crate::canvas_overlays::OverlaySeriesInfo>) {
+        use crate::canvas_overlays::{OverlaySeries, OverlaySeriesInfo};
+        let rgb = |c: [f64; 3]| [byte(c[0]), byte(c[1]), byte(c[2])];
+        let all = self
+            .get_all_datasets_data()
+            .into_iter()
+            .map(|d| OverlaySeries {
+                index: d.index,
+                color: rgb(d.color),
+                active: d.active,
+                points: d.points.iter().map(|p| (p.px, p.py)).collect(),
+                roles: Some(d.roles.iter().map(|r| r.map(|r| r.as_str().to_string())).collect()),
+            })
+            .collect();
+        let infos = self.get_dataset_infos().into_iter().map(|i| OverlaySeriesInfo { active: i.active, color: rgb(i.color) }).collect();
+        (all, infos)
+    }
+
+    /// The pie ring's closing dot: the first boundary while a click on it would close the ring, so the dot says
+    /// so on the figure and is left out of the hit graph.
+    pub fn ring_closing_index(&self) -> Option<usize> {
+        if self.config.axes_kind.as_str() != "pie" || self.axes.is_none() {
+            return None;
+        }
+        let first = self.get_data_points().into_iter().next()?;
+        (self.ring_closing_pixel(first.px, first.py) == Some(0)).then_some(0)
+    }
+
+    /// The canvas markers for this state: calibration handles, the pending pixel, other series' dots, the active
+    /// series' dots and caps.
+    pub fn canvas_markers(&self, ui: &OverlayUi) -> Vec<crate::canvas_overlays::CanvasMarker> {
+        let steps = self.get_steps();
+        let placed: HashMap<String, PlacedCalibPoint> = self.get_placed_points().0.iter().cloned().collect();
+        let points: Vec<(f64, f64)> = self.get_data_points().iter().map(|p| (p.px, p.py)).collect();
+        let roles = self.get_data_point_roles();
+        let caps = self.get_cap_pixel_roles(self.active_dataset_index as i64);
+        let (all, infos) = self.overlay_series();
+        let kind = self.config.axes_kind.as_str();
+        crate::canvas_overlays::build_canvas_markers(&crate::canvas_overlays::CanvasMarkerInput {
+            steps: &steps,
+            placed_points: &placed,
+            pending_pixel: self.get_pending_pixel(),
+            pending_pixel_color: ui.pending_pixel_color,
+            data_points: &points,
+            data_point_roles: &roles,
+            cap_roles: Some(&caps),
+            all_datasets_data: &all,
+            dataset_infos: &infos,
+            fallback_color: ui.fallback_color,
+            axes_kind: kind,
+            is_calibrated: self.axes.is_some(),
+            calibration_card_open: ui.calibration_card_open,
+            label_away: crate::canvas_overlays::radial_label_centre(kind, self.axes_any()),
+            ring_closing_index: self.ring_closing_index(),
+            mode: ui.mode,
+            active_handle_key: ui.active_handle_key,
+            active_point_index: ui.active_point_index,
+            selected_point_indices: ui.selected_point_indices,
+            active_dataset_index: self.active_dataset_index as i64,
+            error_target_index: ui.error_target_index,
+        })
+    }
+
+    /// The connecting lines drawn under the markers (none for a tuple type).
+    pub fn series_lines(&self, fallback_color: &str) -> Vec<crate::canvas_overlays::SeriesLine> {
+        let points: Vec<(f64, f64)> = self.get_data_points().iter().map(|p| (p.px, p.py)).collect();
+        let (all, infos) = self.overlay_series();
+        crate::canvas_overlays::build_series_lines(&crate::canvas_overlays::SeriesLineInput {
+            has_slots: self.has_slots(),
+            all_datasets_data: &all,
+            data_points: &points,
+            dataset_infos: &infos,
+            fallback_color,
+        })
+    }
+
+    /// The category axis's line and tick marks, one glyph per mark with its grip.
+    pub fn category_aid_glyphs(&self) -> Vec<crate::category_tick_overlay::AidGlyph> {
+        let ticks = self.category_axis.get_tick_points();
+        crate::category_tick_overlay::category_aid_glyphs(&self.category_overlay_input(&ticks, None))
+    }
+
+    /// The category ticks' drag handles, with the names offered for the categories (None for none read).
+    pub fn category_tick_markers(&self, offered_names: Option<&[Option<String>]>) -> Vec<crate::canvas_overlays::CanvasMarker> {
+        let ticks = self.category_axis.get_tick_points();
+        crate::category_tick_overlay::category_tick_markers(&self.category_overlay_input(&ticks, offered_names))
+    }
+
+    fn category_overlay_input<'a>(
+        &self,
+        ticks: &'a [plottracer_core::model::category_axis::CategoryAxisPoint],
+        offered_names: Option<&'a [Option<String>]>,
+    ) -> crate::category_tick_overlay::CategoryOverlayInput<'a> {
+        crate::category_tick_overlay::CategoryOverlayInput {
+            edges: self.category_axis.get_axis_edges().copied(),
+            tick_points: ticks,
+            tick_id: None,
+            color: None,
+            offered_names,
+        }
+    }
+
+    /// The graph type's fields the tool rail's decisions read.
+    pub fn tool_mode_config(&self) -> crate::tool_mode::ToolModeConfig {
+        crate::tool_mode::ToolModeConfig {
+            id: self.config.id.to_string(),
+            auto_extract_kind: self.config.auto_extract_kind.and_then(|k| crate::tool_mode::AutoExtractKind::parse(k.as_str())),
+            auto_extract_refusal: self.config.auto_extract_refusal.map(str::to_string),
+            tuple_noun: self.config.tuple_noun.map(str::to_string),
+        }
+    }
+
+    /// The graph type's fields the auto-extract decisions read.
+    pub fn auto_extract_config(&self) -> crate::auto_extract::AutoExtractConfig<'static> {
+        crate::auto_extract::AutoExtractConfig {
+            id: self.config.id,
+            auto_extract_kind: self.config.auto_extract_kind.and_then(|k| crate::tool_mode::AutoExtractKind::parse(k.as_str())),
+        }
+    }
+
+    /// The series as the auto-extract plan reads them.
+    pub fn plan_series(&self) -> Vec<crate::auto_extract::PlanSeries> {
+        self.get_dataset_infos()
+            .into_iter()
+            .map(|i| crate::auto_extract::PlanSeries { index: i.index, name: i.name, point_count: i.point_count, color: Some(i.color.to_vec()) })
+            .collect()
+    }
+
+    /// The graph type's fields the tips bar reads.
+    pub fn guidance_config(&self) -> crate::guidance_tip::GuidanceConfig<'static> {
+        crate::guidance_tip::GuidanceConfig::from_config(&self.config)
+    }
+
+    /// The word for one datum ("box" when the type names none).
+    pub fn tuple_noun(&self) -> &'static str {
+        self.config.tuple_noun.unwrap_or("box")
+    }
+
+    /// Where capture IS: the slot the next click fills, in which datum, and what was left incomplete.
+    pub fn capture_progress(&self) -> crate::capture_progress::CaptureProgress {
+        crate::capture_progress::describe_capture_progress_of(
+            &self.get_current_slot_label(),
+            self.get_current_tuple_index(),
+            self.tuple_noun(),
+            self.get_dataset(),
+        )
+    }
+
+    /// What the tips bar reads of the session.
+    pub fn guidance_facts(&self) -> GuidanceFacts {
+        let step = self.get_current_step();
+        let data_points = self.get_data_points();
+        GuidanceFacts {
+            config: self.guidance_config(),
+            is_calibrated: self.axes.is_some(),
+            has_pending_pixel: self.get_pending_pixel().is_some(),
+            pending_value_field_count: step.as_ref().map_or(0, |s| s.value_fields.len()),
+            current_step: step.map(|s| (s.label, s.prompt, s.reused_prompt.filter(|p| !p.is_empty()))),
+            step_index: self.get_step_index(),
+            step_count: self.get_steps().len(),
+            data_point_count: data_points.len(),
+            roles: self.get_data_point_roles(),
+            cap_roles: self.get_cap_pixel_roles(self.active_dataset_index as i64),
+            has_slots: self.has_slots(),
+            current_group_label: self.get_current_slot_label(),
+            current_tuple_index: self.get_current_tuple_index().and_then(|t| usize::try_from(t).ok()),
+            tuple_noun: self.tuple_noun().to_string(),
+            capture_progress_text: self.capture_progress().text,
+            category_axis_unplaced: self.category_axis_incomplete(),
+        }
+    }
+
+    /// The tips bar's sentence for this state and the Workspace's.
+    pub fn guidance_tip(&self, ui: &GuidanceUi) -> String {
+        crate::guidance_tip::guidance_tip(&self.guidance_facts().tip_input(ui))
+    }
+
+    /// The metadata the heatmap frame reads off the axes; None before calibration.
+    pub fn heatmap_meta(&self) -> Option<crate::heatmap_run::HeatmapMeta> {
+        let meta = self.axes_any()?.as_axes().get_metadata();
+        let s = |k: &str| meta.get(k).and_then(Value::as_str).map(str::to_string);
+        Some(crate::heatmap_run::HeatmapMeta {
+            x_kind: s("heatmapXKind"),
+            y_kind: s("heatmapYKind"),
+            x_ticks: s("heatmapXTicks"),
+            y_ticks: s("heatmapYTicks"),
+        })
+    }
+
+    /// The axes' calibration and heatmap metadata, as the frame reads them back; None before calibration.
+    pub fn heatmap_frame_carrier<'a>(&'a self, meta: &'a crate::heatmap_run::HeatmapMeta) -> Option<crate::heatmap_run::HeatmapFrameCarrier<'a>> {
+        let axes = self.axes_any()?;
+        Some(crate::heatmap_run::HeatmapFrameCarrier { calibration: axes.as_axes().calibration(), meta })
+    }
+
+    /// The axes as the heatmap grid's projector; None before calibration.
+    pub fn data_projector(&self) -> Option<AxesProjector<'_>> {
+        self.axes_any().map(AxesProjector)
+    }
+
+    /// The heatmap grid's frame, read off the placed points through the axes.
+    pub fn heatmap_axis_frame<'a>(&self, projector: Option<&'a AxesProjector<'a>>) -> Option<crate::heatmap_run::HeatmapAxisFrame<'a>> {
+        let placed: HashMap<String, PlacedCalibPoint> = self.get_placed_points().0.iter().cloned().collect();
+        crate::heatmap_run::heatmap_axis_spans(&placed, projector.map(|p| p as &dyn crate::heatmap_run::DataProjector))
+    }
+
+    /// Read every candle's direction off the figure in one pass and return how many candles CHANGED (the UI runs
+    /// this whenever capture moves and re-renders on work done, so a settled figure must report zero). Idempotent:
+    /// each candle is set to what the figure says, never toggled. `flipped` defaults to the axes' own declaration.
+    pub fn read_candle_directions(&mut self, src: &[u8], width: usize, height: usize, flipped: Option<bool>) -> usize {
+        use crate::candle_direction::{candle_directions, sample_background, sample_candle_body};
+        use crate::histogram_glyph::Point2D as G;
+        let flipped = flipped.unwrap_or_else(|| self.candles_flipped());
+        if self.config.axes_kind.as_str() != "bar" {
+            return 0;
+        }
+        let d = self.get_dataset();
+        if !slots_are(&Self::own_slots(d), &crate::axes_type_configs::CANDLESTICK_SLOTS) {
+            return 0;
+        }
+        let body_at = |t: &[Option<i64>]| -> Option<(G, G)> {
+            let (o, c) = (d.get_pixel(slot_of(t, 1)?)?, d.get_pixel(slot_of(t, 2)?)?);
+            Some((G { x: o.x, y: o.y }, G { x: c.x, y: c.y }))
+        };
+        let window = candle_sample_width(d.get_all_tuples().iter().flatten().filter_map(|t| body_at(t)).map(|(o, c)| (o.x + c.x) / 2.0).collect());
+        let mut complete = Vec::new();
+        let mut bodies = Vec::new();
+        for (t, tuple) in d.get_all_tuples().iter().enumerate() {
+            let Some((o, c)) = tuple.as_deref().and_then(body_at) else { continue };
+            let Some(rgb) = sample_candle_body(src, width, height, o, c, window) else { continue };
+            complete.push(t as i64);
+            bodies.push(rgb);
+        }
+        if complete.is_empty() {
+            return 0;
+        }
+        let directions = candle_directions(&bodies, sample_background(src, width, height), flipped);
+        let mut changed = 0;
+        for (t, rising) in complete.into_iter().zip(directions) {
+            if self.set_candle_rising(t, rising) {
+                changed += 1;
+            }
+        }
+        changed
+    }
+}
+
+/// How wide a strip to sample for a candle's body: half the figure's own candle pitch (the median gap between
+/// neighboring centers), never wider than the glyph's body, and at least a pixel. A single candle has no spacing,
+/// so it takes the ceiling.
+fn candle_sample_width(mut centres: Vec<f64>) -> f64 {
+    let ceiling = crate::candlestick_glyph::CANDLE_BODY_HALF * 2.0;
+    if centres.len() < 2 {
+        return ceiling;
+    }
+    js_numeric_sort(&mut centres);
+    let mut gaps: Vec<f64> = centres.windows(2).map(|w| w[1] - w[0]).filter(|g| *g > 0.0).collect();
+    if gaps.is_empty() {
+        return ceiling;
+    }
+    js_numeric_sort(&mut gaps);
+    let mid = gaps.len() / 2;
+    let pitch = if gaps.len() % 2 == 1 { gaps[mid] } else { (gaps[mid - 1] + gaps[mid]) / 2.0 };
+    use plottracer_core::algorithms::find_lines::geom::js as v8;
+    v8::max(1.0, v8::min(ceiling, pitch / 2.0))
+}
+
+/// `sort((a, b) => a - b)`: a NaN comparison counts as equal, and the sort is stable.
+fn js_numeric_sort(v: &mut [f64]) {
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
 }

@@ -410,7 +410,7 @@ impl Run {
             }
             "errorCapDragLine" => match usize::try_from(i(0)) {
                 Ok(d) => se.error_cap_drag_line(d, i(1)).map_or(Value::Null, |l| {
-                    json!({"origin": {"x": enc(l.origin.0), "y": enc(l.origin.1)}, "direction": {"x": enc(l.direction.0), "y": enc(l.direction.1)}})
+                    json!({"origin": {"x": enc(l.origin.x), "y": enc(l.origin.y)}, "direction": {"x": enc(l.direction.x), "y": enc(l.direction.y)}})
                 }),
                 Err(_) => Value::Null,
             },
@@ -683,9 +683,15 @@ impl Run {
             }
             "eraseLinesInRect" => json!(se.erase_lines_in_rect(area_from(&arg(0)))),
             "eraseInRect" => json!(se.erase_in_rect(area_from(&arg(0)))),
-            "removeLinePoints" => json!(se.remove_line_points(&selection_from(&arg(0)))),
+            "removeLinePoints" => match se.remove_line_points(&selection_from(&arg(0))) {
+                Ok(n) => json!(n),
+                Err(e) => json!({ "__throws__": e.to_string() }),
+            },
             "lineNearest" => json!(se.line_nearest(n(0), n(1), n(2))),
-            "moveSelectionToLine" => json!(se.move_selection_to_line(&selection_from(&arg(0)), i(1))),
+            "moveSelectionToLine" => match se.move_selection_to_line(&selection_from(&arg(0)), i(1)) {
+                Ok(n) => json!(n),
+                Err(e) => json!({ "__throws__": e.to_string() }),
+            },
             "replaceableFoundLines" => json!(se.replaceable_found_lines()),
             "getLabelRead" => se.get_label_read(i(0)).map_or(Value::Null, |l| {
                 json!({"text": l.text, "value": l.value.map_or(Value::Null, enc), "refused": l.refused, "at": [enc(l.at[0]), enc(l.at[1])]})
@@ -763,7 +769,15 @@ impl Run {
                         })
                     })
                     .collect();
-                json!({ "project": project, "json": json_export, "sheet": sheet })
+                let mut out = json!({ "project": project, "json": json_export, "sheet": sheet });
+                if let (Value::Object(o), Value::Object(more)) = (&mut out, screen(&se)) {
+                    o.extend(more);
+                }
+                out
+            }
+            "readCandleDirections" => {
+                let (data, w, h) = unrle(&arg(0));
+                json!(se.read_candle_directions(&data, w, h, arg(1).as_bool()))
             }
             _ => return None,
         })
@@ -978,4 +992,250 @@ fn replay_scripts(name: &str) {
         panic!("{n} of {} scripts differ ({steps_total} steps):\n{}", cases.len(), failures.join("\n"));
     }
     eprintln!("{} scripts, {steps_total} steps", cases.len());
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The screen's seams, in the generator's shape (a JSON round trip there, so a non-finite number reads as null and an
+// absent member is not written)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// A number after `JSON.parse(JSON.stringify(x))`.
+fn jn(x: f64) -> Value {
+    if x.is_finite() {
+        enc(x)
+    } else {
+        Value::Null
+    }
+}
+
+fn jpt(x: f64, y: f64) -> Value {
+    json!({"x": jn(x), "y": jn(y)})
+}
+
+fn marker_jsonish(m: &plottracer_engine::canvas_overlays::CanvasMarker) -> Value {
+    let mut o = json!({"id": m.id, "x": jn(m.x), "y": jn(m.y), "label": m.label, "color": m.color});
+    let mut set = |k: &str, v: Value| {
+        o[k] = v;
+    };
+    if let Some(b) = m.draggable {
+        set("draggable", json!(b));
+    }
+    if let Some(b) = m.selected {
+        set("selected", json!(b));
+    }
+    if let Some(k) = m.kind {
+        set("kind", json!(k.as_str()));
+    }
+    if let Some(b) = m.click_through {
+        set("clickThrough", json!(b));
+    }
+    if let Some(p) = &m.label_away {
+        set("labelAway", jpt(p.x, p.y));
+    }
+    if let Some(b) = m.label_below {
+        set("labelBelow", json!(b));
+    }
+    if let Some(b) = m.label_muted {
+        set("labelMuted", json!(b));
+    }
+    if let Some(c) = &m.label_color {
+        set("labelColor", json!(c));
+    }
+    if let Some(r) = m.radius {
+        set("radius", jn(r));
+    }
+    if let Some(d) = &m.drag_line {
+        set("dragLine", json!({"origin": jpt(d.origin.x, d.origin.y), "direction": jpt(d.direction.x, d.direction.y)}));
+    }
+    o
+}
+
+fn dividers_json(g: &plottracer_engine::heatmap_run::HeatmapState) -> Value {
+    json!({"xDividers": g.x_dividers.iter().map(|x| jn(*x)).collect::<Vec<_>>(), "yDividers": g.y_dividers.iter().map(|x| jn(*x)).collect::<Vec<_>>()})
+}
+
+fn opt_string(o: Option<String>) -> Value {
+    o.map_or(Value::Null, Value::String)
+}
+
+/// The legend the generator plans auto-extract against.
+fn plan_entries() -> Vec<plottracer_engine::legend_read::LegendEntry> {
+    use plottracer_core::algorithms::find_lines::ink::Box as IBox;
+    use plottracer_engine::legend_read::{LegendEntry, SampleKind};
+    let e = |name: &str, colour: Option<[f64; 3]>, sample: Option<SampleKind>, y: f64| LegendEntry {
+        name: name.to_string(),
+        colour,
+        sample,
+        text_box: IBox { x0: 0.0, y0: y, x1: 10.0, y1: y },
+        sample_box: None,
+    };
+    vec![
+        e("Series 1", Some([200.0, 30.0, 30.0]), Some(SampleKind::Line), 0.0),
+        e("Bee", Some([30.0, 30.0, 200.0]), Some(SampleKind::Marker), 10.0),
+        e("", Some([30.0, 30.0, 200.0]), Some(SampleKind::Marker), 20.0),
+        e("Fresh", Some([30.0, 160.0, 30.0]), None, 30.0),
+        e("None", None, None, 40.0),
+        e("", Some([255.0, 127.0, 14.0]), None, 50.0),
+    ]
+}
+
+/// What the screen draws and says from the session's state, as the generator's `screen` builds it.
+fn screen(se: &CalibrationSession) -> Value {
+    use plottracer_engine::auto_extract::{auto_extract_all_greyed, auto_extract_tools, plan_auto_extract, AutoExtractStep, ReadInto};
+    use plottracer_engine::calibration_session::{GuidanceUi, OverlayUi};
+    use plottracer_engine::guidance_tip::no_points_hint;
+    use plottracer_engine::heatmap_run::{heatmap_axis_kinds, heatmap_band_counts, heatmap_bounds, heatmap_grid_to_params, initial_grid_for, resolve_heatmap_grid};
+    use plottracer_engine::tool_mode::{auto_extract_modes_for, data_extraction_tool_greyed, data_extraction_tools_for, find_lines_kind, ToolMode, DATA_EXTRACTION_TOOLS};
+
+    let n = se.get_data_points().len();
+    let ai = se.get_active_dataset_index() as i64;
+    let first_handle = se.get_placed_points().0.first().map(|(k, _)| k.clone());
+    let pair: Vec<usize> = if n > 1 { vec![0, 1] } else { vec![] };
+    let ui = |mode: &'static str, open: bool, handle: Option<&str>, active: Option<usize>, selected: &[usize]| {
+        let ui = OverlayUi {
+            mode,
+            calibration_card_open: open,
+            active_handle_key: handle,
+            active_point_index: active,
+            selected_point_indices: selected,
+            error_target_index: ai,
+            pending_pixel_color: "#pending",
+            fallback_color: "#fallback",
+        };
+        Value::Array(se.canvas_markers(&ui).iter().map(marker_jsonish).collect())
+    };
+    let last = n.checked_sub(1);
+    let markers = json!([
+        ui("place-point", false, None, last, &[]),
+        ui("select", false, None, None, &pair),
+        ui("calibrate", true, first_handle.as_deref(), None, &[]),
+        ui("error-bars", false, None, if n > 0 { Some(0) } else { None }, &[]),
+    ]);
+    let lines: Vec<Value> = se
+        .series_lines("#fallback")
+        .iter()
+        .map(|l| json!({"color": l.color, "runs": l.runs.iter().map(|r| r.iter().map(|p| jpt(p.x, p.y)).collect::<Vec<_>>()).collect::<Vec<_>>()}))
+        .collect();
+    let glyphs: Vec<Value> = se
+        .category_aid_glyphs()
+        .iter()
+        .map(|g| {
+            json!({
+                "markerId": g.marker_id,
+                "segments": g.segments.iter().map(|s| json!({"from": jpt(s.from.x, s.from.y), "to": jpt(s.to.x, s.to.y)})).collect::<Vec<_>>(),
+                "grip": g.grip.as_ref().map_or(Value::Null, |p| jpt(p.x, p.y)),
+                "color": g.color,
+            })
+        })
+        .collect();
+    let category = json!({"glyphs": glyphs, "markers": se.category_tick_markers(None).iter().map(marker_jsonish).collect::<Vec<_>>()});
+
+    let tm = se.tool_mode_config();
+    let tools: Vec<Value> = [false, true]
+        .iter()
+        .map(|&by_hand| {
+            json!({
+                "applies": data_extraction_tools_for(&tm, by_hand).iter().map(|m| m.as_str()).collect::<Vec<_>>(),
+                "greyed": DATA_EXTRACTION_TOOLS.iter().map(|&m| opt_string(data_extraction_tool_greyed(m, &tm, by_hand))).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let tool_mode = json!({
+        "tools": tools,
+        "autoModes": auto_extract_modes_for(tm.auto_extract_kind, Some(&tm.id)).iter().map(|m| m.as_str()).collect::<Vec<_>>(),
+        "findLines": find_lines_kind(&tm.id).map(|k| k.as_str()),
+    });
+    let p = se.capture_progress();
+    let progress = json!({"text": p.text, "filled": p.filled, "slots": p.slots, "incompleteElsewhere": p.incomplete_elsewhere});
+
+    let heatmap = match (se.heatmap_meta(), se.data_projector()) {
+        (Some(meta), Some(projector)) => {
+            let carrier = se.heatmap_frame_carrier(&meta).unwrap();
+            let kinds = heatmap_axis_kinds(&carrier);
+            let bounds = heatmap_bounds(&carrier);
+            let counts = heatmap_band_counts(&carrier);
+            let frame = se.heatmap_axis_frame(Some(&projector));
+            let grid = bounds.map(|b| initial_grid_for(b, counts));
+            let params = grid.as_ref().zip(frame.as_ref()).and_then(|(g, f)| heatmap_grid_to_params(g, f));
+            let resolved = params.as_ref().zip(frame.as_ref()).and_then(|(p, f)| resolve_heatmap_grid(p, f));
+            json!({
+                "kinds": {"x": kinds.x.as_str(), "y": kinds.y.as_str()},
+                "bounds": bounds.map_or(Value::Null, |(a, b, c, d)| json!({"xMin": jn(a), "xMax": jn(b), "yMin": jn(c), "yMax": jn(d)})),
+                "counts": {"columns": jn(counts.0), "rows": jn(counts.1)},
+                "frame": frame.as_ref().map_or(Value::Null, |f| json!({"x": [jn(f.x[0]), jn(f.x[1])], "y": [jn(f.y[0]), jn(f.y[1])]})),
+                "grid": grid.as_ref().map_or(Value::Null, dividers_json),
+                "params": params.as_ref().map_or(Value::Null, |p| json!({"x": p.x.iter().map(|x| jn(*x)).collect::<Vec<_>>(), "y": p.y.iter().map(|x| jn(*x)).collect::<Vec<_>>()})),
+                "resolved": resolved.as_ref().map_or(Value::Null, dividers_json),
+            })
+        }
+        _ => Value::Null,
+    };
+
+    let facts = se.guidance_facts();
+    let has_placed = !se.get_placed_points().0.is_empty();
+    let last_anchor = facts.roles.iter().rposition(|r| *r == Some(plottracer_engine::calibration_session::PointRole::Anchor));
+    let active = [last, None, None, None, last_anchor];
+    let tips: Vec<Value> = [ToolMode::PlacePoint, ToolMode::Calibrate, ToolMode::Select, ToolMode::Extract, ToolMode::Interpolate]
+        .iter()
+        .enumerate()
+        .map(|(k, &mode)| {
+            let gu = GuidanceUi {
+                canvas_has_image: true,
+                marks_hidden: false,
+                heatmap_has_grid: false,
+                heatmap_has_cells: false,
+                heatmap_cell_picked: false,
+                mode,
+                figure_captured: true,
+                eyedropper: None,
+                crop_mode: false,
+                has_crop_rect: false,
+                has_active_measure: false,
+                setting_scale: false,
+                pending_measure_count: 0,
+                has_scale_draft: false,
+                measure_error: None,
+                measure_tool: None,
+                has_colour_key: false,
+                measure_scale_unit: None,
+                pixel_reused_from: None,
+                selected_point_count: if k == 2 { n.min(2) } else { 0 },
+                active_point_index: active[k],
+                has_active_handle: k == 1 && has_placed,
+            };
+            json!(plottracer_engine::guidance_tip::guidance_tip(&facts.tip_input(&gu)))
+        })
+        .collect();
+    let gc = se.guidance_config();
+    let hints: Vec<Value> = [ToolMode::PlacePoint, ToolMode::ColorTrace, ToolMode::FindLines].iter().map(|&m| json!(no_points_hint(m, &gc, false))).collect();
+
+    let ac = se.auto_extract_config();
+    let plan: Vec<Value> = plan_auto_extract(&ac, &plan_entries(), &se.plan_series())
+        .iter()
+        .map(|st| match st {
+            AutoExtractStep::Read { entry, name, colour, tool, into, shares } => {
+                let mut o = json!({"entry": entry, "name": name, "colour": [jn(colour[0]), jn(colour[1]), jn(colour[2])], "tool": tool.as_str(),
+                    "into": match into { ReadInto::Series(k) => json!(k), ReadInto::New => json!("new") }});
+                if let Some(s) = shares {
+                    o["shares"] = json!(s);
+                }
+                o
+            }
+            AutoExtractStep::ReadWith { entry, name, read_with } => json!({"entry": entry, "name": name, "readWith": read_with}),
+            AutoExtractStep::Skip { entry, name, skip } => json!({"entry": entry, "name": name, "skip": skip}),
+        })
+        .collect();
+    let greyed: Vec<Value> = [false, true].iter().map(|&b| json!(auto_extract_all_greyed(&ac, b))).collect();
+    let auto = json!({
+        "tools": auto_extract_tools(&ac).iter().map(|t| t.as_str()).collect::<Vec<_>>(),
+        "greyed": greyed,
+        "plan": plan,
+    });
+    json!({"markers": markers, "lines": lines, "category": category, "toolMode": tool_mode, "progress": progress, "heatmap": heatmap,
+        "tips": tips, "hints": hints, "auto": auto})
+}
+
+#[test]
+fn guided_scripts_match_the_typescript() {
+    replay_scripts("engine_calibration_session_guided");
 }

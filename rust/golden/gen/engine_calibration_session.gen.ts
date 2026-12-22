@@ -29,6 +29,16 @@ import { buildExportJson } from '../../../engine/exportAssembly';
 import { buildSpreadsheetSeries } from '../../../engine/spreadsheetModel';
 import type { Dataset } from '../../../core/dataset';
 import type { CategoryAxis } from '../../../core/categoryAxis';
+import { buildCanvasMarkers, buildSeriesLines, radialLabelCentre } from '../../../engine/canvasOverlays';
+import { categoryAidGlyphs, categoryTickMarkers } from '../../../engine/categoryTickOverlay';
+import { DATA_EXTRACTION_TOOLS, autoExtractModesFor, dataExtractionToolGreyed, dataExtractionToolsFor, findLinesKind } from '../../../engine/toolMode';
+import type { ToolMode } from '../../../engine/toolMode';
+import { describeCaptureProgress } from '../../../engine/captureProgress';
+import { heatmapAxisKinds, heatmapAxisSpans, heatmapBandCounts, heatmapBounds, heatmapGridToParams, initialGridFor, resolveHeatmapGrid } from '../../../engine/heatmapRun';
+import type { HeatmapFrameCarrier } from '../../../engine/heatmapRun';
+import { guidanceTip, noPointsHint } from '../../../engine/guidanceTip';
+import { autoExtractAllGreyed, autoExtractTools, planAutoExtract } from '../../../engine/autoExtract';
+import { HEALTHY_PIXELS } from '../../../engine/__tests__/fixtures/anyType';
 
 const NOW = Date.UTC(2024, 2, 5, 12);
 
@@ -82,7 +92,7 @@ const SUPPORTED = new Set<string>([
   'moveSelectionToLine', 'replaceableFoundLines', 'getLabelRead', 'setLabelRead',
   // automatic capture, the category detectors' inputs
   'addSpiderTracePoints', 'addBarDetectBoxes', 'detectCategoryTicks', 'categoryDividersForDetect',
-  'baselinePixelForDetect', 'severingRulePixelForDetect', 'getTupleGlyphs',
+  'baselinePixelForDetect', 'severingRulePixelForDetect', 'getTupleGlyphs', 'readCandleDirections',
   // the seams: what the project file, the export and the spreadsheet read through the session
   '__seams__',
 ]);
@@ -93,7 +103,133 @@ function seams(s: CalibrationSession<CalibratedAxes>): unknown {
   const axes = s.getAxes();
   const json = axes ? JSON.parse(buildExportJson({ session: s, axes, configId: s.getConfig().id, scope: 'all', precision: 'auto', measures: [] } as never)) : null;
   const sheet = buildSpreadsheetSeries(s.getAllDatasetsData(), s.getDatasetInfos(), s);
-  return JSON.parse(JSON.stringify({ project, json, sheet }));
+  return JSON.parse(JSON.stringify({ project, json, sheet, ...screen(s) }));
+}
+
+/** A legend's entries for the auto-extract plan: names that match a series, one that does not, one with no name, two in
+ * one ink, a sample with no color. */
+const PLAN_ENTRIES = [
+  { name: 'Series 1', colour: [200, 30, 30], sample: 'line', textBox: { x0: 0, y0: 0, x1: 10, y1: 0 } },
+  { name: 'Bee', colour: [30, 30, 200], sample: 'marker', textBox: { x0: 0, y0: 10, x1: 10, y1: 10 } },
+  { name: '', colour: [30, 30, 200], sample: 'marker', textBox: { x0: 0, y0: 20, x1: 10, y1: 20 } },
+  { name: 'Fresh', colour: [30, 160, 30], textBox: { x0: 0, y0: 30, x1: 10, y1: 30 } },
+  { name: 'None', colour: null, textBox: { x0: 0, y0: 40, x1: 10, y1: 40 } },
+  { name: '', colour: [255, 127, 14], textBox: { x0: 0, y0: 50, x1: 10, y1: 50 } },
+];
+
+/** What the screen draws and says from the session's state, each built by its own module the way the Workspace builds
+ * it: the canvas markers and series lines in four tool states, the category ticks, the tool rail, the capture progress,
+ * the heatmap frame, the tips bar and the auto-extract plan. */
+function screen(s: CalibrationSession<CalibratedAxes>): Record<string, unknown> {
+  const config = s.getConfig();
+  const axes = s.getAxes();
+  const ai = s.getActiveDatasetIndex();
+  const dataPoints = s.getDataPoints();
+  const n = dataPoints.length;
+  const placed = s.getPlacedPoints();
+  const capRoles = s.getCapPixelRoles(ai);
+  const first = dataPoints[0];
+  const ringClosingIndex = config.axesKind === 'pie' && axes && first && s.ringClosingPixel(first.px, first.py) === 0 ? 0 : null;
+  const allDatasetsData = s.getAllDatasetsData();
+  const datasetInfos = s.getDatasetInfos();
+  const base = {
+    steps: s.getSteps(), placedPoints: placed, pendingPixel: s.getPendingPixel(), pendingPixelColor: '#pending', dataPoints,
+    dataPointRoles: s.getDataPointRoles(), capRoles, allDatasetsData, datasetInfos, fallbackColor: '#fallback',
+    axesKind: config.axesKind, isCalibrated: axes !== null, labelAway: radialLabelCentre(config.axesKind, axes), ringClosingIndex,
+    activeDatasetIndex: ai,
+  };
+  const uis = overlayUis(n, Object.keys(placed)[0] ?? null, ai);
+  const markers = uis.map((ui) => buildCanvasMarkers({ ...base, ...ui }));
+  const lines = buildSeriesLines({ hasSlots: s.hasSlots(), allDatasetsData, dataPoints, datasetInfos, fallbackColor: '#fallback' });
+  const ca = s.getCategoryAxis();
+  const overlay = { edges: ca.getAxisEdges(), tickPoints: ca.getTickPoints() };
+  const category = { glyphs: categoryAidGlyphs(overlay), markers: categoryTickMarkers(overlay) };
+  const tools = [false, true].map((byHand) => ({
+    applies: dataExtractionToolsFor(config, { byHand }),
+    greyed: DATA_EXTRACTION_TOOLS.map((m) => dataExtractionToolGreyed(m, config, { byHand })),
+  }));
+  const toolMode = { tools, autoModes: autoExtractModesFor(config.autoExtractKind, config.id), findLines: findLinesKind(config.id) };
+  const tupleNoun = config.tupleNoun ?? 'box';
+  const progress = describeCaptureProgress({ slotLabel: s.getCurrentSlotLabel(), tupleIndex: s.getCurrentTupleIndex(), tupleNoun, dataset: s.getDataset() });
+  let heatmap: unknown = null;
+  if (axes) {
+    const carrier = axes as unknown as HeatmapFrameCarrier;
+    const bounds = heatmapBounds(carrier);
+    const counts = heatmapBandCounts(carrier);
+    const frame = heatmapAxisSpans(placed, axes);
+    const grid = bounds ? initialGridFor(bounds, counts) : null;
+    const params = grid && frame ? heatmapGridToParams(grid, frame) : null;
+    heatmap = {
+      kinds: heatmapAxisKinds(carrier), bounds, counts, frame: frame ? { x: frame.x, y: frame.y } : null, grid, params,
+      resolved: params && frame ? resolveHeatmapGrid(params, frame) : null,
+    };
+  }
+  const step = s.getCurrentStep();
+  const pending = s.getPendingPixel();
+  const roles = s.getDataPointRoles();
+  const lastAnchor = roles.lastIndexOf('anchor');
+  const active = [n ? n - 1 : null, null, null, null, lastAnchor >= 0 ? lastAnchor : null];
+  const tips = (['place-point', 'calibrate', 'select', 'extract', 'interpolate'] as ToolMode[]).map((mode, k) =>
+    guidanceTip({
+      canvasHasImage: true, mode, figureCaptured: true, eyedropper: null, cropMode: false, hasCropRect: false,
+      hasActiveMeasure: false, settingScale: false, pendingMeasureCount: 0, hasScaleDraft: false, measureError: null,
+      measureTool: null, measureScaleUnit: null, isCalibrated: axes !== null, config, isCalibrating: step !== null,
+      hasPendingPixel: pending !== null,
+      currentStep: step ? { label: step.label, prompt: step.prompt, ...(step.reusedPrompt ? { reusedPrompt: step.reusedPrompt } : {}) } : null,
+      pendingValueFieldCount: step?.valueFields.length ?? 0, stepIndex: s.getStepIndex(), stepCount: s.getSteps().length,
+      selectedPointCount: k === 2 ? Math.min(n, 2) : 0, dataPointCount: n, activePointIndex: active[k]!, capRoles,
+      activePointIsAnchor: active[k] != null && roles[active[k]!] === 'anchor', hasActiveHandle: k === 1 && Object.keys(placed).length > 0,
+      hasSlots: s.hasSlots(), currentGroupLabel: s.getCurrentSlotLabel(), currentTupleIndex: s.getCurrentTupleIndex(), tupleNoun,
+      captureProgressText: progress.text, categoryAxisUnplaced: s.categoryAxisIncomplete(),
+    })
+  );
+  const hints = (['place-point', 'color-trace', 'find-lines'] as ToolMode[]).map((mode) => noPointsHint({ mode, config }));
+  const auto = {
+    tools: autoExtractTools(config),
+    greyed: [false, true].map((byHand) => autoExtractAllGreyed(config, { byHand })),
+    plan: planAutoExtract(config, PLAN_ENTRIES as never, datasetInfos),
+  };
+  return { markers, lines, category, toolMode, progress, heatmap, tips, hints, auto };
+}
+
+/** The four tool states the canvas markers are built in: placing points (the last one active), selecting (the first two),
+ * the calibration card open (its first handle active), linking error bars to the active series. */
+function overlayUis(n: number, firstHandle: string | null, ai: number) {
+  return [
+    { mode: 'place-point', calibrationCardOpen: false, activeHandleKey: null, activePointIndex: n ? n - 1 : null, selectedPointIndices: [], errorTargetIndex: ai },
+    { mode: 'select', calibrationCardOpen: false, activeHandleKey: null, activePointIndex: null, selectedPointIndices: n > 1 ? [0, 1] : [], errorTargetIndex: ai },
+    { mode: 'calibrate', calibrationCardOpen: true, activeHandleKey: firstHandle, activePointIndex: null, selectedPointIndices: [], errorTargetIndex: ai },
+    { mode: 'error-bars', calibrationCardOpen: false, activeHandleKey: null, activePointIndex: n ? 0 : null, selectedPointIndices: [], errorTargetIndex: ai },
+  ];
+}
+
+/** A white figure with each complete candle's body filled in one of two colors (some hollow, some off the figure). */
+function candlesImage(probe: CalibrationSession<CalibratedAxes>, r: () => number): ReturnType<typeof rle> {
+  const W = 620;
+  const H = 620;
+  const data = new Uint8ClampedArray(W * H * 4).fill(255);
+  const ds = probe.getDataset();
+  const colors = [[214, 39, 40], [44, 160, 44], [20, 20, 20]];
+  for (const t of ds.getAllTuples()) {
+    const o = t?.[1];
+    const c = t?.[2];
+    if (o == null || c == null) continue;
+    const a = ds.getPixel(o);
+    const b = ds.getPixel(c);
+    const col = colors[Math.floor(r() * (r() < 0.1 ? 3 : 2))]!;
+    const cx = Math.round((a.x + b.x) / 2);
+    const half = 4 + Math.floor(r() * 10);
+    const [y0, y1] = [Math.round(Math.min(a.y, b.y)), Math.round(Math.max(a.y, b.y))];
+    for (let y = y0; y <= y1; y++)
+      for (let x = cx - half; x <= cx + half; x++) {
+        if (x < 0 || y < 0 || x >= W || y >= H) continue;
+        const i = (y * W + x) * 4;
+        data[i] = col[0]!;
+        data[i + 1] = col[1]!;
+        data[i + 2] = col[2]!;
+      }
+  }
+  return rle({ data, width: W, height: H });
 }
 
 /** Every method the recorder watches: the supported ones plus the ones not yet ported (so a script is cut there,
@@ -299,6 +435,12 @@ function barsImage(points: { x: number; y: number }[], r: () => number): ReturnT
   return rle({ data, width: W, height: H });
 }
 
+/** readCandleDirections takes the image's pixels, width and height as three arguments; a script carries the image. */
+function candles(s: CalibrationSession<CalibratedAxes>, args: unknown[]): number {
+  const img = unrle(args[0] as { __rle__: number[]; width: number; height: number });
+  return args[1] === undefined ? s.readCandleDirections(img.data, img.width, img.height) : s.readCandleDirections(img.data, img.width, img.height, args[1] as boolean);
+}
+
 /** transformAllPixels' map as plain data: x' = a x + c y + e, y' = b x + d y + f. */
 function affine(m: number[]): (px: number, py: number) => { x: number; y: number } {
   const [a, b, c, d, e, f] = m as [number, number, number, number, number, number];
@@ -359,6 +501,10 @@ function seededScripts(): Script[] {
             return;
           }
           if (op[0] === '__seams__') return;
+          if (op[0] === 'readCandleDirections') {
+            candles(probe, op.slice(1).map((a) => (a === '__undefined__' ? undefined : a)));
+            return;
+          }
           if (op[0] === 'transformAllPixels') {
             probe.transformAllPixels(affine((op[1] as { __affine__: number[] }).__affine__));
             return;
@@ -457,6 +603,108 @@ function seededScripts(): Script[] {
   return out;
 }
 
+/** Every type calibrated the way the cross-type tests calibrate it (their healthy pixels, values 10, 20, 30...), then
+ * points captured, an error bar dragged and, on a candlestick, its candles' directions read off a figure; the screen's
+ * seams are read at each stage, so every type's markers, tips and heatmap frame are compared calibrated. */
+function guidedScripts(): Script[] {
+  const out: Script[] = [];
+  const r = rng(9031);
+  for (const config of ALL_AXES_TYPE_CONFIGS) {
+    const pixels = HEALTHY_PIXELS[config.id];
+    if (!pixels) continue;
+    for (let k = 0; k < (config.id === 'candlestick' ? 3 : 2); k++) {
+      const probe = new CalibrationSession(config as AxesTypeConfig<CalibratedAxes>);
+      const ops: Op[] = [];
+      const run = (op: Op) => {
+        ops.push(op);
+        if (op[0] === '__seams__') return;
+        if (op[0] === 'loadCalibrated') {
+          const objs = loadObjects(op.slice(1));
+          if (objs) (probe.loadCalibrated as (...a: unknown[]) => void)(...objs);
+          return;
+        }
+        if (op[0] === 'readCandleDirections') {
+          candles(probe, op.slice(1));
+          return;
+        }
+        try {
+          (probe as unknown as Record<string, (...a: unknown[]) => unknown>)[op[0]]!(...op.slice(1));
+        } catch {
+          /* the replay records the throw */
+        }
+      };
+      // a heatmap whose columns are categories marked at their centres and whose rows are categories marked at edges
+      if (config.id === 'heatmap' && k === 1) for (const o of ['xIsCategory', 'xTicksCentred', 'yIsCategory']) run(['setOption', o, 'true']);
+      let n = 0;
+      for (let i = 0; i < 40; i++) {
+        const step = probe.getCurrentStep();
+        if (!step) break;
+        const [px, py] = pixels[Math.min(i, pixels.length - 1)]!;
+        run(['handleCalibrationClick', px, py]);
+        run(['confirmCalibrationValues', step.valueFields.map(() => String((n++ + 1) * 10))]);
+      }
+      for (const gf of config.globalFields) run(['setGlobalFieldValue', gf.key, '100']);
+      run(['runCalibration']);
+      run(['__seams__']);
+      if (config.id === 'candlestick' && k === 2) {
+        // narrow bodies at unequal spacing, so the sampling strip is measured off the figure's own pitch
+        let x = 120;
+        for (let c = 0; c < 7; c++) {
+          x += c % 2 ? 40 : 16;
+          for (const y of [460, 330, 230, 140]) run(['addDataPoint', x, y]);
+        }
+        const W = 620;
+        const data = new Uint8ClampedArray(W * W * 4).fill(255);
+        probe.getDataset().getAllTuples().forEach((t, ti) => {
+          const a = probe.getDataset().getPixel(t[1]!);
+          for (let y = 230; y <= 330; y++)
+            for (let xx = Math.round(a.x) - 4; xx <= Math.round(a.x) + 4; xx++) data.set(ti % 2 ? [214, 39, 40] : [44, 160, 44], (y * W + xx) * 4);
+        });
+        run(['readCandleDirections', rle({ data, width: W, height: W })]);
+      } else if (config.id === 'candlestick') {
+        for (let c = 0; c < 4 + k * 3; c++) {
+          const x = 130 + c * 45 + Math.round(r() * 6);
+          const [a, b] = [200 + Math.round(r() * 120), 200 + Math.round(r() * 120)];
+          for (const y of [460, Math.max(a, b), Math.min(a, b), 140]) run(['addDataPoint', x, y]);
+          if (c === 1) run(['__seams__']);
+        }
+        run(['readCandleDirections', candlesImage(probe, r)]);
+        run(['__seams__']);
+        run(['setCandlesFlipped', true]);
+        run(['readCandleDirections', candlesImage(probe, r)]);
+        run(['readCandleDirections', candlesImage(probe, r), false]);
+      } else {
+        for (let c = 0; c < 9; c++) {
+          run(['addDataPoint', 140 + c * 35 + Math.round(r() * 8), 150 + Math.round(r() * 300)]);
+          if (c === 2) run(['__seams__']);
+        }
+        if (config.id === 'xy') {
+          run(['addAnchorPoint', 200, 220]);
+          run(['__seams__']);
+        }
+      }
+      const pts = probe.getDataPoints();
+      const d = pts[0];
+      if (d) run(['captureErrorCap', { targetIndex: probe.getActiveDatasetIndex(), datumPixel: { x: d.px, y: d.py }, capPixel: { x: d.px, y: d.py - 25 }, baseName: 'SD' }]);
+      run(['__seams__']);
+      if (k === 1 && config.id === 'bar') {
+        // a WebPlotDigitizer import: calibrated on its value axis, the category axis still to place
+        run(['loadCalibrated', { __plotData__: JSON.parse(JSON.stringify(probe.captureState().plotData)), cat: false }, null, null, null]);
+        run(['__seams__']);
+      }
+      if (k === 1) {
+        run(['addDataset', 'B']);
+        run(['addDataPoint', 222, 333]);
+        run(['__seams__']);
+        run(['setActiveDataset', 0]);
+        run(['__seams__']);
+      }
+      out.push({ type: config.id, ops });
+    }
+  }
+  return out;
+}
+
 /** One capture call on a calibrated session. */
 function captureOp(
   probe: CalibrationSession<CalibratedAxes>,
@@ -485,7 +733,12 @@ function captureOp(
     else if (y < 0.6)
       run(['addBarDetectBoxes', Array.from({ length: Math.floor(r() * 4) }, () => ({ start: { x: pix(), y: pix() }, end: { x: pix(), y: pix() } }))]);
     else if (y < 0.7) run(['detectCategoryTicks', barsImage(probe.getDatasets().flatMap((d) => d.getAllPixels()), r)]);
+    else if (y < 0.8) run(['readCandleDirections', candlesImage(probe, r), r() < 0.8 ? '__undefined__' : r() < 0.5]);
     else run([pick(['categoryDividersForDetect', 'baselinePixelForDetect', 'severingRulePixelForDetect', 'getTupleGlyphs'])]);
+    return;
+  }
+  if (r() < 0.015) {
+    run(['__seams__']);
     return;
   }
   const anyIndex = () => (n > 0 && r() < 0.9 ? Math.floor(r() * n) : Math.floor(r() * 5) - 1);
@@ -760,6 +1013,8 @@ function replay(script: Script): { ops: Op[]; steps: unknown[] } | null {
         ret = (s.loadCalibrated as (...a: unknown[]) => unknown)(...objs);
       } else if (name === '__seams__') {
         ret = seams(s);
+      } else if (name === 'readCandleDirections') {
+        ret = candles(s, args);
       } else if (name === 'transformAllPixels') {
         ret = s.transformAllPixels(affine((args[0] as { __affine__: number[] }).__affine__));
       } else {
@@ -841,5 +1096,6 @@ afterAll(() => {
   const half = new Set(ids.slice(0, Math.ceil(ids.length / 2)));
   write('engine_calibration_session_seeded', seeded.filter((r) => half.has(r.type)));
   write('engine_calibration_session_seeded2', seeded.filter((r) => !half.has(r.type)));
+  write('engine_calibration_session_guided', guidedScripts());
   vi.useRealTimers();
 }, 600_000);
