@@ -9,13 +9,15 @@ import { configDefaults, defineConfig } from 'vitest/config';
 // app, and the canvas-dominant layout made the canvas larger, so the heaviest
 // tests (two full calibrations + hardcoded settle sleeps + Playwright<->
 // renderer round-trips) render more per interaction and sat just above 5s on
-// slower machines. 15s gives headroom without masking a real hang; the
+// slower machines. It is a limit for HANGS, not for speed: at 15s it failed a
+// test that takes 11s on a quiet machine whenever the machine was busy, so it is
+// 60s (2026-12-22); a stuck test says where it stuck (e2eFailureRecord.ts). The
 // pre-existing intermittent ~20s Electron-launch hang lives in beforeEach,
 // hence the larger hookTimeout. Pure unit tests finish in milliseconds, so
 // this ceiling never bites them.
 export default defineConfig({
   test: {
-    testTimeout: 15000,
+    testTimeout: 60000,
     hookTimeout: 40000,
     // Run test FILES one at a time. The e2e files each launch a real Electron
     // app; vitest's default file-parallelism launched several at once, and the

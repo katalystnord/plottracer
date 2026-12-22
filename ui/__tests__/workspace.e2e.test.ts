@@ -37,6 +37,7 @@ import { unzipSync, strFromU8 } from 'fflate';
 
 import { ozoneArgs } from './e2eContainment.js';
 import { freshProfile } from './e2eProfile.js';
+import { endFailureRecord, startFailureRecord } from './e2eFailureRecord.js';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
 
@@ -234,9 +235,11 @@ beforeEach(async () => {
   await app.evaluate(({ dialog }, samplePath) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [samplePath] });
   }, SAMPLE_IMAGE);
+  await startFailureRecord(app, page);
 }, 30000);
 
-afterEach(async () => {
+afterEach(async ({ task }) => {
+  await endFailureRecord(app, page, task.name, task.result?.state === 'fail');
   await app.close();
 });
 
@@ -1220,7 +1223,7 @@ describe('Workspace: Bar axes', () => {
     await dragMarker(150, 400, 150, 250);
     expect(await derivedValue(1)).toBeCloseTo(5, 2);
     expect(await textOf('bar-off-baseline')).toMatch(/1 bar/);
-  }, 30000);
+  }, 60000);
 
   /**
    * ⚑⚑ THE BAR TABLE WAS THE LAST ONE THAT COULD NOT BE EDITED (v2.5).
@@ -1247,7 +1250,7 @@ describe('Workspace: Bar axes', () => {
     // through the axes, so `7` here means the corner is now at 7.
     // ⚑ And it wears the `[ ]` mark - the user's reading, not the pixels'.
     expect(await textOf('bar-cell-0-0')).toMatch(/\[7\]/);
-  }, 30000);
+  }, 60000);
 
   // ⚑ Since v2.7 every way of getting points is a tool in the Data extraction card (4), greyed in place where it
   // does not apply (David, 2026-10-31), so the empty-table hint names the card and never a tool in it: it cannot
@@ -1787,7 +1790,7 @@ describe('Workspace: Bar auto-extract by colour (v2.0 Phase 7)', () => {
         `sorted index ${i}: read ${read[i]}, published ${published[i]}`
       ).toBeLessThan(range * 0.03);
     }
-  }, 30000);
+  }, 60000);
 
   it('gives the series the colour it was traced from, same as every other By-colour trace', async () => {
     await openBarTruthProject();
@@ -1801,7 +1804,7 @@ describe('Workspace: Bar auto-extract by colour (v2.0 Phase 7)', () => {
 
     await page.getByTestId('series-color-button').click();
     expect(await page.getByTestId('series-color').inputValue()).toBe('#1f4e79');
-  }, 30000);
+  }, 60000);
 
   /**
    * ⚑⚑ THE SWATCH ANSWERS "WHICH SERIES AM I FILLING" AT THE GESTURE THAT
@@ -1828,7 +1831,7 @@ describe('Workspace: Bar auto-extract by colour (v2.0 Phase 7)', () => {
       (await page.getByTestId('series-color').inputValue()).toLowerCase(),
       'the swatch should already wear the colour the pipette read'
     ).toBe(picked);
-  }, 30000);
+  }, 60000);
 
   /**
    * ⚑⚑ AND IT STOPS AT A SERIES THAT ALREADY HOLDS READINGS, which is not a
@@ -1859,7 +1862,7 @@ describe('Workspace: Bar auto-extract by colour (v2.0 Phase 7)', () => {
       (await page.getByTestId('series-color').inputValue()).toLowerCase(),
       'the swatch must still name the colour these readings came from'
     ).toBe('#1f4e79');
-  }, 30000);
+  }, 60000);
 });
 
 describe('Workspace: Candlestick', () => {
@@ -2810,7 +2813,7 @@ describe('Workspace: project save/load and CSV export (checkpoint 25)', () => {
 
     await page.getByTestId('open-image-button').click();
     await waitForImageFitted();
-  }, 30000);
+  }, 60000);
 
   async function stubOpenProjectDialog(targetPath: string) {
     await app.evaluate(({ dialog }, p) => {
@@ -2872,7 +2875,7 @@ describe('Workspace: project save/load and CSV export (checkpoint 25)', () => {
       }, SAMPLE_IMAGE);
       fs.unlinkSync(savePath);
     }
-  }, 40000);
+  }, 60000);
 
 
 
@@ -3873,7 +3876,7 @@ describe('Workspace: project save/load and CSV export (checkpoint 25)', () => {
 
     const banner = await page.getByTestId('project-error').textContent().catch(() => null);
     expect(banner ?? '').not.toBe('');
-  }, 30000);
+  }, 60000);
 
   it('⚑⚑ a save that FAILS says so, instead of looking like it worked (audit F6)', async () => {
     // ⚠️⚠️ SILENT DATA LOSS. `dialog:saveFile` calls `fs.writeFileSync` with no
@@ -3898,7 +3901,7 @@ describe('Workspace: project save/load and CSV export (checkpoint 25)', () => {
     // Something on screen has to say the save did not happen.
     const banner = await page.getByTestId('project-error').textContent().catch(() => null);
     expect(banner ?? '').not.toBe('');
-  }, 30000);
+  }, 60000);
 
   it('⚑⚑ the rule above the figure-snapshot heading is actually DRAWN (audit F2)', async () => {
     // The v1.5 audit separated the PNG button from the data formats because the
@@ -3924,7 +3927,7 @@ describe('Workspace: project save/load and CSV export (checkpoint 25)', () => {
       .getByTestId('export-figure-heading')
       .evaluate((el) => getComputedStyle(el).borderTopWidth);
     expect(width).not.toBe('0px');
-  }, 30000);
+  }, 60000);
 
   it('saves a PNG snapshot as real binary bytes (checkpoint 93)', async () => {
     await resetWorkspace('xy');
@@ -7365,7 +7368,7 @@ describe('Workspace: calibration & safety UX (checkpoint 37)', () => {
     await page.getByTestId('axes-type-trigger').click();
     await page.getByTestId('axes-option-bar').click();
     expect(dialogMessages.some((m) => /unsaved work/i.test(m))).toBe(true);
-  }, 30000);
+  }, 60000);
 
   it('warns before discarding unsaved work when the axes type is changed', async () => {
     await resetWorkspace('xy');
@@ -9105,7 +9108,7 @@ describe('Workspace: error capture (checkpoint 79)', () => {
     const once = await listed();
     await page.getByTestId('error-bars-find').click();
     expect(await listed()).toBe(once);
-  }, 45000);
+  }, 60000);
 
   it('given one point with error bars, a point where none is found is warned as not detected, never as not drawn', async () => {
     // David, 2026-12-20: "if one measurement has an error bar, then the expectation is that ALL have one. And if one
@@ -10598,7 +10601,7 @@ describe('pie charts (v1.6)', () => {
           0.001
         );
       }
-    }, 30000);
+    }, 60000);
   }
 
   describe('closing the ring', () => {
@@ -11498,7 +11501,7 @@ describe('heatmap capture (v2.2)', () => {
     expect(await page.getByTestId('heatmap-row').count()).toBe(20);
     // And the grid itself survived, which is the half the user actually sees.
     expect(await textOf('heatmap-grid-summary')).toMatch(/cells/i);
-  }, 30000);
+  }, 60000);
 
   it('⚑⚑ theme C: the Colour instrument reads a heatmap cell, and gives its VALUE too', async () => {
     // ⚑ It is an INSTRUMENT, not a heatmap feature - it sits with the ruler and
@@ -11541,7 +11544,7 @@ describe('heatmap capture (v2.2)', () => {
     // arrived announcing "Measured in degrees", which is what a catch-all branch
     // always does the first time a case is added past it.
     expect(await textOf('measure-ref')).toContain('colour key');
-  }, 30000);
+  }, 60000);
 
   it('⚑⚑ theme C: the same instrument on a chart with NO key reports the colour, and says so', async () => {
     // The half that makes it a general tool rather than a heatmap feature: an XY
@@ -11562,7 +11565,7 @@ describe('heatmap capture (v2.2)', () => {
     // about an axis that does not exist.
     expect(panel).not.toMatch(/\[/);
     expect(await textOf('measure-ref')).toContain('no colour key');
-  }, 30000);
+  }, 60000);
 
   it('⚑⚑ picking a cell does not MOVE the cell you picked', async () => {
     // David, driving the built app: *"The cell jumps around when you try to
@@ -11588,7 +11591,7 @@ describe('heatmap capture (v2.2)', () => {
     expect(await page.getByTestId('heatmap-picked-cell').count()).toBe(1);
     expect(after!.y).toBeCloseTo(before!.y, 0);
     expect(after!.x).toBeCloseTo(before!.x, 0);
-  }, 30000);
+  }, 60000);
 
   it('⚑⚑ a grid you LAID does not stop saying so when you read it', async () => {
     // ⚠️ E1's retire-on-read cleared the line whatever it said. An even grid's
@@ -12799,13 +12802,13 @@ describe('Workspace: Span chart capture (v2.5)', () => {
     // per category, `Min` and `Max` under the series name.
     expect(await textOf('bar-cell-0-0')).toMatch(/3\.3/);
     expect(await textOf('bar-cell-0-0-max')).toMatch(/5/);
-  }, 30000);
+  }, 60000);
 
   it('⚑ and neither end is a baseline, so nothing is ever unreadable here', async () => {
     await calibrateSpan();
     await dragMarker(150, 300, 150, 250);
     expect(await page.getByTestId('bar-unreadable').count()).toBe(0);
-  }, 30000);
+  }, 60000);
 
   /**
    * ⚑⚑ ERROR ON EACH END, PROVEN AT THE GESTURE.
@@ -12858,7 +12861,7 @@ describe('Workspace: Span chart capture (v2.5)', () => {
     };
     expect(under('Min SD upper'), 'the MIN end’s cap').toBeCloseTo(3.83, 1);
     expect(under('Max SD upper'), 'the MAX end’s cap').toBeCloseTo(5.5, 1);
-  }, 45000);
+  }, 60000);
 });
 
 /**
@@ -14448,6 +14451,7 @@ describe('Workspace: Settings (v2.7)', () => {
     await app.evaluate(({ dialog }, samplePath) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [samplePath] });
     }, SAMPLE_IMAGE);
+    await startFailureRecord(app, page);
   }
 
   it('the Settings gear sits left of Help, so Help is the last thing at the right end of the top bar (David 2026-10-12)', async () => {
@@ -15846,6 +15850,27 @@ describe('the Eraser (v2.7)', () => {
     expect(await textOf('tips-bar')).toMatch(/drag a box: every point inside it is removed/);
     await drag(180, 230, 220, 270);
     await expect.poll(bars).toBe(1);
+  });
+});
+
+describe('a press on an icon counts however the screen changes under it', () => {
+  // The app redraws on its own (the "Suggested" graph type arrives a moment after the image opens). A redraw used to
+  // replace every icon's drawing, and a click whose pressed element is gone by the release is dropped by the browser:
+  // the Graph type menu then stayed open over the page. The Alt key tips are the redraw here because a test can call
+  // for them at an exact moment.
+  it('given the Bar card pressed on its icon, a redraw before the release, the release picks Bar and closes the menu', async () => {
+    await page.getByTestId('open-image-button').click();
+    await waitForImageFitted();
+    await page.getByTestId('axes-type-trigger').click();
+    const icon = page.getByTestId('axes-option-bar').locator('svg');
+    await icon.hover();
+    await page.mouse.down();
+    await page.keyboard.down('Alt');
+    await page.locator('[data-testid^="keytip-"]').first().waitFor({ state: 'visible' });
+    await page.keyboard.up('Alt');
+    await page.mouse.up();
+    await page.getByTestId('axes-type-panel').waitFor({ state: 'detached', timeout: 5000 });
+    expect(await page.getByTestId('axes-type-row').getAttribute('data-axes-type')).toBe('bar');
   });
 });
 

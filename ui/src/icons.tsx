@@ -36,6 +36,7 @@
  * (ZoomControls.tsx/ModeControl.tsx) uses a "chevron" icon from its own
  * asset set that has no equivalent here.
  */
+import { useMemo } from 'react';
 import styled from '@emotion/styled';
 import handSvg from '../../icons/hand.svg?raw';
 import plusSvg from '../../icons/plus.svg?raw';
@@ -183,11 +184,18 @@ const SizedIcon = styled('span')<{ size: number }>(({ size }) => ({
   '& svg': { width: size, height: size },
 }));
 
+/**
+ * The wrapped drawing is the SAME object on every redraw. React compares `dangerouslySetInnerHTML` by that object, not
+ * by its text, so a fresh `{ __html }` made it replace the <svg> each time the icon's surroundings redrew; a press on
+ * an icon whose <svg> was replaced before the release never became a click (2026-12-22: a graph type picked as the
+ * "Suggested" label arrived left the menu open).
+ */
 function Icon({ svg, size }: { svg: string; size?: number }) {
+  const drawing = useMemo(() => ({ __html: svg }), [svg]);
   if (size != null) {
-    return <SizedIcon aria-hidden="true" size={size} dangerouslySetInnerHTML={{ __html: svg }} />;
+    return <SizedIcon aria-hidden="true" size={size} dangerouslySetInnerHTML={drawing} />;
   }
-  return <span aria-hidden="true" style={{ display: 'inline-flex' }} dangerouslySetInnerHTML={{ __html: svg }} />;
+  return <span aria-hidden="true" style={{ display: 'inline-flex' }} dangerouslySetInnerHTML={drawing} />;
 }
 
 export const HandIcon = () => <Icon svg={handSvg} />;
