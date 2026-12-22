@@ -68,3 +68,4 @@ mod bars;
 mod model;
 mod model2;
 mod heatmap_grid;
+mod banded;
