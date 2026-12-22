@@ -1,0 +1,17 @@
+PlotTracer's Rust crates (rust/crates/) are licensed AGPL-3.0, as PlotTracer is.
+
+They include code from these third-party sources, kept under their own terms:
+
+fdlibm (Freely Distributable LIBM), as used by V8 for JavaScript's Math functions
+  plottracer-core: algorithms/find_lines/geom.rs, module `js` (exp, log, log10, atan, atan2, sin, cos, tan)
+  Ported so the Rust gives the same numbers as the TypeScript, bit for bit.
+
+  Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+  Developed at SunPro, a Sun Microsystems, Inc. business.
+  Permission to use, copy, modify, and distribute this
+  software is freely granted, provided that this notice
+  is preserved.
+
+Third-party crates the Rust depends on: serde, serde_json, roxmltree, png and wasm-bindgen are "MIT OR Apache-2.0";
+miniz_oxide is "MIT OR Zlib OR Apache-2.0" (read from each crate's Cargo.toml, 2026-12-22).

@@ -31,6 +31,8 @@ pub mod js {
         x * f64::from_bits(((0x3ff + n) as u64) << 52)
     }
     pub fn exp(mut x: f64) -> f64 {
+        // V8's one departure from fdlibm here: exp(1) is exactly Math.E (fdlibm's answer is one ulp off)
+        if x == 1.0 { return std::f64::consts::E; }
         const HALF: [f64; 2] = [0.5, -0.5];
         const LN2HI: f64 = 6.93147180369123816490e-01; const LN2LO: f64 = 1.90821492927058770002e-10; const INVLN2: f64 = 1.44269504088896338700e+00;
         const P1: f64 = 1.66666666666666019037e-01; const P2: f64 = -2.77777777770155933842e-03; const P3: f64 = 6.61375632143793436117e-05; const P4: f64 = -1.65339022054652515390e-06; const P5: f64 = 4.13813679705723846039e-08;
