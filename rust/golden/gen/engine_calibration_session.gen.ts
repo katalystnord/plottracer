@@ -974,14 +974,6 @@ function flatten(obs: Record<string, unknown>): Record<string, string> {
 
 const MAX_SCRIPT_OPS = 300;
 
-/** A known deviation, cut rather than hidden: a TypeScript tuple written past its end by slot index has HOLES, which
- * `=== null` and `indexOf(null)` do not see as empty slots, while the Rust core's tuples have no holes (an unwritten
- * slot is None like any other). The calls that walk a tuple looking for its empty slots therefore end a script
- * once a hole exists; every other read treats a hole as null on both sides (JSON writes it as null). */
-const HOLE_SENSITIVE = new Set(['removeLastPoint', 'previousSlot', 'nextSlot', 'addDataPoint', 'getBoxPlotGlyphs', 'setSlotCursor', 'getCurrentSlotLabel']);
-const hasHoles = (s: CalibrationSession<CalibratedAxes>): boolean =>
-  s.getDatasets().some((d) => d.getAllTuples().some((t) => t && Array.from({ length: t.length }, (_, g) => g in t).includes(false)));
-
 function replay(script: Script): { ops: Op[]; steps: unknown[] } | null {
   const config = ALL_AXES_TYPE_CONFIGS.find((c) => c.id === script.type)!;
   const s = new CalibrationSession(config as AxesTypeConfig<CalibratedAxes>);
@@ -995,7 +987,6 @@ function replay(script: Script): { ops: Op[]; steps: unknown[] } | null {
   script.ops.slice(0, MAX_SCRIPT_OPS).every((op, at) => {
     const [name, ...rawArgs] = op;
     if (!SUPPORTED.has(name)) return false;
-    if (HOLE_SENSITIVE.has(name) && hasHoles(s)) return false;
     const args = rawArgs.map((a) => (a === '__undefined__' ? undefined : a));
     let kept: Op = op;
     let ret: unknown;

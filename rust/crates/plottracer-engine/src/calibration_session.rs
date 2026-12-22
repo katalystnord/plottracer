@@ -18,10 +18,8 @@
 //! Relationships are by index, not by object: one axes, many datasets; each dataset its own slot cursor.
 //! Dates are read with the session's clock (`set_clock`), UTC at the system time by default.
 //!
-//! Known deviation: a TypeScript tuple written past its end by slot index has HOLES, which its slot walks
-//! (`=== null`, `indexOf(null)`) do not count as empty; the core's tuples have no holes, so here an unwritten slot is
-//! empty like any other. It shows only in the slot cursor's walks (previous/next slot) over a tuple that gained error
-//! caps after it was captured; the golden scripts end before such a walk.
+//! Holes: a TypeScript tuple that gained error slots after it was made has HOLES in its error tail, where the core's
+//! tuples hold None. Since v2.9.1 every slot walk reads own slots only, so the two never differ.
 
 use plottracer_core::algorithms::error_bar::ERROR_ROLES;
 use plottracer_core::algorithms::error_extent::{error_group_count, has_error_slots, slot_for_role};
@@ -1716,6 +1714,14 @@ impl CalibrationSession {
         plottracer_core::algorithms::error_extent::own_slot_names(dataset.get_slot_names())
     }
 
+    /// A tuple's OWN slots, an empty one as None. Whether a tuple is complete is a question about these only: an
+    /// error slot is filled by the Error bars tool's drag, never by a click, so an empty one never leaves a tuple
+    /// open (v2.9.1: a pie with error on one slice stopped chaining, because its full-length tuples carried empty
+    /// error slots).
+    fn own_slot_values(dataset: &Dataset, tuple: &[Option<i64>]) -> Vec<Option<i64>> {
+        (0..Self::own_slots(dataset).len()).map(|g| slot_of(tuple, g as i64)).collect()
+    }
+
     fn captured_as_corners(&self, dataset: &Dataset) -> bool {
         self.config.captures_as_box == Some(true) && Self::own_slots(dataset).len() == crate::axes_type_configs::OPPOSITE_CORNER_SLOTS.len()
     }
@@ -1768,7 +1774,8 @@ impl CalibrationSession {
                 self.exploded_apex_pending = false;
                 // A pulled-out slice shares nothing: a pre-opened chained tuple goes, its copied pixel with it.
                 if let Some(open) = self.cursors[ai].tuple_index {
-                    if tuple_at(&self.datasets[ai], open).is_some_and(|t| t.iter().any(|v| v.is_none())) {
+                    let d = &self.datasets[ai];
+                    if tuple_at(d, open).is_some_and(|t| Self::own_slot_values(d, t).iter().any(|v| v.is_none())) {
                         self.discard_tuple(open);
                     }
                 }
@@ -1814,7 +1821,8 @@ impl CalibrationSession {
                 if tuple_at(&self.datasets[ai], t).and_then(|x| slot_of(x, 0)).is_some() {
                     self.set_sector_apex(t, apex.0, apex.1);
                 }
-                if tuple_at(&self.datasets[ai], t).is_some_and(|x| x.iter().all(|v| v.is_some())) {
+                let d = &self.datasets[ai];
+                if tuple_at(d, t).is_some_and(|x| Self::own_slot_values(d, x).iter().all(|v| v.is_some())) {
                     self.pending_exploded_tuple = None;
                     self.pending_apex = None;
                 }
@@ -2105,7 +2113,7 @@ impl CalibrationSession {
         let d = &mut self.datasets[ai];
         let tuples = d.get_all_tuples();
         let Some(owning) = tuples.iter().position(|t| t.as_ref().is_some_and(|t| t.contains(&Some(pixel_index)))) else { return };
-        if tuples[owning].as_ref().expect("a tuple").iter().any(|v| v.is_none()) {
+        if Self::own_slot_values(d, tuples[owning].as_ref().expect("a tuple")).iter().any(|v| v.is_none()) {
             return;
         }
         let shared = d.get_pixel(pixel_index).expect("a pixel").clone();
@@ -2271,6 +2279,9 @@ impl CalibrationSession {
         if c.tuple_index == Some(0) && c.group_index == 0 {
             return;
         }
+        // OWN slots only, as next_slot walks (v2.9.1): an empty error slot is never a destination, since no click
+        // can fill it.
+        let own = Self::own_slots(&self.datasets[ai]).len() as i64;
         let tuples = self.datasets[ai].get_all_tuples();
         let in_tuple = c.tuple_index.is_some();
         let start = c.tuple_index.unwrap_or(tuples.len() as i64 - 1);
@@ -2280,7 +2291,8 @@ impl CalibrationSession {
                 self.cursors[ai] = SlotCursor::FRESH;
                 return;
             };
-            let from = if in_tuple && t == start { c.group_index - 1 } else { tuple.len() as i64 - 1 };
+            let last = own.min(tuple.len() as i64) - 1;
+            let from = if in_tuple && t == start { (c.group_index - 1).min(last) } else { last };
             let mut g = from;
             while g >= 0 {
                 if (g as usize) < tuple.len() && tuple[g as usize].is_none() {
@@ -5863,4 +5875,82 @@ fn candle_sample_width(mut centres: Vec<f64>) -> f64 {
 /// `sort((a, b) => a - b)`: a NaN comparison counts as equal, and the sort is stable.
 fn js_numeric_sort(v: &mut [f64]) {
     v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+}
+
+/// The slot cursor spec's example tables (docs/cleanroom/spec/engine/calibrationSession.slotCursor.md), as
+/// `engine/__tests__/slotCursor.test.ts` checks them on the TypeScript: three own slots, then error slots.
+#[cfg(test)]
+mod slot_cursor_spec {
+    use super::*;
+    use plottracer_core::algorithms::error_extent::error_slot_names;
+
+    const OWN: [&str; 3] = ["A", "B", "C"];
+    const FRESH: (Option<i64>, i64) = (None, 0);
+
+    fn session_with(tuples: &[&[Option<i64>]], cursor: (Option<i64>, i64)) -> CalibrationSession {
+        let mut s = CalibrationSession::new(crate::axes_type_configs::xy_axes_config());
+        let width = tuples.iter().map(|t| t.len()).max().unwrap_or(0);
+        let names = if width <= OWN.len() { OWN.iter().map(|n| n.to_string()).collect() } else { error_slot_names("SD", &OWN, &[""]) };
+        assert!(names.len() >= width);
+        let ai = s.active_dataset_index;
+        let d = &mut s.datasets[ai];
+        d.set_slot_names(names);
+        for (t, tuple) in tuples.iter().enumerate() {
+            d.add_empty_tuple_at(t as i64);
+            for (g, v) in tuple.iter().enumerate() {
+                if let Some(p) = v {
+                    d.add_to_tuple_at(t as i64, g as i64, *p).unwrap();
+                }
+            }
+        }
+        // A tuple narrower than the slot names, as the spec's rows write them.
+        for (t, tuple) in tuples.iter().enumerate() {
+            assert_eq!(&d.get_all_tuples()[t].as_ref().unwrap()[..tuple.len()], *tuple);
+        }
+        s.cursors[ai] = SlotCursor { tuple_index: cursor.0, group_index: cursor.1 };
+        s
+    }
+
+    fn cursor(s: &CalibrationSession) -> (Option<i64>, i64) {
+        let c = s.cursors[s.active_dataset_index];
+        (c.tuple_index, c.group_index)
+    }
+
+    const _N: Option<i64> = None;
+
+    #[test]
+    fn next_slot_examples() {
+        let rows: &[(&str, &[&[Option<i64>]], (Option<i64>, i64), (Option<i64>, i64))] = &[
+            ("moves to the next empty slot in the same tuple", &[&[Some(0), _N, Some(2)]], (Some(0), 0), (Some(0), 1)),
+            ("moves to the first empty slot of a later tuple", &[&[Some(0), Some(1), Some(2)], &[_N, Some(4), Some(5)]], (Some(0), 2), (Some(1), 0)),
+            ("does not look at an earlier empty slot in the same tuple", &[&[Some(0), _N, Some(2)]], (Some(0), 1), FRESH),
+            ("never lands on an empty error slot", &[&[Some(0), Some(1), Some(2), _N, _N]], (Some(0), 2), FRESH),
+            ("starts a new tuple when nothing later is empty", &[&[Some(0), Some(1), Some(2)], &[Some(3), Some(4), Some(5)]], (Some(1), 2), FRESH),
+        ];
+        for (name, tuples, from, to) in rows {
+            let mut s = session_with(tuples, *from);
+            s.next_slot();
+            assert_eq!(cursor(&s), *to, "{name}");
+        }
+    }
+
+    #[test]
+    fn previous_slot_examples() {
+        let rows: &[(&str, &[&[Option<i64>]], (Option<i64>, i64), (Option<i64>, i64))] = &[
+            ("moves to an earlier empty slot in the same tuple", &[&[_N, Some(1), Some(2)]], (Some(0), 2), (Some(0), 0)),
+            ("moves to an empty slot of an earlier tuple", &[&[Some(0), _N, Some(2)], &[Some(3), Some(4), Some(5)]], (Some(1), 1), (Some(0), 1)),
+            ("from a null cursor searches the last tuple from its last slot", &[&[Some(0), Some(1), Some(2)], &[Some(3), Some(4), _N]], FRESH, (Some(1), 2)),
+            ("stays put when nothing before it is empty", &[&[Some(0), Some(1), Some(2)]], (Some(0), 2), (Some(0), 2)),
+            // v2.9.1: an error slot is never a destination, walking back as forward.
+            ("never lands on an empty error slot", &[&[Some(0), Some(1), Some(2), _N]], FRESH, FRESH),
+            ("a cursor past the end of the tuples becomes null", &[&[Some(0), Some(1)]], (Some(3), 0), FRESH),
+            ("a null cursor with no tuples stays null", &[], FRESH, FRESH),
+            ("the first slot of the first tuple does not move", &[&[_N, _N, _N]], (Some(0), 0), (Some(0), 0)),
+        ];
+        for (name, tuples, from, to) in rows {
+            let mut s = session_with(tuples, *from);
+            s.previous_slot();
+            assert_eq!(cursor(&s), *to, "{name}");
+        }
+    }
 }
