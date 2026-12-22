@@ -3,11 +3,13 @@
 pub mod app;
 pub mod calibration_card;
 pub mod canvas;
+pub mod canvas_ui;
 pub mod card;
 pub mod extraction_card;
 pub mod icons;
 pub mod image_edits;
 pub mod measures;
+pub mod overlays;
 pub mod rail;
 pub mod raster;
 pub mod sidebar;

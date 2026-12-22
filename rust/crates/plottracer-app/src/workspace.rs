@@ -57,6 +57,8 @@ pub struct Workspace {
     pub mode: ToolMode,
     pub view: ViewState,
     /// The canvas's size in points, as last drawn; (0, 0) before the first frame.
+    /// The canvas's own state: hover, live drag, selection across lines, the menu.
+    pub canvas: crate::canvas_ui::CanvasUi,
     pub canvas_size: (f64, f64),
     /// Fit the image at the next draw, once the canvas's size is known.
     pub fit_pending: bool,
