@@ -17,6 +17,9 @@ use plottracer_core::algorithms::error_bar::{ErrorBarPoint, ErrorRole};
 use plottracer_core::algorithms::error_bar_find::RasterImage;
 use plottracer_core::model::export_precision::PrecisionMode;
 use plottracer_engine::contour_level::ContourLevelSource;
+use plottracer_engine::export_assembly::{build_export_json, ExportAssemblyInput, ExportScope};
+use plottracer_engine::project_file::serialize_project;
+use plottracer_engine::spreadsheet_model::build_spreadsheet_series;
 use plottracer_engine::contour_label::LabelRead;
 use plottracer_engine::line_edits::{LinePoint, LinePointRole};
 use plottracer_engine::error_relation::ErrorRelation;
@@ -728,6 +731,40 @@ impl Run {
             "baselinePixelForDetect" => se.baseline_pixel_for_detect().map_or(Value::Null, |l| json!({"atPixel": enc(l.at_pixel), "tolerancePx": enc(l.tolerance_px)})),
             "severingRulePixelForDetect" => se.severing_rule_pixel_for_detect().map_or(Value::Null, |l| json!({"atPixel": enc(l.at_pixel), "tolerancePx": enc(l.tolerance_px)})),
             "getTupleGlyphs" => Value::Array(se.get_tuple_glyphs().iter().map(|g| segs_json(g)).collect()),
+            // the project file, the JSON export and the spreadsheet, each built by its own module through the session's
+            // seams (a JSON round trip on the generator's side, so a non-finite number reads as null)
+            "__seams__" => {
+                let project = match serialize_project(&*se, "data:image/png;base64,AA", Some("figure.png"), None, None, None, None) {
+                    Ok(p) => p.to_json().to_value(),
+                    Err(e) => json!({ "error": e }),
+                };
+                let json_export = se.get_plot_axes().map(|a| a.axes.clone()).map_or(Value::Null, |axes| {
+                    let input = ExportAssemblyInput {
+                        session: &*se,
+                        axes: &axes,
+                        config_id: se.get_config().id,
+                        scope: ExportScope::All,
+                        precision: PrecisionMode::Auto,
+                        measures: &[],
+                        heatmap_cells: None,
+                        heatmap_key: None,
+                    };
+                    serde_json::from_str(&build_export_json(&input)).unwrap()
+                });
+                let sheet: Vec<Value> = build_spreadsheet_series(&se.spreadsheet_points(), &se.sheet_dataset_infos(), &*se)
+                    .iter()
+                    .map(|r| {
+                        json!({
+                            "index": r.index, "name": r.name, "color": r.color, "active": r.active, "values": r.values, "display": r.display,
+                            "roles": r.roles.iter().map(|x| x.map(|x| x.as_str())).collect::<Vec<_>>(), "supplied": r.supplied, "labels": r.labels,
+                            "deltas": r.deltas, "pixelIndices": r.pixel_indices,
+                            "errorColumns": r.error_columns.iter().map(|c| json!({"role": c.role.as_str(), "valueIndex": c.value_index, "label": c.label})).collect::<Vec<_>>(),
+                            "errorValues": r.error_values,
+                        })
+                    })
+                    .collect();
+                json!({ "project": project, "json": json_export, "sheet": sheet })
+            }
             _ => return None,
         })
     }

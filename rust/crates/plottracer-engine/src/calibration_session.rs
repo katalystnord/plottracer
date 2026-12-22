@@ -5220,6 +5220,192 @@ impl CalibrationSession {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// The seams other modules left for the session
+// ---------------------------------------------------------------------------------------------------------------
+
+fn csv_role(r: PointRole) -> crate::csv_export::PointRole {
+    use crate::csv_export::PointRole as C;
+    match r {
+        PointRole::Anchor => C::Anchor,
+        PointRole::Interpolated => C::Interpolated,
+        PointRole::Bridged => C::Bridged,
+        PointRole::Shared => C::Shared,
+    }
+}
+
+fn sheet_column(c: ErrorColumn) -> crate::spreadsheet_model::ErrorColumn {
+    crate::spreadsheet_model::ErrorColumn { role: c.role, value_index: c.value_index, label: c.label }
+}
+
+impl CalibrationSession {
+    /// Every series' points in the spreadsheet's own shape (a point without a reading reads as no values).
+    pub fn spreadsheet_points(&self) -> Vec<crate::spreadsheet_model::DatasetPointsView> {
+        self.get_all_datasets_data()
+            .into_iter()
+            .map(|d| crate::spreadsheet_model::DatasetPointsView {
+                index: d.index,
+                color: d.color,
+                active: d.active,
+                points: d.points.into_iter().map(|p| DataPointView { px: p.px, py: p.py, data: p.data }).collect(),
+                roles: d.roles.into_iter().map(|r| r.map(csv_role)).collect(),
+            })
+            .collect()
+    }
+
+    /// The series list in the spreadsheet's and the export's shape.
+    pub fn sheet_dataset_infos(&self) -> Vec<crate::spreadsheet_model::DatasetInfo> {
+        self.get_dataset_infos()
+            .into_iter()
+            .map(|i| crate::spreadsheet_model::DatasetInfo { index: i.index, name: i.name, color: i.color, point_count: i.point_count, active: i.active })
+            .collect()
+    }
+}
+
+impl crate::project_file::ProjectSession for CalibrationSession {
+    fn plot_axes(&self) -> Option<&PlotAxes> {
+        self.axes.as_ref()
+    }
+    fn category_axis(&self) -> &CategoryAxis {
+        &self.category_axis
+    }
+    fn heatmap_layer(&self) -> Option<&HeatmapLayer> {
+        self.heatmap_layer.as_ref()
+    }
+    fn not_data_regions(&self) -> Vec<NotDataRegion> {
+        self.not_data_regions.clone()
+    }
+    fn data_area(&self) -> Option<Rect> {
+        self.data_area.map(|a| Rect { x: a.x, y: a.y, width: a.width, height: a.height })
+    }
+    fn datasets(&self) -> &[Dataset] {
+        &self.datasets
+    }
+}
+
+impl crate::spreadsheet_model::SpreadsheetSession for CalibrationSession {
+    fn axes(&self) -> Option<&dyn plottracer_core::model::export_precision::DataMappableAxes> {
+        self.axes_any().map(|a| a as &dyn plottracer_core::model::export_precision::DataMappableAxes)
+    }
+    fn datum_pixel_indices(&self, index: usize) -> Vec<usize> {
+        self.get_datum_pixel_indices(index as i64).into_iter().map(|i| i as usize).collect()
+    }
+    fn error_columns(&self, index: usize) -> Vec<crate::spreadsheet_model::ErrorColumn> {
+        self.get_error_columns(index as i64).into_iter().map(sheet_column).collect()
+    }
+    fn error_rows(&self, index: usize) -> Vec<Vec<Option<f64>>> {
+        self.get_error_rows(index as i64, PrecisionMode::Auto)
+    }
+    fn data_point_roles_for(&self, index: usize) -> Vec<Option<crate::csv_export::PointRole>> {
+        self.get_data_point_roles_for(index as i64).into_iter().map(|r| r.map(csv_role)).collect()
+    }
+    fn supplied_dims_for(&self, index: usize) -> Vec<Vec<usize>> {
+        self.get_supplied_dims_for(index as i64).into_iter().map(|v| v.into_iter().map(|d| d as usize).collect()).collect()
+    }
+    fn point_labels(&self, index: usize) -> Vec<String> {
+        self.get_point_labels(index as i64)
+    }
+    fn error_cap_deltas(&self, index: usize) -> Vec<Option<f64>> {
+        self.get_error_cap_deltas(index as i64, PrecisionMode::Auto)
+    }
+}
+
+impl crate::export_assembly::ExportSession for CalibrationSession {
+    fn export_fields(&self) -> Vec<String> {
+        self.get_export_fields()
+    }
+    fn export_rows(&self, index: usize, precision: PrecisionMode) -> Vec<crate::csv_export::ExportRow> {
+        self.get_export_rows(index as i64, precision)
+            .into_iter()
+            .map(|r| crate::csv_export::ExportRow {
+                px: r.px,
+                py: r.py,
+                values: r.values,
+                role: r.role.map(csv_role),
+                supplied: r.supplied.map(|v| v.into_iter().map(|d| d as usize).collect()),
+            })
+            .collect()
+    }
+    fn active_dataset_index(&self) -> usize {
+        self.active_dataset_index
+    }
+    fn dataset_infos(&self) -> Vec<crate::spreadsheet_model::DatasetInfo> {
+        self.sheet_dataset_infos()
+    }
+    fn datasets(&self) -> &[Dataset] {
+        &self.datasets
+    }
+    fn error_relation(&self, index: usize) -> Option<crate::error_relation::ErrorRelation> {
+        self.get_error_relation(index as i64)
+    }
+    fn error_cap_deltas(&self, index: usize, precision: PrecisionMode) -> Vec<Option<f64>> {
+        self.get_error_cap_deltas(index as i64, precision)
+    }
+    fn export_shape(&self) -> crate::export_assembly::ExportShape {
+        use crate::axes_type_configs::ExportShape as A;
+        use crate::export_assembly::ExportShape as E;
+        match self.get_export_shape() {
+            A::Flat => E::Flat,
+            A::Tuples => E::Tuples,
+            A::Bins => E::Bins,
+            A::Heatmap => E::Heatmap,
+            A::Contour => E::Contour,
+        }
+    }
+    fn histogram_bins(&self) -> Vec<Option<plottracer_core::algorithms::histogram::HistogramBin>> {
+        self.get_histogram_bins()
+    }
+    fn tuple_rows(&self, index: Option<usize>) -> Vec<crate::csv_export::TupleRow> {
+        self.get_tuple_rows(index)
+            .into_iter()
+            .map(|r| crate::csv_export::TupleRow {
+                tuple_index: r.tuple_index,
+                label: r.label,
+                points: r.points,
+                derived: r.derived,
+                cells: r.cells,
+                interval: r.interval,
+                position: r.position.map(|p| p as f64),
+                position_frame: crate::csv_export::PositionFrame::Declared,
+                position_span: r.position_span,
+            })
+            .collect()
+    }
+    fn slot_names(&self, index: Option<usize>) -> Vec<String> {
+        self.get_slot_names(index)
+    }
+    fn value_columns(&self, index: Option<usize>) -> Vec<String> {
+        self.get_value_columns(index)
+    }
+    fn derived_tuple_label(&self) -> Option<String> {
+        self.config.derived_tuple_value.as_ref().map(|d| d.label.to_string())
+    }
+    fn interval_slots(&self) -> Option<[String; 2]> {
+        self.config.interval_slots.map(|(a, b)| [a.to_string(), b.to_string()])
+    }
+    fn measured_from_figure_origin(&self) -> bool {
+        self.config.measured_from_figure_origin == Some(true)
+    }
+    fn error_columns(&self, index: usize) -> Vec<crate::spreadsheet_model::ErrorColumn> {
+        self.get_error_columns(index as i64).into_iter().map(sheet_column).collect()
+    }
+    fn error_rows(&self, index: usize, precision: PrecisionMode) -> Vec<Vec<Option<f64>>> {
+        self.get_error_rows(index as i64, precision)
+    }
+    fn error_delta_rows(&self, index: usize, precision: PrecisionMode) -> Vec<Vec<Option<f64>>> {
+        self.get_error_delta_rows(index as i64, precision)
+    }
+    fn error_rows_by_tuple(&self, index: usize, precision: PrecisionMode) -> Vec<Option<Vec<Option<f64>>>> {
+        self.get_error_rows_by_tuple(index as i64, precision)
+    }
+    fn error_delta_rows_by_tuple(&self, index: usize, precision: PrecisionMode) -> Vec<Option<Vec<Option<f64>>>> {
+        self.get_error_delta_rows_by_tuple(index as i64, precision)
+    }
+    fn contour_level(&self, index: usize) -> Option<crate::contour_level::ContourLevel> {
+        self.get_contour_level(index as i64)
+    }
+}
+
 /// A bar's deltas in the bar's own shape, so one field reader serves both forms.
 fn deltas_bar(bar: &ErrorBarPoint) -> ErrorBarPoint {
     let d = plottracer_core::algorithms::error_extent::deltas_from_bar(bar);

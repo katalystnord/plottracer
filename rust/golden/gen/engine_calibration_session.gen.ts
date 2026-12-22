@@ -24,6 +24,9 @@ import { CalibrationSession, ALL_AXES_TYPE_CONFIGS } from '../../../engine/calib
 import type { AxesTypeConfig, CalibratedAxes } from '../../../engine/calibrationSession';
 import { Golden, encode, rng } from './_golden';
 import { PlotData } from '../../../core/plotData';
+import { serializeProject } from '../../../engine/projectFile';
+import { buildExportJson } from '../../../engine/exportAssembly';
+import { buildSpreadsheetSeries } from '../../../engine/spreadsheetModel';
 import type { Dataset } from '../../../core/dataset';
 import type { CategoryAxis } from '../../../core/categoryAxis';
 
@@ -80,7 +83,18 @@ const SUPPORTED = new Set<string>([
   // automatic capture, the category detectors' inputs
   'addSpiderTracePoints', 'addBarDetectBoxes', 'detectCategoryTicks', 'categoryDividersForDetect',
   'baselinePixelForDetect', 'severingRulePixelForDetect', 'getTupleGlyphs',
+  // the seams: what the project file, the export and the spreadsheet read through the session
+  '__seams__',
 ]);
+
+/** The project file, the JSON export and the spreadsheet, each built by its own module from this session. */
+function seams(s: CalibrationSession<CalibratedAxes>): unknown {
+  const project = serializeProject(s, 'data:image/png;base64,AA', 'figure.png');
+  const axes = s.getAxes();
+  const json = axes ? JSON.parse(buildExportJson({ session: s, axes, configId: s.getConfig().id, scope: 'all', precision: 'auto', measures: [] } as never)) : null;
+  const sheet = buildSpreadsheetSeries(s.getAllDatasetsData(), s.getDatasetInfos(), s);
+  return JSON.parse(JSON.stringify({ project, json, sheet }));
+}
 
 /** Every method the recorder watches: the supported ones plus the ones not yet ported (so a script is cut there,
  * rather than silently missing a call that changed the state). */
@@ -344,6 +358,7 @@ function seededScripts(): Script[] {
             if (objs) (probe.loadCalibrated as (...a: unknown[]) => void)(...objs);
             return;
           }
+          if (op[0] === '__seams__') return;
           if (op[0] === 'transformAllPixels') {
             probe.transformAllPixels(affine((op[1] as { __affine__: number[] }).__affine__));
             return;
@@ -435,6 +450,7 @@ function seededScripts(): Script[] {
           run(['getCalibrationInputs']);
         }
       }
+      if (k % 3 === 0) ops.push(['__seams__']);
       out.push({ type: config.id, ops });
     }
   }
@@ -742,6 +758,8 @@ function replay(script: Script): { ops: Op[]; steps: unknown[] } | null {
         const objs = loadObjects(args);
         if (!objs) return false;
         ret = (s.loadCalibrated as (...a: unknown[]) => unknown)(...objs);
+      } else if (name === '__seams__') {
+        ret = seams(s);
       } else if (name === 'transformAllPixels') {
         ret = s.transformAllPixels(affine((args[0] as { __affine__: number[] }).__affine__));
       } else {
