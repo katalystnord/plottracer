@@ -81,7 +81,7 @@ impl BlobList {
 /// Points of any of the core's `Point2D` types from a flat array.
 macro_rules! points_of {
     ($t:path, $xy:expr) => {
-        $xy.chunks_exact(2).map(|p| <$t>::from_xy(p[0], p[1])).collect::<Vec<$t>>()
+        $xy.chunks_exact(2).map(|p| <$t as $crate::marshal::FromXy>::from_xy(p[0], p[1])).collect::<Vec<$t>>()
     };
 }
 pub(crate) use points_of;

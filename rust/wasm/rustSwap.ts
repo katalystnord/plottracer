@@ -29,6 +29,7 @@ export const SWAPPED = [
   'algorithms/colorScale',
   'algorithms/gridDetect',
   'algorithms/heatmapRead',
+  'algorithms/nonlinearFit',
 ];
 
 export function rustSwap(modules: readonly string[] = SWAPPED): Plugin {

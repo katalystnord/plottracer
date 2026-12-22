@@ -62,3 +62,4 @@ mod errors;
 mod ticks;
 mod color;
 mod grid;
+mod nonlinear;
