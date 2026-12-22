@@ -2,6 +2,7 @@ mod common;
 use common::*;
 use plottracer_core::algorithms::color_bar::*;
 use plottracer_core::algorithms::color_scale::*;
+use plottracer_core::algorithms::find_lines::geom::js;
 use plottracer_core::algorithms::heatmap_read::*;
 use serde_json::{json, Value};
 
@@ -13,7 +14,8 @@ fn fnv(bytes: &[u8]) -> u32 {
     h
 }
 
-/// The generator's plain-data projector: pixel = origin + X * ex + Y * ey, X = log10(x) on a log axis.
+/// The generator's plain-data projector: pixel = origin + X * ex + Y * ey, X = log10(x) on a log axis (V8's
+/// log10, so the bisected centers agree to the bit).
 struct Proj {
     ox: f64,
     oy: f64,
@@ -25,8 +27,8 @@ struct Proj {
 
 impl PixelProjector for Proj {
     fn data_to_pixel(&self, x: f64, y: f64) -> Point2D {
-        let xx = if self.log_x { x.log10() } else { x };
-        let yy = if self.log_y { y.log10() } else { y };
+        let xx = if self.log_x { js::log10(x) } else { x };
+        let yy = if self.log_y { js::log10(y) } else { y };
         Point2D { x: self.ox + xx * self.ex[0] + yy * self.ey[0], y: self.oy + xx * self.ex[1] + yy * self.ey[1] }
     }
 }
@@ -92,8 +94,8 @@ fn run(data: &[u8], w: usize, h: usize, i: &Value) -> Value {
 
 #[test]
 fn matches_the_typescript() {
-    // 1e-9 relative: log10 may differ from V8's by an ulp, and the centers are bisected through it.
-    replay("heatmap_read", 1e-9, |c| {
+    // Exact: the color scale and this projector use V8's fdlibm.
+    replay("heatmap_read", 0.0, |c| {
         let i = &c.input;
         Some(match c.fn_name.as_str() {
             "png" => {

@@ -56,8 +56,8 @@ fn readings(scale: &ColorScale, i: &Value) -> Value {
 
 #[test]
 fn matches_the_typescript() {
-    // 1e-9 relative: ln and exp may differ from V8's by an ulp.
-    replay("color_scale", 1e-9, |c| {
+    // Exact: ln and exp are V8's fdlibm.
+    replay("color_scale", 0.0, |c| {
         let i = &c.input;
         Some(match c.fn_name.as_str() {
             "png" => {

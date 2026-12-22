@@ -8,11 +8,14 @@
 //! labels sit wherever the figure's tick machinery put them. Assuming otherwise put a 0.6 degree bias into
 //! every cell of a 160 degree figure. The strip is one measurement and the scale another.
 //!
+//! `ln` and `exp` are V8's (fdlibm, `find_lines::geom::js`), so values match the TypeScript bit for bit.
+//!
 //! The confidence survives the mapping: an interval converts through any monotone scale by its two ends, so on
 //! a log key the band comes out asymmetric, as it should.
 
 use super::color_bar::{invert_color, position_on_strip, ColorBarStrip, Point2D};
 use super::color_filter::Rgb;
+use super::find_lines::geom::js;
 use crate::model::axes::log_scale::log_positive_endpoints_usable;
 
 /// A labelled tick on the key: a point on (or beside) the strip, and the number printed there.
@@ -143,11 +146,11 @@ pub fn position_at_value(scale: &ColorScale, value: f64) -> Option<f64> {
         if value <= 0.0 {
             return None;
         }
-        let (la, lb) = (a.value.ln(), b.value.ln());
+        let (la, lb) = (js::ln(a.value), js::ln(b.value));
         if lb == la {
             return None;
         }
-        return Some(ta + ((value.ln() - la) / (lb - la)) * (tb - ta));
+        return Some(ta + ((js::ln(value) - la) / (lb - la)) * (tb - ta));
     }
     if b.value == a.value {
         return None;
@@ -171,8 +174,8 @@ pub fn value_at_param(t: f64, ta: f64, tb: f64, va: f64, vb: f64, log: bool) -> 
         if !(va > 0.0) || !(vb > 0.0) {
             return None;
         }
-        let (la, lb) = (va.ln(), vb.ln());
-        let value = (la + u * (lb - la)).exp();
+        let (la, lb) = (js::ln(va), js::ln(vb));
+        let value = js::exp(la + u * (lb - la));
         return if value.is_finite() && value > 0.0 { Some(value) } else { None };
     }
     Some(va + u * (vb - va))
