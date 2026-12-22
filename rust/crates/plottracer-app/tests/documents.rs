@@ -163,6 +163,27 @@ fn a_project_opens_through_its_button_and_saves_through_its_key() {
 }
 
 #[test]
+fn the_source_document_is_saved_with_the_project_and_comes_back() {
+    let d = folder("source");
+    let mut h = window();
+    h.state_mut().open_path(&one_figure(&d));
+    let paper = std::fs::read(repo().join("samples/multipage-figures.pdf")).unwrap();
+    let source = plottracer_engine::project_save_inputs::SourceDocument { name: Some("paper.pdf".into()), bytes: paper.clone() };
+    h.state_mut().w.documents.source = Some(source.into());
+    let to = d.join("saved.zip");
+    answer(&mut h, &to);
+    press(&mut h, "Save Project");
+    settle(&mut h);
+    let mut again = window();
+    answer(&mut again, &to);
+    press(&mut again, "Open Project");
+    settle(&mut again);
+    let source = again.state().w.documents.source.clone().expect("the paper is in the project");
+    assert_eq!((source.name.as_deref(), source.bytes == paper), (Some("paper.pdf"), true));
+    again.get_by_role_and_label(Role::Button, "+ Extract another graph");
+}
+
+#[test]
 fn a_canceled_dialog_changes_nothing() {
     let d = folder("cancel");
     let mut h = window();
@@ -329,7 +350,6 @@ fn a_removed_or_renamed_figure_is_unsaved_work() {
 #[test]
 fn a_new_figure_waits_beside_the_first_with_its_own_page() {
     use plottracer_app::figures::PageOrigin;
-    let d = folder("another");
     let mut h = window();
     let page = |n: usize| PageOrigin { name: Some("paper.pdf".into()), page: n, page_transform: None };
     let picture = |name: &str| plottracer_app::raster::Raster::open(&repo().join("samples").join(name)).unwrap();

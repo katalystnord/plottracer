@@ -10,7 +10,7 @@ use crate::raster::Raster;
 use crate::theme;
 use crate::widgets::bar_button;
 use crate::workspace::Workspace;
-use egui::{vec2, Color32, Rect, RichText, Sense, Shape, Stroke, Ui};
+use egui::{vec2, Rect, RichText, Sense, Shape, Stroke, Ui};
 use plottracer_core::model::export_precision::PrecisionMode;
 use plottracer_core::model::measurement_values::{measurement_value, MeasureContext, MeasureTool, PixelToData};
 use plottracer_engine::axes_type_configs::option_bool;

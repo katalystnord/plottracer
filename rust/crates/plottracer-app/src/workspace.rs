@@ -5,7 +5,7 @@ use crate::image_edits::ImageEditing;
 use crate::measures::{Measures, Ruler};
 use crate::raster::Raster;
 use crate::tracked::Tracked;
-use plottracer_engine::axes_type_configs::{all_axes_type_configs, calibration_compatible, common_origin_reuse, config_by_id, xy_axes_config};
+use plottracer_engine::axes_type_configs::{all_axes_type_configs, calibration_compatible, common_origin_reuse, xy_axes_config};
 use plottracer_engine::calibration_session::{CalibrationClickResult, CalibrationSession, SessionSnapshot};
 use plottracer_engine::canvas_click_route::{route_canvas_click, CanvasClickInput, CanvasClickRoute, EyedropperTarget};
 use plottracer_engine::canvas_view::{screen_to_image, ViewState};
