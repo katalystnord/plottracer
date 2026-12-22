@@ -54,6 +54,19 @@ pub fn mask_to_rgba(mask: &[u8], width: usize, height: usize, r: f64, g: f64, b:
     cf::mask_to_rgba(mask, width, height, [r, g, b, a])
 }
 
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = console, js_name = error)]
+    fn console_error(message: &str);
+}
+
+/// A panic in wasm traps, and all JavaScript sees is "unreachable": this puts the panic's own message and place
+/// (`panicked at crates/...rs:LINE`) on the console first, so a failure in the app can be traced to its line.
+#[wasm_bindgen(start)]
+pub fn start() {
+    std::panic::set_hook(Box::new(|info| console_error(&format!("plottracer-wasm {info}"))));
+}
+
 mod simple;
 mod marshal;
 mod pixels;
