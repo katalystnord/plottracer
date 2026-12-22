@@ -180,6 +180,16 @@ describe('malformed archives are refused, not half-read', () => {
     expect(() => readTar(bad)).toThrow(/archive ends first/i);
   });
 
+  it('⚑ throws on a negative size instead of reading the same header forever (v2.9.1)', () => {
+    // parseInt reads a sign, so a size field of "-1000" (-512) moved the cursor BACK onto its own header and the
+    // import never returned. Found by the Rust port (2026-12-22), which refuses it with the same words.
+    const buf = new Uint8Array(BLOCK * 4);
+    put(buf, 0, 'back.bin');
+    put(buf, 124, '-1000');
+    buf[156] = '0'.charCodeAt(0);
+    expect(() => readTar(buf)).toThrow('Malformed tar: "back.bin" has a negative size.');
+  });
+
   it('throws on a header with an empty name', () => {
     // Not the same as the end marker: the size field is set, so the block is
     // not all zeros.

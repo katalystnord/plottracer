@@ -97,6 +97,9 @@ export function readTar(bytes: Uint8Array): TarEntry[] {
     const fullName = prefix ? `${prefix}/${name}` : name;
 
     if (name === '') throw new Error('Malformed tar: header with an empty name.');
+    // parseInt reads a sign, and a negative size would move the cursor back onto this header: the import would
+    // never return (v2.9.1).
+    if (size < 0) throw new Error(`Malformed tar: "${fullName}" has a negative size.`);
     // '0' and '\0' are both "regular file" in the wild; '5' is a directory.
     const isDir = typeflag === '5' || fullName.endsWith('/');
     const isFile = typeflag === '0' || typeflag === '\0' || typeflag === '';
