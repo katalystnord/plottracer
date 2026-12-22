@@ -50,23 +50,18 @@ PLOTTRACER_RUST=1 npm run ui:build                              # the app with R
 Electron e2e on brick: run on a virtual display (`Xvfb :97 &`, then `DISPLAY=:97 PLOTTRACER_OZONE_PLATFORM=x11`),
 never on the screen. The GTX 1650 belongs to brick's llama.cpp router; this work needs only the CPU.
 
-## First task: bring the six 2.9.1 fixes into the Rust
+## First task: bring the six 2.9.1 fixes into the Rust (DONE on brick, 2026-12-22)
 
-The merge brought v2.9.1's TypeScript fixes, but the golden data and the Rust still record the old behavior.
-For each: regenerate the module's golden data, see the Rust replay fail, port the fix, see it pass.
+Each fix: golden data regenerated, the Rust replay seen failing, the fix ported, the replay seen passing.
+`cargo test --workspace` 168 of 168 at tolerance 0; the bridge tests 929 of 929 (the color key test included).
 
-State checked on brick at handover: `cargo test --workspace` 166 of 166 (against the old golden data), and the
-bridge tests 928 of 929. The one failure is the 2.9.1 color key test (`colorScale.test.ts`, "never reports 0 or a
-missing number") running on the Rust, which does not have that fix yet: it is the check for the third row below.
-
-| Fix (master commit) | Rust module | Note |
+| Fix | Commit | What else changed |
 |---|---|---|
-| previousSlot walks own slots only; completeness asks own slots (25461fd) | `calibration_session` | `HOLE_SENSITIVE` in the generator and the module's "known deviation" note can then go: holes and nulls no longer differ |
-| tar: any negative size refused (ffe4a67) | `tar_read` | it refused only -512 and below; the message is already the same |
-| readColor: a band with a null end is no band (5c69ebc) | `algorithms::color_scale` | |
-| label vetting: spacing check without the second log (f6b8050) | `label_calibration` | the Rust copied the quirk on purpose; its comment says so |
-| counts in en-US (0db9313) | `color_trace_report` | the generator refused to run outside en-US; that guard can go |
-| slot cursor spec example (25461fd) | `calibration_session` | `docs/cleanroom/spec/engine/calibrationSession.slotCursor.md` |
+| tar: any negative size refused | 287251e | generator gains negative sizes; refused before the type check, as the TypeScript |
+| readColor: a band with a null end is no band | 1f1803b | a band's `value` is `f64` again; the wasm band is four numbers, not five |
+| label vetting: the log taken once | cb1e78f | generator gains three log-axis misreads |
+| counts in en-US | 2688385 | `locale_string` is `format_count`; the generator runs in any locale and records `formatCount`, which found Intl's "-0" for a negative that rounds to zero |
+| slot walks and completeness on own slots | 91795e5 | `HOLE_SENSITIVE` and the deviation note gone (118 steps with holes, 13 walks over them, all matching); the spec's example tables are a Rust test now |
 
 ## Then, in this order (each to be agreed with David)
 
