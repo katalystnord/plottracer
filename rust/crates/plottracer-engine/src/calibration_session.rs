@@ -1567,3 +1567,1434 @@ pub fn datum_count(dataset: &Dataset) -> usize {
     }
     dataset.get_count() - caps
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Capture: points, slots and tuples
+// ---------------------------------------------------------------------------------------------------------------
+
+/// How close a cap drag's start must be to a datum, in image pixels, to count as having started ON it (the model's
+/// own bound, so the guard does not depend on the UI having snapped).
+pub const CAP_DATUM_MATCH_PX: f64 = 20.0;
+
+/// The line an error cap's drag is confined to, image space.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CapLine {
+    pub origin: (f64, f64),
+    pub direction: (f64, f64),
+}
+
+/// What a spider click would be captured as, when it sits nearer a different spoke than the one it fills.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpiderCapturePreview {
+    pub captured_on_label: String,
+    pub nearest_label: String,
+    pub off_ray_px: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExplodedStage {
+    Off,
+    Apex,
+    Edges,
+}
+
+impl ExplodedStage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ExplodedStage::Off => "off",
+            ExplodedStage::Apex => "apex",
+            ExplodedStage::Edges => "edges",
+        }
+    }
+}
+
+/// An error cap found in a series' own tuples: its role, the datum pixel it hangs off, and its tuple.
+pub(crate) struct CapInTuple {
+    pub role: plottracer_core::algorithms::error_bar::ErrorRole,
+    pub datum_pixel_index: i64,
+    pub tuple: plottracer_core::model::dataset::Tuple,
+}
+
+/// `p.metadata?.[key]`.
+pub(crate) fn meta_of<'a>(d: &'a Dataset, index: i64, key: &str) -> Option<&'a Value> {
+    match &d.get_pixel(index)?.metadata {
+        plottracer_core::model::dataset::PixelMetadata::Map(m) => m.get(key),
+        _ => None,
+    }
+}
+
+/// `p.metadata ?? {}` as a map to spread.
+pub(crate) fn meta_map(d: &Dataset, index: i64) -> Map<String, Value> {
+    match d.get_pixel(index).map(|p| &p.metadata) {
+        Some(plottracer_core::model::dataset::PixelMetadata::Map(m)) => m.clone(),
+        _ => Map::new(),
+    }
+}
+
+fn role_is(d: &Dataset, index: i64, role: &str) -> bool {
+    meta_of(d, index, "role").and_then(Value::as_str) == Some(role)
+}
+
+fn tuple_at(d: &Dataset, t: i64) -> Option<&plottracer_core::model::dataset::Tuple> {
+    if t < 0 {
+        return None;
+    }
+    d.get_all_tuples().get(t as usize).and_then(|x| x.as_ref())
+}
+
+fn slot_of(t: &[Option<i64>], g: i64) -> Option<i64> {
+    if g < 0 {
+        return None;
+    }
+    t.get(g as usize).copied().flatten()
+}
+
+/// Adapts the core axes to the error-capture geometry.
+pub(crate) struct Mapping<'a>(pub &'a AnyAxes);
+
+impl plottracer_core::algorithms::error_capture::DataPixelMapping for Mapping<'_> {
+    fn pixel_to_data(&self, x: f64, y: f64) -> Vec<f64> {
+        self.0.pixel_to_data(x, y)
+    }
+    fn data_to_pixel(&self, x: f64, y: f64) -> plottracer_core::algorithms::error_capture::Point2D {
+        use plottracer_core::model::export_precision::DataMappableAxes;
+        let (px, py) = self.0.data_to_pixel(x, y);
+        plottracer_core::algorithms::error_capture::Point2D { x: px, y: py }
+    }
+}
+
+fn add_metadata_key(d: &mut Dataset, key: &str) {
+    let keys = d.get_metadata_keys();
+    if !keys.iter().any(|k| k == key) {
+        let mut next = keys.to_vec();
+        next.push(key.to_string());
+        d.set_metadata_keys(next);
+    }
+}
+
+impl CalibrationSession {
+    fn axes_any(&self) -> Option<&AnyAxes> {
+        self.axes.as_ref().map(|a| &a.axes)
+    }
+
+    fn bar_axes(&self) -> Option<&plottracer_core::model::axes::bar::BarAxes> {
+        match self.axes_any() {
+            Some(AnyAxes::Bar(b)) => Some(b),
+            _ => None,
+        }
+    }
+
+    fn is_rotated_bar(&self) -> bool {
+        self.bar_axes().is_some_and(|b| b.is_rotated())
+    }
+
+    /// `pixelToData(...)[0]` on the live axes.
+    fn read0(&self, x: f64, y: f64) -> Option<f64> {
+        self.axes_any().and_then(|a| a.pixel_to_data(x, y).first().copied())
+    }
+
+    /// A bar axes' baseline value (the TypeScript casts every axes to BarAxes here; only stacked bars call it).
+    fn baseline(&self) -> f64 {
+        self.bar_axes().map_or(f64::NAN, |b| b.get_baseline_value())
+    }
+
+    /// The type's own slots on a dataset, any error tail removed: the SHAPE question.
+    pub(crate) fn own_slots(dataset: &Dataset) -> Vec<String> {
+        plottracer_core::algorithms::error_extent::own_slot_names(dataset.get_slot_names())
+    }
+
+    fn captured_as_corners(&self, dataset: &Dataset) -> bool {
+        self.config.captures_as_box == Some(true) && Self::own_slots(dataset).len() == crate::axes_type_configs::OPPOSITE_CORNER_SLOTS.len()
+    }
+
+    fn uses_category_axis(&self, dataset: &Dataset) -> bool {
+        self.config.axes_kind.as_str() == "bar" && !Self::own_slots(dataset).is_empty()
+    }
+
+    fn dataset_at(&self, index: Option<usize>) -> &Dataset {
+        match index {
+            None => self.get_dataset(),
+            Some(i) => self.datasets.get(i).unwrap_or_else(|| self.get_dataset()),
+        }
+    }
+
+    /// The type HAS a category axis but the walk has not finished placing it: only ever true for an import, and
+    /// only once calibrated (mid-walk the step's own prompt owns the tips bar).
+    pub fn category_axis_incomplete(&self) -> bool {
+        if self.axes.is_none() {
+            return false;
+        }
+        self.supports_category_ticks() && !(self.category_axis.has_geometry() && self.category_axis.has_declared_count())
+    }
+
+    pub fn category_index_of_band(&self, band_index: i64, reversed: bool) -> i64 {
+        let last = self.category_axis.get_category_count() as i64 - 1;
+        if reversed { last - band_index } else { band_index }
+    }
+
+    pub fn category_band_at(&self, px: f64, py: f64) -> Option<usize> {
+        if !self.supports_category_ticks() {
+            return None;
+        }
+        self.category_axis.band_index_at(CategoryAxisPoint { x: px, y: py })
+    }
+
+    /// A Place Point click: appends (or inserts in curve order) on a plain series; on a slotted one files the
+    /// pixel into a tuple at the series' cursor, which then advances. Pie extras: an armed exploded slice's apex,
+    /// the ring-closing click, and chaining a completed sector's far edge into the next one.
+    ///
+    /// `Err` where the TypeScript throws: a cursor naming a tuple that no longer exists (a point removed under
+    /// it). The pixel has been appended by then, as in the TypeScript.
+    pub fn add_data_point(&mut self, px: f64, py: f64) -> Result<DataPointClickResult, plottracer_core::model::dataset::DatasetError> {
+        if self.axes.is_none() || self.category_axis_incomplete() {
+            return Ok(DataPointClickResult::Ignored);
+        }
+        let ai = self.active_dataset_index;
+        if self.datasets[ai].has_slots() {
+            if self.exploded_apex_pending {
+                self.exploded_apex_pending = false;
+                // A pulled-out slice shares nothing: a pre-opened chained tuple goes, its copied pixel with it.
+                if let Some(open) = self.cursors[ai].tuple_index {
+                    if tuple_at(&self.datasets[ai], open).is_some_and(|t| t.iter().any(|v| v.is_none())) {
+                        self.discard_tuple(open);
+                    }
+                }
+                let t = self.datasets[ai].get_all_tuples().len() as i64;
+                self.datasets[ai].add_empty_tuple_at(t);
+                self.cursors[ai] = SlotCursor { tuple_index: Some(t), group_index: 0 };
+                self.pending_exploded_tuple = Some(t);
+                self.pending_apex = Some((px, py));
+                return Ok(DataPointClickResult::PointAdded);
+            }
+            if let Some(closing) = self.ring_closing_pixel(px, py) {
+                let first = self.datasets[ai].get_pixel(closing).expect("a pixel").clone();
+                let copy = self.datasets[ai].add_pixel(first.x, first.y, Default::default()) as i64;
+                let c = self.cursors[ai];
+                self.datasets[ai].add_to_tuple_at(c.tuple_index.unwrap_or(-1), c.group_index, copy)?;
+                self.next_slot();
+                return Ok(DataPointClickResult::PointAdded);
+            }
+            let c = self.cursors[ai];
+            let on_spoke = self.snap_to_spoke(px, py, c.group_index);
+            let snapped = self.snap_to_rim(on_spoke.0, on_spoke.1);
+            let index = self.datasets[ai].add_pixel(snapped.0, snapped.1, Default::default()) as i64;
+            match c.tuple_index {
+                None => {
+                    let corners = self.captured_as_corners(&self.datasets[ai]);
+                    let d = &mut self.datasets[ai];
+                    let new_tuple = if self.config.tuple_members == Some(crate::axes_type_configs::TupleMembers::Independent) || corners {
+                        let n = d.get_all_tuples().len() as i64;
+                        d.add_empty_tuple_at(n);
+                        let _ = d.add_to_tuple_at(n, c.group_index, index);
+                        Some(n)
+                    } else {
+                        d.add_tuple(index).map(|n| n as i64)
+                    };
+                    self.cursors[ai].tuple_index = new_tuple;
+                }
+                Some(t) => {
+                    self.datasets[ai].add_to_tuple_at(t, c.group_index, index)?;
+                }
+            }
+            self.next_slot();
+            if let (Some(t), Some(apex)) = (self.pending_exploded_tuple, self.pending_apex) {
+                if tuple_at(&self.datasets[ai], t).and_then(|x| slot_of(x, 0)).is_some() {
+                    self.set_sector_apex(t, apex.0, apex.1);
+                }
+                if tuple_at(&self.datasets[ai], t).is_some_and(|x| x.iter().all(|v| v.is_some())) {
+                    self.pending_exploded_tuple = None;
+                    self.pending_apex = None;
+                }
+                return Ok(DataPointClickResult::PointAdded);
+            }
+            if self.config.chain_tuples == Some(true) {
+                self.chain_to_next_tuple(index);
+            }
+            return Ok(DataPointClickResult::PointAdded);
+        }
+        // Insert-in-place: into the curve edge it least disturbs (a left-to-right trace still appends); an
+        // interpolation series keeps its anchor-derived order.
+        let d = &mut self.datasets[ai];
+        let anchor_derived = (0..d.get_count() as i64).any(|i| role_is(d, i, "anchor") || role_is(d, i, "interpolated"));
+        if anchor_derived {
+            d.add_pixel(px, py, Default::default());
+        } else {
+            use plottracer_core::algorithms::segment_fill::{best_insertion_index, Point2D};
+            let pts: Vec<Point2D> = d.get_all_pixels().iter().map(|p| Point2D { x: p.x, y: p.y }).collect();
+            let at = best_insertion_index(&pts, Point2D { x: px, y: py });
+            d.insert_pixel(at as i64, px, py, Default::default());
+        }
+        Ok(DataPointClickResult::PointAdded)
+    }
+
+    /// A Segment Fill trace's points, appended; never slot-aware. Returns how many were added.
+    pub fn add_segment_fill_points(&mut self, points: &[(f64, f64)]) -> usize {
+        if self.axes.is_none() || self.get_dataset().has_slots() {
+            return 0;
+        }
+        let d = self.get_dataset_mut();
+        for &(x, y) in points {
+            d.add_pixel(x, y, Default::default());
+        }
+        points.len()
+    }
+
+    /// An interpolation-assist ANCHOR (a guide point the user judged by eye); the derived curve is rebuilt.
+    pub fn add_anchor_point(&mut self, px: f64, py: f64) -> DataPointClickResult {
+        if self.axes.is_none() || self.get_dataset().has_slots() {
+            return DataPointClickResult::Ignored;
+        }
+        let mut m = Map::new();
+        m.insert("role".into(), json!("anchor"));
+        let d = self.get_dataset_mut();
+        d.add_pixel(px, py, plottracer_core::model::dataset::PixelMetadata::Map(m));
+        add_metadata_key(d, "role");
+        self.rebuild_interpolation();
+        DataPointClickResult::PointAdded
+    }
+
+    /// Regenerates the interpolated samples from the anchors, in curve order.
+    fn rebuild_interpolation(&mut self) {
+        use plottracer_core::algorithms::interpolate::{interpolate_curve_ordered, DEFAULT_SPACING};
+        use plottracer_core::algorithms::segment_fill::Point2D as SP;
+        let d = self.get_dataset_mut();
+        let n = d.get_count() as i64;
+        let anchors: Vec<SP> = (0..n).filter(|&i| role_is(d, i, "anchor")).map(|i| d.get_pixel(i).map(|p| SP { x: p.x, y: p.y }).expect("a pixel")).collect();
+        for i in (0..n).rev() {
+            if role_is(d, i, "anchor") || role_is(d, i, "interpolated") {
+                d.remove_pixel_at_index(i);
+            }
+        }
+        let tag = |role: &str| {
+            let mut m = Map::new();
+            m.insert("role".into(), json!(role));
+            plottracer_core::model::dataset::PixelMetadata::Map(m)
+        };
+        if anchors.len() < 2 {
+            for a in &anchors {
+                d.add_pixel(a.x, a.y, tag("anchor"));
+            }
+            return;
+        }
+        for s in interpolate_curve_ordered(&anchors, DEFAULT_SPACING) {
+            d.add_pixel(s.x, s.y, tag(if s.anchor { "anchor" } else { "interpolated" }));
+        }
+    }
+
+    pub fn get_data_point_roles(&self) -> Vec<Option<PointRole>> {
+        self.get_data_point_roles_for(self.active_dataset_index as i64)
+    }
+
+    pub fn get_data_point_roles_for(&self, dataset_index: i64) -> Vec<Option<PointRole>> {
+        let Some(d) = usize::try_from(dataset_index).ok().and_then(|i| self.datasets.get(i)) else { return Vec::new() };
+        (0..d.get_count() as i64).map(|i| meta_of(d, i, "role").and_then(Value::as_str).and_then(PointRole::parse)).collect()
+    }
+
+    /// The band a tuple's first placed pixel falls in, under the declared category axis.
+    fn category_index_of_tuple(&self, dataset: &Dataset, tuple_index: i64) -> Option<usize> {
+        let t = tuple_at(dataset, tuple_index)?;
+        let primary = t.iter().flatten().next().copied()?;
+        let p = dataset.get_pixel(primary)?;
+        self.category_axis.band_index_at(CategoryAxisPoint { x: p.x, y: p.y })
+    }
+
+    /// A tuple's category name: the band's name on a bar-family series, else the first `label` on its pixels.
+    pub fn get_tuple_label(&self, tuple_index: i64, dataset_index: Option<usize>) -> String {
+        let d = self.dataset_at(dataset_index);
+        let Some(t) = tuple_at(d, tuple_index) else { return String::new() };
+        if self.uses_category_axis(d) {
+            return self
+                .category_index_of_tuple(d, tuple_index)
+                .and_then(|i| self.category_axis.get_categories().get(i).cloned())
+                .unwrap_or_default();
+        }
+        for p in t.iter().flatten() {
+            if let Some(Value::String(s)) = meta_of(d, *p, "label") {
+                return s.clone();
+            }
+        }
+        String::new()
+    }
+
+    /// Names a tuple: renames its band on a bar-family series, else stores the label on its first pixel only.
+    pub fn set_tuple_label(&mut self, tuple_index: i64, label: &str) -> bool {
+        let ai = self.active_dataset_index;
+        let Some(t) = tuple_at(&self.datasets[ai], tuple_index).cloned() else { return false };
+        let pixels: Vec<i64> = t.iter().flatten().copied().collect();
+        let Some(&target) = pixels.first() else { return false };
+        if self.uses_category_axis(&self.datasets[ai]) {
+            return match self.category_index_of_tuple(&self.datasets[ai], tuple_index) {
+                None => false,
+                Some(band) => self.category_axis.rename_category(band as f64, label.to_string()),
+            };
+        }
+        let d = &mut self.datasets[ai];
+        for p in pixels {
+            let mut existing = meta_map(d, p);
+            if p == target {
+                existing.insert("label".into(), json!(label));
+                d.set_metadata_at(p, plottracer_core::model::dataset::PixelMetadata::Map(existing));
+            } else if existing.contains_key("label") {
+                existing.shift_remove("label");
+                d.set_metadata_at(p, plottracer_core::model::dataset::PixelMetadata::Map(existing));
+            }
+        }
+        add_metadata_key(d, "label");
+        true
+    }
+
+    /// Each point's category name, read off the band it falls in.
+    pub fn get_point_labels(&self, dataset_index: i64) -> Vec<String> {
+        let Some(d) = usize::try_from(dataset_index).ok().and_then(|i| self.datasets.get(i)) else { return Vec::new() };
+        d.get_all_pixels()
+            .iter()
+            .map(|p| {
+                self.category_axis
+                    .band_index_at(CategoryAxisPoint { x: p.x, y: p.y })
+                    .and_then(|b| self.category_axis.get_categories().get(b).cloned())
+                    .unwrap_or_default()
+            })
+            .collect()
+    }
+
+    pub fn set_point_label(&mut self, point_index: i64, label: &str) {
+        let d = self.get_dataset();
+        if point_index < 0 || point_index as usize >= d.get_count() {
+            return;
+        }
+        let p = d.get_pixel(point_index).expect("a pixel").clone();
+        if let Some(band) = self.category_axis.band_index_at(CategoryAxisPoint { x: p.x, y: p.y }) {
+            self.category_axis.rename_category(band as f64, label.to_string());
+        }
+    }
+
+    pub fn get_metadata_keys(&self) -> Vec<String> {
+        self.get_dataset().get_metadata_keys().to_vec()
+    }
+
+    /// Whether the active series' TYPE is tuple-shaped (not the storage question: an XY point with error is
+    /// filed into a tuple and is still an XY point).
+    pub fn has_slots(&self) -> bool {
+        !Self::own_slots(self.get_dataset()).is_empty()
+    }
+
+    pub fn get_slot_names(&self, index: Option<usize>) -> Vec<String> {
+        Self::own_slots(self.dataset_at(index))
+    }
+
+    /// The series' error columns, under the name the user gave the error.
+    pub fn get_error_slot_names(&self, index: Option<usize>) -> Vec<String> {
+        let d = match index {
+            None => Some(self.get_dataset()),
+            Some(i) => self.datasets.get(i),
+        };
+        d.map(|d| plottracer_core::algorithms::error_extent::error_tail_names(d.get_slot_names())).unwrap_or_default()
+    }
+
+    /// Configures named slots on the active series; declines once a tuple holds real clicks.
+    pub fn set_slot_names(&mut self, names: Vec<String>) -> bool {
+        let ai = self.active_dataset_index;
+        let d = &mut self.datasets[ai];
+        if d.has_slots() && d.get_tuple_count() > 0 {
+            return false;
+        }
+        d.set_slot_names(names);
+        self.cursors[ai] = SlotCursor::FRESH;
+        true
+    }
+
+    pub fn apply_box_plot_groups(&mut self) -> bool {
+        self.set_slot_names(crate::axes_type_configs::BOX_PLOT_SLOTS.iter().map(|s| s.to_string()).collect())
+    }
+
+    pub fn get_current_slot_index(&self) -> i64 {
+        self.cursors[self.active_dataset_index].group_index
+    }
+
+    pub fn get_current_tuple_index(&self) -> Option<i64> {
+        self.cursors[self.active_dataset_index].tuple_index
+    }
+
+    pub fn get_cursor(&self, index: usize) -> Option<SlotCursor> {
+        self.cursors.get(index).copied()
+    }
+
+    /// The first pixel a tuple actually holds (a half-captured bar may have only its second corner).
+    pub fn first_pixel_of_tuple(&self, tuple_index: i64, index: Option<i64>) -> Option<i64> {
+        self.pixels_of_tuple(tuple_index, index).first().copied()
+    }
+
+    /// Every pixel a tuple holds, in slot order.
+    pub fn pixels_of_tuple(&self, tuple_index: i64, index: Option<i64>) -> Vec<i64> {
+        let i = index.unwrap_or(self.active_dataset_index as i64);
+        let Some(d) = usize::try_from(i).ok().and_then(|i| self.datasets.get(i)) else { return Vec::new() };
+        tuple_at(d, tuple_index).map(|t| t.iter().flatten().copied().collect()).unwrap_or_default()
+    }
+
+    /// Which tuple a pixel belongs to, or None.
+    pub fn tuple_index_of_pixel(&self, pixel_index: Option<i64>, index: Option<i64>) -> Option<i64> {
+        let pixel = pixel_index?;
+        let i = index.unwrap_or(self.active_dataset_index as i64);
+        let d = usize::try_from(i).ok().and_then(|i| self.datasets.get(i))?;
+        d.get_all_tuples().iter().position(|t| t.as_ref().is_some_and(|t| t.contains(&Some(pixel)))).map(|t| t as i64)
+    }
+
+    /// Aims the capture cursor at one EMPTY slot (independent slots, or a bar's two corners); refuses a filled one.
+    pub fn set_slot_cursor(&mut self, tuple_index: Option<i64>, group_index: i64) -> bool {
+        let ai = self.active_dataset_index;
+        let d = &self.datasets[ai];
+        if !d.has_slots() {
+            return false;
+        }
+        if self.config.tuple_members != Some(crate::axes_type_configs::TupleMembers::Independent) && !self.captured_as_corners(d) {
+            return false;
+        }
+        if group_index < 0 || group_index as usize >= Self::own_slots(d).len() {
+            return false;
+        }
+        if let Some(t) = tuple_index {
+            let Some(tuple) = tuple_at(d, t) else { return false };
+            if slot_of(tuple, group_index).is_some() {
+                return false;
+            }
+        }
+        self.cursors[ai] = SlotCursor { tuple_index, group_index };
+        true
+    }
+
+    /// The group the next click fills: the type's capture label, the slot name, else WPD's "Primary group" /
+    /// "Group N".
+    pub fn get_current_slot_label(&self) -> String {
+        let d = self.get_dataset();
+        let index = self.cursors[self.active_dataset_index].group_index;
+        let own = Self::own_slots(d);
+        if let Some(capture) = &self.config.capture_labels {
+            if capture.len() == own.len() {
+                if let Some(l) = usize::try_from(index).ok().and_then(|i| capture.get(i)) {
+                    if !l.is_empty() {
+                        return l.to_string();
+                    }
+                }
+            }
+        }
+        if let Some(n) = usize::try_from(index).ok().and_then(|i| d.get_slot_names().get(i)) {
+            if !n.is_empty() {
+                return n.clone();
+            }
+        }
+        if index == 0 { "Primary group".into() } else { format!("Group {index}") }
+    }
+
+    /// Seeds the next tuple's first slot with a COPY of the pixel that just completed one (a pie's shared
+    /// boundary, stored once per sector so the file can represent it).
+    fn chain_to_next_tuple(&mut self, pixel_index: i64) {
+        let ai = self.active_dataset_index;
+        let d = &mut self.datasets[ai];
+        let tuples = d.get_all_tuples();
+        let Some(owning) = tuples.iter().position(|t| t.as_ref().is_some_and(|t| t.contains(&Some(pixel_index)))) else { return };
+        if tuples[owning].as_ref().expect("a tuple").iter().any(|v| v.is_none()) {
+            return;
+        }
+        let shared = d.get_pixel(pixel_index).expect("a pixel").clone();
+        let copy = d.add_pixel(shared.x, shared.y, Default::default()) as i64;
+        let next = d.get_all_tuples().len() as i64;
+        d.add_empty_tuple_at(next);
+        let _ = d.add_to_tuple_at(next, 0, copy);
+        self.cursors[ai] = SlotCursor { tuple_index: Some(next), group_index: 1 };
+    }
+
+    /// Arms (or disarms) ONE sector as exploded.
+    pub fn set_next_sector_exploded(&mut self, on: bool) {
+        self.exploded_apex_pending = on;
+    }
+
+    pub fn is_awaiting_exploded_apex(&self) -> bool {
+        self.exploded_apex_pending
+    }
+
+    pub fn get_exploded_stage(&self) -> ExplodedStage {
+        if self.exploded_apex_pending {
+            ExplodedStage::Apex
+        } else if self.pending_exploded_tuple.is_some() {
+            ExplodedStage::Edges
+        } else {
+            ExplodedStage::Off
+        }
+    }
+
+    /// Abandons the exploded slice in progress, its edges with it (read about the shared centre they would be
+    /// wrong).
+    pub fn cancel_exploded_sector(&mut self) {
+        self.exploded_apex_pending = false;
+        let t = self.pending_exploded_tuple.take();
+        self.pending_apex = None;
+        if let Some(t) = t {
+            self.discard_tuple(t);
+        }
+    }
+
+    /// Removes a tuple AND the pixels only it held, the other tuples keeping their pixels.
+    fn discard_tuple(&mut self, tuple_index: i64) {
+        let ai = self.active_dataset_index;
+        let d = &mut self.datasets[ai];
+        let Some(t) = tuple_at(d, tuple_index).cloned() else { return };
+        let mut pixels: Vec<i64> = t.iter().flatten().copied().collect();
+        pixels.sort_unstable_by(|a, b| b.cmp(a));
+        pixels.dedup();
+        for i in pixels {
+            d.remove_pixel_at_index(i);
+            d.refresh_tuples_after_pixel_removal(i);
+        }
+        d.remove_tuple(tuple_index);
+        if self.cursors[ai].tuple_index.is_some_and(|c| c >= tuple_index) {
+            self.cursors[ai] = SlotCursor::FRESH;
+        }
+        self.fix_pending_exploded_after_tuple_removal(tuple_index);
+    }
+
+    fn fix_pending_exploded_after_tuple_removal(&mut self, removed: i64) {
+        let Some(p) = self.pending_exploded_tuple else { return };
+        if p == removed {
+            self.clear_exploded();
+        } else if p > removed {
+            self.pending_exploded_tuple = Some(p - 1);
+        }
+    }
+
+    pub fn get_exploded_edges_placed(&self) -> usize {
+        let Some(t) = self.pending_exploded_tuple else { return 0 };
+        tuple_at(self.get_dataset(), t).map_or(0, |t| t.iter().filter(|v| v.is_some()).count())
+    }
+
+    /// The apex a sector was measured about, or None for an ordinary slice.
+    pub fn get_sector_apex(&self, tuple_index: i64, dataset_index: Option<usize>) -> Option<(f64, f64)> {
+        let d = self.dataset_at(dataset_index);
+        let primary = tuple_at(d, tuple_index).and_then(|t| slot_of(t, 0))?;
+        let num = |k: &str| match meta_of(d, primary, k) {
+            None => f64::NAN,
+            Some(v) => js_number_of(v),
+        };
+        let (x, y) = (num("apexX"), num("apexY"));
+        (x.is_finite() && y.is_finite()).then_some((x, y))
+    }
+
+    fn set_sector_apex(&mut self, tuple_index: i64, x: f64, y: f64) {
+        let d = self.get_dataset_mut();
+        let Some(primary) = tuple_at(d, tuple_index).and_then(|t| slot_of(t, 0)) else { return };
+        let mut m = meta_map(d, primary);
+        m.insert("apexX".into(), json!(x));
+        m.insert("apexY".into(), json!(y));
+        d.set_metadata_at(primary, plottracer_core::model::dataset::PixelMetadata::Map(m));
+        add_metadata_key(d, "apexX");
+        add_metadata_key(d, "apexY");
+    }
+
+    /// Puts a complete tuple's marks in ascending VALUE order (a type declaring `slotsOrderedByValue`).
+    fn order_tuple_slots_by_value(&mut self, dataset_index: usize, tuple_index: i64) {
+        if self.config.slots_ordered_by_value != Some(true) || self.axes.is_none() {
+            return;
+        }
+        let Some(d) = self.datasets.get(dataset_index) else { return };
+        let width = Self::own_slots(d).len();
+        if width < 2 {
+            return;
+        }
+        let Some(t) = tuple_at(d, tuple_index) else { return };
+        if (0..width).any(|g| slot_of(t, g as i64).is_none()) {
+            return;
+        }
+        let value_at = |s: &Self, pixel: i64| -> f64 {
+            let p = s.datasets[dataset_index].get_pixel(pixel).expect("a pixel");
+            s.read0(p.x, p.y).unwrap_or(0.0)
+        };
+        for i in 0..width - 1 {
+            let mut smallest = i;
+            for j in i + 1..width {
+                let t = tuple_at(&self.datasets[dataset_index], tuple_index).expect("a tuple");
+                let (current, best) = (slot_of(t, j as i64), slot_of(t, smallest as i64));
+                let (Some(c), Some(b)) = (current, best) else { continue };
+                if value_at(self, c) < value_at(self, b) {
+                    smallest = j;
+                }
+            }
+            if smallest != i {
+                self.datasets[dataset_index].swap_tuple_slots(tuple_index, i as i64, smallest as i64);
+            }
+        }
+    }
+
+    /// Advances the cursor to the next open slot of the type's own (docs/cleanroom/spec/engine/
+    /// calibrationSession.slotCursor.md).
+    pub fn next_slot(&mut self) {
+        let ai = self.active_dataset_index;
+        let Some(start) = self.cursors[ai].tuple_index else { return };
+        self.order_tuple_slots_by_value(ai, start);
+        let d = &self.datasets[ai];
+        let own = Self::own_slots(d).len() as i64;
+        let tuples = d.get_all_tuples();
+        let mut from = self.cursors[ai].group_index + 1;
+        let mut t = start;
+        while t >= 0 && (t as usize) < tuples.len() {
+            let tuple = tuples[t as usize].as_ref().map(|x| x.as_slice()).unwrap_or(&[]);
+            let end = own.min(tuple.len() as i64);
+            let mut g = from;
+            while g < end {
+                if g >= 0 && tuple[g as usize].is_none() {
+                    self.cursors[ai] = SlotCursor { tuple_index: Some(t), group_index: g };
+                    return;
+                }
+                g += 1;
+            }
+            t += 1;
+            from = 0;
+        }
+        self.cursors[ai] = SlotCursor::FRESH;
+    }
+
+    /// Walks the cursor back to the previous open slot.
+    pub fn previous_slot(&mut self) {
+        let ai = self.active_dataset_index;
+        let c = self.cursors[ai];
+        if c.tuple_index == Some(0) && c.group_index == 0 {
+            return;
+        }
+        let tuples = self.datasets[ai].get_all_tuples();
+        let in_tuple = c.tuple_index.is_some();
+        let start = c.tuple_index.unwrap_or(tuples.len() as i64 - 1);
+        let mut t = start;
+        while t >= 0 {
+            let Some(Some(tuple)) = tuples.get(t as usize) else {
+                self.cursors[ai] = SlotCursor::FRESH;
+                return;
+            };
+            let from = if in_tuple && t == start { c.group_index - 1 } else { tuple.len() as i64 - 1 };
+            let mut g = from;
+            while g >= 0 {
+                if (g as usize) < tuple.len() && tuple[g as usize].is_none() {
+                    self.cursors[ai] = SlotCursor { tuple_index: Some(t), group_index: g };
+                    return;
+                }
+                g -= 1;
+            }
+            t -= 1;
+        }
+    }
+
+    /// The pixel index of the boundary this click would CLOSE THE RING on (a pie with a sector open and at least
+    /// two recorded), or None. Public so the canvas can draw the target before it is used.
+    pub fn ring_closing_pixel(&self, px: f64, py: f64) -> Option<i64> {
+        if self.config.axes_kind.as_str() != "pie" {
+            return None;
+        }
+        let Some(AnyAxes::Pie(pie)) = self.axes_any() else { return None };
+        let d = self.get_dataset();
+        let c = self.cursors[self.active_dataset_index];
+        let open = c.tuple_index?;
+        if open < 2 {
+            return None;
+        }
+        if tuple_at(d, open).and_then(|t| slot_of(t, c.group_index)).is_some() {
+            return None;
+        }
+        if self.pending_exploded_tuple.is_some() {
+            return None;
+        }
+        let first_index = tuple_at(d, 0).and_then(|t| slot_of(t, 0))?;
+        let radius = pie.get_radius();
+        if !(radius > 0.0) {
+            return None;
+        }
+        let first = d.get_pixel(first_index)?;
+        let within = radius * crate::axes_type_configs::PIE_RIM_SNAP_FRACTION;
+        (js::hypot(px - first.x, py - first.y) <= within).then_some(first_index)
+    }
+
+    /// Tidies a boundary click onto the pie's rim, only when it was aiming at it (the angle cannot change).
+    fn snap_to_rim(&self, px: f64, py: f64) -> (f64, f64) {
+        if self.config.axes_kind.as_str() != "pie" {
+            return (px, py);
+        }
+        let Some(AnyAxes::Pie(pie)) = self.axes_any() else { return (px, py) };
+        let apex = self.pending_apex;
+        let target = pie.snap_to_rim(px, py, apex);
+        let origin = apex.unwrap_or_else(|| pie.get_centre());
+        let radius = pie.get_radius();
+        if !(radius > 0.0) {
+            return (px, py);
+        }
+        let clicked = js::hypot(px - origin.0, py - origin.1);
+        let rim = js::hypot(target.0 - origin.0, target.1 - origin.1);
+        if (clicked - rim).abs() > radius * crate::axes_type_configs::PIE_RIM_SNAP_FRACTION {
+            return (px, py);
+        }
+        target
+    }
+
+    fn snap_to_spoke(&self, px: f64, py: f64, group_index: i64) -> (f64, f64) {
+        if self.config.axes_kind.as_str() != "spider" {
+            return (px, py);
+        }
+        let Some(AnyAxes::Spider(sp)) = self.axes_any() else { return (px, py) };
+        let Ok(g) = usize::try_from(group_index) else { return (px, py) };
+        let Some(pr) = sp.project_on_spoke(g, px, py) else { return (px, py) };
+        let o = sp.get_origin();
+        let spoke = &sp.get_spokes()[g];
+        (o.0 + pr.along_px * spoke.ux, o.1 + pr.along_px * spoke.uy)
+    }
+
+    /// What a spider click would be captured as, when it sits nearer a different spoke; asked before the click
+    /// is recorded, because the snap destroys the evidence.
+    pub fn preview_spider_capture(&self, px: f64, py: f64) -> Option<SpiderCapturePreview> {
+        if self.config.axes_kind.as_str() != "spider" {
+            return None;
+        }
+        let Some(AnyAxes::Spider(sp)) = self.axes_any() else { return None };
+        if !self.get_dataset().has_slots() {
+            return None;
+        }
+        let g = self.cursors[self.active_dataset_index].group_index;
+        let own = sp.project_on_spoke(usize::try_from(g).ok()?, px, py)?;
+        let nearest = sp.nearest_spoke(px, py)?;
+        if nearest.index as i64 == g {
+            return None;
+        }
+        Some(SpiderCapturePreview { captured_on_label: sp.get_spoke_label(g as usize), nearest_label: sp.get_spoke_label(nearest.index), off_ray_px: own.off_ray_px })
+    }
+
+    pub fn get_spoke_index_of_point(&self, point_index: i64) -> i64 {
+        self.spoke_index_of_point(point_index)
+    }
+
+    fn spoke_index_of_point(&self, point_index: i64) -> i64 {
+        for t in self.get_dataset().get_all_tuples().iter().flatten() {
+            if let Some(g) = t.iter().position(|v| *v == Some(point_index)) {
+                return g as i64;
+            }
+        }
+        -1
+    }
+
+    // ------------------------------------------------------------------ removing
+
+    /// Removes the most recent point (never a whole tuple); its tuple goes once empty, the cursor walks back.
+    pub fn remove_last_point(&mut self) {
+        let n = self.get_dataset().get_count() as i64;
+        if n == 0 {
+            return;
+        }
+        self.remove_point_inner(n - 1, true);
+    }
+
+    pub fn remove_data_point_at(&mut self, index: i64) {
+        if index < 0 || index >= self.get_dataset().get_count() as i64 {
+            return;
+        }
+        self.remove_point_inner(index, false);
+    }
+
+    fn remove_point_inner(&mut self, index: i64, walk_back: bool) {
+        let ai = self.active_dataset_index;
+        let was_anchor = role_is(&self.datasets[ai], index, "anchor");
+        if self.datasets[ai].has_slots() {
+            let d = &mut self.datasets[ai];
+            let tuple_index = d.get_tuple_index(index).unwrap_or(-1);
+            d.remove_pixel_at_index(index);
+            d.refresh_tuples_after_pixel_removal(index);
+            if tuple_index > -1 && d.is_tuple_empty(tuple_index).unwrap_or(false) {
+                d.remove_tuple(tuple_index);
+                self.fix_pending_exploded_after_tuple_removal(tuple_index);
+            }
+            if walk_back {
+                self.previous_slot();
+            }
+        } else {
+            self.datasets[ai].remove_pixel_at_index(index);
+        }
+        if was_anchor {
+            self.rebuild_interpolation();
+        }
+    }
+
+    fn data_of(&self, x: f64, y: f64) -> plottracer_core::algorithms::error_bar::ErrorBarCorner {
+        let v = self.axes_any().map(|a| a.pixel_to_data(x, y)).unwrap_or_default();
+        plottracer_core::algorithms::error_bar::ErrorBarCorner { x: v.first().copied().unwrap_or(f64::NAN), y: v.get(1).copied().unwrap_or(f64::NAN) }
+    }
+
+    fn data_values_of(&self, d: &Dataset) -> Vec<plottracer_core::algorithms::error_bar::ErrorBarCorner> {
+        d.get_all_pixels().iter().map(|p| self.data_of(p.x, p.y)).collect()
+    }
+
+    /// Removes a selection. On an error series a cap's removal takes its datum's whole error bar; on a series
+    /// carrying error its caps follow; slotted series remove whole tuples (independent slots: the points).
+    pub fn remove_data_points(&mut self, indices: &[i64]) {
+        use crate::error_relation::{get_error_relation, has_error_series};
+        use plottracer_core::algorithms::error_bar::match_cap_to_datum;
+        use plottracer_core::algorithms::error_capture::{error_series_base, error_series_name, opposite_role};
+        let ai = self.active_dataset_index;
+        let relation = if self.axes.is_some() { get_error_relation(&self.datasets[ai]) } else { None };
+        if let Some(rel) = relation {
+            if let Some(pi) = self.datasets.iter().position(|d| d.name == rel.of) {
+                let parent_data = self.data_values_of(&self.datasets[pi]);
+                let me = &self.datasets[ai];
+                let base = error_series_base(&me.name, rel.role);
+                let pair = [js::trim(&me.name).to_string(), error_series_name(&base, opposite_role(rel.role))];
+                let mut datums: Vec<usize> = Vec::new();
+                for &i in indices {
+                    let Some(cap) = me.get_pixel(i) else { continue };
+                    if let Some(di) = match_cap_to_datum(&parent_data, &self.data_of(cap.x, cap.y), rel.role) {
+                        if !datums.contains(&di) {
+                            datums.push(di);
+                        }
+                    }
+                }
+                let parent_name = self.datasets[pi].name.clone();
+                for di in datums {
+                    self.remove_error_caps_for_datum(&parent_name, &parent_data, di, Some(&pair));
+                }
+                return;
+            }
+        }
+        let count = self.datasets[ai].get_count() as i64;
+        let uniq = || -> Vec<i64> {
+            let mut u: Vec<i64> = Vec::new();
+            for &i in indices {
+                if !u.contains(&i) {
+                    u.push(i);
+                }
+            }
+            u.into_iter().filter(|&i| i >= 0 && i < count).collect()
+        };
+        if self.axes.is_some() && has_error_series(&self.datasets, &self.datasets[ai].name) {
+            let parent_data = self.data_values_of(&self.datasets[ai]);
+            let name = self.datasets[ai].name.clone();
+            let u = uniq();
+            for &di in &u {
+                self.remove_error_caps_for_datum(&name, &parent_data, di as usize, None);
+            }
+            let mut desc = u.clone();
+            desc.sort_unstable_by(|a, b| b.cmp(a));
+            for i in desc {
+                self.remove_data_point_at(i);
+            }
+            return;
+        }
+        if self.datasets[ai].has_slots() {
+            if self.config.tuple_members == Some(crate::axes_type_configs::TupleMembers::Independent) {
+                let mut u = uniq();
+                u.sort_unstable_by(|a, b| b.cmp(a));
+                for i in u {
+                    self.remove_data_point_at(i);
+                }
+                self.cursors[ai] = self.compute_slot_cursor_for(&self.datasets[ai]);
+                return;
+            }
+            if has_error_slots(self.datasets[ai].get_slot_names()) {
+                let u = uniq();
+                let mut caps: Vec<i64> = u.iter().copied().filter(|&i| self.cap_role_in_tuples(&self.datasets[ai], i).is_some()).collect();
+                let mut datum_tuples: Vec<i64> = Vec::new();
+                for &i in &u {
+                    if self.cap_role_in_tuples(&self.datasets[ai], i).is_some() {
+                        continue;
+                    }
+                    let t = self.datasets[ai].get_tuple_index(i).unwrap_or(-1);
+                    if t > -1 && !datum_tuples.contains(&t) {
+                        datum_tuples.push(t);
+                    }
+                }
+                caps.sort_unstable_by(|a, b| b.cmp(a));
+                for i in caps {
+                    self.remove_data_point_at(i);
+                }
+                datum_tuples.sort_unstable_by(|a, b| b.cmp(a));
+                for t in datum_tuples {
+                    self.remove_tuple(t);
+                }
+                return;
+            }
+            let mut tuples: Vec<i64> = Vec::new();
+            for &i in indices {
+                let t = self.datasets[ai].get_tuple_index(i).unwrap_or(-1);
+                if t > -1 && !tuples.contains(&t) {
+                    tuples.push(t);
+                }
+            }
+            tuples.sort_unstable_by(|a, b| b.cmp(a));
+            for t in tuples {
+                self.remove_tuple(t);
+            }
+            return;
+        }
+        let mut desc: Vec<i64> = Vec::new();
+        for &i in indices {
+            if !desc.contains(&i) {
+                desc.push(i);
+            }
+        }
+        desc.sort_unstable_by(|a, b| b.cmp(a));
+        for i in desc {
+            self.remove_data_point_at(i);
+        }
+    }
+
+    pub fn active_has_error_series(&self) -> bool {
+        crate::error_relation::has_error_series(&self.datasets, &self.get_dataset().name)
+    }
+
+    fn remove_error_caps_for_datum(
+        &mut self,
+        parent_name: &str,
+        parent_data: &[plottracer_core::algorithms::error_bar::ErrorBarCorner],
+        datum: usize,
+        only: Option<&[String; 2]>,
+    ) {
+        use plottracer_core::algorithms::error_bar::match_cap_to_datum;
+        for (di, role) in crate::error_relation::error_series_for(&self.datasets, parent_name) {
+            if only.is_some_and(|o| !o.iter().any(|n| n == js::trim(&self.datasets[di].name))) {
+                continue;
+            }
+            let mut drop: Vec<i64> = Vec::new();
+            for (ci, cap) in self.datasets[di].get_all_pixels().iter().enumerate() {
+                if match_cap_to_datum(parent_data, &self.data_of(cap.x, cap.y), role) == Some(datum) {
+                    drop.push(ci as i64);
+                }
+            }
+            drop.sort_unstable_by(|a, b| b.cmp(a));
+            for ci in drop {
+                self.datasets[di].remove_pixel_at_index(ci);
+            }
+        }
+    }
+
+    /// Removes a whole tuple and its pixels.
+    pub fn remove_tuple(&mut self, tuple_index: i64) {
+        let ai = self.active_dataset_index;
+        let d = &mut self.datasets[ai];
+        if !d.has_slots() || tuple_index < 0 || tuple_index as usize >= d.get_tuple_count() {
+            return;
+        }
+        let mut pixels: Vec<i64> = d.get_tuple(tuple_index).map(|t| t.iter().flatten().copied().collect()).unwrap_or_default();
+        pixels.sort_unstable_by(|a, b| b.cmp(a));
+        for i in pixels {
+            d.remove_pixel_at_index(i);
+            d.refresh_tuples_after_pixel_removal(i);
+        }
+        d.remove_tuple(tuple_index);
+        self.cursors[ai] = self.compute_slot_cursor_for(&self.datasets[ai]);
+        self.fix_pending_exploded_after_tuple_removal(tuple_index);
+    }
+
+    /// The first open slot of the type's own (error slots are filled by dragging, never by the click walk).
+    pub(crate) fn compute_slot_cursor_for(&self, d: &Dataset) -> SlotCursor {
+        if !d.has_slots() {
+            return SlotCursor::FRESH;
+        }
+        let own = Self::own_slots(d).len();
+        for (ti, t) in d.get_all_tuples().iter().enumerate() {
+            let Some(t) = t else { continue };
+            if let Some(g) = t.iter().take(own).position(|v| v.is_none()) {
+                return SlotCursor { tuple_index: Some(ti as i64), group_index: g as i64 };
+            }
+        }
+        SlotCursor::FRESH
+    }
+
+    pub fn can_sort_by_nearest_neighbour(&self) -> bool {
+        let d = self.get_dataset();
+        if d.has_slots() || d.get_count() < 3 {
+            return false;
+        }
+        !(0..d.get_count() as i64).any(|i| role_is(d, i, "anchor") || role_is(d, i, "interpolated"))
+    }
+
+    pub fn sort_by_nearest_neighbour(&mut self) {
+        if !self.can_sort_by_nearest_neighbour() {
+            return;
+        }
+        use plottracer_core::algorithms::segment_fill::{nearest_neighbour_order, Point2D};
+        let d = self.get_dataset_mut();
+        let pts: Vec<Point2D> = d.get_all_pixels().iter().map(|p| Point2D { x: p.x, y: p.y }).collect();
+        let order: Vec<i64> = nearest_neighbour_order(&pts).into_iter().map(|i| i as i64).collect();
+        d.reorder_pixels(&order);
+    }
+
+    /// The error carrier slots: which own slots a reading's error hangs off.
+    fn error_carrier_slots(&self) -> Vec<usize> {
+        self.config.error_value_slots.clone().unwrap_or_else(|| vec![0])
+    }
+
+    /// A cap among a series' own tuples.
+    pub(crate) fn cap_role_in_tuples(&self, d: &Dataset, pixel_index: i64) -> Option<CapInTuple> {
+        let slots = d.get_slot_names();
+        if !has_error_slots(slots) {
+            return None;
+        }
+        let carriers = self.error_carrier_slots();
+        for t in d.get_all_tuples().iter().flatten() {
+            for (value_index, &carrier) in carriers.iter().enumerate() {
+                let Some(datum) = slot_of(t, carrier as i64) else { continue };
+                for role in ERROR_ROLES {
+                    if slot_of(t, slot_for_role(role, slots, value_index) as i64) == Some(pixel_index) {
+                        return Some(CapInTuple { role, datum_pixel_index: datum, tuple: t.clone() });
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Where a whisker STARTS: a bar's centre across the categories at the end nearer the cap; anything else,
+    /// the datum itself.
+    fn error_anchor_for(&self, d: &Dataset, tuple: &[Option<i64>], cap: (f64, f64)) -> Option<(f64, f64)> {
+        let a = slot_of(tuple, 0).and_then(|i| d.get_pixel(i))?;
+        let b = slot_of(tuple, 1).and_then(|i| d.get_pixel(i));
+        let rotated = self.is_rotated_bar();
+        let Some(b) = b.filter(|_| self.captured_as_corners(d)) else { return Some((a.x, a.y)) };
+        let mid = if rotated { (a.y + b.y) / 2.0 } else { (a.x + b.x) / 2.0 };
+        let ends = if rotated { [a.x, b.x] } else { [a.y, b.y] };
+        let along = if rotated { cap.0 } else { cap.1 };
+        let near = if (ends[0] - along).abs() <= (ends[1] - along).abs() { ends[0] } else { ends[1] };
+        Some(if rotated { (near, mid) } else { (mid, near) })
+    }
+
+    /// The line a cap's drag is confined to (its own tuple's datum, or its error series' datum), or None.
+    pub fn error_cap_drag_line(&self, dataset_index: usize, point_index: i64) -> Option<CapLine> {
+        use plottracer_core::algorithms::error_capture::{cap_free_direction, Point2D};
+        let d = self.datasets.get(dataset_index)?;
+        let axes = self.axes_any()?;
+        let line = |origin: (f64, f64), role| {
+            cap_free_direction(&Mapping(axes), Point2D { x: origin.0, y: origin.1 }, role).map(|dir| CapLine { origin, direction: (dir.x, dir.y) })
+        };
+        if let Some(own) = self.cap_role_in_tuples(d, point_index) {
+            let datum = d.get_pixel(own.datum_pixel_index)?;
+            let origin = d
+                .get_pixel(point_index)
+                .and_then(|cap| self.error_anchor_for(d, &own.tuple, (cap.x, cap.y)))
+                .unwrap_or((datum.x, datum.y));
+            return line(origin, own.role);
+        }
+        let rel = crate::error_relation::get_error_relation(d)?;
+        let cap = d.get_pixel(point_index)?;
+        let target = self.datasets.iter().find(|e| e.name == rel.of)?;
+        let target_data = self.data_values_of(target);
+        let di = plottracer_core::algorithms::error_bar::match_cap_to_datum(&target_data, &self.data_of(cap.x, cap.y), rel.role)?;
+        let datum = target.get_pixel(di as i64)?;
+        line((datum.x, datum.y), rel.role)
+    }
+
+    // ------------------------------------------------------------------ editing points
+
+    /// Repositions a point (drag, nudge, value edit): an interpolated sample is not editable; a cap stays on its
+    /// line; a spider point stays on its spoke; a stacked segment's far corner carries the segments above it; a
+    /// typed value's provenance is cleared; an anchor rebuilds its curve.
+    pub fn update_data_point_pixel(&mut self, index: i64, px: f64, py: f64) {
+        let ai = self.active_dataset_index;
+        let role = meta_of(&self.datasets[ai], index, "role").and_then(Value::as_str).map(str::to_string);
+        if role.as_deref() == Some("interpolated") {
+            return;
+        }
+        let on_bar = match self.error_cap_drag_line(ai, index) {
+            Some(l) => {
+                use plottracer_core::algorithms::error_capture::{constrain_cap, Point2D};
+                let p = constrain_cap(Point2D { x: l.origin.0, y: l.origin.1 }, Point2D { x: px, y: py }, Some(Point2D { x: l.direction.0, y: l.direction.1 }));
+                (p.x, p.y)
+            }
+            None => (px, py),
+        };
+        let snapped = self.snap_to_spoke(on_bar.0, on_bar.1, self.spoke_index_of_point(index));
+        let ride = self.stacked_ride_context(index);
+        self.datasets[ai].set_pixel_at(index, snapped.0, snapped.1);
+        if let Some((tuple_index, was_top)) = ride {
+            if let Some(now) = self.stacked_top_of(tuple_index, ai) {
+                if let Some(b) = self.bar_axes() {
+                    let from = b.data_to_pixel(was_top);
+                    let to = b.data_to_pixel(now);
+                    self.ride_stack_above(tuple_index, ai, was_top, to.0 - from.0, to.1 - from.1);
+                }
+            }
+        }
+        self.set_supplied_dims(ai, index, &[]);
+        if role.as_deref() == Some("anchor") {
+            self.rebuild_interpolation();
+        }
+    }
+
+    /// Edits one coordinate of a point by moving it THROUGH THE MODEL (the datum moves; the number is not
+    /// overwritten), and records that the coordinate was supplied.
+    pub fn set_data_point_value(&mut self, index: i64, dim: i64, value: f64) -> bool {
+        let ai = self.active_dataset_index;
+        let Some(point) = self.datasets[ai].get_pixel(index).cloned() else { return false };
+        let Some(axes) = self.axes_any() else { return false };
+        if !value.is_finite() || role_is(&self.datasets[ai], index, "interpolated") {
+            return false;
+        }
+        let pixel = match (self.config.axes_kind.as_str(), axes) {
+            ("spider", AnyAxes::Spider(sp)) => {
+                let spoke = self.spoke_index_of_point(index);
+                if spoke < 0 || dim != 0 {
+                    return false;
+                }
+                sp.data_to_pixel(spoke as usize, value)
+            }
+            ("xy", _) => {
+                use plottracer_core::model::export_precision::DataMappableAxes;
+                let data = axes.pixel_to_data(point.x, point.y);
+                if dim < 0 || dim as usize >= data.len() {
+                    return false;
+                }
+                let mut next = data.clone();
+                next[dim as usize] = value;
+                axes.data_to_pixel(next[0], next.get(1).copied().unwrap_or(f64::NAN))
+            }
+            ("bar", AnyAxes::Bar(b)) => {
+                let current = axes.pixel_to_data(point.x, point.y).first().copied();
+                let Some(current) = current.filter(|c| c.is_finite()) else { return false };
+                if dim != 0 {
+                    return false;
+                }
+                let from = b.data_to_pixel(current);
+                let to = b.data_to_pixel(value);
+                if !from.0.is_finite() || !from.1.is_finite() {
+                    return false;
+                }
+                (point.x + (to.0 - from.0), point.y + (to.1 - from.1))
+            }
+            _ => return false,
+        };
+        if !pixel.0.is_finite() || !pixel.1.is_finite() {
+            return false;
+        }
+        let mut dims = self.supplied_dims_at(ai, index);
+        self.update_data_point_pixel(index, pixel.0, pixel.1);
+        if !dims.contains(&dim) {
+            dims.push(dim);
+        }
+        dims.sort_unstable();
+        self.set_supplied_dims(ai, index, &dims);
+        true
+    }
+
+    /// Per point, the coordinates a person typed rather than placed.
+    pub fn get_supplied_dims_for(&self, dataset_index: i64) -> Vec<Vec<i64>> {
+        let Some(i) = usize::try_from(dataset_index).ok().filter(|i| *i < self.datasets.len()) else { return Vec::new() };
+        (0..self.datasets[i].get_count() as i64).map(|p| self.supplied_dims_at(i, p)).collect()
+    }
+
+    fn supplied_dims_at(&self, di: usize, index: i64) -> Vec<i64> {
+        let Some(Value::Array(raw)) = meta_of(&self.datasets[di], index, "supplied") else { return Vec::new() };
+        raw.iter()
+            .filter_map(|v| v.as_f64())
+            .filter(|d| d.is_finite() && d.trunc() == *d && *d >= 0.0 && *d < self.config.data_dim as f64)
+            .map(|d| d as i64)
+            .collect()
+    }
+
+    fn set_supplied_dims(&mut self, di: usize, index: i64, dims: &[i64]) {
+        use plottracer_core::model::dataset::PixelMetadata;
+        let d = &mut self.datasets[di];
+        let Some(p) = d.get_pixel(index) else { return };
+        let existing = p.metadata.clone();
+        if dims.is_empty() {
+            let PixelMetadata::Map(mut m) = existing else { return };
+            if !m.contains_key("supplied") {
+                return;
+            }
+            m.shift_remove("supplied");
+            d.set_metadata_at(index, if m.is_empty() { PixelMetadata::Null } else { PixelMetadata::Map(m) });
+            return;
+        }
+        let mut m = match existing {
+            PixelMetadata::Map(m) => m,
+            _ => Map::new(),
+        };
+        m.insert("supplied".into(), json!(dims));
+        d.set_metadata_at(index, PixelMetadata::Map(m));
+    }
+
+    // ------------------------------------------------------------------ stacked bars
+
+    fn stacked_reads(&self, tuple_index: i64, di: usize) -> Option<Vec<(i64, f64)>> {
+        let d = self.datasets.get(di)?;
+        self.axes.as_ref()?;
+        let t = tuple_at(d, tuple_index)?;
+        Some(
+            t.iter()
+                .flatten()
+                .filter_map(|&pi| {
+                    let p = d.get_pixel(pi)?;
+                    let r = self.read0(p.x, p.y)?;
+                    r.is_finite().then_some((pi, r))
+                })
+                .collect(),
+        )
+    }
+
+    /// The segment's reading farthest from the baseline.
+    fn stacked_top_of(&self, tuple_index: i64, di: usize) -> Option<f64> {
+        let base = self.baseline();
+        let mut top: Option<f64> = None;
+        for (_, r) in self.stacked_reads(tuple_index, di)? {
+            if top.is_none_or(|t| (r - base).abs() > (t - base).abs()) {
+                top = Some(r);
+            }
+        }
+        top
+    }
+
+    fn stacked_near_of(&self, tuple_index: i64, di: usize) -> Option<f64> {
+        let base = self.baseline();
+        let mut near: Option<f64> = None;
+        for (_, r) in self.stacked_reads(tuple_index, di)? {
+            if near.is_none_or(|n| (r - base).abs() < (n - base).abs()) {
+                near = Some(r);
+            }
+        }
+        near
+    }
+
+    fn stacked_far_corner_of(&self, tuple_index: i64, di: usize) -> Option<i64> {
+        let base = self.baseline();
+        let mut far: Option<i64> = None;
+        let mut far_dist = f64::NEG_INFINITY;
+        for (pi, r) in self.stacked_reads(tuple_index, di)? {
+            let dd = (r - base).abs();
+            if dd > far_dist {
+                far_dist = dd;
+                far = Some(pi);
+            }
+        }
+        far
+    }
+
+    /// The segment's base: the top of the nearest segment below it on the same side, else its own near end.
+    fn stack_base_for(&self, tuple_index: i64, di: usize) -> f64 {
+        let baseline = if self.axes.is_some() { self.baseline() } else { 0.0 };
+        let Some(mine) = self.stacked_top_of(tuple_index, di) else { return baseline };
+        let own_near = self.stacked_near_of(tuple_index, di);
+        let side = js::sign(mine - baseline);
+        let mut base = baseline;
+        let mut found = false;
+        for i in 0..self.datasets.len() {
+            if i == di {
+                continue;
+            }
+            let Some(other) = self.stacked_top_of(tuple_index, i) else { continue };
+            if js::sign(other - baseline) != side || (other - baseline).abs() >= (mine - baseline).abs() {
+                continue;
+            }
+            if (other - baseline).abs() > (base - baseline).abs() {
+                base = other;
+            }
+            found = true;
+        }
+        if found { base } else { own_near.unwrap_or(baseline) }
+    }
+
+    /// Sets a stacked segment's HEIGHT by moving its far corner; the segments above it ride along.
+    pub fn set_stacked_height(&mut self, dataset_index: usize, tuple_index: i64, height: f64) -> bool {
+        if self.config.id != "stacked" || self.axes.is_none() || !height.is_finite() {
+            return false;
+        }
+        let Some(d) = self.datasets.get(dataset_index) else { return false };
+        if tuple_at(d, tuple_index).is_none() {
+            return false;
+        }
+        let base = self.stack_base_for(tuple_index, dataset_index);
+        let Some(top) = self.stacked_top_of(tuple_index, dataset_index) else { return false };
+        let Some(far) = self.stacked_far_corner_of(tuple_index, dataset_index) else { return false };
+        let point = self.datasets[dataset_index].get_pixel(far).expect("a pixel").clone();
+        let Some(b) = self.bar_axes() else { return false };
+        let from = b.data_to_pixel(top);
+        let to = b.data_to_pixel(base + height);
+        if !from.0.is_finite() || !from.1.is_finite() {
+            return false;
+        }
+        let moved = (point.x + (to.0 - from.0), point.y + (to.1 - from.1));
+        if !moved.0.is_finite() || !moved.1.is_finite() {
+            return false;
+        }
+        self.datasets[dataset_index].set_pixel_at(far, moved.0, moved.1);
+        let mut dims = self.supplied_dims_at(dataset_index, far);
+        if !dims.contains(&0) {
+            dims.push(0);
+        }
+        dims.sort_unstable();
+        self.set_supplied_dims(dataset_index, far, &dims);
+        self.ride_stack_above(tuple_index, dataset_index, top, moved.0 - point.x, moved.1 - point.y);
+        true
+    }
+
+    /// A drag of a stacked segment's far corner: its tuple and its top before the move.
+    fn stacked_ride_context(&self, index: i64) -> Option<(i64, f64)> {
+        if self.config.id != "stacked" || self.axes.is_none() {
+            return None;
+        }
+        let ai = self.active_dataset_index;
+        let t = self.datasets[ai].get_all_tuples().iter().position(|t| t.as_ref().is_some_and(|t| t.contains(&Some(index))))? as i64;
+        if self.stacked_far_corner_of(t, ai) != Some(index) {
+            return None;
+        }
+        Some((t, self.stacked_top_of(t, ai)?))
+    }
+
+    fn ride_stack_above(&mut self, tuple_index: i64, di: usize, was_top: f64, dx: f64, dy: f64) {
+        if self.axes.is_none() || !dx.is_finite() || !dy.is_finite() || (dx == 0.0 && dy == 0.0) {
+            return;
+        }
+        let baseline = self.baseline();
+        let side = |v: f64| js::sign(v - baseline);
+        let my_side = side(was_top);
+        let my_dist = (was_top - baseline).abs();
+        for i in 0..self.datasets.len() {
+            if i == di {
+                continue;
+            }
+            let Some(t) = tuple_at(&self.datasets[i], tuple_index).cloned() else { continue };
+            let Some(other_top) = self.stacked_top_of(tuple_index, i) else { continue };
+            if side(other_top) != my_side || (other_top - baseline).abs() <= my_dist {
+                continue;
+            }
+            let o = &mut self.datasets[i];
+            for pi in t.iter().flatten() {
+                let p = o.get_pixel(*pi).expect("a pixel").clone();
+                o.set_pixel_at(*pi, p.x + dx, p.y + dy);
+            }
+        }
+    }
+
+    /// Empties the active series, keeping its name and color, and its type's capture shape (default slots, or
+    /// the slots derived from the axes).
+    pub fn clear_points(&mut self) {
+        let ai = self.active_dataset_index;
+        let mut fresh = Dataset::new(Some(self.config.data_dim));
+        fresh.name = self.datasets[ai].name.clone();
+        fresh.color_rgb = self.datasets[ai].color_rgb.clone();
+        if let Some(slots) = &self.config.default_slots {
+            fresh.set_slot_names(slots.iter().map(|s| s.to_string()).collect());
+        }
+        if let Some(derived) = self.derived_slots() {
+            if !derived.is_empty() {
+                fresh.set_slot_names(derived);
+            }
+        }
+        self.datasets[ai] = fresh;
+        self.cursors[ai] = SlotCursor::FRESH;
+        self.clear_exploded();
+    }
+}
+
+/// `Number(v)` for a metadata value.
+fn js_number_of(v: &Value) -> f64 {
+    match v {
+        Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
+        Value::String(s) => js::string_to_number(s),
+        Value::Bool(b) => {
+            if *b {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        Value::Null => 0.0,
+        _ => f64::NAN,
+    }
+}

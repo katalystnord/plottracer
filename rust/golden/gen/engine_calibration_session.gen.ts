@@ -17,7 +17,7 @@
  * Dates are read in the process's zone and a bare time on today's date, so this runs in UTC at a fixed "now":
  *   TZ=UTC npx vitest run --config rust/golden/vitest.golden.config.ts rust/golden/gen/engine_calibration_session.gen.ts
  */
-import { afterAll, vi } from 'vitest';
+import { afterAll, it, vi } from 'vitest';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { CalibrationSession, ALL_AXES_TYPE_CONFIGS } from '../../../engine/calibrationSession';
@@ -46,6 +46,17 @@ const SUPPORTED = new Set<string>([
   'giveBackName', 'setDatasetColor', 'getDatasetCount', 'getActiveDatasetIndex', 'getDatasetInfos', 'getDataPoints',
   // reset, undo
   'reset', 'captureState', 'restoreState',
+  // capture: points, slots, tuples
+  'addDataPoint', 'addSegmentFillPoints', 'addAnchorPoint', 'getDataPointRoles', 'getDataPointRolesFor',
+  'getTupleLabel', 'setTupleLabel', 'getPointLabels', 'setPointLabel', 'categoryAxisIncomplete', 'categoryIndexOfBand',
+  'categoryBandAt', 'getMetadataKeys', 'hasSlots', 'getSlotNames', 'getErrorSlotNames', 'setSlotNames',
+  'applyBoxPlotGroups', 'getCurrentSlotIndex', 'getCurrentTupleIndex', 'firstPixelOfTuple', 'pixelsOfTuple',
+  'tupleIndexOfPixel', 'setSlotCursor', 'getCurrentSlotLabel', 'setNextSectorExploded', 'isAwaitingExplodedApex',
+  'getExplodedStage', 'cancelExplodedSector', 'getExplodedEdgesPlaced', 'getSectorApex', 'nextSlot', 'previousSlot',
+  'ringClosingPixel', 'getSpokeIndexOfPoint', 'previewSpiderCapture', 'removeLastPoint', 'removeDataPointAt',
+  'removeDataPoints', 'activeHasErrorSeries', 'removeTuple', 'canSortByNearestNeighbour', 'sortByNearestNeighbour',
+  'errorCapDragLine', 'updateDataPointPixel', 'setDataPointValue', 'getSuppliedDimsFor', 'setStackedHeight',
+  'clearPoints',
 ]);
 
 /** Every method the recorder watches: the supported ones plus the ones not yet ported (so a script is cut there,
@@ -81,7 +92,7 @@ function plain(v: unknown, depth = 0): boolean {
 // ---------------------------------------------------------------------------------------------------------------
 
 const recorded: Script[] = [];
-const live = new WeakMap<object, { script: Script; open: boolean; snaps: Map<object, number> }>();
+const live = new WeakMap<object, { script: Script; open: boolean; snaps: WeakMap<object, number> }>();
 let depth = 0;
 
 const proto = CalibrationSession.prototype as unknown as Record<string, (...a: unknown[]) => unknown>;
@@ -110,7 +121,7 @@ function note(session: object, name: string, args: unknown[]): void {
   let rec = live.get(session);
   if (!rec) {
     const id = configId(originals.getConfig!.call(session));
-    rec = { script: { type: id ?? '', ops: [] }, open: id !== null, snaps: new Map() };
+    rec = { script: { type: id ?? '', ops: [] }, open: id !== null, snaps: new WeakMap() };
     live.set(session, rec);
     if (id !== null) recorded.push(rec.script);
   }
@@ -158,7 +169,7 @@ function seededScripts(): Script[] {
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
   const pix = () => Math.round(r() * 600 * 4) / 4;
   for (const config of ALL_AXES_TYPE_CONFIGS) {
-    for (let k = 0; k < 14; k++) {
+    for (let k = 0; k < 10; k++) {
       // a probe session decides which calls are valid at each step; the script records them
       const probe = new CalibrationSession(config as AxesTypeConfig<CalibratedAxes>);
       const ops: Op[] = [];
@@ -169,16 +180,24 @@ function seededScripts(): Script[] {
           if (snap) probe.restoreState(snap);
           return;
         }
-        const out = (probe as unknown as Record<string, (...a: unknown[]) => unknown>)[op[0]]!(...op.slice(1));
-        if (op[0] === 'captureState') snaps.set(ops.length - 1, out as never);
+        try {
+          const out = (probe as unknown as Record<string, (...a: unknown[]) => unknown>)[op[0]]!(...op.slice(1));
+          if (op[0] === 'captureState') snaps.set(ops.length - 1, out as never);
+        } catch {
+          /* the replay records the throw */
+        }
       };
       const snaps = new Map<number, ReturnType<CalibrationSession<CalibratedAxes>['captureState']>>();
-      const length = 10 + Math.floor(r() * 50);
+      const length = 10 + Math.floor(r() * 70);
       const opts = config.options ?? [];
       for (let i = 0; i < length; i++) {
         const x = r();
         const step = probe.getCurrentStep();
         const pending = probe.getPendingPixel();
+        if (probe.isCalibrated() && r() < 0.7) {
+          captureOp(probe, run, r, pick, pix);
+          continue;
+        }
         if (pending && step && x < 0.75) {
           // mostly a good value, sometimes an odd one
           const vals = step.valueFields.map((vf, fi) => (r() < 0.75 ? String(goodValue(config.id, step.key, fi, vf.field)) : pick(VALUE_POOL)));
@@ -251,6 +270,52 @@ function seededScripts(): Script[] {
   return out;
 }
 
+/** One capture call on a calibrated session. */
+function captureOp(
+  probe: CalibrationSession<CalibratedAxes>,
+  run: (op: Op) => void,
+  r: () => number,
+  pick: <T>(xs: readonly T[]) => T,
+  pix: () => number
+): void {
+  const n = probe.getDataPoints().length;
+  const tuples = probe.getDataset().getAllTuples().length;
+  const anyIndex = () => (n > 0 && r() < 0.9 ? Math.floor(r() * n) : Math.floor(r() * 5) - 1);
+  const x = r();
+  if (x < 0.45) run(['addDataPoint', pix(), pix()]);
+  else if (x < 0.48) run(['removeLastPoint']);
+  else if (x < 0.5) run(['removeDataPointAt', anyIndex()]);
+  else if (x < 0.53) run(['removeDataPoints', [anyIndex(), anyIndex()]]);
+  else if (x < 0.55) run(['removeTuple', Math.floor(r() * (tuples + 1)) - (r() < 0.1 ? 1 : 0)]);
+  else if (x < 0.58) run(['setSlotCursor', r() < 0.4 ? null : Math.floor(r() * (tuples + 1)), Math.floor(r() * 6) - 1]);
+  else if (x < 0.6) run(['setTupleLabel', Math.floor(r() * (tuples + 1)), pick(['A', 'Group 2', '', 'x'])]);
+  else if (x < 0.61) run(['setPointLabel', anyIndex(), pick(['A', 'B'])]);
+  else if (x < 0.64) run(['addAnchorPoint', pix(), pix()]);
+  else if (x < 0.65) run(['addSegmentFillPoints', Array.from({ length: Math.floor(r() * 5) }, () => ({ x: pix(), y: pix() }))]);
+  else if (x < 0.66) run(['sortByNearestNeighbour']);
+  else if (x < 0.71) run(['updateDataPointPixel', anyIndex(), pix(), pix()]);
+  else if (x < 0.75) run(['setDataPointValue', anyIndex(), Math.floor(r() * 3) - (r() < 0.1 ? 1 : 0), pick([0, 1, 5, 12.5, -3, 100, NaN])]);
+  else if (x < 0.77) run(['setStackedHeight', Math.floor(r() * 2), Math.floor(r() * (tuples + 1)), pick([1, 5, -2, 10])]);
+  else if (x < 0.8) run(['setNextSectorExploded', r() < 0.8]);
+  else if (x < 0.81) run(['cancelExplodedSector']);
+  else if (x < 0.82) run([r() < 0.5 ? 'applyBoxPlotGroups' : 'clearPoints']);
+  else if (x < 0.83) run(['setSlotNames', pick([['a', 'b'], ['Q1'], []])]);
+  else if (x < 0.85) run([r() < 0.5 ? 'nextSlot' : 'previousSlot']);
+  else if (x < 0.87) run(['errorCapDragLine', Math.floor(r() * 2), anyIndex()]);
+  else if (x < 0.88) run(['getTupleLabel', Math.floor(r() * (tuples + 1))]);
+  else if (x < 0.89) run(['ringClosingPixel', pix(), pix()]);
+  else if (x < 0.9) run(['previewSpiderCapture', pix(), pix()]);
+  else if (x < 0.91) run(['getSectorApex', Math.floor(r() * (tuples + 1))]);
+  else if (x < 0.92) run(['getSuppliedDimsFor', 0]);
+  else if (x < 0.93) run(['tupleIndexOfPixel', anyIndex()]);
+  else if (x < 0.94) run(['pixelsOfTuple', Math.floor(r() * (tuples + 1))]);
+  else if (x < 0.95) run(['getPointLabels', 0]);
+  else if (x < 0.96) run(['addDataset']);
+  else if (x < 0.97) run(['setActiveDataset', Math.floor(r() * 3)]);
+  else if (x < 0.98) run(['captureState']);
+  else run(['getDataPointRoles']);
+}
+
 /** A plausible value for a step's field, so most walks calibrate. */
 function goodValue(type: string, key: string, fi: number, field: string): string {
   const n = Number(key.replace(/\D/g, '')) || 1;
@@ -267,28 +332,65 @@ function goodValue(type: string, key: string, fi: number, field: string): string
 // ---------------------------------------------------------------------------------------------------------------
 
 function observe(s: CalibrationSession<CalibratedAxes>): unknown {
+  const state = s.captureState();
+  // the project model as its FILE holds it: an undefined member is not written
+  state.plotData = JSON.parse(JSON.stringify(state.plotData));
   return {
-    state: s.captureState(),
+    state,
     si: s.getStepIndex(),
     cur: s.getCurrentStep()?.key ?? null,
     cal: s.isCalibrated(),
     chosen: s.isStepChosen(),
     last: s.showsLastCalibration(),
     reuse: s.getReusableSteps().map((st) => st.key),
-    pts: s.getDataPoints(),
     infos: s.getDatasetInfos(),
+    slot: s.getCurrentSlotLabel(),
+    stage: s.getExplodedStage(),
+    incomplete: s.categoryAxisIncomplete(),
   };
 }
 
-/** `{ state: { placed, ... }, si, ... }` as `{ "state.placed": json, ..., "si": json }`. */
+/** `{ state: { placed, plotData: { datasetColl: [...] } }, si }` as `{ "state.placed": json, "state.plotData.datasetColl.0": json, ..., "si": json }`. */
+function perItem(out: Record<string, string>, key: string, items: unknown[]): void {
+  out[`${key}.length`] = JSON.stringify(items.length);
+  items.forEach((x, j) => (out[`${key}.${j}`] = JSON.stringify(x)));
+}
+
 function flatten(obs: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(obs)) {
-    if (k === 'state' && v && typeof v === 'object') for (const [k2, v2] of Object.entries(v)) out[`state.${k2}`] = JSON.stringify(v2);
-    else out[k] = JSON.stringify(v);
+    if (k === 'pts' && Array.isArray(v)) {
+      perItem(out, 'pts', v);
+      continue;
+    }
+    if (k !== 'state' || !v || typeof v !== 'object') {
+      out[k] = JSON.stringify(v);
+      continue;
+    }
+    for (const [k2, v2] of Object.entries(v)) {
+      if (k2 !== 'plotData' || !v2 || typeof v2 !== 'object') {
+        out[`state.${k2}`] = JSON.stringify(v2);
+        continue;
+      }
+      // one entry per series
+      const pd = v2 as Record<string, unknown>;
+      for (const [k3, v3] of Object.entries(pd)) {
+        if (k3 === 'datasetColl' && Array.isArray(v3)) {
+          out['state.plotData.datasetColl.length'] = JSON.stringify(v3.length);
+          v3.forEach((d, i) => {
+            // and one entry per point, so a long series does not repeat itself at every step
+            const { data, ...rest } = d as { data?: unknown[] };
+            out[`state.plotData.datasetColl.${i}`] = JSON.stringify(rest);
+            perItem(out, `state.plotData.datasetColl.${i}.data`, data ?? []);
+          });
+        } else out[`state.plotData.${k3}`] = JSON.stringify(v3);
+      }
+    }
   }
   return out;
 }
+
+const MAX_SCRIPT_OPS = 300;
 
 function replay(script: Script): { ops: Op[]; steps: unknown[] } | null {
   const config = ALL_AXES_TYPE_CONFIGS.find((c) => c.id === script.type)!;
@@ -297,15 +399,21 @@ function replay(script: Script): { ops: Op[]; steps: unknown[] } | null {
   const ops: Op[] = [];
   const steps: unknown[] = [];
   let prev: Record<string, string> = {};
-  for (const op of script.ops) {
+  // a test that loops thousands of calls adds nothing after its first few hundred, and would swamp the file
+  const lastRet = new Map<string, string>();
+  const keptIndex = new Map<number, number>();
+  script.ops.slice(0, MAX_SCRIPT_OPS).every((op, at) => {
     const [name, ...rawArgs] = op;
-    if (!SUPPORTED.has(name)) break;
+    if (!SUPPORTED.has(name)) return false;
     const args = rawArgs.map((a) => (a === '__undefined__' ? undefined : a));
+    let kept: Op = op;
     let ret: unknown;
     try {
       if (name === 'restoreState') {
-        const snap = snaps.get((args[0] as { __snap__: number }).__snap__);
-        if (snap === undefined) break;
+        const k = keptIndex.get((args[0] as { __snap__: number }).__snap__);
+        const snap = k === undefined ? undefined : snaps.get(k);
+        if (snap === undefined) return false;
+        kept = ['restoreState', { __snap__: k }];
         s.restoreState(structuredClone(snap) as never);
         ret = undefined;
       } else {
@@ -315,38 +423,70 @@ function replay(script: Script): { ops: Op[]; steps: unknown[] } | null {
     } catch (e) {
       ret = { __throws__: e instanceof Error ? e.message : String(e) };
     }
-    ops.push(op);
     // only what CHANGED since the previous step, at the observation's second level (the Rust compares the same way)
     const flat = flatten(encode(observe(s)) as Record<string, unknown>);
     const delta: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(flat)) if (prev[k] !== v) delta[k] = JSON.parse(v);
     for (const k of Object.keys(prev)) if (!(k in flat)) delta[k] = '__gone__';
-    steps.push({ ret: encode(ret), obs: delta });
+    // the snapshot is the observation's own `state`, which the step's delta already compares
+    if (name === 'captureState') ret = '__state__';
+    // likewise the series list; and a step by its key, its contents being the config's, which the configs' own
+    // golden cases compare in full
+    if (name === 'getDatasetInfos') ret = '__infos__';
+    if (name === 'getCurrentStep') ret = (ret as { key: string } | null)?.key ?? null;
+    if (name === 'getReusableSteps') ret = (ret as { key: string }[]).map((st) => st.key);
+    const encoded = JSON.stringify(encode(ret));
+    // a UI polling a getter: a repeat that changed nothing and answered the same tests nothing new
+    const callKey = JSON.stringify(op);
+    if (name !== 'captureState' && Object.keys(delta).length === 0 && lastRet.get(callKey) === encoded) return true;
+    lastRet.set(callKey, encoded);
+    keptIndex.set(at, ops.length);
+    ops.push(kept);
+    steps.push({ ret: JSON.parse(encoded), obs: delta });
     prev = flat;
-  }
+    return true;
+  });
   return ops.length ? { ops, steps } : null;
 }
+
+it('the tests above have run', () => {});
 
 afterAll(() => {
   if (process.env.TZ !== 'UTC') throw new Error(`run with TZ=UTC (got "${process.env.TZ}")`);
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
-  const g = new Golden('engine_calibration_session');
-  const kept: { type: string; ops: Op[]; steps: unknown[]; key: string }[] = [];
-  for (const script of [...recorded, ...seededScripts()]) {
-    if (!script.type || script.ops.length === 0) continue;
-    const r = replay(script);
-    if (r) kept.push({ type: script.type, ...r, key: JSON.stringify(r.ops) });
-  }
-  // a script that is a prefix of another of its type adds nothing: the longer one replays the same steps
-  kept.sort((a, b) => b.ops.length - a.ops.length);
-  const out: typeof kept = [];
-  for (const k of kept) {
-    const prefix = k.key.slice(0, -1);
-    if (out.some((o) => o.type === k.type && (o.key === k.key || o.key.startsWith(prefix + ',')))) continue;
-    out.push(k);
-  }
-  for (const k of out) g.cases.push({ fn: 'script', input: { type: k.type, ops: k.ops }, output: k.steps });
-  g.write();
+  // three files, each under the size the repository keeps a data file to: the tests' scripts in two, the seeded walks
+  const write = (name: string, scripts: Script[]) => {
+    const g = new Golden(name);
+    const kept: { type: string; ops: Op[]; steps: unknown[]; key: string }[] = [];
+    const seen = new Set<string>();
+    for (const script of scripts) {
+      if (!script.type || script.ops.length === 0) continue;
+      // many tests build the same session the same way: replay each distinct script once
+      const key = script.type + JSON.stringify(script.ops.slice(0, MAX_SCRIPT_OPS));
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const r = replay(script);
+      if (r) kept.push({ type: script.type, ...r, key: JSON.stringify(r.ops) });
+    }
+    // a script that is a prefix of another of its type adds nothing: the longer one replays the same steps
+    kept.sort((a, b) => b.ops.length - a.ops.length);
+    const out: typeof kept = [];
+    for (const k of kept) {
+      const prefix = k.key.slice(0, -1);
+      if (out.some((o) => o.type === k.type && (o.key === k.key || o.key.startsWith(prefix + ',')))) continue;
+      out.push(k);
+    }
+    for (const k of out) g.cases.push({ fn: 'script', input: encode({ type: k.type, ops: k.ops }), output: k.steps });
+    g.write();
+  };
+  // the recorder is still on, so the replays below would record themselves: only the tests' own scripts count
+  const fromTests = recorded.slice();
+  // by graph type, in two halves
+  const firstHalf = new Set(ALL_AXES_TYPE_CONFIGS.slice(0, Math.ceil(ALL_AXES_TYPE_CONFIGS.length / 2)).map((c) => c.id));
+  write('engine_calibration_session', fromTests.filter((r) => firstHalf.has(r.type)));
+  write('engine_calibration_session_tail', fromTests.filter((r) => !firstHalf.has(r.type)));
+  const seeded = seededScripts();
+  write('engine_calibration_session_seeded', seeded);
   vi.useRealTimers();
-});
+}, 600_000);
