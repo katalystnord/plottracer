@@ -19,6 +19,25 @@ pub fn truth(sample: &str) -> Value {
     serde_json::from_slice(&std::fs::read(repo().join(format!("samples/{sample}.truth.json"))).unwrap()).unwrap()
 }
 
+/// One graphics device for a whole test program. With one a test, made and dropped side by side on several threads,
+/// the program now and then crashed inside the Vulkan loader.
+pub fn gpu() -> eframe::egui_wgpu::WgpuSetup {
+    use eframe::egui_wgpu::{RendererOptions, WgpuSetup, WgpuSetupExisting};
+    static ONE: std::sync::OnceLock<WgpuSetupExisting> = std::sync::OnceLock::new();
+    let one = ONE.get_or_init(|| {
+        // OpenGL cannot be shared between threads
+        let new = || {
+            let WgpuSetup::CreateNew(mut new) = egui_kittest::wgpu::default_wgpu_setup() else { unreachable!() };
+            new.instance_descriptor.backends = eframe::wgpu::Backends::PRIMARY;
+            new
+        };
+        let instance = eframe::wgpu::Instance::new(new().instance_descriptor);
+        let made = egui_kittest::wgpu::create_render_state(WgpuSetup::CreateNew(new()), RendererOptions::PREDICTABLE);
+        WgpuSetupExisting { instance, adapter: made.adapter, device: made.device, queue: made.queue }
+    });
+    WgpuSetup::Existing(one.clone())
+}
+
 pub struct App(pub Harness<'static, PlotTracerApp>);
 
 /// A walk that stops leaves the window as it was.
@@ -42,7 +61,7 @@ impl App {
     }
 
     pub fn opened(kind: &str, file: &std::path::Path) -> App {
-        let mut h = Harness::builder().with_size(vec2(1440.0, 940.0)).with_step_dt(1.0 / 60.0).build_eframe(|cc| PlotTracerApp::new(cc));
+        let mut h = Harness::builder().with_size(vec2(1440.0, 940.0)).with_step_dt(1.0 / 60.0).wgpu_setup(gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
         h.run_steps(3);
         let mut a = App(h);
         if kind != "XY" {
@@ -217,6 +236,15 @@ impl App {
     pub fn calibrate(&mut self) {
         self.press("Calibrate");
         assert!(self.w().session.is_calibrated(), "{:?}", self.w().session.get_calibration_error());
+    }
+
+    /// Add points with the tool a user takes for it.
+    pub fn place(&mut self, at: &[(f64, f64)]) {
+        self.press("Data extraction");
+        self.press("Place points");
+        for &(x, y) in at {
+            self.click(x, y);
+        }
     }
 
     /// The calibration's reading of a pixel.

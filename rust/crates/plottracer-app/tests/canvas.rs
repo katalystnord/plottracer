@@ -92,7 +92,7 @@ fn key(h: &mut H, k: Key) {
 
 /// A figure of 800 by 600 with a frame from (100, 500) to (700, 100), calibrated 0 to 10 and 0 to 100.
 fn calibrated() -> H {
-    let mut h = Harness::builder().with_size(vec2(1440.0, 940.0)).build_eframe(|cc| PlotTracerApp::new(cc));
+    let mut h = Harness::builder().with_size(vec2(1440.0, 940.0)).wgpu_setup(driver::gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
     h.run_steps(2);
     let (w, hh) = (800usize, 600usize);
     let mut rgba = vec![255u8; w * hh * 4];

@@ -127,9 +127,12 @@ fn a_histogram_shares_the_xy_walk() {
     a.walk_anchors(&t);
     a.shot("cal-histogram");
     a.calibrate();
-    let got = a.reads(from.0 + 0.45 * (to.0 - from.0), to.1 - (to.1 - from.1) * 52.0 / 60.0);
-    close(got[0], 45.0, 0.1);
-    close(got[1], 52.0, 0.1);
+    let bin = &t["series"][0]["points"][4];
+    let n = |k: &str| bin[k].as_f64().unwrap();
+    // the top right corner of the fifth bar
+    let got = a.reads(from.0 + n("binEnd") / 100.0 * (to.0 - from.0), to.1 - (to.1 - from.1) * n("value") / 60.0);
+    close(got[0], n("binEnd"), 0.1);
+    close(got[1], n("value"), 0.1);
 }
 
 fn anchors_x(t: &Value, n: usize, count: usize) -> f64 {
@@ -253,9 +256,13 @@ fn a_ternary_figure_with_its_corners_named() {
     a.step("c", (450.0, 110.0), &[""]);
     a.shot("cal-ternary");
     a.calibrate();
-    let got = a.reads(421.0, 261.0);
-    for (g, w) in got.iter().zip([20.0, 10.0, 70.0]) {
-        close(*g, w, 0.6);
+    // the blends where they are drawn, against what they were drawn from
+    let t = truth("ternary-blend-composition");
+    let drawn = [(421.0, 261.0), (421.0, 362.0), (567.0, 413.0), (453.0, 448.0), (392.0, 514.0), (611.5, 539.0)];
+    for (p, (x, y)) in t["series"][0]["points"].as_array().unwrap().iter().zip(drawn) {
+        for (g, k) in a.reads(x, y).iter().zip(["a", "b", "c"]) {
+            close(*g, p[k].as_f64().unwrap(), 0.6);
+        }
     }
 }
 
@@ -267,9 +274,12 @@ fn a_map_from_its_scale_bar() {
     a.step("p2", (290.0, 730.0), &["200"]);
     a.shot("cal-map");
     a.calibrate();
-    let got = a.reads(470.0, 500.0);
-    close(got[0], 470.0, 1.0);
-    close(got[1], 300.0, 1.5);
+    let t = truth("map-collection-sites");
+    for (p, (x, y)) in t["series"][0]["points"].as_array().unwrap().iter().zip([(180.0, 670.0), (470.0, 500.0), (700.0, 240.0), (860.0, 330.0)]) {
+        let got = a.reads(x, y);
+        close(got[0], p["x"].as_f64().unwrap(), 1.5);
+        close(got[1], p["y"].as_f64().unwrap(), 1.5);
+    }
 }
 
 #[test]
@@ -277,18 +287,23 @@ fn a_chart_recorder_reads_its_clock() {
     let mut a = App::over("Circular Chart Recorder", "circular-temperature-recording");
     a.mark((154.0, 66.0), (746.0, 658.0));
     a.tick(Role::RadioButton, "1 day (24 hours)");
-    a.step("t0r0", (450.0, 312.7), &["0:00", "5"]);
-    a.step("t0r1", (450.0, 214.0), &[]);
+    a.step("t0r0", (450.0, 312.7), &["2026/01/01 00:00:00", "5"]);
+    // this figure's time axes are straight, and three clicks on one straight line fix no pen arc: a hair off it does
+    a.step("t0r1", (450.4, 214.0), &[]);
     a.step("t0r2", (450.0, 66.0), &["30"]);
     a.step("t1r2", (746.3, 362.0), &[]);
     a.step("t2r2", (153.7, 362.0), &[]);
     let at = a.0.get_by_role_and_label(Role::TextInput, "Chart Start Time").rect().center();
     a.press_at(at, 1);
-    a.enter("0:00");
+    a.enter("2026/01/01 00:00:00");
     a.shot("cal-recorder");
     a.calibrate();
+    let t = truth("circular-temperature-recording");
+    let at_six = t["series"][0]["points"].as_array().unwrap().iter().find(|p| p["time"] == 6.0).unwrap();
     let got = a.reads(643.0, 362.0);
-    close(got[1], 19.55, 0.15);
+    // 2026/01/01 is 1767225600 seconds; the right of the circle is six hours on
+    close((got[0] / 1000.0 - 1_767_225_600.0) / 3600.0, 6.0, 0.05);
+    close(got[1], at_six["value"].as_f64().unwrap(), 0.15);
 }
 
 #[test]
@@ -311,14 +326,37 @@ fn a_spider_with_as_many_axes_as_the_figure_draws() {
     a.press("\u{2212} Remove axis");
     assert_eq!(a.w().session.get_repeat_count(), 6);
     a.calibrate();
-    a.press("Unfold calibration");
+    // the first profile, a point an axis
+    let points = t["series"][0]["points"].as_array().unwrap();
+    let origin = px(&anchors["origin"]);
+    let at: Vec<(f64, f64)> = points
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let s = &anchors[format!("spoke{}", i + 1)];
+            let share = p["value"].as_f64().unwrap() / s["value"].as_f64().unwrap();
+            (origin.0 + (px(s).0 - origin.0) * share, origin.1 + (px(s).1 - origin.1) * share)
+        })
+        .collect();
+    a.place(&at);
+    a.shot("cal-spider-points");
+    let read = a.w().session.get_data_points();
+    assert_eq!(read.len(), 6);
+    for (d, p) in read.iter().zip(points) {
+        let v = p["value"].as_f64().unwrap();
+        assert!(d.data.as_ref().unwrap().iter().any(|g| (g - v).abs() < v * 0.01), "{:?} for {v}", d.data);
+    }
+    a.press("Calibrate");
+    if a.has("Unfold calibration") {
+        a.press("Unfold calibration");
+    }
     // an axis is renamed where it stands
     a.double("Axis 2 Name (optional)");
     a.enter("Elongation");
     assert_eq!(a.w().session.get_placed_points().get("spoke2").unwrap().values[1], "Elongation");
 }
 
-/// A pie by its outline, then its slices' edges against the figure's own angles.
+/// A pie by its outline, then every slice by its edges, each read against the value it was drawn from.
 fn pie(sample: &str, tilted: bool) {
     let t = truth(sample);
     let anchors = &t["calibration"]["anchors"];
@@ -327,6 +365,12 @@ fn pie(sample: &str, tilted: bool) {
     a.mark((c.0 - 260.0, c.1 - 230.0), (c.0 + 260.0, c.1 + 230.0));
     if tilted {
         a.tick(Role::CheckBox, "Tilted / 3D pie");
+    }
+    let total = t["total"].as_f64().unwrap();
+    if total != 100.0 {
+        let at = a.0.get_by_role_and_label(Role::TextInput, "Total").rect().center();
+        a.press_at(at, 1);
+        a.enter(&total.to_string());
     }
     let outline = anchors["outline"].as_array().unwrap();
     let want = if tilted { 5 } else { 3 };
@@ -340,11 +384,28 @@ fn pie(sample: &str, tilted: bool) {
     }
     a.shot(&format!("cal-{sample}"));
     a.calibrate();
+    // a slice begins where the one before it ends: one click for the first edge, then one a slice
+    let slices = t["calibration"]["slices"].as_array().unwrap();
+    let mut edges = vec![px(&slices[0]["startEdge"])];
+    edges.extend(slices.iter().map(|s| px(&s["endEdge"])));
+    a.place(&edges);
+    a.shot(&format!("cal-{sample}-slices"));
+    let read: Vec<f64> = a.w().session.get_tuple_rows(None).iter().filter_map(|r| r.derived).collect();
+    let points = t["series"][0]["points"].as_array().unwrap();
+    assert_eq!(read.len(), points.len(), "{read:?}");
+    for (got, p) in read.iter().zip(points) {
+        close(*got, p["value"].as_f64().unwrap(), total * 0.004);
+    }
 }
 
 #[test]
 fn a_round_pie() {
     pie("pie-filler-composition", false);
+}
+
+#[test]
+fn a_donut_with_its_own_total() {
+    pie("donut-donut-flavours", false);
 }
 
 #[test]
@@ -367,6 +428,14 @@ fn a_contour_figure_reads_its_levels_from_the_color_key_once_it_has_one() {
     a.mark(from, to);
     a.walk_anchors(&t);
     a.shot("cal-contour");
+    // a point of the 3 kJ/mol line, where the figure's own axes put it
+    a.calibrate();
+    let p = &t["series"][0]["points"][0];
+    let (x, y) = (p["x"].as_f64().unwrap(), p["y"].as_f64().unwrap());
+    let got = a.reads(from.0 + x / 4.0 * (to.0 - from.0), to.1 - y / 3.0 * (to.1 - from.1));
+    close(got[0], x, 0.01);
+    close(got[1], y, 0.01);
+    a.press("Unfold calibration");
     // the key's own steps come with the option
     a.tick(Role::CheckBox, "Colour key");
     assert_eq!(a.w().session.get_current_step().map(|s| s.key).as_deref(), Some("k1"));
