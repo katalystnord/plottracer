@@ -445,7 +445,10 @@ function vetPairs(pairs: readonly { tick: Tick; label: Label }[], row: readonly 
   const base = f(sorted[0]!.label.value);
   // "the right place": where the anchors' spacing puts a mark, within the picture-noise tolerance in
   // pixels (a fraction of a label step can be many pixels and let a broken axis through, measured)
-  const onSpacing = (pos: number) => step !== null && Math.abs(at(base + Math.round((valueAt(pos) - base) / step) * step) - pos) <= tol;
+  // ⚑ `base`, `step` and the snapped value are already on the scale (a log axis's are logs), so the position is
+  // `a + b * snapped`, not `at(snapped)`: that took the log a second time, and on a log axis no mark was ever on
+  // the spacing, so every misread decade was set aside instead of corrected (v2.9.1).
+  const onSpacing = (pos: number) => step !== null && Math.abs(fit.a + fit.b * (base + Math.round((valueAt(pos) - base) / step) * step) - pos) <= tol;
   const digits = Math.max(0, ...anchors.map((q) => (String(q.label.value).split('.')[1] ?? '').length));
   const tidy = (v: number) => Number(v.toFixed(Math.min(12, digits + 2)));
   const out: Vetted = { pairs: anchors.map((q) => ({ tick: q.tick, label: q.label, value: q.label.value })), aside: [], scale };

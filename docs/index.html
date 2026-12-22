@@ -134,48 +134,45 @@
   </div>
 </section>
 
-<!-- ===================== WHAT'S NEW IN 2.8 ===================== -->
+<!-- ===================== WHAT'S NEW IN 2.9 ===================== -->
 <section class="whatsnew">
   <div class="wrap">
     <div class="wn-head">
-      <h2>New in 2.8: agents can use PlotTracer.</h2>
-      <p>An AI agent, cloud or local, can work in the PlotTracer window over MCP (the
-        Model Context Protocol). It walks the same workflow you do, open, capture,
-        calibrate, legend, extract, correct and export, with the same cards and in the
-        cards' own words, and every step it takes shows on screen as it lands.</p>
+      <h2>New in 2.9: the error bars, found from the figure.</h2>
+      <p>One press on the Error bars card reads every series' error bars, each into its
+        own columns, through the same path as dragging a cap by hand. The graph type is
+        suggested the moment a figure arrives, and the figure models run several times
+        faster on your own processor.</p>
     </div>
     <div class="wn-grid">
 
       <div class="wn">
-        <h3>Off until you turn it on</h3>
-        <p><b>Settings &#9656; Agents</b> turns it on and shows the settings to copy into the
-          agent. The server listens on this computer only, asks for a token and serves one
-          agent at a time. An agent opens figures only from the folder you choose, and
-          saves there only if you let it.</p>
+        <h3>Find error bars</h3>
+        <p>For every point it follows the value axis both ways and records each end the
+          figure draws, on points and on bars, capped or not. Nothing is mirrored: a side
+          the figure does not draw is recorded as nothing, and a cap you placed is left
+          where it is. An end it cannot find is listed in <b>Places to check</b>.</p>
       </div>
 
       <div class="wn">
-        <h3>The whole workflow, in the cards' words</h3>
-        <p>An agent can look at the figure and where the work stands, run Automatic axis
-          detection, read the legend, extract every series, correct points and lines, fit
-          a curve, measure, and export as CSV, TSV or JSON. A tool the card greys is refused
-          with the card's reason.</p>
+        <h3>The graph type, suggested on arrival</h3>
+        <p>The graph type classifier runs as soon as an image is opened, dropped or
+          pasted, and switches the type to its answer while nothing has been done to the
+          figure yet. A type you pick yourself is your choice and is never overridden.</p>
       </div>
 
       <div class="wn">
-        <h3>You stay in charge</h3>
-        <p>The agent never places a calibration point by hand: you check the points and
-          press Calibrate. It works <b>in rounds</b> you approve, undo or let run on, and its
-          undo takes back only its own steps. It can put numbered marks on the figure, so
-          you both mean the same thing.</p>
+        <h3>The models run natively</h3>
+        <p>The figure models run on native ONNX Runtime, 4 to 4.5 times faster than before
+          on the processor (Linux and Windows). The graphics card is used only where a trial
+          measured it faster. Where the native runtime cannot load, they run as in 2.8.</p>
       </div>
 
       <div class="wn">
-        <h3>Measured</h3>
-        <p>With a person calibrating, a local model placed nine markers by eye within
-          0.17% of the Y span. With no person at all, a figure went from open to CSV in
-          17 tool calls and 2.7 minutes, with the same largest error (0.63%) as with a
-          person.</p>
+        <h3>WebPlotDigitizer's newest projects</h3>
+        <p>Projects saved as <b>.tar.gz</b> by current WebPlotDigitizer open. Its 5.5 radar
+          figures, edited images and XY axes with breaks are refused by name, instead of
+          opening with every point in the wrong place.</p>
       </div>
 
     </div>
@@ -627,7 +624,7 @@
       manual extraction routes, reading labels off a figure, and what each type records
       and why. Free to read without installing anything.
     </p>
-    <p class="free-note">Current release: <span class="data" id="release-tag">v2.8.0</span> &nbsp;·&nbsp; AGPL-3.0 &nbsp;·&nbsp; source on GitHub</p>
+    <p class="free-note">Current release: <span class="data" id="release-tag">v2.9.0</span> &nbsp;·&nbsp; AGPL-3.0 &nbsp;·&nbsp; source on GitHub</p>
   </div>
 </section>
 

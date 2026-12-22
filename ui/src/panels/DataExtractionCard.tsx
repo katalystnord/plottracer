@@ -6,6 +6,7 @@ import { EyedropperIcon } from '../icons.js';
 import { rgbToHex } from '../format.js';
 import { DATA_EXTRACTION_LABELS, dataExtractionToolGreyed, findLinesKind, type ToolMode } from '../../../engine/toolMode.js';
 import { AUTO_EXTRACT_ALL_GREYED } from '../../../engine/autoExtract.js';
+import { formatCount } from '../../../engine/colorTraceReport.js';
 import type { AxesTypeConfig, CalibratedAxes } from '../../../engine/axesTypeConfigs.js';
 import type { DatasetInfo } from '../../../engine/calibrationSession.js';
 
@@ -251,7 +252,7 @@ export function DataExtractionCard(props: DataExtractionCardProps) {
           <span style={{ width: 12, height: 12, borderRadius: 2, background: `rgb(${COLOR_TRACE_PREVIEW_RGBA[0]}, ${COLOR_TRACE_PREVIEW_RGBA[1]}, ${COLOR_TRACE_PREVIEW_RGBA[2]})`, flex: '0 0 auto' }} />
           {colorTraceMask.count === 0
             ? 'No pixels match - repick the colour or raise the tolerance.'
-            : `${colorTraceMask.count.toLocaleString()} px highlighted (${colorTraceMask.pct.toFixed(1)}% of the image)${colorTraceMask.pct > 25 ? ' - a lot; if it grabbed the grid/axes, lower the tolerance or run Grid Removal first.' : '.'}`}
+            : `${formatCount(colorTraceMask.count)} px highlighted (${colorTraceMask.pct.toFixed(1)}% of the image)${colorTraceMask.pct > 25 ? ' - a lot; if it grabbed the grid/axes, lower the tolerance or run Grid Removal first.' : '.'}`}
         </span>
       );
     }

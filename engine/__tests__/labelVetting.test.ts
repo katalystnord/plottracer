@@ -44,6 +44,16 @@ describe('vetting tick mark / label pairs: a disagreeing pair is checked, reread
     expect(fixed.vetted).toEqual({ read: '80', how: 'reassigned' });
   });
 
+  it('on a LOG axis too, a misread label at a well-placed tick mark gets the value its neighbours give it (v2.9.1)', () => {
+    // The spacing check took the log a second time on a log axis, so a well-placed mark never looked placed and
+    // every misread decade was set aside instead of corrected. Found by the Rust port (2026-12-22).
+    const x = readX([label('1', 100, sure), label('10', 150, sure), label('100', 200, sure),
+      label('8000', 250, unsure), label('10000', 300, sure), label('100000', 350, sure)]);
+    expect(x.ok).toBe(true);
+    expect(x.pairs.map((p) => p.value)).toEqual([1, 10, 100, 1000, 10000, 100000]);
+    expect(x.pairs.find((p) => p.value === 1000)!.vetted).toEqual({ read: '8000', how: 'reassigned' });
+  });
+
   it('a misread label whose other read fits takes that read', () => {
     const x = readX([label('0', 100, sure), label('10', 150, sure), label('20', 200, sure),
       label('8', 250, { confidence: 40, alternatives: ['30'] }), label('40', 300, sure), label('50', 350, sure)]);

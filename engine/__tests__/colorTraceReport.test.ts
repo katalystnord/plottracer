@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   colorTraceRefusal,
+  formatCount,
   overBroadNote,
   spiderTraceReport,
   barTraceReport,
@@ -232,5 +233,25 @@ describe('the held-back swatch offer', () => {
     // button saying "Add them anyway".
     expect(swatchHoldBackOffer(1)!.action).toBe('Add it anyway');
     expect(swatchHoldBackOffer(4)!.action).toBe('Add them anyway');
+  });
+});
+
+/**
+ * v2.9.1: a count reads the same on every computer. `toLocaleString()` followed the system's locale, so a Swedish
+ * system printed "1 234 567 matching pixels" inside the app's English text (found by the Rust port, 2026-12-22).
+ * The test makes an unspecified locale Swedish, so it fails under any LANG while the count still asks for one.
+ */
+describe('a count in the app text does not follow the system locale', () => {
+  it('prints 1,234,567 on a Swedish system too', () => {
+    const original = Number.prototype.toLocaleString;
+    const spy = vi.spyOn(Number.prototype, 'toLocaleString').mockImplementation(function (this: number, locales?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
+      return original.call(this, locales ?? 'sv-SE', options);
+    });
+    try {
+      expect(formatCount(1234567)).toBe('1,234,567');
+      expect(blobTraceReport(3, 1234567, 2000, 2000)).toContain('1,234,567 matching pixels');
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

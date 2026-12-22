@@ -45,8 +45,9 @@ Examples (own slots 3 unless stated; `_` is null, numbers are pixel indices):
 2. The walk starts at the cursor's tuple, or, when the cursor's `tupleIndex` is `null`, at the last tuple.
 3. It looks for the nearest empty slot **before** the cursor: in the starting tuple (when that is the cursor's
    own tuple), the slots before the current one, nearest first; then each earlier tuple, from its last slot
-   down to its first, tuple by tuple down to tuple 0. Here **every** slot of a tuple counts, error slots
-   included.
+   down to its first, tuple by tuple down to tuple 0. **Only own slots count**, as in `nextSlot()`: an
+   empty error slot is never a destination. (Until v2.9.1 every slot counted here, so Del on the newest
+   point could park the cursor on an error slot, where no click can fill it.)
 4. Found: the cursor moves there.
 5. If the walk meets a tuple index with no tuple (only possible when the cursor's `tupleIndex` points past the
    end of the list), the cursor becomes `{ tupleIndex: null, groupIndex: 0 }` and the walk stops.
@@ -64,7 +65,7 @@ Examples (`_` is null):
 | `[[0, _, 2], [3, 4, 5]]` | `{1, 1}` | `{0, 1}` |
 | `[[0, 1, 2], [3, 4, _]]` | `{null, 0}` | `{1, 2}` |
 | `[[0, 1, 2]]` | `{0, 2}` | `{0, 2}` (nothing empty before it) |
-| `[[0, 1, 2, _]]` (one error slot) | `{null, 0}` | `{0, 3}` |
+| `[[0, 1, 2, _]]` (one error slot) | `{null, 0}` | `{null, 0}` (the error slot is not a destination) |
 | `[[0, 1]]` | `{3, 0}` | `{null, 0}` |
 | `[]` | `{null, 0}` | `{null, 0}` |
 | any | `{0, 0}` | `{0, 0}` |

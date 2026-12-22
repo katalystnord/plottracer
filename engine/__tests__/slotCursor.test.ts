@@ -77,7 +77,8 @@ describe('previousSlot (spec examples)', () => {
     ['moves to an empty slot of an earlier tuple', [[0, _, 2], [3, 4, 5]], { tupleIndex: 1, groupIndex: 1 }, { tupleIndex: 0, groupIndex: 1 }],
     ['from a null cursor searches the last tuple from its last slot', [[0, 1, 2], [3, 4, _]], { tupleIndex: null, groupIndex: 0 }, { tupleIndex: 1, groupIndex: 2 }],
     ['stays put when nothing before it is empty', [[0, 1, 2]], { tupleIndex: 0, groupIndex: 2 }, { tupleIndex: 0, groupIndex: 2 }],
-    ['counts an empty error slot', [[0, 1, 2, _]], { tupleIndex: null, groupIndex: 0 }, { tupleIndex: 0, groupIndex: 3 }],
+    // v2.9.1: an error slot is never a destination, walking back as forward.
+    ['never lands on an empty error slot', [[0, 1, 2, _]], { tupleIndex: null, groupIndex: 0 }, { tupleIndex: null, groupIndex: 0 }],
     ['a cursor past the end of the tuples becomes null', [[0, 1]], { tupleIndex: 3, groupIndex: 0 }, { tupleIndex: null, groupIndex: 0 }],
     ['a null cursor with no tuples stays null', [], { tupleIndex: null, groupIndex: 0 }, { tupleIndex: null, groupIndex: 0 }],
     ['the first slot of the first tuple does not move', [[_, _, _]], { tupleIndex: 0, groupIndex: 0 }, { tupleIndex: 0, groupIndex: 0 }],

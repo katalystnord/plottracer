@@ -1108,6 +1108,35 @@ describe('Workspace: Bar axes', () => {
     expect(await derivedValue()).toBeCloseTo(5, 2);
   });
 
+  it('after Del takes back a bar, the next drag is a bar again, never an error cap', async () => {
+    // v2.9.1 (found 2026-12-22 by the Rust port's replays). Del on the newest point walked the slot cursor back
+    // through EVERY slot, error slots included, so once any bar carried error the cursor parked on an error slot:
+    // the tips bar asked for "SD right" and the next drag recorded nothing. An error slot is filled only by the
+    // Error bars tool's drag; nextSlot already never lands on one.
+    await resetWorkspace('bar');
+    await calibrateBarStandard();
+    await dragMarker(300, 400, 300, 250); // bar 3
+    await page.getByTestId('mode-error-bars').click();
+    await page.getByTestId('error-base-name').fill('SD');
+    await dragMarker(300, 250, 300, 230); // its upper cap
+    // Back to placing bars, as the Data extraction card asks ("pick a tool in the card").
+    await page.getByTestId('mode-data-extraction').click();
+    await page.getByTestId('extract-tool-place-point').click();
+    await dragMarker(400, 400, 400, 200); // bar 4
+    expect(await textOf('points-table')).toMatch(/4-6\.67/);
+
+    await page.keyboard.press('Delete'); // the newest point is selected: bar 4's top
+    await page.waitForTimeout(100);
+    expect(await textOf('points-table')).not.toMatch(/4-6\.67/);
+    // It asks for the corner Del took back, not for an error slot.
+    const tip = await textOf('tips-bar');
+    expect(tip).toMatch(/Opposite corner/);
+    expect(tip).not.toMatch(/SD/);
+
+    await clickAt(400, 200); // the opposite corner, as the tips bar asks
+    expect(await textOf('points-table')).toMatch(/4-6\.67/);
+  });
+
   it('dragging a Bar calibration handle loses the calibration, and Calibrate reads the data with it', async () => {
     await resetWorkspace('bar');
     await calibrateBarStandard();
