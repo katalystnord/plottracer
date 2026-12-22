@@ -18,6 +18,10 @@ const BOX_HEIGHT: f32 = 360.0;
 const CROSS: f32 = 20.0;
 const FADE: f32 = 0.55;
 
+/// How wide each number is that was measured before. Writing thousands of them out again, only to find the widest,
+/// is what made a table of 12000 rows stutter while one point was moved.
+pub type Widths = HashMap<(u64, bool), f32>;
+
 /// Where a sheet's columns stand; measured once, when the sheet is built.
 pub struct Measured {
     /// Each column's left edge, and the table's right edge last.
@@ -29,7 +33,10 @@ pub struct Measured {
     head: f32,
 }
 
-pub fn measure(ui: &Ui, sheet: &Sheet) -> Measured {
+pub fn measure(ui: &Ui, sheet: &Sheet, known: &mut Widths) -> Measured {
+    if known.len() > 2 * sheet.rows * sheet.columns.len() + 10_000 {
+        known.clear();
+    }
     let font = if sheet.boxed || sheet.id == "conflict" { 12.5 } else { 13.0 };
     let mut widths: HashMap<(char, bool), f32> = HashMap::new();
     let n = sheet.columns.len();
@@ -41,8 +48,17 @@ pub fn measure(ui: &Ui, sheet: &Sheet) -> Measured {
         };
         for r in 0..sheet.rows {
             for c in 0..n {
+                let number = sheet.number(r, c);
+                if let Some(&w) = number.and_then(|k| known.get(&k)) {
+                    inner[c] = inner[c].max(w);
+                    continue;
+                }
                 let cell = sheet.cell(r, c);
-                inner[c] = inner[c].max(width(&cell.text, false));
+                let w = width(&cell.text, false);
+                if let Some(k) = number {
+                    known.insert(k, w);
+                }
+                inner[c] = inner[c].max(w);
                 cross[c] |= cell.remove.is_some();
             }
         }
@@ -148,8 +164,17 @@ pub fn show(ui: &mut Ui, sheet: &Sheet, m: &Measured, editing: &mut Option<Editi
         let (all, _) = ui.allocate_exact_size(size, Sense::hover());
         draw(ui, sheet, m, all.min, &mut keep, w, fade, &mut acts);
     };
-    // the heading stands inside the scrolled area: it must not fade with what passes under it
-    ui.spacing_mut().scroll.fade.strength = 0.0;
+    // the bars are always there where a table goes on, as in the web app; and the heading stands inside the scrolled
+    // area, so it must not fade with what passes under it
+    let mut bars = egui::style::ScrollStyle { bar_width: 8.0, bar_inner_margin: 2.0, ..egui::style::ScrollStyle::solid() };
+    bars.fade.strength = 0.0;
+    let usual = ui.style().clone();
+    ui.spacing_mut().scroll = bars;
+    // a handle is filled like a button at rest, which is white here and could not be seen
+    let states = &mut ui.visuals_mut().widgets;
+    states.inactive.bg_fill = theme::TEXT_LEGEND.gamma_multiply(0.7);
+    states.hovered.bg_fill = theme::TEXT_LEGEND;
+    states.active.bg_fill = theme::TEXT_SECONDARY;
     let clipped = if sheet.boxed {
         let frame = egui::Frame::new().fill(theme::BG_PRIMARY).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(theme::RADIUS);
         frame.show(ui, |ui| ScrollArea::both().id_salt(sheet.id).max_height(BOX_HEIGHT).auto_shrink([false, true]).show(ui, body));
@@ -158,6 +183,7 @@ pub fn show(ui: &mut Ui, sheet: &Sheet, m: &Measured, editing: &mut Option<Editi
         let out = ScrollArea::horizontal().id_salt(sheet.id).auto_shrink([false, true]).show(ui, body);
         out.content_size.x > out.inner_rect.width() + 1.0
     };
+    ui.set_style(usual);
     *editing = keep;
     for a in acts {
         match a {

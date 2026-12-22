@@ -179,6 +179,7 @@ fn the_points_table_selects_edits_and_takes_an_edit_back() {
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run_steps(3);
     assert_eq!(h.state().w.session.get_data_points()[1].py, before.py, "one undo step for one edit");
+    assert_eq!(h.state().w.session.get_data_points().len(), 3, "and no more than that one edit");
 }
 
 #[test]
@@ -261,6 +262,11 @@ fn a_change_of_calibration_greys_the_table_until_it_is_read_again() {
     assert!(h.state().w.session.shows_last_calibration());
     shot(&mut h, "greyed");
     let before = text(&h, "Series 1 Y 1");
+    h.run_steps(30);
+    let at = cell(&h, "Series 1 Y 1").center();
+    press(&mut h, at);
+    press(&mut h, at);
+    assert!(h.state().sidebar_state.editing.is_none(), "no editor opens on a number that is being read again");
     edit(&mut h, "Series 1 Y 1", "5", Key::Enter);
     assert_eq!(text(&h, "Series 1 Y 1"), before);
 }
@@ -486,30 +492,47 @@ fn the_panel_is_resized_by_its_grip_and_remembers_it() {
     assert!((1440.0 - again.get_by_label("Drag to resize the panel").rect().center().x - 600.0).abs() <= 1.0);
 }
 
+/// How long frames take, said as median and worst.
+fn timed(what: &str, h: &mut App, frames: usize, mut before: impl FnMut(&mut App, usize)) {
+    let mut each: Vec<f64> = (0..frames)
+        .map(|i| {
+            before(h, i);
+            let started = std::time::Instant::now();
+            h.step();
+            started.elapsed().as_secs_f64() * 1000.0
+        })
+        .collect();
+    each.sort_by(f64::total_cmp);
+    println!("TIMED {what}: median {:.2} ms, worst {:.2} ms", each[frames / 2], each[frames - 1]);
+}
+
 #[test]
 fn ten_thousand_rows_are_built_once_and_drawn_only_where_seen() {
     let _one = alone();
     let (mut h, _) = figure("xy-stress-strain", "xy");
+    timed("no rows", &mut h, 60, |_, _| {});
     for i in 0..12_000 {
         h.state_mut().w.session.add_data_point(80.0 + (i % 780) as f64, 100.0 + (i / 780) as f64 * 20.0).unwrap();
     }
     h.run_steps(5);
     let built = h.state().sidebar_state.builds;
-    let started = std::time::Instant::now();
-    h.run_steps(30);
-    println!("30 frames in {:?}", started.elapsed());
+    timed("12000 rows, nothing changed", &mut h, 60, |_, _| {});
     assert_eq!(h.state().sidebar_state.builds, built, "nothing changed, so nothing was built");
-    let started = std::time::Instant::now();
-    for _ in 0..10 {
-        h.state_mut().w.session.update_data_point_pixel(5, 300.0, 300.0);
-        h.step();
-    }
-    println!("10 frames with a table built anew in {:?}", started.elapsed());
+    let w = &mut h.state_mut().w;
+    let t = std::time::Instant::now();
+    drop(plottracer_app::tables::build(w));
+    let a = t.elapsed();
+    drop(plottracer_app::tables::notes(w));
+    println!("TIMED build {a:?}, build and notes {:?}", t.elapsed());
+    timed("12000 rows, a point moved in every frame", &mut h, 30, |h, i| h.state_mut().w.session.update_data_point_pixel(5, 300.0 + i as f64, 300.0));
     let drawn = h.query_all_by_role(Role::Cell).count();
     assert!(drawn < 100, "{drawn} cells for the rows in view");
     // scrolled to its end, the last row is there
     let at = cell(&h, "Series 1 X 3").center();
     h.hover_at(at);
+    timed("12000 rows, scrolling", &mut h, 60, |h, _| {
+        h.event(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -400.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Modifiers::NONE });
+    });
     h.event(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -1.0e7), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Modifiers::NONE });
     h.run_steps(60);
     assert!(!text(&h, "Series 1 X 12000").is_empty());
@@ -592,6 +615,9 @@ fn a_stacked_segment_is_typed_as_its_height_and_the_ones_above_ride_up() {
     edit(&mut h, "Series 1 Value 1", "100", Key::Enter);
     assert_eq!(text(&h, "Series 1 Value 1"), "[100]");
     assert_eq!(text(&h, "Series 2 Value 1"), above, "it moved with its own height");
+    click(&mut h, "Series 2 Value 1");
+    edit(&mut h, "Series 2 Value 1", "50", Key::Enter);
+    assert_eq!(text(&h, "Series 2 Value 1"), "[50]", "its height, not where its top stands");
 }
 
 #[test]
@@ -601,11 +627,19 @@ fn picked_points_move_to_another_line_and_scattered_ones_are_put_in_order() {
     let w = &mut h.state_mut().w;
     w.session.add_dataset(None);
     w.select_series(1);
-    click_points(&mut h, &[(300.0, 200.0), (600.0, 200.0), (450.0, 200.0), (320.0, 200.0)]);
+    for x in [300.0, 320.0, 450.0, 600.0] {
+        w.session.add_data_point(x, 200.0).unwrap();
+    }
+    // a new point slots in where it sits on the line, a moved one keeps its place in the row
+    w.session.update_data_point_pixel(1, 700.0, 200.0);
+    w.mode = ToolMode::PlacePoint;
+    w.commit();
+    h.run_steps(3);
+    let order = |h: &App| h.state().w.session.get_data_points().iter().map(|p| p.px as i64).collect::<Vec<i64>>();
+    assert_eq!(order(&h), [300, 700, 450, 600]);
     h.get_by_role_and_label(Role::Button, "Sort \u{219d} nearest").click();
     h.run_steps(3);
-    let xs: Vec<i64> = h.state().w.session.get_data_points().iter().map(|p| p.px as i64).collect();
-    assert!(xs == [300, 320, 450, 600] || xs == [600, 450, 320, 300], "{xs:?}");
+    assert_eq!(order(&h), [300, 450, 600, 700]);
     h.state_mut().w.mode = ToolMode::Select;
     h.run_steps(30);
     click(&mut h, "Series 2 X 2");

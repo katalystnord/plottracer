@@ -132,6 +132,18 @@ impl Points {
         }
     }
 
+    /// A plain number in the cell: its bits, and whether it stands in brackets. That is all its text depends on.
+    pub(super) fn number(&self, row: usize, col: usize) -> Option<(u64, bool)> {
+        let &(k, Part::Value(dim)) = self.parts.get(col.checked_sub(1)?)? else { return None };
+        if self.dates.get(dim).is_some_and(|d| d.is_some()) {
+            return None;
+        }
+        let s = &self.series[k];
+        let raw = *s.values.get(row)?.as_ref()?.get(dim)?;
+        let shown = s.display.get(row).and_then(|v| v.as_ref()).and_then(|v| v.get(dim)).copied().unwrap_or(raw);
+        Some((shown.to_bits(), s.supplied.get(row).is_some_and(|d| d.contains(&dim))))
+    }
+
     pub(super) fn cell(&self, row: usize, col: usize) -> Cell {
         let Some(&(k, part)) = col.checked_sub(1).and_then(|c| self.parts.get(c)) else {
             return Cell::text((row + 1).to_string()).ink(Ink::Legend).target(self.row_target(row));

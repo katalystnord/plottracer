@@ -155,6 +155,14 @@ impl Sheet {
         }
     }
 
+    /// What stands for the cell's text where the cell is a plain number and nothing more: its width can be remembered.
+    fn number(&self, row: usize, col: usize) -> Option<(u64, bool)> {
+        match &self.body {
+            Body::Points(p) => p.number(row, col),
+            Body::Cells(_) => None,
+        }
+    }
+
     /// What a press beside the values of a row is about.
     pub fn row_target(&self, row: usize) -> Target {
         match &self.body {

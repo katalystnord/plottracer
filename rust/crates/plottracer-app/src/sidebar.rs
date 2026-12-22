@@ -21,12 +21,13 @@ use std::path::PathBuf;
 pub struct SidebarState {
     pub(crate) drafts: SeriesDrafts,
     pub(crate) color_typed: bool,
-    editing: Option<Editing>,
+    pub editing: Option<Editing>,
     built: Option<Built>,
     /// Where the width is remembered; None (a test) remembers nothing.
     pub config_dir: Option<PathBuf>,
     /// The width the user dragged to, in this session or an earlier one.
     chosen: Option<f32>,
+    widths: grid::Widths,
     /// How often the table was built, for the test that holds it to once for each change.
     pub builds: u64,
 }
@@ -215,13 +216,15 @@ impl PlotTracerApp {
         if self.sidebar_state.built.as_ref().is_some_and(|b| b.revision == revision) {
             return;
         }
-        let measured = |s: tables::Sheet| {
-            let m = grid::measure(ui, &s);
+        let mut widths = std::mem::take(&mut self.sidebar_state.widths);
+        let mut measured = |s: tables::Sheet| {
+            let m = grid::measure(ui, &s, &mut widths);
             (s, m)
         };
-        let sheet = tables::build(&mut self.w).map(measured);
+        let sheet = tables::build(&mut self.w).map(&mut measured);
         let mut notes = tables::notes(&mut self.w);
-        let conflicts = std::mem::take(&mut notes.conflicts).into_iter().map(measured).collect();
+        let conflicts = std::mem::take(&mut notes.conflicts).into_iter().map(&mut measured).collect();
+        self.sidebar_state.widths = widths;
         self.sidebar_state.built = Some(Built { revision, sheet, notes, conflicts });
         self.sidebar_state.builds += 1;
     }
