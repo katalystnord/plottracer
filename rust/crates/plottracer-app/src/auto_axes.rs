@@ -1,0 +1,318 @@
+//! [Automatic axis detection] (`detectAxes` in `Workspace.tsx`), and the reading of printed names: what is asked of
+//! the figure's reader, and what is placed from its answer. The points are placed as clicks and typed values would
+//! place them, so what is recorded is the same.
+
+use crate::app::PlotTracerApp;
+use crate::calibration::{LabelTarget, NamesRead};
+use crate::raster::Raster;
+use crate::workspace::Workspace;
+use plottracer_core::model::banded_axis::TickConvention;
+use plottracer_core::model::math_functions::js;
+use plottracer_engine::axis_detection::{bar_calibration_from_labels, calibration_from_labels};
+use plottracer_engine::calibration_session::CalibrationClickResult;
+use plottracer_engine::data_area::{drawn_frame, DataArea};
+use plottracer_engine::drawing_placement::PlacedText;
+use plottracer_engine::image_edit::CropRect;
+use plottracer_engine::label_calibration::{read_axes_from_labels, AxesFromLabels};
+use plottracer_engine::ocr_region::axis_runs_along_x;
+use plottracer_engine::ocr_words_to_ticks::{Along, TickReading};
+use std::sync::Arc;
+
+const NONE_FIXED: &str = "No calibration points could be fixed on this figure - place them by hand: click a point\u{2019}s chip, then the figure.";
+const READER_MISSING: &str = "Could not find the chart's axes: the reader is not part of this build.";
+
+/// Called when an answer is there, so the window draws again.
+pub type Wake = Box<dyn FnOnce() + Send>;
+/// Asked every frame until it answers. Dropping it gives the question up.
+pub type Answer<T> = Box<dyn FnMut() -> Option<Result<T, String>>>;
+
+/// A row of printed labels to read, and the marks that split it.
+#[derive(Debug, Clone)]
+pub struct LabelBand {
+    pub rect: CropRect,
+    pub dividers: Vec<(f64, f64)>,
+    pub along: Along,
+    pub axis_at: f64,
+    /// None measures it.
+    pub angle_radians: Option<f64>,
+}
+
+/// What reads a picture's labels. It answers off the drawing thread, and says in a sentence what it could not do.
+pub trait FigureReader {
+    fn axes(&self, img: Arc<Raster>, wake: Wake) -> Answer<AxesFromLabels>;
+    /// The names along a row, and the angle they were read at, in radians.
+    fn names(&self, img: Arc<Raster>, band: LabelBand, wake: Wake) -> Answer<(Vec<TickReading>, f64)>;
+}
+
+/// Which figure a question was about: an answer for another one is dropped.
+#[derive(Clone, PartialEq)]
+struct Asked {
+    image: u64,
+    config: String,
+    figure: usize,
+}
+
+struct AskedNames {
+    of: Asked,
+    target: LabelTarget,
+    band: CropRect,
+    /// Offered on the card, not put up for checking.
+    offer: bool,
+    /// The angle asked for, in degrees, when it is the user's own.
+    degrees: Option<f64>,
+    answer: Answer<(Vec<TickReading>, f64)>,
+}
+
+#[derive(Default)]
+pub struct AutoAxes {
+    pub reader: Option<Box<dyn FigureReader>>,
+    axes: Option<(Asked, Answer<AxesFromLabels>)>,
+    names: Option<AskedNames>,
+}
+
+impl AutoAxes {
+    pub fn busy(&self) -> bool {
+        self.axes.is_some()
+    }
+
+    pub fn reading_again(&self) -> bool {
+        self.names.as_ref().is_some_and(|n| n.degrees.is_some())
+    }
+}
+
+impl PlotTracerApp {
+    fn asked(&self) -> Asked {
+        Asked { image: self.w.image_revision, config: self.w.config_id.clone(), figure: self.w.documents.figures.active }
+    }
+
+    fn wake(ctx: &egui::Context) -> Wake {
+        let ctx = ctx.clone();
+        Box::new(move || ctx.request_repaint())
+    }
+
+    /// The button: a drawn figure is read from its own text at once, a picture by the reader.
+    pub fn detect_axes(&mut self, ctx: &egui::Context) {
+        let Some(img) = self.w.reading_image() else { return };
+        if self.auto_axes.busy() || !self.w.auto_axes_apply() {
+            return;
+        }
+        // a drawn figure whose labels are shapes has no text to read: the picture reader reads it instead
+        if let Some(d) = self.w.extraction.inputs.drawing.clone() {
+            let inside = |t: &&PlacedText| {
+                let (cx, cy) = ((t.r#box.x0 + t.r#box.x1) / 2.0, (t.r#box.y0 + t.r#box.y1) / 2.0);
+                cx >= 0.0 && cy >= 0.0 && cx <= img.width as f64 && cy <= img.height as f64
+            };
+            let text: Vec<PlacedText> = d.text.iter().filter(inside).cloned().collect();
+            if text.iter().any(|t| t.str.bytes().any(|b| b.is_ascii_digit())) {
+                let mut read = read_axes_from_labels(&d.placed, &text, img.width as f64, img.height as f64);
+                if read.x.ok() || read.y.ok() {
+                    read.data_area = drawn_frame(&d.placed, &read);
+                    read.tick_labels = Some(text.iter().map(|t| t.r#box).collect());
+                    self.w.place_axes(&read);
+                    return;
+                }
+            }
+        }
+        let Some(reader) = &self.auto_axes.reader else {
+            self.w.calib.refusal = Some(READER_MISSING.into());
+            return;
+        };
+        let answer = reader.axes(img, Self::wake(ctx));
+        self.auto_axes.axes = Some((self.asked(), answer));
+    }
+
+    /// Read a row of printed labels: a dragged box, the row detection found (`offer`), or the same box again at an
+    /// angle the user set (`degrees`).
+    pub fn read_names(&mut self, ctx: &egui::Context, target: LabelTarget, rect: CropRect, offer: bool, degrees: Option<f64>) {
+        let refuse = |app: &mut Self, why: String| {
+            if degrees.is_some() {
+                if let Some(c) = &mut app.w.calib.checking {
+                    c.notice = Some(format!("{why} The names below are still the ones read at {}\u{b0}.", c.degrees));
+                }
+            } else if !offer {
+                app.w.calib.refusal = Some(why);
+            }
+        };
+        let Some(img) = self.w.reading_image() else { return };
+        let Some((dividers, along, axis_at)) = self.w.label_frame(target) else {
+            let why = if target == LabelTarget::Category {
+                "Mark the category axis first - its dividers are what split the box you drew."
+            } else {
+                "Place the grid first - its boundaries are what split the box you drew."
+            };
+            refuse(self, why.into());
+            return;
+        };
+        let Some(reader) = &self.auto_axes.reader else {
+            refuse(self, "Could not read the labels: the reader is not part of this build.".into());
+            return;
+        };
+        let band = LabelBand { rect: rect.clone(), dividers, along, axis_at, angle_radians: degrees.map(f64::to_radians) };
+        let answer = reader.names(img, band, Self::wake(ctx));
+        self.auto_axes.names = Some(AskedNames { of: self.asked(), target, band: rect, offer, degrees, answer });
+    }
+
+    /// Once a frame: ask what was armed, and take the answers that have come.
+    pub(crate) fn follow_reader(&mut self, ctx: &egui::Context) {
+        if let Some((target, rect)) = self.w.calib.label_box.take() {
+            self.read_names(ctx, target, rect, false, None);
+        }
+        if std::mem::take(&mut self.w.calib.read_label_row) {
+            if let Some(row) = self.w.calib.label_row.clone() {
+                self.read_names(ctx, LabelTarget::Category, row, true, None);
+            }
+        }
+        let here = self.asked();
+        if let Some((of, answer)) = &mut self.auto_axes.axes {
+            if *of != here {
+                self.auto_axes.axes = None;
+            } else if let Some(read) = answer() {
+                self.auto_axes.axes = None;
+                match read {
+                    Ok(read) => self.w.place_axes(&read),
+                    Err(why) => self.w.calib.refusal = Some(why),
+                }
+            }
+        }
+        let Some(asked) = &mut self.auto_axes.names else { return };
+        if asked.of != here {
+            self.auto_axes.names = None;
+            return;
+        }
+        let Some(read) = (asked.answer)() else { return };
+        let Some(asked) = self.auto_axes.names.take() else { return };
+        self.w.take_names(asked.target, asked.band, asked.offer, asked.degrees, read);
+    }
+}
+
+impl Workspace {
+    /// The marks that split a row of labels, which way they run, and where the axis stands across it.
+    fn label_frame(&self, target: LabelTarget) -> Option<(Vec<(f64, f64)>, Along, f64)> {
+        if target != LabelTarget::Category {
+            let (dividers, x) = self.band_frame(target == LabelTarget::Columns)?;
+            let at = dividers.first().map(|d| if x { d.1 } else { d.0 })?;
+            return Some((dividers, if x { Along::X } else { Along::Y }, at));
+        }
+        let ca = self.session.get_category_axis();
+        let edges = ca.get_axis_edges()?;
+        let x = axis_runs_along_x((edges[0].x, edges[0].y), (edges[1].x, edges[1].y));
+        let dividers = ca.get_divider_points().iter().map(|p| (p.x, p.y)).collect();
+        Some((dividers, if x { Along::X } else { Along::Y }, if x { edges[0].y } else { edges[0].x }))
+    }
+
+    fn take_names(&mut self, target: LabelTarget, band: CropRect, offer: bool, degrees: Option<f64>, read: Result<(Vec<TickReading>, f64), String>) {
+        let again = degrees.is_some();
+        match read {
+            Ok((names, radians)) => {
+                if again {
+                    // the same box at the user's own angle: the measured one stays known
+                    if let Some(c) = &mut self.calib.checking {
+                        let d = degrees.unwrap_or(c.degrees);
+                        *c = NamesRead { names, degrees: d, slider: d, notice: None, ..c.clone() };
+                    }
+                    return;
+                }
+                let d = js::round(radians.to_degrees());
+                let got = NamesRead { target, band, names, degrees: d, measured: d, slider: d, notice: None };
+                if offer {
+                    self.calib.name_offer = Some(got);
+                } else {
+                    self.calib.checking = Some(got);
+                }
+            }
+            Err(why) if again => {
+                if let Some(c) = &mut self.calib.checking {
+                    c.notice = Some(format!("{why} The names below are still the ones read at {}\u{b0}.", c.degrees));
+                }
+            }
+            Err(why) if !offer => self.calib.refusal = Some(why),
+            Err(_) => {}
+        }
+    }
+
+    fn place_read(&mut self, key: &str, px: f64, py: f64, value: Option<String>) {
+        if !self.session.choose_step(key) {
+            return;
+        }
+        if self.session.handle_calibration_click(px, py) == CalibrationClickResult::AwaitingValue {
+            if let Some(v) = value {
+                self.session.confirm_calibration_values(&[v]);
+            }
+        }
+    }
+
+    /// Place what was read: the data area whatever the labels gave, then every point that could be fixed. One press
+    /// is one undo step.
+    pub fn place_axes(&mut self, read: &AxesFromLabels) {
+        let area = read.data_area.is_some_and(|a: DataArea| self.session.set_data_area(a));
+        if area {
+            self.calib.data_area_chosen = false;
+        }
+        let refusal = self.place_points(read);
+        if refusal.is_none() || area {
+            self.commit();
+        }
+        self.calib.refusal = refusal;
+        self.prefill_values();
+    }
+
+    fn place_points(&mut self, read: &AxesFromLabels) -> Option<String> {
+        let keys: Vec<String> = self.session.get_steps().into_iter().map(|s| s.key).collect();
+        let has = |k: &str| keys.iter().any(|x| x == k);
+        let number = |v: f64| Some(js::number_to_string(v));
+        if has("c1") && has("c2") {
+            let rotated = self.session.get_options().get("isRotated").is_some_and(|v| v == "true");
+            let labels = read.tick_labels.clone().unwrap_or_default();
+            let bars = bar_calibration_from_labels(read, &labels, read.data_area.as_ref(), rotated);
+            self.calib.label_row = bars.as_ref().and_then(|b| b.categories.as_ref()).map(|c| {
+                let r = &c.label_row;
+                CropRect { x: r.x, y: r.y, width: r.width, height: r.height }
+            });
+            let Some(bars) = bars else { return Some(NONE_FIXED.into()) };
+            if bars.other_way_round {
+                return Some(
+                    if rotated {
+                        "The numbers run along the bottom, so these bars look upright: untick Horizontal bars and press Automatic axis detection again."
+                    } else {
+                        "The numbers run up the side, so these bars look horizontal: tick Horizontal bars and press Automatic axis detection again."
+                    }
+                    .into(),
+                );
+            }
+            let has_log = self.session.get_config().options.iter().flatten().any(|o| o.key == "isLog");
+            if !bars.value.is_empty() && has_log {
+                self.session.set_option("isLog", &bars.log.to_string());
+            }
+            let value_steps: Vec<&String> = keys.iter().filter(|k| *k != "c1" && *k != "c2").collect();
+            for (k, (px, py, v)) in value_steps.into_iter().zip(&bars.value) {
+                self.place_read(k, *px, *py, number(*v));
+            }
+            if let Some(c) = &bars.categories {
+                // the labels are centered on their categories, so the ticks are too
+                self.session.set_category_tick_convention(TickConvention::Centered);
+                self.place_read("c1", c.first.0, c.first.1, None);
+                self.place_read("c2", c.last.0, c.last.1, number(c.count as f64));
+            }
+            return None;
+        }
+        let Some(found) = calibration_from_labels(read) else { return Some(NONE_FIXED.into()) };
+        // the box says what was read: one shared corner, or X1 and Y1 apart
+        if found.shared_origin != self.common_origin {
+            self.common_origin = found.shared_origin;
+            if !found.shared_origin {
+                self.session.withdraw_reused_pixels();
+            }
+        }
+        let has = |k: &str| found.points.iter().any(|p| p.key.as_str() == k);
+        if has("x1") {
+            self.session.set_option("isLogX", &found.log_x.to_string());
+        }
+        if has("y1") {
+            self.session.set_option("isLogY", &found.log_y.to_string());
+        }
+        for p in &found.points {
+            self.place_read(p.key.as_str(), p.px, p.py, number(p.value));
+        }
+        None
+    }
+}

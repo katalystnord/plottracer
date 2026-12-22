@@ -57,6 +57,21 @@ fn open_capture_calibrate_and_place_a_point() {
 
     let (iw, ih) = h.state().w.image.as_ref().map(|i| (i.width as f64, i.height as f64)).unwrap();
     let (l, r, t, b) = (iw * 0.2, iw * 0.8, ih * 0.2, ih * 0.8);
+    // the first prompt asks for the data area
+    let corner = |h: &Harness<'_, PlotTracerApp>, x: f64, y: f64| {
+        let (sx, sy) = image_to_screen(h.state().w.view, x, y);
+        h.state().canvas_origin() + egui::vec2(sx as f32, sy as f32)
+    };
+    let (from, to) = (corner(&h, l, t), corner(&h, r, b));
+    h.hover_at(from);
+    h.step();
+    h.drag_at(from);
+    h.step();
+    h.hover_at(to);
+    h.step();
+    h.drop_at(to);
+    h.run_steps(3);
+    assert!(h.state().w.session.get_data_area().is_some());
     click_figure(&mut h, l, b);
     shot(&mut h, "04-first-value");
     type_value(&mut h, "0");

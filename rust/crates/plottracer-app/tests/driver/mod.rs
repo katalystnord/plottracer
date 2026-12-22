@@ -1,0 +1,220 @@
+//! Drives the window over the bundled figures, by the pointer and the keyboard only.
+#![allow(dead_code)]
+
+use egui::accesskit::Role;
+use egui::{vec2, Key, Modifiers, Pos2};
+use egui_kittest::kittest::Queryable;
+use egui_kittest::Harness;
+use plottracer_app::app::PlotTracerApp;
+use plottracer_app::workspace::Workspace;
+use plottracer_engine::canvas_view::image_to_screen;
+use serde_json::Value;
+use std::path::PathBuf;
+
+pub fn repo() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
+}
+
+pub fn truth(sample: &str) -> Value {
+    serde_json::from_slice(&std::fs::read(repo().join(format!("samples/{sample}.truth.json"))).unwrap()).unwrap()
+}
+
+pub struct App(pub Harness<'static, PlotTracerApp>);
+
+/// A walk that stops leaves the window as it was.
+impl Drop for App {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let at = std::thread::current().name().unwrap_or("walk").to_string();
+            self.shot(&format!("failed-{at}"));
+        }
+    }
+}
+
+impl App {
+    /// A bundled figure under this graph type, picked in the top bar, and captured.
+    pub fn over(kind: &str, sample: &str) -> App {
+        let mut h = Harness::builder().with_size(vec2(1440.0, 940.0)).with_step_dt(1.0 / 60.0).build_eframe(|cc| PlotTracerApp::new(cc));
+        h.run_steps(3);
+        let mut a = App(h);
+        if kind != "XY" {
+            a.press("XY");
+            a.press(kind);
+        }
+        a.0.state_mut().open_path(&repo().join(format!("samples/{sample}.png")));
+        a.0.run_steps(4);
+        if kind != "XY" {
+            // a type picked is a change like any other, so opening a figure asks about it
+            a.press("OK");
+        }
+        a.press("Capture figure");
+        a.press("OK");
+        if !matches!(kind, "XY" | "Histogram" | "Contour" | "Map") && !sample.starts_with("bar") {
+            a.clear_of_the_card();
+        }
+        assert!(a.w().figure_captured);
+        a
+    }
+
+    pub fn w(&self) -> &Workspace {
+        &self.0.state().w
+    }
+
+    pub fn shot(&mut self, name: &str) {
+        let out = repo().join("rust/target/screenshots");
+        std::fs::create_dir_all(&out).unwrap();
+        self.0.render().unwrap().save(out.join(format!("{name}.png"))).unwrap();
+    }
+
+    fn button(&self, name: &str) -> Pos2 {
+        // the rail names its tools as cards name their endings: the card's is further right
+        let found = self.0.query_all_by_role_and_label(Role::Button, name).map(|n| n.rect().center());
+        found.max_by(|a, b| a.x.total_cmp(&b.x)).unwrap_or_else(|| panic!("no button {name:?} on screen"))
+    }
+
+    pub fn press_at(&mut self, at: Pos2, times: usize) {
+        self.0.hover_at(at);
+        self.0.step();
+        for _ in 0..times {
+            self.0.drag_at(at);
+            self.0.step();
+            self.0.drop_at(at);
+            self.0.step();
+        }
+        self.0.run_steps(3);
+    }
+
+    /// A press with keys held down on the keyboard.
+    pub fn press_with(&mut self, pos: Pos2, modifiers: Modifiers) {
+        self.0.event(egui::Event::ModifiersChanged(modifiers));
+        self.0.event(egui::Event::PointerMoved(pos));
+        self.0.step();
+        for pressed in [true, false] {
+            self.0.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers });
+            self.0.step();
+        }
+        self.0.event(egui::Event::ModifiersChanged(Modifiers::NONE));
+        self.0.run_steps(3);
+    }
+
+    pub fn press(&mut self, name: &str) {
+        self.press_at(self.button(name), 1);
+    }
+
+    pub fn double(&mut self, name: &str) {
+        self.press_at(self.button(name), 2);
+    }
+
+    pub fn tick(&mut self, role: Role, name: &str) {
+        let at = self.0.get_by_role_and_label(role, name).rect().center();
+        self.press_at(at, 1);
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.0.query_all_by_label_contains(name).next().is_some()
+    }
+
+    pub fn screen(&self, x: f64, y: f64) -> Pos2 {
+        let (sx, sy) = image_to_screen(self.w().view, x, y);
+        self.0.state().canvas_origin() + vec2(sx as f32, sy as f32)
+    }
+
+    pub fn click(&mut self, x: f64, y: f64) {
+        self.press_at(self.screen(x, y), 1);
+    }
+
+    pub fn drag(&mut self, from: (f64, f64), to: (f64, f64)) {
+        let (a, b) = (self.screen(from.0, from.1), self.screen(to.0, to.1));
+        self.drag_screen(a, b);
+    }
+
+    pub fn drag_screen(&mut self, a: Pos2, b: Pos2) {
+        self.0.hover_at(a);
+        self.0.step();
+        self.0.drag_at(a);
+        self.0.step();
+        for t in [0.3, 0.7, 1.0] {
+            self.0.hover_at(a + (b - a) * t);
+            self.0.step();
+        }
+        self.0.drop_at(b);
+        self.0.run_steps(3);
+    }
+
+    /// Zoom out with the wheel, toward the bottom of the picture, so the card stands clear of the figure.
+    pub fn clear_of_the_card(&mut self) {
+        let v = self.w().view;
+        let img = self.w().image.as_ref().unwrap();
+        let at = self.screen(img.width as f64 / 2.0, img.height as f64 - 4.0);
+        self.0.hover_at(at);
+        self.0.step();
+        while self.w().view.scale > v.scale * 0.62 {
+            self.0.event(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -30.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel });
+            self.0.run_steps(12);
+        }
+    }
+
+    /// Type over what the box in hand holds, and press Enter.
+    pub fn enter(&mut self, text: &str) {
+        self.0.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        self.0.step();
+        if text.is_empty() {
+            self.0.key_press(Key::Delete);
+        } else {
+            self.0.event(egui::Event::Text(text.into()));
+        }
+        self.0.step();
+        self.0.key_press(Key::Enter);
+        self.0.run_steps(3);
+    }
+
+    /// The data area, as the first prompt asks.
+    pub fn mark(&mut self, a: (f64, f64), b: (f64, f64)) {
+        assert!(self.has("Mark the data area: drag a box"), "the prompt asks for the data area");
+        self.drag(a, b);
+        assert!(self.w().session.get_data_area().is_some());
+    }
+
+    /// One step of the walk: the step the card asks for must be this one.
+    pub fn step(&mut self, key: &str, at: (f64, f64), values: &[&str]) {
+        let now = self.w().session.get_current_step().map(|s| s.key);
+        assert_eq!(now.as_deref(), Some(key), "the step asked for");
+        if self.w().session.get_pending_pixel().is_none() {
+            self.click(at.0, at.1);
+        }
+        for v in values {
+            self.enter(v);
+        }
+        assert!(self.w().session.get_placed_points().has(key), "{key} was not placed");
+    }
+
+    /// Walk the figure's own published anchors, in the order the card asks.
+    pub fn walk_anchors(&mut self, t: &Value) {
+        let a = &t["calibration"]["anchors"];
+        while let Some(s) = self.w().session.get_current_step() {
+            let k = &a[&s.key];
+            assert!(k.is_object(), "no anchor for {}", s.key);
+            let value = k["value"].as_f64().map(|v| v.to_string());
+            let values: Vec<&str> = if s.value_fields.is_empty() { vec![] } else { vec![value.as_deref().unwrap()] };
+            self.step(&s.key, px(k), &values);
+        }
+    }
+
+    pub fn calibrate(&mut self) {
+        self.press("Calibrate");
+        assert!(self.w().session.is_calibrated(), "{:?}", self.w().session.get_calibration_error());
+    }
+
+    /// The calibration's reading of a pixel.
+    pub fn reads(&self, x: f64, y: f64) -> Vec<f64> {
+        self.w().session.data_projector().map(|p| plottracer_engine::heatmap_run::DataProjector::pixel_to_data(&p, x, y)).unwrap_or_default()
+    }
+}
+
+pub fn px(v: &Value) -> (f64, f64) {
+    (v["px"].as_f64().unwrap(), v["py"].as_f64().unwrap())
+}
+
+pub fn close(got: f64, want: f64, within: f64) {
+    assert!((got - want).abs() <= within, "{got} is not {want} within {within}");
+}
