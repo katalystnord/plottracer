@@ -9,7 +9,7 @@ description = "PlotTracer's engine (session, extraction runs, imports, exports),
 [dependencies]
 plottracer-core = { path = "../plottracer-core" }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 # zip and deflate (the TypeScript uses fflate), and XML (fast-xml-parser): pure Rust, so the wasm build keeps working
 miniz_oxide = "0.8"
 roxmltree = "0.20"
