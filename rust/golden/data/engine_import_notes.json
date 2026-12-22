@@ -1,0 +1,1 @@
+{"module":"engine_import_notes","cases":[{"fn":"IMAGE_UNREADABLE_NOTE","input":null,"output":"This project's image could not be read, so the figure opens without it."},{"fn":"IMAGE_IS_A_PDF_NOTE","input":null,"output":"This project's image is a PDF, which PlotTracer can't open yet, so the figure opens without it."}]}
