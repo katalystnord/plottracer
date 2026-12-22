@@ -36,7 +36,7 @@ impl PlotTracerApp {
         let (w, icons) = (&mut self.w, &mut self.icons);
         // while a rectangle is being drawn the drag may start under the card
         let drawing = w.image_editing.crop_armed && w.image_editing.crop_rect.is_none();
-        card::show(ctx, "image-edit", at, CardLook { width: 200.0, click_through: drawing, ..Default::default() }, |ui| {
+        card::show(ctx, "image-edit", at, CardLook { width: 218.0, click_through: drawing, ..Default::default() }, |ui| {
             if drawing {
                 ui.set_opacity(0.55);
                 // words that can be selected would take the drag
@@ -54,7 +54,7 @@ impl PlotTracerApp {
                     let size = half(ui);
                     for (op, icon, label) in pair {
                         let image = icons.image(ui.ctx(), *icon, 15.0).tint(theme::TEXT);
-                        if ui.add_sized(size, egui::Button::image_and_text(image, small(label))).clicked() {
+                        if ui.add(egui::Button::image_and_text(image, small(label)).min_size(size)).clicked() {
                             w.edit_image(*op);
                         }
                     }
@@ -99,8 +99,9 @@ impl PlotTracerApp {
             });
             ui.spacing_mut().slider_width = ui.available_width();
             ui.visuals_mut().widgets.inactive.bg_fill = theme::BORDER;
+            ui.visuals_mut().selection.bg_fill = theme::PRIMARY;
             // an angle worked out by Auto-straighten may lie outside the slider's own reach
-            let slider = egui::Slider::new(&mut w.image_editing.angle, -15.0..=15.0).step_by(0.1).clamping(egui::SliderClamping::Never).show_value(false);
+            let slider = egui::Slider::new(&mut w.image_editing.angle, -15.0..=15.0).step_by(0.1).clamping(egui::SliderClamping::Never).show_value(false).trailing_fill(true).handle_shape(egui::style::HandleShape::Circle);
             let r = ui.add(slider);
             name(ui, &r, "Straighten");
             ui.horizontal(|ui| {

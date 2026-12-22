@@ -107,7 +107,7 @@ impl PlotTracerApp {
             return;
         }
         let (w, icons) = (&mut self.w, &mut self.icons);
-        panel::under(&button, 340.0, |ui| {
+        panel::under(&button, 488.0, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.label(RichText::new("Whites-out gridline-colored pixels so auto-tracing (Segment Fill) follows the data, not the grid. Pick the grid color, then Remove.").color(theme::TEXT_SECONDARY));
             ui.horizontal(|ui| {

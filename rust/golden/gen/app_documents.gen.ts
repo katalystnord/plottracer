@@ -9,7 +9,8 @@ import { Golden } from './_golden';
 /**
  * Open a project and save it again, as `loadCalibratedFigure` and `saveProject` in ui/src/Workspace.tsx do it: the
  * file is read, put into a fresh session, and the session is written. Inputs are engine_project_file's readable
- * projects. A measurement's label is left empty: the app derives what it shows and never reads the stored one.
+ * projects. A measurement's label goes out as it came in (`toSerializedMeasurements`), although the app derives what
+ * it shows and never reads the stored one.
  */
 test('app_documents', () => {
   vi.useFakeTimers();
@@ -28,7 +29,7 @@ test('app_documents', () => {
       tool: m.tool,
       points: m.points,
       closed: m.closed,
-      label: '',
+      label: m.label,
       labelAt: m.labelAt,
       ...(m.rgb ? { rgb: m.rgb } : {}),
     }));

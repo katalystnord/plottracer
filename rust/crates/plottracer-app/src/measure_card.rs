@@ -76,7 +76,7 @@ impl PlotTracerApp {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 for (tool, icon, tip) in TOOLS {
-                    if instrument(ui, icons, icon, w.ruler.tool == tool && !w.ruler.setting_scale, tip) {
+                    if instrument(ui, icons, icon, w.ruler.tool == tool, tip) {
                         w.select_measure_tool(tool);
                     }
                 }

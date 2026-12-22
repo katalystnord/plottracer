@@ -101,7 +101,7 @@ enum Pick {
 
 impl PlotTracerApp {
     pub(crate) fn help_menu(&mut self, ui: &mut Ui) {
-        let pick = panel::top_bar_panel(ui, &mut self.icons, Icon::Help, "Help", "F1", 448.0, |ui, icons| {
+        let pick = panel::top_bar_panel(ui, &mut self.icons, Icon::Help, "Help", "F1", 488.0, |ui, icons| {
             let mut pick = None;
             let first = egui::Button::new(RichText::new("How to use PlotTracer").font(theme::bold(theme::REGULAR)))
                 .right_text(RichText::new("F1").size(theme::SMALL).color(theme::TEXT_LEGEND))
@@ -182,7 +182,7 @@ impl PlotTracerApp {
             .shadow(egui::Shadow { offset: [0, 8], blur: 32, spread: 0, color: Color32::from_black_alpha(77) });
         let room = ctx.content_rect().size() - vec2(48.0, 48.0);
         let shown = egui::Modal::new(egui::Id::unique("help-overlay")).frame(frame).backdrop_color(Color32::from_black_alpha(89)).show(ctx, |ui| {
-            let width = (860.0f32.min(room.x)) - 46.0;
+            let width = 860.0f32.min(room.x - 46.0);
             ui.set_width(width);
             ui.set_max_height(room.y - 36.0);
             egui::ScrollArea::vertical().max_height(room.y - 36.0).show(ui, |ui| {

@@ -25,6 +25,9 @@ pub struct Measurement {
     /// Image pixels.
     pub points: Vec<Point2D>,
     pub closed: bool,
+    /// Only carried through the file: what is shown is worked out from the points and the scale. The web app writes a
+    /// slope's figure here when it is taken, nothing for the others, and keeps what an opened file had.
+    pub label: String,
     pub label_at: Point2D,
     /// What the Color instrument saw, for it alone.
     pub rgb: Option<Rgb>,
@@ -102,7 +105,7 @@ impl Measures {
                 if m.closed {
                     o.set("closed", Json::Bool(true));
                 }
-                o.set("label", Json::Str(String::new()));
+                o.set("label", Json::Str(m.label.clone()));
                 o.set("labelAt", point_json(m.label_at));
                 if let Some(c) = m.rgb {
                     o.set("rgb", Json::nums(&c));
@@ -127,6 +130,7 @@ impl Measures {
                     tool: RecordedMeasureTool::parse(&text("tool")?)?,
                     closed: matches!(m.get("closed"), Some(Json::Bool(true))),
                     label_at: m.get("labelAt").and_then(point_from).unwrap_or_else(|| centroid(&points)),
+                    label: text("label").unwrap_or_default(),
                     points,
                     rgb,
                 })
@@ -316,13 +320,13 @@ impl Workspace {
         format!("meas-{}", self.ruler.next_id)
     }
 
-    fn record_measurement(&mut self, tool: RecordedMeasureTool, points: Vec<Point2D>, closed: bool, label_at: Point2D) {
+    fn record_measurement(&mut self, tool: RecordedMeasureTool, points: Vec<Point2D>, closed: bool, label: String, label_at: Point2D) {
         let rgb = match (tool, &self.image, points.first()) {
             (RecordedMeasureTool::Color, Some(i), Some(p)) => sample_pixel_rgb(&PixelSource { data: &i.rgba, width: i.width, height: i.height }, p.x, p.y),
             _ => None,
         };
         let id = self.new_measure_id();
-        self.measures.list.insert(0, Measurement { id, tool, points, closed, label_at, rgb });
+        self.measures.list.insert(0, Measurement { id, tool, points, closed, label, label_at, rgb });
         self.ruler.pending.clear();
         self.ruler.error = None;
         self.commit();
@@ -353,7 +357,7 @@ impl Workspace {
                 self.ruler.scale_px = Some(distance_px);
                 self.ruler.focus_scale = true;
             }
-            MeasureClickResult::Record { tool, points, label_at, .. } => self.record_measurement(tool, points, false, label_at),
+            MeasureClickResult::Record { tool, points, label_at, slope } => self.record_measurement(tool, points, false, slope.map(fmt_num).unwrap_or_default(), label_at),
         }
     }
 
@@ -364,7 +368,7 @@ impl Workspace {
         }
         let points = std::mem::take(&mut self.ruler.pending);
         let at = centroid(&points);
-        self.record_measurement(RecordedMeasureTool::Area, points, true, at);
+        self.record_measurement(RecordedMeasureTool::Area, points, true, String::new(), at);
     }
 
     pub fn start_set_scale(&mut self) {
@@ -513,6 +517,26 @@ mod tests {
         other.measures = w.measures.clone();
         other.canvas_click(1.0, 1.0);
         assert_eq!(other.measures.list[0].id, "meas-3");
+    }
+
+    #[test]
+    fn the_saved_label_is_what_the_web_app_saves() {
+        let label = |w: &Workspace, i: usize| match w.measures.to_project().measurements[i].get("label") {
+            Some(Json::Str(s)) => s.clone(),
+            other => panic!("{other:?}"),
+        };
+        let mut w = measuring(calibrated(), RecordedMeasureTool::Slope);
+        w.canvas_click(50.0, 250.0);
+        w.canvas_click(350.0, 50.0);
+        w.select_measure_tool(RecordedMeasureTool::Distance);
+        w.canvas_click(50.0, 250.0);
+        w.canvas_click(350.0, 250.0);
+        assert_eq!((label(&w, 1).as_str(), label(&w, 0).as_str()), ("10", ""), "a slope's figure, and nothing for a distance");
+        // an older file's own label goes out as it came in
+        let mut p = w.measures.to_project();
+        p.measurements[0].set("label", Json::Str("50 mm".into()));
+        w.measures = Measures::from_project(&p.measurements, None);
+        assert_eq!(label(&w, 0), "50 mm");
     }
 
     #[test]

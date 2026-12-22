@@ -109,3 +109,21 @@ fn the_challenge_is_played_from_start_to_finish() {
     assert!(std::fs::read_to_string(dir.join("challenge-scores.json")).unwrap().contains("David"));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn the_pdf_example_opens_at_its_first_page() {
+    let mut h = open();
+    open_example(&mut h, "Multi-page PDF - 3 figures");
+    for _ in 0..400 {
+        h.step();
+        if h.state().w.image.is_some() || h.state().w.error.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run_steps(3);
+    assert_eq!(h.state().w.error, None);
+    assert!(h.state().w.image.is_some());
+    assert_eq!(h.state().w.documents.source.as_ref().and_then(|s| s.name.clone()).as_deref(), Some("Multi-page PDF - 3 figures"));
+    shot(&mut h, "help-pdf-example");
+}
