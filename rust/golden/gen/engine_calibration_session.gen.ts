@@ -68,6 +68,11 @@ const SUPPORTED = new Set<string>([
   'getErrorRelation', 'setErrorRelation', 'getResolvedErrorBars', 'getErrorCapDeltas', 'nearestDatumPixel',
   'captureErrorCap', 'findErrorBars', 'findErrorBarsEverySeries', 'getErrorCarrierNames', 'getErrorWhiskers',
   'removeErrorFromDatum', 'getValueColumns',
+  // tables, exports, glyphs
+  'getTupleRows', 'getSpiderTable', 'getLayeredNotice', 'getBarCategoryTable', 'valuePointIndexFor', 'renameCategory',
+  'getHistogramBins', 'getBoxPlotGlyphs', 'getCandlestickGlyphs', 'setCandleRising', 'setCandlesFlipped',
+  'candlesFlipped', 'getAllDatasetsData', 'getExportFields', 'getTableValueLabels', 'getTableDateFormats',
+  'recordsPoints', 'getExportShape', 'getExportRows', 'getCalibrationPreview',
 ]);
 
 /** Every method the recorder watches: the supported ones plus the ones not yet ported (so a script is cut there,
@@ -406,8 +411,10 @@ function seededScripts(): Script[] {
           else run(['applyDetectedCategoryTicks', [0, 0.3, 0.6, 1].slice(0, Math.floor(r() * 5))]);
         } else if (x < 0.99) {
           run(['reset']);
-        } else if (r() < 0.5) {
+        } else if (r() < 0.3) {
           run(['transformAllPixels', { __affine__: pick(AFFINES) }]);
+        } else if (r() < 0.6) {
+          run(['getCalibrationPreview', ...(r() < 0.5 ? [] : [Math.floor(r() * 5) - 1])]);
         } else {
           run(['getCalibrationInputs']);
         }
@@ -430,6 +437,10 @@ function captureOp(
   const tuples = probe.getDataset().getAllTuples().length;
   if (r() < 0.2) {
     errorOp(probe, run, r, pick, pix);
+    return;
+  }
+  if (r() < 0.12) {
+    tableOp(probe, run, r, pick);
     return;
   }
   const anyIndex = () => (n > 0 && r() < 0.9 ? Math.floor(r() * n) : Math.floor(r() * 5) - 1);
@@ -475,6 +486,25 @@ function captureOp(
     const regions = pick([null, [], [{ x: 5, y: 6, width: 7, height: 8, kind: 'legend' }]]);
     run(['loadCalibrated', { __plotData__: doc, cat: r() < 0.7 }, null, regions, area]);
   } else run(['getDataPointRoles']);
+}
+
+/** One read of the tables and exports, or one of their few edits. */
+function tableOp(probe: CalibrationSession<CalibratedAxes>, run: (op: Op) => void, r: () => number, pick: <T>(xs: readonly T[]) => T): void {
+  const count = probe.getDatasetCount();
+  const di = r() < 0.8 ? probe.getActiveDatasetIndex() : Math.floor(r() * (count + 1));
+  const tuples = probe.getDataset().getAllTuples().length;
+  const ti = Math.floor(r() * (tuples + 1));
+  const mode = pick(['auto', 'auto', 'full']);
+  run(
+    pick([
+      ['getTupleRows', ...(r() < 0.5 ? [] : [di])], ['getSpiderTable'], ['getLayeredNotice'], ['getBarCategoryTable'],
+      ['valuePointIndexFor', ti, Math.floor(r() * 4) - 1, ...(r() < 0.5 ? [] : [di])], ['renameCategory', Math.floor(r() * 4), pick(['A', '', 'Big'])],
+      ['getHistogramBins'], ['getBoxPlotGlyphs'], ['getCandlestickGlyphs'], ['setCandleRising', ti, r() < 0.5],
+      ['setCandlesFlipped', r() < 0.5], ['candlesFlipped'], ['getAllDatasetsData'], ['getExportFields'], ['getTableValueLabels'],
+      ['getTableDateFormats'], ['recordsPoints'], ['getExportShape'], ['getExportRows', di, mode], ['getExportRows', di, mode],
+      ['getCalibrationPreview', ...(r() < 0.5 ? [] : [Math.floor(r() * 5) - 1])],
+    ] as Op[])
+  );
 }
 
 /** One call on the error record: capture, find, relations, levels, and the reads. */

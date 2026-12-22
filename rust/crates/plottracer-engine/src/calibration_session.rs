@@ -3982,6 +3982,605 @@ impl CalibrationSession {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Tables, exports, glyphs
+// ---------------------------------------------------------------------------------------------------------------
+
+use crate::axes_type_configs::DataPointView;
+use plottracer_core::model::export_values::ExportValue;
+
+/// One tuple as the tuple table shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TupleRow {
+    pub tuple_index: usize,
+    pub label: String,
+    /// Per slot; None for an empty slot (a hole included).
+    pub points: Vec<Option<DataPointView>>,
+    /// The tuple's 1-based band on the category axis, or None.
+    pub position: Option<usize>,
+    /// Always "declared": positions come from the declared category axis.
+    pub position_frame: &'static str,
+    /// A box-captured tuple's extent across the bands, 1-based.
+    pub position_span: Option<(f64, f64)>,
+    pub cells: Vec<Option<f64>>,
+    pub derived: Option<f64>,
+    pub interval: Option<(f64, f64)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpiderColumn {
+    pub series_index: usize,
+    pub series_name: String,
+    pub profile_index: usize,
+    pub label: String,
+    pub values: Vec<Option<f64>>,
+    pub point_indices: Vec<Option<i64>>,
+    pub supplied: Vec<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SpiderTable {
+    pub axis_names: Vec<String>,
+    pub axis_raw_names: Vec<String>,
+    pub columns: Vec<SpiderColumn>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BarCategoryColumn {
+    pub series_index: usize,
+    pub series_name: String,
+    pub value_columns: Vec<String>,
+    pub derived_column_index: Option<usize>,
+    pub cells: Vec<Vec<Option<f64>>>,
+    pub supplied: Vec<Vec<bool>>,
+    pub tuple_indices: Vec<Option<usize>>,
+}
+
+/// (series, category, tuple) of a tuple the table notes.
+pub type TableMark = (usize, usize, usize);
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BarCategoryTable {
+    pub category_names: Vec<String>,
+    pub category_raw_names: Vec<String>,
+    pub value_columns: Vec<String>,
+    pub derived_column_index: Option<usize>,
+    pub columns: Vec<BarCategoryColumn>,
+    pub advisory: Vec<(TableMark, crate::axes_type_configs::TupleAdvisory)>,
+    /// A second tuple in a category already taken: shown, never silently dropped.
+    pub crowded: Vec<TableMark>,
+}
+
+/// One export row: the point's pixel, its cells, its role and which cells were typed rather than measured.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExportRow {
+    pub px: f64,
+    pub py: f64,
+    pub values: Vec<ExportValue>,
+    pub role: Option<PointRole>,
+    pub supplied: Option<Vec<i64>>,
+}
+
+/// One series' points for the canvas.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DatasetPointsView {
+    pub index: usize,
+    pub color: [f64; 3],
+    pub active: bool,
+    pub points: Vec<PointView>,
+    pub roles: Vec<Option<PointRole>>,
+}
+
+fn slots_are(names: &[String], expected: &[&str]) -> bool {
+    names.len() == expected.len() && names.iter().zip(expected).all(|(a, b)| js::trim(a).to_lowercase() == b.to_lowercase())
+}
+
+impl CalibrationSession {
+    fn view_of(&self, d: &Dataset, pixel_index: i64) -> Option<DataPointView> {
+        let p = d.get_pixel(pixel_index)?;
+        Some(DataPointView { px: p.x, py: p.y, data: self.axes_any().map(|a| a.pixel_to_data(p.x, p.y)) })
+    }
+
+    fn tuple_views(&self, d: &Dataset, t: &[Option<i64>]) -> Vec<Option<DataPointView>> {
+        t.iter().map(|pi| pi.and_then(|pi| self.view_of(d, pi))).collect()
+    }
+
+    /// The tuple's 1-based band on the category axis, from its first filled slot.
+    fn category_position_of_tuple(&self, d: &Dataset, tuple_index: i64) -> Option<usize> {
+        self.category_index_of_tuple(d, tuple_index).map(|b| b + 1)
+    }
+
+    /// A box-captured tuple's extent across the bands (1-based), from every corner the axis can place.
+    fn tuple_position_span(&self, d: &Dataset, t: &[Option<i64>]) -> Option<(f64, f64)> {
+        if self.config.captures_as_box != Some(true) {
+            return None;
+        }
+        let coords: Vec<f64> = t
+            .iter()
+            .flatten()
+            .filter_map(|&pi| d.get_pixel(pi))
+            .filter_map(|p| self.category_axis.band_coordinate_at(CategoryAxisPoint { x: p.x, y: p.y }))
+            .collect();
+        if coords.len() < 2 {
+            return None;
+        }
+        Some((plottracer_core::algorithms::find_lines::geom::js::min_of(coords.iter().copied()) + 1.0, plottracer_core::algorithms::find_lines::geom::js::max_of(coords.iter().copied()) + 1.0))
+    }
+
+    fn stack_base_opt(&self, tuple_index: usize, di: usize) -> Option<f64> {
+        (self.config.id == "stacked").then(|| self.stack_base_for(tuple_index as i64, di))
+    }
+
+    /// Every tuple of a series (the active one when None) with its points, reading, derived value and interval.
+    pub fn get_tuple_rows(&self, dataset_index: Option<usize>) -> Vec<TupleRow> {
+        let d = self.dataset_at(dataset_index);
+        let di = dataset_index.unwrap_or(self.active_dataset_index);
+        let own = Self::own_slots(d);
+        d.get_all_tuples()
+            .iter()
+            .enumerate()
+            .map(|(ti, t)| {
+                let empty = Vec::new();
+                let t = t.as_ref().unwrap_or(&empty);
+                let points = self.tuple_views(d, t);
+                let apex = self.get_sector_apex(ti as i64, dataset_index);
+                let stack_base = self.stack_base_opt(ti, di);
+                let (cells, derived, interval) = match self.axes_any() {
+                    None => (Vec::new(), None, None),
+                    Some(axes) => (
+                        crate::value_columns::value_cells(&self.config, &points, axes, Some(&own), apex, stack_base),
+                        self.config.derived_tuple_value.as_ref().and_then(|_| {
+                            self.config.derived_compute(&points, axes, &crate::axes_type_configs::TupleContext { apex, stack_base })
+                        }),
+                        self.config.derived_interval(&points, axes).flatten(),
+                    ),
+                };
+                TupleRow {
+                    tuple_index: ti,
+                    label: self.get_tuple_label(ti as i64, dataset_index),
+                    points,
+                    position: self.category_position_of_tuple(d, ti as i64),
+                    position_frame: "declared",
+                    position_span: self.tuple_position_span(d, t),
+                    cells,
+                    derived,
+                    interval,
+                }
+            })
+            .collect()
+    }
+
+    /// The spider's table: one column per profile (tuple) of every series, one row per spoke, values projected on
+    /// their spoke. A series with no tuples still has one (empty) column.
+    pub fn get_spider_table(&self) -> SpiderTable {
+        let Some(AnyAxes::Spider(spider)) = self.axes_any().filter(|_| self.config.axes_kind.as_str() == "spider") else {
+            return SpiderTable::default();
+        };
+        let spokes = spider.get_spokes();
+        let axis_names: Vec<String> = (0..spokes.len()).map(|i| spider.get_spoke_label(i)).collect();
+        let axis_raw_names: Vec<String> = spokes.iter().map(|s| s.name.clone()).collect();
+        let mut columns = Vec::new();
+        for (si, d) in self.datasets.iter().enumerate() {
+            let tuples: Vec<Vec<Option<i64>>> = d.get_all_tuples().iter().map(|t| t.clone().unwrap_or_default()).collect();
+            let profiles = if tuples.is_empty() { vec![Vec::new()] } else { tuples };
+            let supplied_dims = self.get_supplied_dims_for(si as i64);
+            for (pi, t) in profiles.iter().enumerate() {
+                let point_indices: Vec<Option<i64>> = (0..axis_names.len()).map(|a| slot_of(t, a as i64)).collect();
+                let values = point_indices
+                    .iter()
+                    .enumerate()
+                    .map(|(a, ix)| {
+                        let p = d.get_pixel((*ix)?)?;
+                        spider.project_on_spoke(a, p.x, p.y).map(|pr| pr.value)
+                    })
+                    .collect();
+                columns.push(SpiderColumn {
+                    series_index: si,
+                    series_name: d.name.clone(),
+                    profile_index: pi,
+                    label: if profiles.len() > 1 { format!("{} \u{b7} {}", d.name, pi + 1) } else { d.name.clone() },
+                    values,
+                    supplied: point_indices.iter().map(|ix| ix.is_some_and(|ix| supplied_dims.get(ix as usize).is_some_and(|s| !s.is_empty()))).collect(),
+                    point_indices,
+                });
+            }
+        }
+        SpiderTable { axis_names, axis_raw_names, columns }
+    }
+
+    /// The notice for a file whose series have different shapes (layers), or None.
+    pub fn get_layered_notice(&self) -> Option<&'static str> {
+        let shapes: Vec<crate::layered_series::SeriesShape> =
+            self.datasets.iter().map(|d| crate::layered_series::SeriesShape { name: d.name.clone(), slots: d.get_slot_names().to_vec() }).collect();
+        crate::layered_series::layered_notice(&shapes)
+    }
+
+    /// The bar family's table: one row per declared category, one column group per series, each category holding
+    /// the tuple captured in its band.
+    pub fn get_bar_category_table(&self) -> BarCategoryTable {
+        let Some(axes) = self.axes_any().filter(|_| self.uses_category_axis(self.get_dataset())) else { return BarCategoryTable::default() };
+        let categories = self.category_axis.get_categories().to_vec();
+        let category_names: Vec<String> = categories.iter().enumerate().map(|(i, n)| if n.is_empty() { format!("Category {}", i + 1) } else { n.clone() }).collect();
+        let derive = self.config.derived_tuple_value.as_ref();
+        let mut crowded = Vec::new();
+        let mut advisory = Vec::new();
+        let mut columns = Vec::new();
+        for (si, d) in self.datasets.iter().enumerate() {
+            let own = Self::own_slots(d);
+            let names = crate::value_columns::value_column_names(&self.config, &own, Some(axes));
+            let derived_at = derive.and_then(|dv| names.iter().position(|n| n == dv.label));
+            let tuples = d.get_all_tuples();
+            let mut tuple_for: HashMap<usize, usize> = HashMap::new();
+            for ti in 0..tuples.len() {
+                let Some(idx) = self.category_index_of_tuple(d, ti as i64) else { continue };
+                if tuple_for.contains_key(&idx) {
+                    crowded.push((si, idx, ti));
+                    continue;
+                }
+                tuple_for.insert(idx, ti);
+            }
+            let (mut cells, mut supplied, mut tuple_indices) = (Vec::new(), Vec::new(), Vec::new());
+            for ci in 0..categories.len() {
+                let Some(&ti) = tuple_for.get(&ci) else {
+                    cells.push(vec![None; names.len()]);
+                    supplied.push(vec![false; names.len()]);
+                    tuple_indices.push(None);
+                    continue;
+                };
+                let empty = Vec::new();
+                let t = tuples[ti].as_ref().unwrap_or(&empty);
+                let points = self.tuple_views(d, t);
+                cells.push(crate::value_columns::value_cells(&self.config, &points, axes, Some(&own), self.get_sector_apex(ti as i64, Some(si)), self.stack_base_opt(ti, si)));
+                supplied.push(
+                    (0..names.len())
+                        .map(|col| self.value_point_index_for(ti as i64, col as i64, Some(si)).is_some_and(|at| !self.supplied_dims_at(si, at).is_empty()))
+                        .collect(),
+                );
+                tuple_indices.push(Some(ti));
+                if let Some(Some(kind)) = self.config.derived_advisory(&points, axes) {
+                    advisory.push(((si, ci, ti), kind));
+                }
+            }
+            columns.push(BarCategoryColumn { series_index: si, series_name: d.name.clone(), value_columns: names, derived_column_index: derived_at, cells, supplied, tuple_indices });
+        }
+        let active = columns.get(self.active_dataset_index).or(columns.first());
+        BarCategoryTable {
+            category_names,
+            category_raw_names: categories,
+            value_columns: active.map(|c| c.value_columns.clone()).unwrap_or_default(),
+            derived_column_index: active.and_then(|c| c.derived_column_index),
+            columns,
+            advisory,
+            crowded,
+        }
+    }
+
+    /// Which pixel a tuple's value column reads: the slot itself on a reshaped or plain tuple; a span's Min/Max by
+    /// value; a bar's near/far end by the baseline.
+    pub fn value_point_index_for(&self, tuple_index: i64, column_index: i64, dataset_index: Option<usize>) -> Option<i64> {
+        let di = dataset_index.unwrap_or(self.active_dataset_index);
+        let d = self.datasets.get(di)?;
+        let t = tuple_at(d, tuple_index)?;
+        let axes = self.axes_any()?;
+        let columns = self.get_value_columns(Some(di));
+        if column_index < 0 || column_index as usize >= columns.len() {
+            return None;
+        }
+        let indices: Vec<i64> = t.iter().flatten().copied().collect();
+        if indices.is_empty() {
+            return None;
+        }
+        if crate::value_columns::is_reshaped(&self.config, &Self::own_slots(d)) || (self.config.interval_slots.is_none() && self.config.derived_tuple_value.is_none()) {
+            return slot_of(t, column_index);
+        }
+        if indices.len() < 2 {
+            return None;
+        }
+        let value_of = |i: i64| d.get_pixel(i).and_then(|p| axes.pixel_to_data(p.x, p.y).first().copied()).unwrap_or(f64::NAN);
+        let (a, b) = (indices[0], indices[1]);
+        if self.config.interval_slots.is_some() {
+            let (lo, hi) = if value_of(a) <= value_of(b) { (a, b) } else { (b, a) };
+            return Some(if column_index == 0 { lo } else { hi });
+        }
+        let baseline = self.bar_axes().map_or(0.0, |b| b.get_baseline_value());
+        let near_is_a = plottracer_core::model::bar_interval::near_end_is_first(value_of(a), value_of(b), baseline);
+        let (near, far) = if near_is_a { (a, b) } else { (b, a) };
+        Some(if columns.len() > 1 && column_index == 0 { near } else { far })
+    }
+
+    pub fn rename_category(&mut self, category_index: f64, name: &str) -> bool {
+        self.category_axis.rename_category(category_index, name.to_string())
+    }
+
+    /// A histogram's bins from its corner tuples.
+    pub fn get_histogram_bins(&self) -> Vec<Option<plottracer_core::algorithms::histogram::HistogramBin>> {
+        if self.config.id != "histogram" || self.axes.is_none() {
+            return Vec::new();
+        }
+        use plottracer_core::algorithms::histogram::{bins_from_corners, BinCorner};
+        let corners: Vec<Vec<Option<BinCorner>>> = self
+            .get_tuple_rows(None)
+            .iter()
+            .map(|r| {
+                r.points
+                    .iter()
+                    .map(|p| p.as_ref().and_then(|p| p.data.as_ref()).map(|d| BinCorner { x: d.first().copied().unwrap_or(f64::NAN), y: d.get(1).copied().unwrap_or(f64::NAN) }))
+                    .collect()
+            })
+            .collect();
+        bins_from_corners(&corners)
+    }
+
+    fn bar_orientation(&self) -> Option<crate::box_plot_glyph::BoxPlotOrientation> {
+        use crate::box_plot_glyph::BoxPlotOrientation;
+        use plottracer_core::model::axes::bar::OrientationAxes;
+        let b = self.bar_axes()?;
+        Some(if b.calculate_orientation().axes == OrientationAxes::Y { BoxPlotOrientation::Vertical } else { BoxPlotOrientation::Horizontal })
+    }
+
+    /// The active series' complete box plots as glyphs.
+    pub fn get_box_plot_glyphs(&self) -> Vec<Vec<crate::box_plot_glyph::BoxPlotGlyphSegment>> {
+        use crate::histogram_glyph::Point2D as G;
+        if self.axes.is_none() || self.config.axes_kind.as_str() != "bar" {
+            return Vec::new();
+        }
+        let d = self.get_dataset();
+        if !slots_are(d.get_slot_names(), &crate::axes_type_configs::BOX_PLOT_SLOTS) {
+            return Vec::new();
+        }
+        let Some(orientation) = self.bar_orientation() else { return Vec::new() };
+        let at = |i: i64| d.get_pixel(i).map(|p| G { x: p.x, y: p.y });
+        let mut out = Vec::new();
+        for t in d.get_all_tuples().iter().flatten() {
+            let ps: Option<Vec<G>> = (0..5).map(|k| slot_of(t, k).and_then(at)).collect();
+            let Some(ps) = ps.filter(|_| t.len() >= 5 && t.iter().all(Option::is_some)) else { continue };
+            out.push(crate::box_plot_glyph::compute_box_plot_glyph(
+                &crate::box_plot_glyph::BoxPlotPoints { min: ps[0], q1: ps[1], median: ps[2], q3: ps[3], max: ps[4] },
+                orientation,
+            ));
+        }
+        out
+    }
+
+    /// The active series' complete candles as glyphs.
+    pub fn get_candlestick_glyphs(&self) -> Vec<crate::candlestick_glyph::CandlestickGlyph> {
+        use crate::histogram_glyph::Point2D as G;
+        if self.axes.is_none() || self.config.axes_kind.as_str() != "bar" {
+            return Vec::new();
+        }
+        let d = self.get_dataset();
+        if !slots_are(&Self::own_slots(d), &crate::axes_type_configs::CANDLESTICK_SLOTS) {
+            return Vec::new();
+        }
+        let Some(orientation) = self.bar_orientation() else { return Vec::new() };
+        let at = |i: i64| d.get_pixel(i).map(|p| G { x: p.x, y: p.y });
+        let mut out = Vec::new();
+        for t in d.get_all_tuples().iter().flatten() {
+            let (Some(low), Some(open), Some(close), Some(high)) = (slot_of(t, 0).and_then(at), slot_of(t, 1).and_then(at), slot_of(t, 2).and_then(at), slot_of(t, 3).and_then(at)) else {
+                continue;
+            };
+            out.push(crate::candlestick_glyph::compute_candlestick_glyph(&crate::candlestick_glyph::CandlestickPoints { open, high, low, close }, orientation));
+        }
+        out
+    }
+
+    /// Sets which way a candle went by swapping its Open and Close; false when nothing changed.
+    pub fn set_candle_rising(&mut self, tuple_index: i64, rising: bool) -> bool {
+        if self.config.axes_kind.as_str() != "bar" {
+            return false;
+        }
+        let d = self.get_dataset();
+        if !slots_are(&Self::own_slots(d), &crate::axes_type_configs::CANDLESTICK_SLOTS) {
+            return false;
+        }
+        let Some(t) = tuple_at(d, tuple_index) else { return false };
+        let (Some(open), Some(close)) = (slot_of(t, 1), slot_of(t, 2)) else { return false };
+        if self.is_candle_rising(open, close) == rising {
+            return false;
+        }
+        self.get_dataset_mut().swap_tuple_slots(tuple_index, 1, 2);
+        true
+    }
+
+    fn is_candle_rising(&self, open: i64, close: i64) -> bool {
+        let d = self.get_dataset();
+        let (Some(o), Some(c)) = (d.get_pixel(open), d.get_pixel(close)) else { return false };
+        let (Some(ov), Some(cv)) = (self.read0(o.x, o.y), self.read0(c.x, c.y)) else { return false };
+        ov.is_finite() && cv.is_finite() && cv > ov
+    }
+
+    pub fn set_candles_flipped(&mut self, flipped: bool) -> bool {
+        match self.axes.as_mut().map(|a| &mut a.axes) {
+            Some(AnyAxes::Bar(b)) => {
+                b.set_candles_flipped(flipped);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn candles_flipped(&self) -> bool {
+        self.bar_axes().is_some_and(|b| b.candles_flipped())
+    }
+
+    /// Every series' points for the canvas, read through the axes when calibrated.
+    pub fn get_all_datasets_data(&self) -> Vec<DatasetPointsView> {
+        self.datasets
+            .iter()
+            .enumerate()
+            .map(|(i, d)| DatasetPointsView {
+                index: i,
+                color: rgb_of(&d.color_rgb),
+                active: i == self.active_dataset_index,
+                points: d.get_all_pixels().iter().map(|p| PointView { px: p.x, py: p.y, data: self.axes_any().map(|a| a.pixel_to_data(p.x, p.y)) }).collect(),
+                roles: self.get_data_point_roles_for(i as i64),
+            })
+            .collect()
+    }
+
+    fn any_point_labels(&self) -> bool {
+        (0..self.datasets.len()).any(|i| self.get_point_labels(i as i64).iter().any(|l| !l.is_empty()))
+    }
+
+    /// The export's column headings.
+    pub fn get_export_fields(&self) -> Vec<String> {
+        if self.config.id == "categorical" {
+            return if self.any_point_labels() { vec!["Position".into(), "Category".into(), "Value".into()] } else { vec!["Position".into(), "Value".into()] };
+        }
+        if self.config.axes_kind.as_str() == "spider" {
+            return vec!["Axis".into(), "Name".into(), "Value".into()];
+        }
+        match self.axes_any() {
+            Some(a) => plottracer_core::model::export_values::export_labels_for(a),
+            None => self.config.value_labels.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    /// The table's value headings: the axes' last `data_dim` labels.
+    pub fn get_table_value_labels(&self) -> Vec<String> {
+        if self.config.id == "categorical" {
+            return vec!["Value".into()];
+        }
+        match self.axes_any() {
+            None => self.config.value_labels.iter().map(|s| s.to_string()).collect(),
+            Some(a) => {
+                let l = plottracer_core::model::export_values::export_labels_for(a);
+                l[l.len().saturating_sub(self.config.data_dim)..].to_vec()
+            }
+        }
+    }
+
+    /// Per value heading, the date format a date axis reads in, else None.
+    pub fn get_table_date_formats(&self) -> Vec<Option<String>> {
+        if self.config.id == "categorical" {
+            return vec![None];
+        }
+        let Some(a) = self.axes_any() else { return self.config.value_labels.iter().map(|_| None).collect() };
+        let l = plottracer_core::model::export_values::export_labels_for(a);
+        let all: Vec<Option<String>> = (0..l.len())
+            .map(|i| match a {
+                AnyAxes::XY(x) if x.is_date(i) => x.get_initial_date_format(i),
+                _ => None,
+            })
+            .collect();
+        all[all.len().saturating_sub(self.config.data_dim)..].to_vec()
+    }
+
+    pub fn get_export_shape(&self) -> crate::axes_type_configs::ExportShape {
+        use crate::axes_type_configs::ExportShape;
+        if let Some(s) = self.config.export_shape {
+            return s;
+        }
+        if self.has_slots() && self.config.tuple_members != Some(crate::axes_type_configs::TupleMembers::Independent) {
+            ExportShape::Tuples
+        } else {
+            ExportShape::Flat
+        }
+    }
+
+    /// Whether the record is points (flat or contour) rather than tuples, bins or a grid.
+    pub fn records_points(&self) -> bool {
+        use crate::axes_type_configs::ExportShape;
+        matches!(self.get_export_shape(), ExportShape::Flat | ExportShape::Contour)
+    }
+
+    /// One row per DATUM of a series, its cells rounded to half a pixel (unless `Full`); the categorical type
+    /// writes its band position (and the category when any is named), the spider its spoke, number and name.
+    pub fn get_export_rows(&self, dataset_index: i64, mode: PrecisionMode) -> Vec<ExportRow> {
+        use plottracer_core::model::export_precision::{half_pixel_resolution, round_to_resolution};
+        let (Some(d), Some(axes)) = (self.entry_at(dataset_index), self.axes_any()) else { return Vec::new() };
+        let di = dataset_index as usize;
+        let role_at = |i: i64| meta_of(d, i, "role").and_then(Value::as_str).and_then(PointRole::parse);
+        let supplied_at = |i: i64, to_field: &dyn Fn(i64) -> Option<i64>| {
+            let f: Vec<i64> = self.supplied_dims_at(di, i).into_iter().filter_map(to_field).collect();
+            (!f.is_empty()).then_some(f)
+        };
+        let rounded = |raw: Option<f64>, x: f64, y: f64| -> ExportValue {
+            let res = if mode == PrecisionMode::Full { None } else { half_pixel_resolution(axes, x, y).first().copied() };
+            match (raw, res) {
+                (Some(v), Some(r)) => ExportValue::Num(round_to_resolution(v, r)),
+                (Some(v), None) => ExportValue::Num(v),
+                (None, _) => ExportValue::Null,
+            }
+        };
+        let rows = self.get_datum_pixel_indices(dataset_index);
+        if self.config.id == "categorical" {
+            let with_category = self.any_point_labels();
+            let labels = self.get_point_labels(dataset_index);
+            return rows
+                .iter()
+                .filter_map(|&i| {
+                    let p = d.get_pixel(i)?;
+                    let value = rounded(axes.pixel_to_data(p.x, p.y).first().copied(), p.x, p.y);
+                    let label = labels.get(i as usize).cloned().unwrap_or_default();
+                    let position = self.category_axis.band_index_at(CategoryAxisPoint { x: p.x, y: p.y }).map_or(ExportValue::Null, |b| ExportValue::Num((b + 1) as f64));
+                    let values = if with_category { vec![position, ExportValue::Text(label), value] } else { vec![position, value] };
+                    let last = values.len() as i64 - 1;
+                    Some(ExportRow { px: p.x, py: p.y, values, role: role_at(i), supplied: supplied_at(i, &|dm| (dm == 0).then_some(last)) })
+                })
+                .collect();
+        }
+        if self.config.axes_kind.as_str() == "spider" {
+            let AnyAxes::Spider(spider) = axes else { return Vec::new() };
+            let mut spoke_of: HashMap<i64, usize> = HashMap::new();
+            for t in d.get_all_tuples().iter().flatten() {
+                for (g, pi) in t.iter().enumerate() {
+                    if let Some(pi) = pi {
+                        spoke_of.insert(*pi, g);
+                    }
+                }
+            }
+            return rows
+                .iter()
+                .filter_map(|&i| {
+                    let p = d.get_pixel(i)?;
+                    let role = role_at(i);
+                    let Some(&k) = spoke_of.get(&i) else {
+                        return Some(ExportRow { px: p.x, py: p.y, values: vec![ExportValue::Null, ExportValue::Text(String::new()), ExportValue::Null], role, supplied: None });
+                    };
+                    let raw = spider.project_on_spoke(k, p.x, p.y).map(|pr| pr.value);
+                    let values = vec![ExportValue::Num((k + 1) as f64), ExportValue::Text(spider.get_spoke_label(k)), rounded(raw, p.x, p.y)];
+                    Some(ExportRow { px: p.x, py: p.y, values, role, supplied: supplied_at(i, &|dm| (dm == 0).then_some(2)) })
+                })
+                .collect();
+        }
+        let label_column = i64::from(matches!(axes, AnyAxes::Bar(_)));
+        rows.iter()
+            .filter_map(|&i| {
+                let p = d.get_pixel(i)?;
+                Some(ExportRow {
+                    px: p.x,
+                    py: p.y,
+                    values: plottracer_core::model::export_values::value_at_pixel(axes, p, mode, &plottracer_core::model::date_conversion::MonthNames::ENGLISH),
+                    role: role_at(i),
+                    supplied: supplied_at(i, &|dm| Some(dm + label_column)),
+                })
+            })
+            .collect()
+    }
+
+    /// The lines and circles the calibration so far implies; a spider's live spoke emphasized.
+    pub fn get_calibration_preview(&self, live_spoke_index: Option<i64>) -> crate::calibration_preview::CalibrationPreview {
+        let steps: Vec<(String, String)> = self.get_steps().iter().map(|s| (s.key.clone(), s.color.to_string())).collect();
+        let placed = |k: &str| self.placed.get(k).map(|p| (p.px, p.py));
+        let emphasis = match live_spoke_index {
+            Some(i) if i >= 0 => Some(format!("spoke{}", i + 1)),
+            _ => self.live_spoke_step_key(),
+        };
+        crate::calibration_preview::calibration_preview(self.config.axes_kind, &steps, &placed, emphasis.as_deref())
+    }
+
+    fn live_spoke_step_key(&self) -> Option<String> {
+        if self.config.axes_kind.as_str() != "spider" || self.axes.is_none() {
+            return None;
+        }
+        if !self.get_dataset().has_slots() {
+            return None;
+        }
+        Some(format!("spoke{}", self.cursors[self.active_dataset_index].group_index + 1))
+    }
+}
+
 /// A bar's deltas in the bar's own shape, so one field reader serves both forms.
 fn deltas_bar(bar: &ErrorBarPoint) -> ErrorBarPoint {
     let d = plottracer_core::algorithms::error_extent::deltas_from_bar(bar);

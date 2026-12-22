@@ -527,8 +527,168 @@ impl Run {
                     .collect(),
             ),
             "removeErrorFromDatum" => json!(se.remove_error_from_datum(i(0), i(1))),
+            "getTupleRows" => Value::Array(
+                se.get_tuple_rows(oi(0).map(|x| x as usize))
+                    .iter()
+                    .map(|r| {
+                        json!({
+                            "tupleIndex": r.tuple_index, "label": r.label, "points": views_json(&r.points), "position": r.position,
+                            "positionFrame": r.position_frame,
+                            "positionSpan": r.position_span.map_or(Value::Null, |(a, b)| json!([enc(a), enc(b)])),
+                            "cells": opt_nums(&r.cells), "derived": r.derived.map_or(Value::Null, enc),
+                            "interval": r.interval.map_or(Value::Null, |(a, b)| json!({"min": enc(a), "max": enc(b)})),
+                        })
+                    })
+                    .collect(),
+            ),
+            "getSpiderTable" => {
+                let t = se.get_spider_table();
+                let cols: Vec<Value> = t
+                    .columns
+                    .iter()
+                    .map(|c| {
+                        json!({"seriesIndex": c.series_index, "seriesName": c.series_name, "profileIndex": c.profile_index, "label": c.label,
+                            "values": opt_nums(&c.values), "pointIndices": c.point_indices, "supplied": c.supplied})
+                    })
+                    .collect();
+                json!({"axisNames": t.axis_names, "axisRawNames": t.axis_raw_names, "columns": cols})
+            }
+            "getLayeredNotice" => opt_str(se.get_layered_notice()),
+            "getBarCategoryTable" => {
+                let t = se.get_bar_category_table();
+                let mark = |m: &(usize, usize, usize)| json!({"seriesIndex": m.0, "categoryIndex": m.1, "tupleIndex": m.2});
+                let cols: Vec<Value> = t
+                    .columns
+                    .iter()
+                    .map(|c| {
+                        json!({"seriesIndex": c.series_index, "seriesName": c.series_name, "valueColumns": c.value_columns,
+                            "derivedColumnIndex": c.derived_column_index, "cells": c.cells.iter().map(|r| opt_nums(r)).collect::<Vec<_>>(),
+                            "supplied": c.supplied, "tupleIndices": c.tuple_indices})
+                    })
+                    .collect();
+                json!({
+                    "categoryNames": t.category_names, "categoryRawNames": t.category_raw_names, "valueColumns": t.value_columns,
+                    "derivedColumnIndex": t.derived_column_index, "columns": cols,
+                    "crowded": t.crowded.iter().map(mark).collect::<Vec<_>>(),
+                    "advisory": t.advisory.iter().map(|(m, k)| { let mut o = mark(m); o["kind"] = json!(k.as_str()); o }).collect::<Vec<_>>(),
+                })
+            }
+            "valuePointIndexFor" => json!(se.value_point_index_for(i(0), i(1), oi(2).map(|x| x as usize))),
+            "renameCategory" => json!(se.rename_category(n(0), &s(&arg(1)))),
+            "getHistogramBins" => Value::Array(
+                se.get_histogram_bins()
+                    .iter()
+                    .map(|b| {
+                        b.as_ref().map_or(Value::Null, |b| {
+                            let mut o = json!({"binStart": enc(b.bin_start), "binEnd": enc(b.bin_end), "value": enc(b.value)});
+                            if let Some(e) = b.value_err {
+                                o["valueErr"] = enc(e);
+                            }
+                            o
+                        })
+                    })
+                    .collect(),
+            ),
+            "getBoxPlotGlyphs" => Value::Array(se.get_box_plot_glyphs().iter().map(|g| segs_json(g)).collect()),
+            "getCandlestickGlyphs" => Value::Array(
+                se.get_candlestick_glyphs()
+                    .iter()
+                    .map(|g| json!({"segments": segs_json(&g.segments), "body": g.body.iter().map(|p| xy(p.x, p.y)).collect::<Vec<_>>(), "coherent": g.coherent, "rising": g.rising}))
+                    .collect(),
+            ),
+            "setCandleRising" => json!(se.set_candle_rising(i(0), arg(1).as_bool().unwrap_or(false))),
+            "setCandlesFlipped" => json!(se.set_candles_flipped(arg(0).as_bool().unwrap_or(false))),
+            "candlesFlipped" => json!(se.candles_flipped()),
+            "getAllDatasetsData" => Value::Array(
+                se.get_all_datasets_data()
+                    .iter()
+                    .map(|d| {
+                        let pts: Vec<Value> = d
+                            .points
+                            .iter()
+                            .map(|p| json!({"px": enc(p.px), "py": enc(p.py), "data": p.data.as_ref().map_or(Value::Null, |v| Value::Array(v.iter().map(|x| enc(*x)).collect()))}))
+                            .collect();
+                        json!({"index": d.index, "color": d.color.iter().map(|c| enc(*c)).collect::<Vec<_>>(), "active": d.active, "points": pts, "roles": roles_json(&d.roles)})
+                    })
+                    .collect(),
+            ),
+            "getExportFields" => json!(se.get_export_fields()),
+            "getTableValueLabels" => json!(se.get_table_value_labels()),
+            "getTableDateFormats" => json!(se.get_table_date_formats()),
+            "recordsPoints" => json!(se.records_points()),
+            "getExportShape" => json!(se.get_export_shape().as_str()),
+            "getExportRows" => Value::Array(
+                se.get_export_rows(i(0), mode(&arg(1)))
+                    .iter()
+                    .map(|r| {
+                        let mut o = json!({"px": enc(r.px), "py": enc(r.py), "values": r.values.iter().map(export_value_json).collect::<Vec<_>>()});
+                        if let Some(role) = r.role {
+                            o["role"] = json!(role.as_str());
+                        }
+                        if let Some(sp) = &r.supplied {
+                            o["supplied"] = json!(sp);
+                        }
+                        o
+                    })
+                    .collect(),
+            ),
+            "getCalibrationPreview" => {
+                let p = se.get_calibration_preview(oi(0));
+                let segs: Vec<Value> = p
+                    .segments
+                    .iter()
+                    .map(|g| {
+                        let mut o = json!({"from": xy(g.from.x, g.from.y), "to": xy(g.to.x, g.to.y), "color": g.color});
+                        if let Some(e) = g.emphasis {
+                            o["emphasis"] = json!(e);
+                        }
+                        o
+                    })
+                    .collect();
+                let circles: Vec<Value> = p
+                    .circles
+                    .iter()
+                    .map(|c| {
+                        let mut o = json!({"cx": enc(c.cx), "cy": enc(c.cy), "r": enc(c.r), "color": c.color});
+                        if let Some(m) = c.marker {
+                            o["marker"] = json!(m);
+                        }
+                        o
+                    })
+                    .collect();
+                json!({"segments": segs, "circles": circles})
+            }
             _ => return None,
         })
+    }
+}
+
+fn opt_nums(v: &[Option<f64>]) -> Value {
+    Value::Array(v.iter().map(|x| x.map_or(Value::Null, enc)).collect())
+}
+
+fn views_json(v: &[Option<plottracer_engine::axes_type_configs::DataPointView>]) -> Value {
+    Value::Array(
+        v.iter()
+            .map(|p| {
+                p.as_ref().map_or(Value::Null, |p| {
+                    json!({"px": enc(p.px), "py": enc(p.py), "data": p.data.as_ref().map_or(Value::Null, |d| Value::Array(d.iter().map(|x| enc(*x)).collect()))})
+                })
+            })
+            .collect(),
+    )
+}
+
+fn segs_json(v: &[plottracer_engine::histogram_glyph::GlyphSegment]) -> Value {
+    Value::Array(v.iter().map(|g| json!({"from": xy(g.from.x, g.from.y), "to": xy(g.to.x, g.to.y)})).collect())
+}
+
+fn export_value_json(v: &plottracer_core::model::export_values::ExportValue) -> Value {
+    use plottracer_core::model::export_values::ExportValue;
+    match v {
+        ExportValue::Text(t) => json!(t),
+        ExportValue::Num(n) => enc(*n),
+        ExportValue::Null => Value::Null,
     }
 }
 
