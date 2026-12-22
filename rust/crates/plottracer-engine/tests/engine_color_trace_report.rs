@@ -21,6 +21,7 @@ fn run(c: &Case) -> Option<Value> {
             });
             json!(color_trace_refusal(i["isCalibrated"].as_bool().unwrap(), kind, i["hasSlots"].as_bool().unwrap(), i["hasImage"].as_bool().unwrap()))
         }
+        "formatCount" => json!(format_count(num(&i["n"]))),
         "overBroadNote" => {
             let (pct, warn) = over_broad_note(m(), w(), h());
             json!({"pct": enc(pct), "warn": warn})

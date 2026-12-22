@@ -6,6 +6,7 @@ import {
   colorTraceRefusal,
   curveTraceReport,
   emptyCategoryNames,
+  formatCount,
   overBroadNote,
   spiderTraceReport,
   swatchHoldBackOffer,
@@ -13,11 +14,13 @@ import {
 } from '../../../engine/colorTraceReport';
 import { Golden, rng } from './_golden';
 
-/** Every sentence a color trace says, for seeded outcomes. `toLocaleString` follows the process locale, so this runs
- * in en-US only. */
+/** Every sentence a color trace says, for seeded outcomes. Counts are en-US on every computer (v2.9.1), so this runs
+ * in any locale. */
 test('golden: engine/color_trace_report', () => {
-  if (new Intl.NumberFormat().resolvedOptions().locale !== 'en-US') throw new Error('run in the en-US locale');
   const g = new Golden('engine_color_trace_report');
+  for (const n of [0, 1, -1, 999, 1000, -1000, 1234567, 1234.5678, 999.9995, 0.0004, 0.0005, -0.0004, -0.0005, -1e-7, -1234.5678, 12.3456, 1e15, 2 ** 53, 1e21, 5e21, NaN, Infinity, -Infinity]) {
+    g.add('formatCount', { n }, () => formatCount(n));
+  }
   const r = rng(235);
   const int = (n: number) => Math.floor(r() * n);
   const pick = <T,>(xs: readonly T[]): T => xs[int(xs.length)]!;

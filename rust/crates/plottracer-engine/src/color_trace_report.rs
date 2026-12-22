@@ -4,10 +4,6 @@
 //! A refusal is information, not a failure: the spider trace declines every ray whose evidence is ambiguous, and
 //! the axes it left empty become the user's worklist. That works only if the report says WHICH ones and WHY, so
 //! this module is mostly sentences, each a promise about what the tool did to the record.
-//!
-//! Deviation: the TypeScript prints the matched-pixel count with `toLocaleString()`, which follows the process's
-//! locale. This prints it as en-US does (the generator refuses to run in another locale); a count is an integer,
-//! and a fraction is rounded to three places on its shortest decimal form, as `Intl.NumberFormat` does.
 
 use plottracer_core::algorithms::find_lines::geom::js as v8;
 use plottracer_core::model::math_functions::js;
@@ -61,15 +57,17 @@ pub fn over_broad_note(matched: f64, width: f64, height: f64) -> (f64, &'static 
     (pct, warn)
 }
 
-/// `Number.prototype.toLocaleString()` in en-US: digits grouped by three, at most three fraction digits.
-pub fn locale_string(x: f64) -> String {
+/// A count in the app's text, the same on every computer (v2.9.1): `toLocaleString('en-US')`, digits grouped by
+/// three, at most three fraction digits, a fraction rounded on its shortest decimal form as `Intl.NumberFormat` does.
+pub fn format_count(x: f64) -> String {
     if x.is_nan() {
         return "NaN".to_string();
     }
     if x.is_infinite() {
         return if x > 0.0 { "\u{221e}" } else { "-\u{221e}" }.to_string();
     }
-    let negative = x < 0.0;
+    // Intl keeps the sign of a value that rounds to zero, and of -0 itself: "-0".
+    let negative = x.is_sign_negative();
     let s = js::number_to_string(x.abs());
     let (mut int_part, mut frac) = if s.contains('e') {
         // Beyond 1e21: the shortest digits, padded with zeros. Below 1e-6: rounds to 0.
@@ -123,7 +121,7 @@ pub fn locale_string(x: f64) -> String {
         }
         grouped.push(*b as char);
     }
-    let mut out = if negative && (grouped != "0" || !frac.is_empty()) { format!("-{grouped}") } else { grouped };
+    let mut out = if negative { format!("-{grouped}") } else { grouped };
     if !frac.is_empty() {
         out.push('.');
         out.push_str(&frac);
@@ -135,7 +133,7 @@ fn matched_tail(matched: f64, width: f64, height: f64) -> String {
     let (pct, warn) = over_broad_note(matched, width, height);
     // `toFixed` gives up at 1e21 and prints the number as `String` does.
     let pct_text = if pct.abs() >= 1e21 { js::number_to_string(pct) } else { v8::to_fixed(pct, 1) };
-    format!("{} matching pixels ({pct_text}% of the image).{warn}", locale_string(matched))
+    format!("{} matching pixels ({pct_text}% of the image).{warn}", format_count(matched))
 }
 
 fn named(list: &[&ReportedReading]) -> String {
