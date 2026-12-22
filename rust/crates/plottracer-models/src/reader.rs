@@ -1,0 +1,336 @@
+//! What the app asks of the models (`ui/src/ocrClient.ts` over `ui/electron-ocr-worker.cjs`), on the thread that owns
+//! them. Each model is loaded on first use and kept; one that failed to load is tried again at the next request.
+
+use crate::paddle::{read_pixels, Reading};
+use crate::picture::Picture;
+use crate::runtime::{Gpu, Model, Place, Stop, CANCELLED, OUT_OF_TIME};
+use crate::{figdet, figtype};
+use plottracer_core::algorithms::find_lines::ink::Box as IBox;
+use plottracer_engine::figure_type::suggest_graph_type;
+use plottracer_engine::image_edit::CropRect;
+use plottracer_engine::label_calibration::AxesFromLabels;
+use plottracer_engine::legend_read::whiten_colour;
+use plottracer_engine::ocr_deskew::{deskew_band, find_band_angle};
+use plottracer_engine::ocr_region::{crop_for_ocr, upscale_by, upscale_for_ocr, OcrCrop, OCR_MIN_HEIGHT};
+use plottracer_engine::ocr_words_to_ticks::{words_to_ticks, Along, OcrWord, TickReading, WordBox};
+use plottracer_engine::picture_axes::{label_bands, label_crops, picture_axes, BandWord, CropRead, Detection};
+use std::path::{Path, PathBuf};
+
+/// Where the model files are.
+#[derive(Clone, Debug)]
+pub struct ModelDirs {
+    pub ocr: PathBuf,
+    pub figdet: PathBuf,
+    pub figtype: PathBuf,
+}
+
+impl ModelDirs {
+    /// The three folders under one: `ocr-model`, `figdet-model`, `figtype-model`.
+    pub fn under(dir: &Path) -> ModelDirs {
+        ModelDirs { ocr: dir.join("ocr-model"), figdet: dir.join("figdet-model"), figtype: dir.join("figtype-model") }
+    }
+
+    /// `PLOTTRACER_MODELS`, else `models` beside the program (installed), else the source tree's `ui/`.
+    pub fn find() -> ModelDirs {
+        if let Some(d) = std::env::var_os("PLOTTRACER_MODELS") {
+            return ModelDirs::under(Path::new(&d));
+        }
+        let beside = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("models"))).filter(|d| d.is_dir());
+        ModelDirs::under(&beside.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ui")))
+    }
+}
+
+struct TextModels {
+    det: Model,
+    rec: Model,
+    chars: Vec<String>,
+}
+
+pub struct Reader {
+    dirs: ModelDirs,
+    gpu: Gpu,
+    text: Option<TextModels>,
+    figdet: Option<Model>,
+    figtype: Option<(Model, Model)>,
+}
+
+/// What a request was about, for the sentence that says it was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum About {
+    Text,
+    Axes,
+    GraphType,
+}
+
+impl About {
+    /// The sentence for what went wrong; a cancelled request keeps the word itself, which is never shown.
+    pub fn sentence(self, why: &str, stop: &Stop) -> String {
+        if why == CANCELLED {
+            return CANCELLED.into();
+        }
+        if why == OUT_OF_TIME {
+            return self.late(stop.limit().as_secs_f64());
+        }
+        let what = match self {
+            About::Text => "Could not read the text",
+            About::Axes => "Could not find the chart's axes",
+            About::GraphType => "Could not read the graph type",
+        };
+        format!("{what}: {why}")
+    }
+
+    pub fn late(self, seconds: f64) -> String {
+        let s = seconds.round();
+        match self {
+            About::Text => format!("The text reader did not answer within {s} seconds, so it was stopped. Try again, and if it keeps happening the OCR engine did not start."),
+            About::Axes => format!("The axis reader did not answer within {s} seconds, so it was stopped. Try again, or calibrate by hand."),
+            About::GraphType => format!("The graph type reader did not answer within {s} seconds, so it was stopped. Try again, or choose the graph type yourself."),
+        }
+    }
+}
+
+/// A bar the detector saw, whatever its fill.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SeenBar {
+    pub r#box: IBox,
+    pub score: f64,
+}
+
+/// One row of a category axis read: a proposal per tick, and the angle the axis was read at.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BandReading {
+    pub proposals: Vec<TickReading>,
+    pub angle_radians: f64,
+}
+
+/// A label row to be read (`readBandAtAngle`).
+#[derive(Clone, Debug)]
+pub struct Band {
+    pub rect: CropRect,
+    pub dividers: Vec<(f64, f64)>,
+    pub along: Along,
+    pub axis_at: f64,
+    /// None measures it; a number is the user's own setting, which always wins.
+    pub angle_radians: Option<f64>,
+}
+
+const EMPTY_BAND: &str = "Nothing could be read in that box. Drag it round the row of labels beneath the axis you marked, clear of the tick marks.";
+const EMPTY_AT_ANY_ANGLE: &str =
+    "Nothing could be read in that box at any angle. Drag it round the row of labels beneath the axis you marked, clear of the tick marks.";
+
+fn rect_of(b: &IBox) -> CropRect {
+    CropRect { x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 }
+}
+
+impl Reader {
+    pub fn new(dirs: ModelDirs, gpu: Gpu) -> Reader {
+        Reader { dirs, gpu, text: None, figdet: None, figtype: None }
+    }
+
+    /// Read pixels already cut and turned.
+    pub fn read_text(&mut self, crop: &Picture, detector_boxes: bool, stop: &Stop) -> Result<Reading, String> {
+        self.read_text_raw(crop, detector_boxes, stop).map_err(|e| About::Text.sentence(&e, stop))
+    }
+
+    fn read_text_raw(&mut self, crop: &Picture, detector_boxes: bool, stop: &Stop) -> Result<Reading, String> {
+        if self.text.is_none() {
+            let load = |name: &str| Model::load(&self.dirs.ocr.join(name), Place::Cpu, &self.gpu, stop);
+            self.text = Some(TextModels { det: load("det.onnx")?, rec: load("rec.onnx")?, chars: characters(&self.dirs.ocr.join("rec-chars.json"))? });
+        }
+        let t = self.text.as_mut().ok_or("the text reader did not start")?;
+        read_pixels(&mut t.det, &mut t.rec, &t.chars, crop, detector_boxes, stop)
+    }
+
+    fn read_crop(&mut self, crop: &OcrCrop, detector_boxes: bool, stop: &Stop) -> Result<Reading, String> {
+        let p = Picture::new(&crop.data, crop.width, crop.height).ok_or("Could not prepare that region to be read.")?;
+        self.read_text(&p, detector_boxes, stop)
+    }
+
+    /// The chart's elements, best first, in the figure's own pixels.
+    pub fn detect_elements(&mut self, img: &Picture, stop: &Stop) -> Result<Vec<Detection>, String> {
+        self.detect_raw(img, stop).map_err(|e| About::Axes.sentence(&e, stop))
+    }
+
+    fn detect_raw(&mut self, img: &Picture, stop: &Stop) -> Result<Vec<Detection>, String> {
+        if self.figdet.is_none() {
+            self.figdet = Some(Model::load(&self.dirs.figdet.join("detector.onnx"), Place::Measured, &self.gpu, stop)?);
+        }
+        figdet::detect(self.figdet.as_mut().ok_or("the detector did not start")?, img, stop)
+    }
+
+    /// Each drawn bar as one box, whatever its fill.
+    pub fn detect_bars(&mut self, img: &Picture, stop: &Stop) -> Result<Vec<SeenBar>, String> {
+        Ok(self.detect_elements(img, stop)?.into_iter().filter(|d| d.cls == "bar").map(|d| SeenBar { r#box: d.r#box, score: d.score }).collect())
+    }
+
+    /// The classifiers' raw scores: our own, and Docling's.
+    pub fn classify(&mut self, img: &Picture, stop: &Stop) -> Result<(Vec<f64>, Vec<f64>), String> {
+        self.classify_raw(img, stop).map_err(|e| About::GraphType.sentence(&e, stop))
+    }
+
+    fn classify_raw(&mut self, img: &Picture, stop: &Stop) -> Result<(Vec<f64>, Vec<f64>), String> {
+        if self.figtype.is_none() {
+            let load = |name: &str| Model::load(&self.dirs.figtype.join(name), Place::Measured, &self.gpu, stop);
+            self.figtype = Some((load("own.onnx")?, load("docling.onnx")?));
+        }
+        let (own, docling) = self.figtype.as_mut().ok_or("the classifiers did not start")?;
+        figtype::classify(own, docling, img, stop)
+    }
+
+    /// The graph type to suggest for a figure, or None: a figure may have none worth suggesting.
+    pub fn suggest_type(&mut self, img: &Picture, stop: &Stop) -> Result<Option<&'static str>, String> {
+        let (own, docling) = self.classify(img, stop)?;
+        Ok(suggest_graph_type(&own, &docling).type_id)
+    }
+
+    /// The axes of a picture from its labels: the detector finds the plot area and the tick labels, each label's crop
+    /// is read (a tall one also turned a quarter each way), and so is the strip along each axis.
+    pub fn read_picture_axes(&mut self, img: &Picture, stop: &Stop) -> Result<AxesFromLabels, String> {
+        let dets = self.detect_elements(img, stop)?;
+        self.read_axes_from(img, &dets, stop)
+    }
+
+    /// The same, from detections already in hand.
+    pub fn read_axes_from(&mut self, img: &Picture, dets: &[Detection], stop: &Stop) -> Result<AxesFromLabels, String> {
+        let (w, h) = (img.width as f64, img.height as f64);
+        let mut crop_reads = Vec::new();
+        for c in label_crops(dets, w, h) {
+            let mut reads = Vec::new();
+            for turn in c.turns {
+                // the turn was measured counterclockwise; the crop turns clockwise
+                let quarter = match turn {
+                    90 => 3,
+                    270 => 1,
+                    _ => 0,
+                };
+                let Some(crop) = crop_for_ocr(img.data, img.width, img.height, &rect_of(&c.r#box), quarter) else { continue };
+                if let Some(r) = unless_ended(self.read_crop(&crop, false, stop), stop)? {
+                    reads.push(CropRead { text: r.text, confidence: r.confidence });
+                }
+            }
+            crop_reads.push(reads);
+        }
+        let mut band_words = Vec::new();
+        for b in label_bands(dets, w, h) {
+            let read = match crop_for_ocr(img.data, img.width, img.height, &rect_of(&b.r#box), 0) {
+                Some(crop) => unless_ended(self.read_crop(&upscale_by(&crop, b.factor as usize), true, stop), stop)?,
+                None => None,
+            };
+            let words = read.map(|r| r.words).unwrap_or_default();
+            band_words.push(words.into_iter().map(|w| BandWord { text: w.text, confidence: w.confidence, bbox: ibox(&w.bbox) }).collect());
+        }
+        let src = plottracer_engine::picture_axes::Picture { data: img.data, width: img.width, height: img.height };
+        Ok(picture_axes(dets, &crop_reads, &band_words, w, h, Some(src)))
+    }
+
+    /// Every word in a part of the picture, with its box in the picture's pixels. `whiten` blanks colored ink first,
+    /// so a legend's samples are not read as text.
+    pub fn read_region_words(&mut self, img: &Picture, rect: &CropRect, whiten: bool, stop: &Stop) -> Result<Vec<plottracer_engine::legend_read::OcrWord>, String> {
+        let mut crop = crop_for_ocr(img.data, img.width, img.height, rect, 0).ok_or("That box is not inside the figure.")?;
+        if whiten {
+            whiten_colour(&mut crop.data);
+        }
+        let read = self.read_crop(&crop, false, stop)?;
+        let (sx, sy) = (rect.width / crop.width as f64, rect.height / crop.height as f64);
+        let home = |b: &WordBox| IBox { x0: rect.x + b.x0 * sx, y0: rect.y + b.y0 * sy, x1: rect.x + b.x1 * sx, y1: rect.y + b.y1 * sy };
+        Ok(read.words.into_iter().map(|w| plottracer_engine::legend_read::OcrWord { bbox: home(&w.bbox), text: w.text }).collect())
+    }
+
+    /// One contour label, already turned upright, isolated and margined. Confidence is 0 to 1.
+    pub fn read_label_crop(&mut self, crop: &Picture, stop: &Stop) -> Result<(String, f64), String> {
+        let r = self.read_text(crop, true, stop)?;
+        Ok((r.text, r.confidence / 100.0))
+    }
+
+    /// Read a whole row of category labels at one angle, and file each word under its tick. When no angle is given it
+    /// is the one the row reads best at, scored by confidence times length: the mean confidence alone is not
+    /// comparable, because the number of words changes with the angle.
+    pub fn read_band(&mut self, img: &Picture, band: &Band, stop: &Stop) -> Result<BandReading, String> {
+        let crop = crop_for_ocr(img.data, img.width, img.height, &band.rect, 0).ok_or("That box is not on the figure.")?;
+        let straightened = |radians: f64| {
+            let s = deskew_band(&crop.data, crop.width, crop.height, radians);
+            let up = upscale_for_ocr(&OcrCrop { data: s.data.clone(), width: s.width, height: s.height }, OCR_MIN_HEIGHT);
+            (s, up)
+        };
+        let angle = match band.angle_radians {
+            Some(a) => a,
+            None => {
+                let mut ended = None;
+                let found = find_band_angle(
+                    |radians| {
+                        if ended.is_some() {
+                            return 0.0;
+                        }
+                        match unless_ended(self.read_crop(&straightened(radians).1, false, stop), stop) {
+                            Ok(r) => r.map_or(0.0, |r| r.words.iter().map(|w| w.confidence * js_len(&w.text)).sum()),
+                            Err(e) => {
+                                ended = Some(e);
+                                0.0
+                            }
+                        }
+                    },
+                    15.0,
+                    5.0,
+                );
+                if let Some(e) = ended {
+                    return Err(e);
+                }
+                found.ok_or(EMPTY_AT_ANY_ANGLE)?.radians
+            }
+        };
+        let (straight, scaled) = straightened(angle);
+        let factor = if straight.height == 0 { 1.0 } else { scaled.height as f64 / straight.height as f64 };
+        let words: Vec<OcrWord> = self
+            .read_crop(&scaled, false, stop)?
+            .words
+            .into_iter()
+            .map(|w| OcrWord { bbox: WordBox { x0: w.bbox.x0 / factor, y0: w.bbox.y0 / factor, x1: w.bbox.x1 / factor, y1: w.bbox.y1 / factor }, ..w })
+            .collect();
+        let home = |x: f64, y: f64| {
+            let (cx, cy) = straight.to_source(x, y);
+            (cx + band.rect.x, cy + band.rect.y)
+        };
+        let proposals = words_to_ticks(&words, home, &band.dividers, band.along, band.axis_at);
+        if proposals.is_empty() {
+            return Err(EMPTY_BAND.into());
+        }
+        Ok(BandReading { proposals, angle_radians: angle })
+    }
+
+    /// Once an answer is out: the GPU trials that are waiting, one model at a time.
+    pub(crate) fn idle(&mut self, limit: std::time::Duration) {
+        for m in self.figdet.iter_mut().chain(self.figtype.iter_mut().flat_map(|(a, b)| [a, b])) {
+            m.try_gpu(limit);
+        }
+    }
+
+    /// Whether any model runs on the GPU.
+    pub fn on_gpu(&self) -> bool {
+        self.figdet.iter().chain(self.figtype.iter().flat_map(|(a, b)| [a, b])).any(Model::on_gpu)
+    }
+}
+
+/// One read of many: a failed one counts for nothing, as in today's app, but a request that was given up ends.
+fn unless_ended<T>(r: Result<T, String>, stop: &Stop) -> Result<Option<T>, String> {
+    match r {
+        Err(_) if stop.cancelled() => Err(CANCELLED.into()),
+        r => Ok(r.ok()),
+    }
+}
+
+fn ibox(b: &WordBox) -> IBox {
+    IBox { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }
+}
+
+/// A trimmed string's length as JavaScript counts it.
+fn js_len(s: &str) -> f64 {
+    plottracer_core::model::math_functions::js::trim(s).encode_utf16().count() as f64
+}
+
+/// The recognizer's characters, held as code points; 0 is the blank between two of the same letter.
+fn characters(path: &Path) -> Result<Vec<String>, String> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let bytes = std::fs::read(path).map_err(|e| format!("the model file {name} could not be read ({e})"))?;
+    let points: Vec<u32> = serde_json::from_slice(&bytes).map_err(|e| format!("the model file {name} is damaged ({e})"))?;
+    Ok(points.into_iter().map(|c| char::from_u32(c).filter(|_| c != 0).map(String::from).unwrap_or_default()).collect())
+}
