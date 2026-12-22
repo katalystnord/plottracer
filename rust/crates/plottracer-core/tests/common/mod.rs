@@ -123,7 +123,8 @@ pub fn replay(name: &str, rel: f64, run: impl Fn(&Case) -> Option<Value>) {
 }
 
 fn truncate(s: &str) -> String {
-    if s.len() > 300 { format!("{}...", &s[..300]) } else { s.to_string() }
+    // cut at a character boundary: a byte cut inside a multi-byte character would panic and hide the difference
+    match s.char_indices().nth(300) { Some((i, _)) => format!("{}...", &s[..i]), None => s.to_string() }
 }
 
 /// RGBA pixels of a PNG under the repository, as the app's ImageData holds them.
