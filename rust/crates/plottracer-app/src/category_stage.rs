@@ -86,7 +86,14 @@ impl PlotTracerApp {
                 ui.label(secondary("Read at"));
                 ui.label(RichText::new(deg(c.slider)).font(theme::bold(12.0)));
                 ui.spacing_mut().slider_width = (ui.available_width() - 100.0).max(120.0);
-                let r = ui.add_enabled(!busy, egui::Slider::new(&mut c.slider, -90.0..=90.0).step_by(1.0).show_value(false));
+                // the rail is the fields' white elsewhere, and this window is white
+                let slider = egui::Slider::new(&mut c.slider, -90.0..=90.0).step_by(1.0).show_value(false).trailing_fill(true);
+                let r = ui
+                    .scope(|ui| {
+                        ui.visuals_mut().widgets.inactive.bg_fill = theme::BORDER;
+                        ui.add_enabled(!busy, slider)
+                    })
+                    .inner;
                 name(ui, &r, "Angle of the labels");
                 let moved = js::round(c.slider) != js::round(c.degrees);
                 if plain_if(ui, !busy && moved, if busy { "Reading\u{2026}" } else { "Read again" }).clicked() {
@@ -131,7 +138,7 @@ impl PlotTracerApp {
                         ui.label(legend((row.category_index + 1).to_string()));
                         // what an empty row leaves standing is the category's name now
                         let now = current.get(row.category_index).filter(|n| !n.is_empty() && c.target == LabelTarget::Category);
-                        let r = ui.add(TextEdit::singleline(&mut row.text).desired_width(field).hint_text(now.map_or("not read", String::as_str)));
+                        let r = ui.add_sized(vec2(field, 24.0), TextEdit::singleline(&mut row.text).hint_text(now.map_or("not read", String::as_str)));
                         name(ui, &r, &format!("Name {}", row.category_index + 1));
                         ui.label(secondary(js::number_to_string(js::round(row.confidence))));
                         ui.end_row();

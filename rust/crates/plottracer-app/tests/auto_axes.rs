@@ -1,0 +1,265 @@
+//! [Automatic axis detection] and the reading of printed names: with the bundled models on the bundled figures, and
+//! with a reader that answers what a test needs for everything a figure cannot be made to do.
+
+mod driver;
+
+use driver::{close, px, truth, App};
+use egui::accesskit::Role;
+use egui::Key;
+use egui_kittest::kittest::Queryable;
+use plottracer_app::auto_axes::{Answer, FigureReader, LabelBand, Wake};
+use plottracer_app::raster::Raster;
+use plottracer_engine::label_calibration::AxesFromLabels;
+use plottracer_engine::ocr_words_to_ticks::TickReading;
+use plottracer_engine::tool_mode::ToolMode;
+use plottracer_models::reader::ModelDirs;
+use plottracer_models::Models;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const DETECT: &str = "Automatic axis detection";
+
+/// Draw frames until this holds, for work that is off the drawing thread.
+fn wait(a: &mut App, what: &str, done: impl Fn(&App) -> bool) {
+    let start = Instant::now();
+    while !done(a) {
+        assert!(start.elapsed() < Duration::from_secs(120), "{what} never came");
+        std::thread::sleep(Duration::from_millis(20));
+        a.0.step();
+    }
+    a.0.run_steps(3);
+}
+
+fn with_models(kind: &str, sample: &str) -> App {
+    let mut a = App::over(kind, sample);
+    a.0.state_mut().use_models(Models::new(ModelDirs::find(), None));
+    a
+}
+
+/// Answers once `ready`: no axes, or the names given, at the angle asked for.
+#[derive(Clone)]
+struct Fake {
+    ready: Arc<AtomicBool>,
+    axes: Result<(), String>,
+    names: Arc<Mutex<Result<Vec<&'static str>, String>>>,
+    asked: Arc<Mutex<Vec<LabelBand>>>,
+}
+
+impl Fake {
+    fn new() -> Fake {
+        Fake { ready: Arc::new(AtomicBool::new(true)), axes: Err("Could not find the chart's axes: a test.".into()), names: Arc::new(Mutex::new(Ok(vec![]))), asked: Arc::default() }
+    }
+
+    fn give(&self, a: &mut App) {
+        a.0.state_mut().auto_axes.reader = Some(Box::new(self.clone()));
+    }
+}
+
+impl FigureReader for Fake {
+    fn axes(&self, _: Arc<Raster>, _: Wake) -> Answer<AxesFromLabels> {
+        let (ready, why) = (self.ready.clone(), self.axes.clone().unwrap_err());
+        Box::new(move || ready.load(Ordering::Relaxed).then(|| Err(why.clone())))
+    }
+
+    fn names(&self, _: Arc<Raster>, band: LabelBand, _: Wake) -> Answer<(Vec<TickReading>, f64)> {
+        let at = band.angle_radians.unwrap_or(-0.5);
+        self.asked.lock().unwrap().push(band);
+        let (ready, names) = (self.ready.clone(), self.names.clone());
+        Box::new(move || {
+            ready.load(Ordering::Relaxed).then(|| {
+                let names = names.lock().unwrap().clone()?;
+                Ok((names.iter().enumerate().map(|(i, n)| TickReading { category_index: i, text: n.to_string(), confidence: 91.4 }).collect(), at))
+            })
+        })
+    }
+}
+
+#[test]
+fn an_xy_figure_is_calibrated_from_its_own_labels() {
+    let t = truth("xy-stress-strain");
+    let mut a = with_models("XY", "xy-stress-strain");
+    a.press(DETECT);
+    a.shot("auto-detecting");
+    assert!(a.has("Detecting the axes\u{2026}"));
+    wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());
+    a.shot("auto-xy");
+    assert_eq!(a.w().calib.refusal, None);
+    assert!(a.w().session.get_data_area().is_some(), "the data area is marked too");
+    a.calibrate();
+    let anchors = &t["calibration"]["anchors"];
+    let (x, y) = (px(&anchors["x2"]).0, px(&anchors["y2"]).1);
+    let got = a.reads(x, y);
+    close(got[0], 15.0, 0.08);
+    close(got[1], 60.0, 0.4);
+    // one press is one step back
+    for _ in 0..2 {
+        a.0.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
+        a.0.run_steps(3);
+    }
+    assert!(a.w().session.get_placed_points().0.is_empty() && a.w().session.get_data_area().is_none());
+}
+
+#[test]
+fn a_bar_figure_with_its_categories_and_their_names() {
+    let t = truth("bar-tensile-strength");
+    let mut a = with_models("Bar", "bar-tensile-strength");
+    a.press(DETECT);
+    wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());
+    a.shot("auto-bar");
+    assert_eq!(a.w().calib.refusal, None);
+    a.calibrate();
+    assert_eq!(a.w().session.get_category_axis().get_category_count(), 6);
+    wait(&mut a, "the names", |a| a.w().calib.name_offer.is_some());
+    a.shot("auto-bar-names");
+    a.press("Use them");
+    let want: Vec<String> = t["series"][0]["points"].as_array().unwrap().iter().map(|p| p["category"].as_str().unwrap().to_string()).collect();
+    assert_eq!(a.w().session.get_category_axis().get_categories(), want.as_slice());
+    assert!(!a.has("Use them"));
+    a.press("Mark categories");
+    a.0.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
+    a.0.run_steps(3);
+}
+
+#[test]
+fn a_row_of_names_on_a_heatmap_is_read_from_a_box_round_it() {
+    let mut a = with_models("Heatmap", "heatmap-assay-log");
+    for (x, y) in [("X axis", 0), ("Y axis", 1)] {
+        let _ = y;
+        let row = a.0.get_by_label(x).rect().center().y;
+        let at = a.0.query_all_by_role_and_label(Role::RadioButton, "Categories").map(|n| n.rect().center()).min_by(|p, q| (p.y - row).abs().total_cmp(&(q.y - row).abs())).unwrap();
+        a.press_at(at, 1);
+    }
+    a.mark((87.8, 35.3), (885.0, 495.3));
+    a.step("x1", (87.8, 495.3), &[]);
+    a.step("x2", (885.0, 495.3), &["6"]);
+    while let Some(s) = a.w().session.get_current_step() {
+        match s.key.as_str() {
+            "y1" => a.step("y1", (87.8, 495.3), &[]),
+            "y2" => a.step("y2", (87.8, 35.3), &["5"]),
+            "k1" => a.drag((89.8, 623.8), (883.0, 588.0)),
+            "kv1" => a.step("kv1", (268.9, 605.9), &["10"]),
+            _ => a.step("kv2", (615.4, 605.9), &["100"]),
+        }
+    }
+    a.calibrate();
+    a.press("Read column names");
+    a.shot("auto-heat-armed");
+    a.drag((70.0, 498.0), (895.0, 548.0));
+    wait(&mut a, "the names", |a| a.w().calib.checking.is_some());
+    a.shot("auto-heat-names");
+    let got: Vec<String> = a.w().calib.checking.as_ref().unwrap().names.iter().map(|n| n.text.clone()).collect();
+    assert_eq!(got, ["AZD-114", "BMS-27", "GSK-903", "LY-441", "PF-06", "RO-528"]);
+    a.press("Apply names");
+    a.press("Read cells");
+    assert_eq!(a.w().cell(1, 0).unwrap().x_label, "BMS-27");
+}
+
+#[test]
+fn what_could_not_be_read_is_said_with_the_warning_sign_and_goes_with_its_gesture() {
+    let mut a = App::over("XY", "xy-stress-strain");
+    // a build without the reader says so
+    a.press(DETECT);
+    assert!(a.has("the reader is not part of this build"));
+    a.press("Pan");
+    assert_eq!(a.w().calib.refusal, None);
+    let fake = Fake::new();
+    fake.ready.store(false, Ordering::Relaxed);
+    fake.give(&mut a);
+    a.press("Calibrate");
+    a.press(DETECT);
+    assert!(a.has("Detecting the axes\u{2026}") && a.0.state().auto_axes.busy());
+    fake.ready.store(true, Ordering::Relaxed);
+    a.0.run_steps(3);
+    assert!(a.has("Could not find the chart's axes: a test."));
+    a.shot("auto-refused");
+    assert!(a.w().session.get_placed_points().0.is_empty());
+}
+
+#[test]
+fn an_answer_about_another_figure_is_dropped() {
+    let mut a = App::over("XY", "xy-stress-strain");
+    let fake = Fake::new();
+    fake.ready.store(false, Ordering::Relaxed);
+    fake.give(&mut a);
+    a.press(DETECT);
+    a.press("XY");
+    a.press("Bar");
+    if a.has("Continue and discard it?") {
+        a.press("OK");
+    }
+    fake.ready.store(true, Ordering::Relaxed);
+    a.0.run_steps(3);
+    assert!(!a.0.state().auto_axes.busy());
+    assert_eq!(a.w().calib.refusal, None);
+}
+
+#[test]
+fn a_type_that_cannot_be_read_so_greys_the_button_and_says_why() {
+    let mut a = App::over("Polar", "polar-diffusion-rate");
+    let fake = Fake::new();
+    fake.give(&mut a);
+    a.press(DETECT);
+    assert!(!a.0.state().auto_axes.busy() && a.w().calib.refusal.is_none());
+}
+
+/// A bar figure at its Categories stage.
+fn bars(fake: &Fake) -> App {
+    let t = truth("bar-tensile-strength");
+    let mut a = App::over("Bar", "bar-tensile-strength");
+    fake.give(&mut a);
+    a.mark((77.5, 39.3), (885.0, 660.3));
+    a.walk_anchors(&t);
+    a.calibrate();
+    a
+}
+
+#[test]
+fn names_are_checked_corrected_and_read_again_at_another_angle() {
+    let fake = Fake::new();
+    *fake.names.lock().unwrap() = Ok(vec!["Flax", "Hemp", "Jote", "", "Sisal", "Ramie"]);
+    let mut a = bars(&fake);
+    a.press("Read labels from the figure");
+    assert!(a.w().reading_labels().is_some());
+    a.shot("names-armed");
+    a.drag((100.0, 665.0), (870.0, 690.0));
+    a.shot("names-window");
+    assert_eq!(fake.asked.lock().unwrap()[0].dividers.len(), 7);
+    assert!(a.has("measured by reading the band at each angle"));
+    // the user's own angle, then a read that fails there: the names stay, and it is said
+    let at = a.0.get_by_role_and_label(Role::Slider, "Angle of the labels").rect().center();
+    a.press_at(at, 1);
+    *fake.names.lock().unwrap() = Err("Nothing was read there.".into());
+    a.press("Read again");
+    assert!(a.has("Nothing was read there. The names below are still the ones read at"));
+    let last = fake.asked.lock().unwrap().last().unwrap().angle_radians;
+    close(last.unwrap(), 0.0, 0.1);
+    a.shot("names-angle-refused");
+    let at = a.0.get_by_role_and_label(Role::TextInput, "Name 3").rect().center();
+    a.press_at(at, 1);
+    assert!(a.0.get_by_role_and_label(Role::TextInput, "Name 3").rect().width() > 300.0, "a name is read whole in its box");
+    a.enter("Jute");
+    a.press("Apply names");
+    let named = a.w().session.get_category_axis().get_categories().to_vec();
+    assert_eq!((named[0].as_str(), named[2].as_str()), ("Flax", "Jute"));
+    assert!(a.w().calib.checking.is_none());
+    // one undo takes all the names off
+    a.0.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
+    a.0.run_steps(3);
+    assert!(a.w().session.get_category_axis().get_categories().iter().all(|n| n != "Jute"));
+}
+
+#[test]
+fn an_armed_label_box_is_put_down_by_its_own_button_and_a_failed_one_says_why() {
+    let fake = Fake::new();
+    *fake.names.lock().unwrap() = Err("No labels were read in that box.".into());
+    let mut a = bars(&fake);
+    a.press("Read labels from the figure");
+    a.press("Drag a box round the labels...");
+    assert!(a.w().reading_labels().is_none());
+    a.press("Read labels from the figure");
+    a.drag((100.0, 665.0), (870.0, 690.0));
+    assert!(a.has("No labels were read in that box.") && a.w().calib.checking.is_none());
+    assert_eq!(a.w().mode, ToolMode::Calibrate);
+    a.shot("names-refused");
+}

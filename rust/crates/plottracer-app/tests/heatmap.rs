@@ -201,6 +201,7 @@ fn a_cell_read_by_the_user_takes_its_place_on_the_key_and_gives_it_back() {
     close(mine, 400.0, 1.0);
     assert!(a.w().key_cursor().unwrap().t > t0);
     assert!(a.has("[400"), "the brackets say whose number it is");
+    assert!(a.has("= user edited value"), "and a line under the table says what brackets mean");
     a.shot("heat-own-value");
     // off the key: refused in words, and the reading stands
     a.double("Value of C2 R1, picked cell");
