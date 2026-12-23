@@ -589,6 +589,50 @@ describe('importEngaugeFigure - calibration', () => {
     expect(y).toBeCloseTo(1, 8);
   });
 
+  // The limits were numbers of units: a figure of femtomoles against seconds, or of tiny currents, was refused.
+  it.each([
+    ['an L', [[100, 500, 0, 0], [600, 500, 1, 0], [100, 100, 0, 1]]],
+    ['no L', [[150, 400, 0.1, 0.25], [450, 300, 0.7, 0.5], [300, 200, 0.4, 0.75]]],
+  ])('reads a figure in very small units, with %s', (_, pts) => {
+    const bytes = makeDig({
+      axisPoints: pts.map(([sx, sy, gx, gy]) => ({ sx: sx!, sy: sy!, gx: gx! * 1e-13, gy: gy! * 1e-15 })),
+      curves: [{ name: 'C', pts: [[350, 300]] }],
+    });
+    const [x, y] = dataAt(bytes, 0, 0);
+    expect(x! / 1e-13).toBeCloseTo(0.5, 8);
+    expect(y! / 1e-15).toBeCloseTo(0.5, 8);
+  });
+
+  it('tells the values of a log axis apart that lie close together beside a large one', () => {
+    // 1e-6 and 1e-5 are a decade apart, whatever else is on the axis
+    const bytes = makeDig({
+      scaleX: 'Log',
+      axisPoints: [
+        { sx: 100, sy: 500, gx: 1e-6, gy: 0 },
+        { sx: 150, sy: 500, gx: 1e-5, gy: 0 },
+        { sx: 850, sy: 100, gx: 1e9, gy: 1 },
+        { sx: 100, sy: 100, gx: 1e-6, gy: 1 },
+      ],
+      curves: [{ name: 'C', pts: [[200, 300]] }],
+    });
+    const [x, y] = dataAt(bytes, 0, 0);
+    expect(x! / 1e-4).toBeCloseTo(1, 8);
+    expect(y).toBeCloseTo(0.5, 8);
+  });
+
+  it('reads a polar figure whose radii are very small', () => {
+    const bytes = makeDig({
+      type: 'Polar',
+      axisPoints: [
+        { sx: 300, sy: 300, gx: 0, gy: 0 },
+        { sx: 500, sy: 300, gx: 0, gy: 2e-13 },
+        { sx: 300, sy: 200, gx: 90, gy: 1e-13 },
+      ],
+      curves: [{ name: 'C', pts: [[400, 300]] }],
+    });
+    expect(dataAt(bytes, 0, 0)[0]! / 1e-13).toBeCloseTo(1, 8);
+  });
+
   it('rebuilds an equivalent calibration when the three points do not form an L', () => {
     // Same affine map as the default fixture, but stated with a third point that
     // shares neither coordinate - the general case. The imported VALUES must be

@@ -90,6 +90,7 @@ export interface TraceChallengeState {
   nextRound(): void;
   saveHighScore(name: string): void;
   finish(): void;
+  cancel(): void;
 }
 
 /**
@@ -240,6 +241,12 @@ export function useTraceChallenge(
     [totalAdjusted]
   );
 
+  /** Cancel before the first round: nothing has been opened yet, so the figure in hand stays. */
+  const cancel = useCallback(() => {
+    setPhase(null);
+    setQueue([]);
+  }, []);
+
   const finish = useCallback(() => {
     setPhase(null);
     setQueue([]);
@@ -277,5 +284,6 @@ export function useTraceChallenge(
     nextRound,
     saveHighScore,
     finish,
+    cancel,
   };
 }

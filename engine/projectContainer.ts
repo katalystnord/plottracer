@@ -393,7 +393,9 @@ export function isMultiFigureContainer(bytes: Uint8Array): boolean {
     // open, before anything has established the file is even ours -- so
     // inflating a stranger's entire archive just to peek at project.json was the
     // most exposed path in the app.
-    const jsonBytes = unzipEntry(bytes, PROJECT_ENTRY);
+    // ⚑ Under the limit the project itself is opened under: a lower one took a large project of several figures for
+    // one figure, and refused it.
+    const jsonBytes = unzipEntry(bytes, PROJECT_ENTRY, MAX_TOTAL_UNCOMPRESSED);
     if (!jsonBytes) return false;
     return isMultiFigureProject(JSON.parse(strFromU8(jsonBytes)));
   } catch {

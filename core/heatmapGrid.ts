@@ -180,6 +180,9 @@ export function removeDivider(dividers: readonly number[], index: number): numbe
   return dividers.filter((_, i) => i !== index);
 }
 
+/** Cells one grid may have, a thousand each way: a file can name any number of boundaries, and every cell is read. */
+export const MOST_CELLS = 1_000_000;
+
 /**
  * Every cell of the grid, row-major, with its bounds in data coordinates.
  *
@@ -194,6 +197,7 @@ export function cellsOf(
   const xs = checkDividers(xDividers);
   const ys = checkDividers(yDividers);
   if (xs.dividers === null || ys.dividers === null) return null;
+  if ((xs.dividers.length - 1) * (ys.dividers.length - 1) > MOST_CELLS) return null;
   const cells: HeatmapCell[] = [];
   for (let row = 0; row < ys.dividers.length - 1; row++) {
     for (let col = 0; col < xs.dividers.length - 1; col++) {

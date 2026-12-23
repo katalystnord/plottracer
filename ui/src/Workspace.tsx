@@ -2210,7 +2210,16 @@ export function Workspace() {
     (result: ImageEditResult, refit: boolean, undoable = true) => {
       const { data, width, height, mapPoint } = result;
       imageCanvasRef.current?.applyImageTransform(data, width, height, refit);
-      sessionRef.current.transformAllPixels(mapPoint);
+      const s = sessionRef.current;
+      const grid = s.getHeatmapLayer()?.grid;
+      const fits = !!grid?.axisAt && heatmapAxisMovedKind(grid.axisAt, s.getPlacedPoints(), s.getOptions()) === null;
+      s.transformAllPixels(mapPoint);
+      // ⚑ The axes went with the picture, and the grid with them: without a new stamp the card said they had moved.
+      const axisAt = fits ? heatmapAxisStamp(s.getPlacedPoints(), s.getOptions()) : null;
+      if (grid && axisAt) {
+        s.setHeatmapLayer({ ...s.getHeatmapLayer(), grid: { ...grid, axisAt } });
+        setHeatmapGridParams((p) => (p ? { ...p, axisAt } : p));
+      }
       applyMeasurements(
         measurementsRef.current.map((m) => ({
           ...m,
@@ -3092,14 +3101,15 @@ export function Workspace() {
     return found === null ? null : { axis: found.axis, value: found.value };
   }, [heatmapShownGrid, selectedDividerId]);
 
-  const runHeatmapDetect = useCallback(() => {
+  /** Whether a grid was found, and with it a step taken. */
+  const runHeatmapDetect = useCallback((): boolean => {
     setHeatmapError(null);
     const img = readingImage();
     const axes = sessionRef.current.getAxes();
     const bounds = heatmapBounds();
     if (!img || !axes || !bounds) {
       setHeatmapError('Finish the calibration first - the grid is measured against it.');
-      return;
+      return false;
     }
     const start = heatmapShownGrid ?? initialGridFor(bounds, heatmapCounts());
     // ⚑ A declared category count is the check; the box is only for a value axis.
@@ -3141,6 +3151,7 @@ export function Workspace() {
       applyHeatmapGridEdit(result.grid);
     }
     setHeatmapGridNote({ text: message, kind: 'detection' });
+    return result.grid !== null;
   }, [applyHeatmapGridEdit, heatmapBounds, heatmapCounts, heatmapShownGrid, readingImage]);
 
   /**
@@ -3713,6 +3724,11 @@ export function Workspace() {
 
   const restoreDoc = useCallback(
     (snapshot: DocSnapshot) => {
+      const ticks = () => {
+        const ca = sessionRef.current.getCategoryAxis();
+        return JSON.stringify([ca.getAxisEdges(), ca.getConvention(), ca.getCategories().length, ca.getTickParams()]);
+      };
+      const ticksWere = ticks();
       // Undoing across a graph-type change (checkpoint 87): the snapshot was
       // taken under a different config, so rebuild the session with that config
       // BEFORE restoring into it -- restoreState populates data and axes but not
@@ -3725,6 +3741,8 @@ export function Workspace() {
         setAxesTypeId(snapshot.axesTypeId);
       }
       sessionRef.current.restoreState(snapshot.session);
+      // ⚑ Names on offer are each for a category by its number: on other categories they would name the wrong ones.
+      if (ticks() !== ticksWere) setNameOffer(null);
       restoreHeatmapGrid(); // the grid rides in the axes metadata the snapshot carries
       applyMeasurements(snapshot.measurements);
       applyMeasureScale(snapshot.scale);
@@ -4253,6 +4271,24 @@ export function Workspace() {
     [resetForNewImage, applyPdfState, applyProvenance]
   );
 
+  /** The first page that can be drawn: one bad page must not keep the rest of a document shut. */
+  const loadFirstPage = useCallback(
+    async (doc: LoadedDocument, name?: string) => {
+      let why: unknown;
+      for (let page = 1; page <= Math.min(doc.pageCount, 20); page++) {
+        try {
+          await loadPdfPageAsImage(doc, page, name);
+          if (page > 1) setProjectNotice(`Page ${page} is shown: ${page === 2 ? 'page 1' : `pages 1 to ${page - 1}`} could not be drawn.`);
+          return;
+        } catch (e) {
+          why ??= e;
+        }
+      }
+      throw why ?? new Error('It has no pages.');
+    },
+    [loadPdfPageAsImage]
+  );
+
   // Open a paged document (PDF, or TIFF / multipage TIFF -- B7). The right renderer
   // is dynamically imported by format, so the pdf.js worker / UTIF is loaded only
   // when that format is actually opened, not at app load (see the type-only import
@@ -4274,12 +4310,13 @@ export function Workspace() {
         pdfDocRef.current = doc;
         clearFiguresToSingle(); // a freshly opened document starts a new session (getAnotherFigure uses loadPdfPageAsImage, not this)
         setSourcePdf({ bytes, name }); // keep the source for Save Project (ckpt 104)
-        await loadPdfPageAsImage(doc, 1, name);
-      } catch {
-        setProjectError(fmt === 'tiff' ? 'Could not open that TIFF.' : 'Could not open that PDF.');
+        await loadFirstPage(doc, name);
+      } catch (e) {
+        const why = e instanceof Error && e.message ? ` ${e.message}` : '';
+        setProjectError(`Could not open that ${fmt === 'tiff' ? 'TIFF' : 'PDF'}.${why}`);
       }
     },
-    [loadPdfPageAsImage, setSourcePdf, clearFiguresToSingle]
+    [loadFirstPage, setSourcePdf, clearFiguresToSingle]
   );
 
   const goToPdfPage = useCallback(
@@ -5145,7 +5182,6 @@ export function Workspace() {
       }
       // L3: a recalibrated colour key moves every level read off it
       readLevelsFromKey();
-      commit();
       // ⚑⚑ A HEATMAP READS ITS BOUNDARIES OFF THE FIGURE, HERE. The design said
       // the assist for a drawn-cell figure is *"DETECT the boundaries and
       // PROPOSE the grid; the user adjusts"* - and detection sat behind a
@@ -5154,11 +5190,12 @@ export function Workspace() {
       // detect grid?"* Because nothing made it. Now the calibration that
       // establishes the plot box immediately measures what the box contains.
       //
-      // ⚑ It runs AFTER commit so the axes exist to measure against, and it is
-      // safe when there is nothing to find: `detectGrid` reports rather than
-      // invents, and a figure with no drawn cells simply gets no grid - which is
-      // the honest answer until the user asks for a lattice.
-      if (heatmapActive) queueMicrotask(() => runHeatmapDetect());
+      // ⚑ It is safe when there is nothing to find: `detectGrid` reports rather
+      // than invents, and a figure with no drawn cells simply gets no grid -
+      // which is the honest answer until the user asks for a lattice.
+      // ⚑ ONE PRESS, ONE STEP: a grid that is found takes the step itself, with
+      // the calibration in it. As two, the first undo seemed to do nothing much.
+      if (!(heatmapActive && runHeatmapDetect())) commit();
       // ⚑ The category names, from the row of labels [Automatic axis detection] found (v2.7): read now, because the
       // category axis the reader splits the row by, and the names are written onto, exists from Calibrate on. The same
       // read as a box dragged round the labels, but OFFERED rather than popped up. Read again at every Calibrate until
@@ -6244,7 +6281,7 @@ export function Workspace() {
       // resetForNewImage). The current figure is already stashed, so wiping the
       // live refs is safe. Its image loads async; the new record's imageDataURL is
       // filled on the next stash - the live session is the fresh one right now.
-      await loadPdfPageAsImage(doc, 1, src.name);
+      await loadFirstPage(doc, src.name);
       // ...and it marks the document clean, as a newly opened one is. This one is not new: the figure put aside is
       // still unsaved, and without this both were lost with no question asked.
       if (unsaved) dirtyRef.current = true;
@@ -13154,7 +13191,7 @@ export function Workspace() {
           highScores={game.highScores}
           qualifies={game.phase === 'results' && scoreQualifies(game.totalAdjusted, game.highScores)}
           onConfirmStart={game.begin}
-          onCancel={game.finish}
+          onCancel={game.phase === 'intro' ? game.cancel : game.finish}
           onDone={game.finishRound}
           onNext={game.nextRound}
           onSaveHighScore={game.saveHighScore}
