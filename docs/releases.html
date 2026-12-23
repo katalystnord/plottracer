@@ -75,6 +75,42 @@
     </div>
       <article class="rel">
         <div class="rel-head">
+          <span class="rel-ver data">2.9.2</span>
+          <span class="rel-when">2026-12</span>
+        </div>
+        <div class="rel-body">
+          <h2>Two fixes</h2>
+          <p class="rel-lede">2.9.2 fixes two defects in 2.9.1. Each fix comes with a test that fails without it.</p>
+          <ul>
+        <li>A click on an icon always counts, even when the screen is redrawn in the middle of it.</li>
+        <li>A number of categories, columns or rows larger than the axis has pixels for is refused where it is typed.</li>
+          </ul>
+          <p class="rel-more"><a href="https://github.com/katalystnord/plottracer/releases/tag/v2.9.2">Full release notes for 2.9.2</a></p>
+        </div>
+      </article>
+
+      <article class="rel">
+        <div class="rel-head">
+          <span class="rel-ver data">2.9.1</span>
+          <span class="rel-when">2026-12</span>
+        </div>
+        <div class="rel-body">
+          <h2>Six fixes</h2>
+          <p class="rel-lede">2.9.1 fixes six defects in 2.9.0. They came to light while reviewing the code for refactoring. Each fix comes with a test that fails without it.</p>
+          <ul>
+        <li>On a bar chart with error bars, Del on the newest point no longer leaves capture waiting for an error bar: the next click or drag is a bar again.</li>
+        <li>A pie keeps chaining its slices after one slice has error bars.</li>
+        <li>A color key that cannot give a value at a color gives no reading, never a range of 0 to 0.</li>
+        <li>Label calibration corrects a misread label on a log axis too.</li>
+        <li>Counts read the same on every computer (1,234,567), whatever the system's language.</li>
+        <li>A damaged tar archive is refused instead of hanging the import.</li>
+          </ul>
+          <p class="rel-more"><a href="https://github.com/katalystnord/plottracer/releases/tag/v2.9.1">Full release notes for 2.9.1</a></p>
+        </div>
+      </article>
+
+      <article class="rel">
+        <div class="rel-head">
           <span class="rel-ver data">2.9.0</span>
           <span class="rel-when">2026-12</span>
         </div>

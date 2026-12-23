@@ -1,6 +1,6 @@
 {
   "name": "plottracer",
-  "version": "2.9.1",
+  "version": "2.9.3",
   "description": "Offline scientific plot digitizer",
   "main": "ui/electron-main.cjs",
   "desktopName": "io.katalystnord.plottracer.desktop",
