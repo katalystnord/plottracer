@@ -1273,7 +1273,8 @@ fn the_table_of_two_profiles_of_a_spider() {
     a.calibrate();
     a.points_tool();
     a.tap(700.0, 425.0);
-    a.tap(765.0, 537.5);
+    a.tap(755.9, 532.25);
+    assert_eq!(a.cells(1)[1], "0.43", "each axis is rounded by its own scale");
     a.type_cell("Series 1", 1, "0.4");
     assert_eq!(
         table(&mut a),
@@ -1895,6 +1896,12 @@ fn a_picture_opened_is_saved_as_it_was_opened() {
     let files = plottracer_engine::zip_read::unzip_bounded(&std::fs::read(d.join("p.zip")).unwrap(), 1e9).unwrap();
     let was = std::fs::read(&png).unwrap();
     assert!(files.iter().any(|f| f.1 == was), "{:?} {}", files.iter().map(|f| (&f.0, f.1.len())).collect::<Vec<_>>(), was.len());
+    // and once more after it was opened from the project
+    let mut b = App::web_empty();
+    b.reopen(&d.join("p.zip"));
+    b.save_to(&d.join("q.zip"));
+    let files = plottracer_engine::zip_read::unzip_bounded(&std::fs::read(d.join("q.zip")).unwrap(), 1e9).unwrap();
+    assert!(files.iter().any(|f| f.1 == was));
 }
 
 // ------------------------------------------------------------------ measurements
@@ -2032,7 +2039,9 @@ fn pair(name: &str) -> (App, std::path::PathBuf) {
 #[test]
 fn a_figure_that_is_calibrated_opens_in_pan_with_its_card_folded_and_one_that_is_not_asks_for_it() {
     let (mut a, _) = pair("wiring-pair");
+    assert!(!a.greyed("Undo (Ctrl+Z)"));
     a.press("Previous figure");
+    assert!(a.greyed("Undo (Ctrl+Z)"), "undo starts again with each figure");
     assert_eq!(a.mode(), plottracer_engine::tool_mode::ToolMode::Pan);
     assert!(a.shows("Unfold calibration"));
     assert!(!a.w().is_dirty(), "looking at another figure changes nothing");
@@ -2075,4 +2084,326 @@ fn a_figure_named_and_another_begun_are_unsaved_work() {
     a.press("Next PDF page");
     a.until("the second page", |a| a.has("Page 2 / 3"));
     assert!(a.w().is_dirty());
+}
+
+#[test]
+fn a_series_color_typed_is_one_step() {
+    let mut a = two();
+    one_step(&mut a, "a color typed", |a| {
+        a.press("Series color");
+        a.type_in("Series color, hex", "#ff8800");
+        a.key(Key::Escape);
+    });
+    assert_eq!(a.w().session.get_dataset_infos()[0].color, [255.0, 136.0, 0.0]);
+}
+
+#[test]
+fn a_press_on_the_fitted_curve_opens_the_fit() {
+    let mut a = App::web("XY");
+    a.calibrate_standard();
+    for (x, y) in [(550.0, 325.0), (650.0, 275.0), (740.0, 230.0)] {
+        a.tap(x, y);
+    }
+    a.press("Curve Fit");
+    a.press("Fit");
+    a.fold();
+    a.press("Pan");
+    assert!(!a.shows("Refit") && !a.shows("Fit"));
+    a.tap(600.0, 300.0);
+    assert!(a.shows("Fit"), "its flyout is open");
+}
+
+#[test]
+fn a_press_on_a_bar_s_missing_corner_asks_for_that_corner() {
+    let mut a = App::web("Bar");
+    a.calibrate_bars(4);
+    a.tap(450.0, 250.0);
+    a.pull((350.0, 400.0), (350.0, 220.0));
+    let at = a.cell_at("Series 1 Value", 3);
+    let n = a.points().len();
+    assert!(a.sheet().cell(3, 2).tip.as_ref().unwrap().contains("missing corner next"));
+    a.press_at(at, 1);
+    a.tap(470.0, 400.0);
+    assert_eq!(a.w().session.get_dataset().get_all_tuples(), [Some(vec![Some(0), Some(n as i64)]), Some(vec![Some(1), Some(2)])]);
+}
+
+#[test]
+fn a_data_area_that_is_not_the_axes_own_is_saved_and_a_color_with_its_three_numbers() {
+    let at = folder("wiring-area").join("p.zip");
+    let mut a = two();
+    a.press("Calibrate");
+    a.press("Data area");
+    a.pull((80.0, 80.0), (420.0, 270.0));
+    a.press("Measure");
+    a.press("Colour");
+    let i = a.w().image.clone().unwrap();
+    let k = (0..i.width * i.height).find(|k| k / i.width > 300 && { let c = &i.rgba[k * 4..]; c[0] != c[1] && c[1] != c[2] }).unwrap();
+    let at_ink = a.of((k % i.width) as f64, (k / i.width) as f64);
+    a.tap(at_ink.0, at_ink.1);
+    let rgb = a.w().measures.list[0].rgb.unwrap();
+    assert!(rgb[1] != rgb[2], "{rgb:?}");
+    let was = kept(&mut a);
+    a.save_to(&at);
+    let mut b = App::web_empty();
+    b.reopen(&at);
+    same(&kept(&mut b), &was);
+}
+
+#[test]
+fn a_map_measured_up_from_the_foot_reads_the_same_after_it_was_saved() {
+    let at = folder("wiring-map").join("p.zip");
+    let mut a = App::web("Map");
+    a.mark_area((90.0, 150.0), (420.0, 450.0));
+    a.tap(100.0, 300.0);
+    a.tap(400.0, 300.0);
+    a.say("30");
+    a.calibrate();
+    a.points_tool();
+    a.tap(500.0, 150.0);
+    let was = kept(&mut a);
+    a.save_to(&at);
+    let mut b = App::web_empty();
+    b.reopen(&at);
+    same(&kept(&mut b), &was);
+    // and calibrated again in the window it was opened in
+    for a in [&mut a, &mut b] {
+        a.press("Calibrate");
+        a.tap(400.0, 300.0);
+        a.key(Key::ArrowRight);
+        a.calibrate();
+    }
+    let (p, q) = (a.row(0), b.row(0));
+    assert!(p.iter().zip(&q).all(|(p, q)| (p - q).abs() < 0.01), "{p:?} {q:?}");
+}
+
+#[test]
+fn a_picture_of_the_figure_saved_is_not_the_project_saved() {
+    let at = folder("wiring-shot").join("p.png");
+    let mut a = two();
+    a.0.state_mut().dialogs.answer_with(Some(at.clone()));
+    a.press("Export");
+    a.press("PNG image (.png)");
+    a.settle();
+    assert!(at.exists() && a.w().is_dirty());
+}
+
+#[test]
+fn a_figure_only_calibrated_is_not_removed_unasked() {
+    let (mut a, _) = pair("wiring-only");
+    a.press("+ Extract another graph");
+    a.settle();
+    a.capture();
+    a.calibrate_standard();
+    a.0.state_mut().w.request_remove_figure();
+    a.0.run_steps(2);
+    assert!(a.has("OK"));
+}
+
+#[test]
+fn a_crop_may_reach_past_the_height_of_a_wide_picture() {
+    let mut a = App::web("XY");
+    a.press("Edit image (rotate / flip)");
+    a.press("Crop\u{2026}");
+    a.pull((330.0, 200.0), (1080.0, 500.0));
+    a.press("Apply crop");
+    let i = a.w().image.as_ref().unwrap();
+    assert!((i.width as f64 - 750.0).abs() < 2.0 && (i.height as f64 - 300.0).abs() < 2.0, "{} {}", i.width, i.height);
+}
+
+#[test]
+fn a_person_s_own_value_stays_with_its_cell_when_the_grid_changes_and_can_be_given_back() {
+    let at = folder("wiring-own").join("p.zip");
+    let (mut a, _) = heatmap(true);
+    a.press("Read cells");
+    let key = a.w().cell(2, 1).unwrap().value.unwrap();
+    let c = a.0.get_by_label_contains("Cell C3 R2:").rect().center();
+    a.press_at(c, 1);
+    a.double("Value of C3 R2, picked cell");
+    a.enter("400");
+    let own = |a: &App| {
+        use plottracer_engine::heatmap_run::CellSource;
+        a.w().heatmap.cells.iter().filter(|c| c.source == CellSource::User).map(|c| (c.col, c.row, c.value.unwrap().round())).collect::<Vec<_>>()
+    };
+    assert_eq!(own(&a), [(2, 1, 400.0)]);
+    a.press("Unfold calibration");
+    a.press("+ Column boundary");
+    assert_eq!(own(&a), [(2, 1, 400.0)]);
+    a.save_to(&at);
+    let mut b = App::web_empty();
+    b.reopen(&at);
+    assert_eq!(own(&b), own(&a));
+    a.undo();
+    assert_eq!(own(&a), [(2, 1, 400.0)]);
+    // its own column merged with the next: the value is dropped, and that is said
+    let h = a.w().grid_handles().1.iter().find(|m| m.id == "hmx:3").unwrap().clone();
+    a.click(h.x, h.y);
+    a.press("Remove");
+    assert!(own(&a).is_empty() && a.w().heatmap.summary.contains("1 cell value you read was taken"), "{}", a.w().heatmap.summary);
+    a.undo();
+    a.press("Fold calibration");
+    let c = a.0.get_by_label_contains("Cell C3 R2:").rect().center();
+    if a.w().picked_cell() != Some((2, 1)) {
+        a.press_at(c, 1);
+    }
+    a.press("Reset to key");
+    assert!(own(&a).is_empty());
+    close(a.w().cell(2, 1).unwrap().value.unwrap(), key, 0.01);
+}
+
+#[test]
+fn a_row_named_names_that_row_all_along_and_no_other() {
+    let (mut a, _) = heatmap(true);
+    a.press("Read cells");
+    a.double("Row 3 name");
+    a.enter("mid");
+    let named: Vec<(usize, usize)> = a.w().heatmap.cells.iter().filter(|c| c.y_label == "mid").map(|c| (c.col, c.row)).collect();
+    assert_eq!(named, (0..5).map(|c| (c, 2)).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_column_or_a_row_is_picked_by_its_head_and_a_cell_is_put_down_again() {
+    let (mut a, _) = heatmap(false);
+    a.press("Read cells");
+    let picked = |a: &App| a.w().heatmap.picked.clone();
+    a.press("Column C5");
+    assert_eq!(picked(&a), ["4,3", "4,2", "4,1", "4,0"], "{:?}", picked(&a));
+    a.press("Row R2");
+    assert_eq!(picked(&a), ["0,1", "1,1", "2,1", "3,1", "4,1"]);
+    let at = a.0.get_by_label_contains("Cell C3 R2:").rect().center();
+    a.press_at(at, 1);
+    assert_eq!(picked(&a), ["2,1"]);
+    a.press_at(at, 1);
+    assert!(picked(&a).is_empty());
+    let other = a.0.get_by_label_contains("Cell C5 R4:").rect().center();
+    a.press_at(at, 1);
+    a.press_with(other, egui::Modifiers::SHIFT);
+    a.press_with(at, egui::Modifiers::SHIFT);
+    assert_eq!(picked(&a), ["4,3"]);
+}
+
+// ------------------------------------------------------------------ the fit, the places, the grid lines
+
+#[test]
+fn a_fit_of_the_second_degree_is_one_and_undo_puts_its_controls_back() {
+    let mut a = App::web("XY");
+    a.calibrate_standard();
+    // y = x * x / 10 at 0, 2, 5, 10
+    for (x, y) in [(100.0, 250.0), (160.0, 244.0), (250.0, 212.5), (400.0, 100.0)] {
+        a.tap(x, y);
+    }
+    a.press("Curve Fit");
+    let list = a.0.get_by_role_and_label(Role::ComboBox, "Degree").rect().center();
+    a.press_at(list, 1);
+    let row = a.0.query_all_by_label("2").map(|n| n.rect().center()).min_by(|p, q| p.distance(list).total_cmp(&q.distance(list))).unwrap();
+    a.press_at(row, 1);
+    a.press("Fit");
+    let c = a.w().analysis.fit.as_ref().unwrap().coefficients.clone();
+    assert_eq!(c.len(), 3, "{c:?}");
+    close(c[2], 0.1, 0.001);
+    let model = a.w().analysis.controls.model.clone();
+    a.choose("Model", "Exponential");
+    a.press("Fit");
+    assert_ne!(a.w().analysis.controls.model, model);
+    a.undo();
+    assert_eq!((a.w().analysis.controls.degree, a.w().analysis.controls.model.clone()), (2, model), "the controls are the fit's in hand");
+}
+
+#[test]
+fn a_place_ticked_leaves_the_list_alone_and_a_press_on_one_goes_to_its_line() {
+    use plottracer_app::places::{LinePlace, PlaceSort};
+    let mut a = apart();
+    let (p, q) = (a.points()[0], { a.pick_series(1); a.points()[1] });
+    a.pick_series(0);
+    let places = [LinePlace::new(PlaceSort::ErrorBars, [p.0, p.1], "the first"), LinePlace::new(PlaceSort::ErrorBars, [q.0, q.1], "the second")];
+    plottracer_app::places::append_places(&mut a.0.state_mut().w.extraction.places, places.into());
+    a.0.run_steps(3);
+    let at = a.0.get_by_label_contains("the second").rect().center();
+    a.press_at(at, 1);
+    assert_eq!(a.w().session.get_active_dataset_index(), 1);
+    let at = a.0.query_all_by_label("Checked").next().unwrap().rect().center();
+    a.press_at(at, 1);
+    assert_eq!(a.w().extraction.places.len(), 1);
+    a.assert_says("the second");
+    a.assert_silent("the first");
+}
+
+#[test]
+fn a_mask_past_the_edge_ends_at_the_edge() {
+    let mut a = App::web("XY");
+    a.press("Legend: mark it, detect it, or mask an area");
+    a.press("Mask an area");
+    a.pull((900.0, 600.0), (1200.0, 700.0));
+    let r = a.w().session.get_not_data_regions()[0].clone();
+    let i = a.w().image.as_ref().unwrap();
+    assert!((r.x + r.width - i.width as f64).abs() < 1.0, "{r:?} {}", i.width);
+}
+
+#[test]
+fn grid_lines_removed_are_one_step_and_a_result_for_a_picture_gone_is_let_go() {
+    let mut a = App::web("XY");
+    a.calibrate_standard();
+    let before = a.w().image.clone().unwrap();
+    a.press("Grid Removal");
+    a.press("Remove grid lines");
+    a.until("the grid", |a| !a.w().grid_removal.is_working());
+    a.key(Key::Escape);
+    assert_ne!(a.w().image.as_ref().unwrap().rgba, before.rgba);
+    a.undo();
+    assert_eq!(a.w().image.as_ref().unwrap().rgba, before.rgba);
+}
+
+// ------------------------------------------------------------------ menus on the figure, and what a change of tool puts down
+
+#[test]
+fn the_menu_over_a_point_works_on_that_point_and_that_series() {
+    let mut a = apart();
+    a.right_click((500.0, 130.0));
+    a.press("Delete point");
+    assert_eq!(counts(&a), [2, 3]);
+    a.assert_row(0, &[11.667, 8.667, 11.667, -3.333]);
+    a.assert_row(1, &[15.0, 7.333, 13.333, -4.0]);
+    a.right_click((550.0, 140.0));
+    a.press("Edit value\u{2026}");
+    a.enter("5");
+    assert!(a.cells(1).contains(&"[5]".to_string()) && a.cells(0)[0] == "11.67", "{}", table(&mut a));
+    a.pick_series(1);
+    a.right_click((500.0, 310.0));
+    a.press("Delete series \u{201c}Series 2\u{201d}");
+    if a.has("OK") {
+        a.press("OK");
+    }
+    assert_eq!(counts(&a), [2]);
+    assert_eq!(a.w().session.get_dataset_infos()[0].name, "Series 1");
+}
+
+#[test]
+fn another_tool_puts_down_what_was_half_done_with_the_last() {
+    let mut a = two();
+    a.press("Measure");
+    a.press("Distance");
+    a.tap(500.0, 300.0);
+    assert_eq!(a.w().ruler.pending.len(), 1);
+    a.press(SELECT);
+    assert!(a.w().ruler.pending.is_empty());
+    a.press("Edit image (rotate / flip)");
+    a.press("Crop\u{2026}");
+    a.pull((330.0, 200.0), (800.0, 500.0));
+    assert!(a.w().image_editing.crop_rect.is_some());
+    a.press("Pan");
+    assert!(a.w().image_editing.crop_rect.is_none() && !a.w().image_editing.crop_armed);
+}
+
+#[test]
+fn a_measurement_deleted_by_its_cross_is_that_one() {
+    let mut a = two();
+    a.press("Measure");
+    a.press("Distance");
+    for x in [500.0, 560.0] {
+        a.tap(x, 300.0);
+        a.tap(x, 340.0);
+    }
+    let was = placed(&a);
+    let at = a.0.query_all_by_role_and_label(Role::Button, "Delete").map(|n| n.rect().center()).max_by(|p, q| p.y.total_cmp(&q.y)).unwrap();
+    a.press_at(at, 1);
+    assert_eq!(placed(&a), was[..1]);
 }
