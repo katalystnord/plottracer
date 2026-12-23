@@ -55,6 +55,12 @@ export function cropImage(src: Uint8ClampedArray, w: number, h: number, rect: Cr
   return { data: dst, width: c.width, height: c.height, mapPoint: editPointMap({ kind: 'crop', fromWidth: w, fromHeight: h, rect: c }) };
 }
 
+/** Whether a map of the picture mirrors it: a flip does, a turn, a crop and a scale do not. */
+export function isMirrored(map: (px: number, py: number) => { x: number; y: number }): boolean {
+  const o = map(0, 0), i = map(1, 0), j = map(0, 1);
+  return (i.x - o.x) * (j.y - o.y) - (i.y - o.y) * (j.x - o.x) < 0;
+}
+
 export interface ImageEditResult {
   data: Uint8ClampedArray;
   width: number;

@@ -196,8 +196,8 @@ describe('⚑⚑ the heatmap RECORD is a LAYER, not part of the calibration', ()
     const s = calibratedSession();
     s.setHeatmapLayer(LAYER);
 
-    // The quietest re-calibration there is: the same value typed again.
-    expect(s.setCalibrationValues('x1', ['0'])).toBe(true);
+    // The quietest re-calibration there is: the same value, written another way.
+    expect(s.setCalibrationValues('x1', ['0.0'])).toBe(true);
     expect(s.getHeatmapLayer()).toEqual(LAYER);
 
     // And the door a user opens most casually - `setOption` re-calibrates the

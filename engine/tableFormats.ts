@@ -164,14 +164,35 @@ function sectionToLatex(section: TableSection): string {
 
 // --- MATLAB / Python -------------------------------------------------------
 
-/** A safe identifier for a MATLAB/Python variable, from a section title. */
+/** The words Python, R and MATLAB keep for themselves, as a lower-cased title can spell them. */
+const RESERVED = new Set(
+  ('and as assert async await break case catch class classdef continue def del elif else elseif end except finally for ' +
+    'from function global if import in is lambda next nonlocal not or otherwise parfor pass persistent raise repeat ' +
+    'return spmd switch try while with yield').split(' ')
+);
+
+/** A safe identifier for a MATLAB/Python/R variable, from a section title. */
 function varName(title: string | undefined, fallback: string): string {
   if (!title) return fallback;
   const id = title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
+  if (RESERVED.has(id)) return `${id}_data`;
   return /^[a-z]/.test(id) ? id : fallback;
+}
+
+/** One variable per section, each its own: `Dose +` and `Dose -` are both `dose`, and the second assignment would
+ * write over the first. A name taken straight from a title is kept before a numbered one is made up. */
+function varNames(sections: readonly TableSection[]): string[] {
+  const wanted = sections.map((s, i) => varName(s.title, i === 0 ? 'data' : `data${i + 1}`));
+  const taken = new Set(wanted), given = new Set<string>();
+  return wanted.map((name) => {
+    let own = name;
+    for (let n = 2; given.has(own) || (own !== name && taken.has(own)); n++) own = `${name}_${n}`;
+    given.add(own);
+    return own;
+  });
 }
 
 /** MATLAB/Python/LaTeX spellings for the non-finite doubles. R has its own
@@ -192,8 +213,7 @@ function matlabScalar(c: Cell): string {
   return `'${String(c).replace(/[\r\n]+/g, ' ').replace(/'/g, "''")}'`;
 }
 
-function sectionToMatlab(section: TableSection, index: number): string {
-  const name = varName(section.title, index === 0 ? 'data' : `data${index + 1}`);
+function sectionToMatlab(section: TableSection, name: string): string {
   const body = [section.header, ...section.rows];
   const allNumeric = section.rows.every((r) => r.every((c) => c === undefined || c === '' || isNumeric(c)));
   const lines: string[] = [];
@@ -229,8 +249,7 @@ function pythonScalar(c: Cell): string {
   return `'${String(c).replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/'/g, "\\'")}'`;
 }
 
-function sectionToPython(section: TableSection, index: number): string {
-  const name = varName(section.title, index === 0 ? 'data' : `data${index + 1}`);
+function sectionToPython(section: TableSection, name: string): string {
   const lines: string[] = [];
   if (section.title) lines.push(`# ${commentSafe(section.title)}`);
   lines.push(`# columns: ${section.header.map(commentSafe).join(', ')}`);
@@ -292,8 +311,7 @@ function rScalar(c: Cell | undefined): string {
     .replace(/"/g, '\\"')}"`;
 }
 
-function sectionToR(section: TableSection, index: number): string {
-  const name = varName(section.title, index === 0 ? 'data' : `data${index + 1}`);
+function sectionToR(section: TableSection, name: string): string {
   const cols = section.header.length;
   const names = section.header.map((h, j) => rColumnName(h, j));
   const lines: string[] = [];
@@ -329,6 +347,7 @@ export interface RenderOptions {
 /** Render a document (list of sections) to the chosen text format. */
 export function renderTable(sections: readonly TableSection[], format: TableFormat, opts: RenderOptions = {}): string {
   const comma = opts.decimalComma === true;
+  const names = varNames(sections);
   switch (format) {
     case 'csv':
       return sections.map((s) => sectionToDelimited(s, comma ? ';' : ',', comma)).join('\n\n');
@@ -337,10 +356,10 @@ export function renderTable(sections: readonly TableSection[], format: TableForm
     case 'latex':
       return sections.map(sectionToLatex).join('\n\n');
     case 'matlab':
-      return sections.map((s, i) => sectionToMatlab(s, i)).join('\n\n');
+      return sections.map((s, i) => sectionToMatlab(s, names[i]!)).join('\n\n');
     case 'python':
-      return sections.map((s, i) => sectionToPython(s, i)).join('\n\n');
+      return sections.map((s, i) => sectionToPython(s, names[i]!)).join('\n\n');
     case 'r':
-      return sections.map((s, i) => sectionToR(s, i)).join('\n\n');
+      return sections.map((s, i) => sectionToR(s, names[i]!)).join('\n\n');
   }
 }

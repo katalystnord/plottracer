@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readWpdArchive, listWpdFigures, importWpdFigure } from '../wpdImport.js';
+import { readWpdArchive, listWpdFigures, listWpdProject, importWpdFigure } from '../wpdImport.js';
 import { CalibrationSession, BAR_AXES_CONFIG } from '../calibrationSession.js';
 import { CategoryAxis } from '../../core/categoryAxis.js';
 import type { BarAxes } from '../../core/axes/bar.js';
@@ -316,5 +316,36 @@ describe('an unusable WPD calibration is refused rather than imported as zeros',
     const xy = listed.figures.find((f) => f.configId === 'xy')!;
     const got = importWpdFigure(listed.plotData, listed.figures, xy.index);
     expect('error' in got, 'a healthy WPD figure was refused').toBe(false);
+  });
+});
+
+describe('a project with several pictures', () => {
+  /** The six-figure project WPD wrote, its axes put on the pictures `files` numbers. */
+  function project(files: (number | undefined)[], pictures: string[]): Uint8Array {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plottracer-wpd-pictures-'));
+    const proj = path.join(dir, 'project');
+    fs.mkdirSync(proj);
+    const json = fixture('wpd4.json') as { axesColl: Record<string, unknown>[] };
+    json.axesColl.forEach((a, i) => { if (files[i] === undefined) delete a.file; else a.file = files[i]; });
+    fs.writeFileSync(path.join(proj, 'wpd.json'), JSON.stringify(json));
+    fs.writeFileSync(path.join(proj, 'info.json'), '{"version":[4,0],"json":"wpd.json"}');
+    pictures.forEach((p, i) => fs.copyFileSync(path.join(REPO, 'samples', p), path.join(proj, `${i}.png`)));
+    execFileSync('tar', ['-cf', 'p.tar', 'project/wpd.json', 'project/info.json', ...pictures.map((_, i) => `project/${i}.png`)], { cwd: dir });
+    const bytes = new Uint8Array(fs.readFileSync(path.join(dir, 'p.tar')));
+    fs.rmSync(dir, { recursive: true, force: true });
+    return bytes;
+  }
+
+  it('each figure opens on its own picture', () => {
+    const pictures = ['errorbar-tensile-cure.png', 'bar-grouped-viability.png'];
+    const listed = ok(listWpdProject(project([0, 1, undefined, 2], pictures)));
+    const urls = pictures.map((p) => `data:image/png;base64,${fs.readFileSync(path.join(REPO, 'samples', p)).toString('base64')}`);
+    const of = (i: number) => ok(listed.open(i));
+    expect(of(0).imageDataURL === urls[0]).toBe(true);
+    expect(of(1).imageDataURL === urls[1]).toBe(true);
+    expect(of(2).imageDataURL === urls[0]).toBe(true); // none named: the first, as WebPlotDigitizer reads it
+    // a picture the archive does not hold: the figure opens, and says it has none
+    expect(of(3).imageDataURL).toBeNull();
+    expect(of(3).notes).toHaveLength(1);
   });
 });

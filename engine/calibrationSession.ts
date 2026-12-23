@@ -196,6 +196,7 @@ import { BarAxes } from '../core/axes/bar.js';
 import { SpiderAxes } from '../core/axes/spider.js';
 import { PieAxes } from '../core/axes/pie.js';
 import { PlotData, type SerializedPlotData, type SerializedHeatmapLayer, type AnyAxes, type NotDataRegion } from '../core/plotData.js';
+import { isMirrored } from './imageEdit.js';
 import { type DataArea, type Corner, isDataArea, withCornerMoved, mappedRect, boxRoundPoints } from './dataArea.js';
 import { CategoryAxis, type TickConvention } from '../core/categoryAxis.js';
 import { edgesFromClicks, tickCountFor } from '../core/bandedAxis.js';
@@ -548,6 +549,9 @@ export interface TupleRow {
    * the same two clicks that measured its height.
    */
   positionSpan: readonly [number, number] | null;
+  /** Half a pixel along the category axis, in the same frame: the category axis's own resolution, which the value
+   * axis's says nothing about. Null or absent where nothing measured it. */
+  positionHalfStep?: number | null;
 }
 
 /** 'point-placed': a value-less step (e.g. Polar's origin) was placed and the
@@ -4536,7 +4540,8 @@ export class CalibrationSession<A extends CalibratedAxes> {
       // ⚑ It is not an auto-extract defect: a manual drag-box absorbs a stray the
       // same way. This is the entrance that can be fixed without taking the
       // next-open-slot rule away from the hand path, which needs it.
-      this.setSlotCursor(null, 0);
+      // not through setSlotCursor: it refuses a histogram, whose half-placed bin then took the first corner found
+      this.activeEntry.slotCursor = { tupleIndex: null, groupIndex: 0 };
       this.addDataPoint(box.start.x, box.start.y);
       this.addDataPoint(box.end.x, isHistogramBin ? box.start.y : box.end.y);
     }
@@ -5060,6 +5065,16 @@ export class CalibrationSession<A extends CalibratedAxes> {
     // +1 for the same reason `position` carries it: one frame for the coordinate
     // and its extent, or a bar would report a span that does not contain it.
     return [Math.min(...coordinates) + 1, Math.max(...coordinates) + 1];
+  }
+
+  /** Half a pixel, in the band frame a tuple's position is told in, at its first point: what its extent can be told to. */
+  private categoryHalfStep(dataset: Dataset, tuple: readonly (number | null | undefined)[]): number | null {
+    const first = tuple.find((i): i is number => i !== null && i !== undefined);
+    const frame = this.categoryFrameFor(dataset);
+    if (first === undefined || !frame) return null;
+    const { x, y } = dataset.getPixel(first);
+    const at = frame.bandCoordinateAt({ x, y }), dx = frame.bandCoordinateAt({ x: x + 1, y }), dy = frame.bandCoordinateAt({ x, y: y + 1 });
+    return at === null || dx === null || dy === null ? null : 0.5 * Math.hypot(dx - at, dy - at);
   }
 
   /**
@@ -6006,6 +6021,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
         position: this.categoryPositionOfTuple(dataset, tupleIndex),
         positionFrame: this.positionFrameKind(dataset),
         positionSpan: this.tuplePositionSpan(dataset, tuple),
+        positionHalfStep: this.categoryHalfStep(dataset, tuple),
         // ⚑ The same answer the table shows - one module, asked twice, never
         // re-derived. Empty before calibration, when nothing can be read.
         // ⚠️ `dataset`, NOT the active one. Every other line in this map threads
@@ -6873,7 +6889,7 @@ export class CalibrationSession<A extends CalibratedAxes> {
     let found = false;
     for (let i = 0; i < this.datasetEntries.length; i += 1) {
       if (i === datasetIndex) continue;
-      const other = this.stackedTopOf(tupleIndex, i);
+      const other = this.stackedTopOf(this.stackMateOf(tupleIndex, datasetIndex, i), i);
       if (other === null) continue;
       // Same side of the baseline, and strictly between it and me.
       if (Math.sign(other - baseline) !== side) continue;
@@ -6882,6 +6898,20 @@ export class CalibrationSession<A extends CalibratedAxes> {
       found = true;
     }
     return found ? base : (ownNear ?? baseline);
+  }
+
+  /**
+   * The tuple of series `other` that stands in the same CATEGORY as this one, or -1 where that series drew nothing
+   * there. Never the same row number: a series missing a segment, or captured in another order, is one row off from
+   * there on, and took its base from the category next door.
+   */
+  private stackMateOf(tupleIndex: number, datasetIndex: number, other: number): number {
+    const mine = this.datasetEntries[datasetIndex]?.dataset;
+    const theirs = this.datasetEntries[other]?.dataset;
+    if (!mine || !theirs) return -1;
+    const category = this.categoryIndexOfTuple(mine, tupleIndex);
+    if (category === null) return -1;
+    return theirs.getAllTuples().findIndex((_, t) => this.categoryIndexOfTuple(theirs, t) === category);
   }
 
   /** The near end of one series' segment in one category - the corner of its
@@ -7077,9 +7107,10 @@ export class CalibrationSession<A extends CalibratedAxes> {
     for (let i = 0; i < this.datasetEntries.length; i += 1) {
       if (i === datasetIndex) continue;
       const other = this.datasetEntries[i]!.dataset;
-      const otherTuple = other.getAllTuples()[tupleIndex];
+      const mate = this.stackMateOf(tupleIndex, datasetIndex, i);
+      const otherTuple = other.getAllTuples()[mate];
       if (!otherTuple) continue;
-      const otherTop = this.stackedTopOf(tupleIndex, i);
+      const otherTop = this.stackedTopOf(mate, i);
       if (otherTop === null) continue;
       if (sideOf(otherTop) !== mySide) continue;
       if (Math.abs(otherTop - baseline) <= myDist) continue; // at or below me
@@ -7938,6 +7969,8 @@ export class CalibrationSession<A extends CalibratedAxes> {
       this.calibrationError = problem;
       return false;
     }
+    // opened and left as it was: no change, and the calibration stands
+    if (filled.every((v, i) => v === point.values[i])) return false;
     point.values = filled;
     this.loseCalibration();
     return true;
@@ -7957,6 +7990,18 @@ export class CalibrationSession<A extends CalibratedAxes> {
     // user's measurement and there is nothing left to take back.
     this.reusedStepKeys.delete(key);
     this.loseCalibration();
+  }
+
+  /** Move every point of a selection that spans several series, as Delete takes them all. The active series stays. */
+  nudgeSelection(selection: readonly { index: number; point: number }[], dx: number, dy: number): void {
+    const active = this.activeDatasetIndex;
+    for (const { index, point } of selection) {
+      const p = this.datasetEntries[index]?.dataset.getPixel(point);
+      if (!p) continue;
+      this.activeDatasetIndex = index;
+      this.updateDataPointPixel(point, p.x + dx, p.y + dy);
+    }
+    this.activeDatasetIndex = active;
   }
 
   /** Reposition an already-placed data point in the active dataset (drag-to-adjust).
@@ -8219,13 +8264,66 @@ export class CalibrationSession<A extends CalibratedAxes> {
     // (the legend keeps its kind: it was dropped here until v2.7's data area test turned the picture with one)
     this.notDataRegions = this.notDataRegions.map((r) => mappedRect(r, map));
     if (this.dataArea) this.dataArea = mappedRect(this.dataArea, map);
+    if (this.pendingApex) this.pendingApex = map(this.pendingApex.x, this.pendingApex.y);
     for (const entry of this.datasetEntries) {
       entry.dataset.getAllPixels().forEach((pt, i) => {
         const m = map(pt.x, pt.y);
         entry.dataset.setPixelAt(i, m.x, m.y);
+        // the tip an exploded slice is measured about is a place on the figure too
+        const meta = pt.metadata as Record<string, unknown> | null | undefined;
+        const ax = Number(meta?.['apexX'] ?? NaN), ay = Number(meta?.['apexY'] ?? NaN);
+        if (Number.isFinite(ax) && Number.isFinite(ay)) {
+          const tip = map(ax, ay);
+          entry.dataset.setMetadataAt(i, { ...meta, apexX: tip.x, apexY: tip.y });
+        }
       });
     }
+    if (isMirrored(map)) this.turnTheOtherWay();
     if (this.axes) this.runCalibration();
+  }
+
+  /**
+   * The picture was mirrored, so what ran clockwise runs anticlockwise. A slice runs from its start to its end, so
+   * its two edges change places (the POSITIONS do: the name and the tip stay on the first slot's pixel); a chart whose
+   * direction was chosen gets the other one.
+   */
+  private turnTheOtherWay(): void {
+    if (this.config.axesKind === 'pie') {
+      for (const { dataset } of this.datasetEntries) {
+        const at = (i: number) => dataset.getPixel(i);
+        const same = (a: number, b: number) => at(a).x === at(b).x && at(a).y === at(b).y;
+        const whole: [number, number][] = [];
+        let open: number | null = null;
+        for (const [start, end] of dataset.getAllTuples()) {
+          if (start == null) continue;
+          if (end == null) open = start;
+          else whole.push([start, end]);
+        }
+        // the slice in hand began where the last one ended; the ring is now open at the chain's other end
+        if (open !== null) {
+          let from = open;
+          for (let left = whole.length; left > 0; left--) {
+            const before = whole.find(([, end]) => same(end, from));
+            if (!before) break;
+            from = before[0];
+          }
+          const { x, y } = at(from);
+          dataset.setPixelAt(open, x, y);
+        }
+        for (const [start, end] of whole) {
+          const { x, y } = at(start);
+          dataset.setPixelAt(start, at(end).x, at(end).y);
+          dataset.setPixelAt(end, x, y);
+        }
+      }
+    }
+    if (Object.keys(this.placed).length === 0) return;
+    if (this.config.axesKind === 'polar') {
+      this.optionValues['isClockwise'] = String(this.optionValues['isClockwise'] !== 'true');
+    }
+    if (this.config.axesKind === 'ccr') {
+      this.optionValues['rotationDirection'] = this.optionValues['rotationDirection'] === 'clockwise' ? 'anticlockwise' : 'clockwise';
+    }
   }
 
   /** Clears the active dataset's points, preserving its name/color (unlike a

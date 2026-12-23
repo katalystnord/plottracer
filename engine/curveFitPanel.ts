@@ -250,3 +250,28 @@ export function sampleCurveFitLine(curveFit: CurveFitState, samples = 100): Poin
   }
   return pts;
 }
+
+/**
+ * Fit again with the settings the stored fit was made with, on the points as they now are: a fit is a statement about
+ * the series, and one left over from before a point moved is a wrong one, in the card and in every file. Null: the
+ * series has its fit, or never had one. Otherwise why it no longer has one.
+ */
+export function refreshCurveFit(dataset: Dataset, axes: AnyAxes): string | null {
+  const was = getCurveFitState(dataset);
+  if (!was) return null;
+  const now = runCurveFit(dataset, axes, {
+    ...(was.model === undefined ? {} : { model: was.model }),
+    degree: was.degree,
+    restrict: was.restrict,
+    ...(was.xMin === null ? {} : { xMin: was.xMin }),
+    ...(was.xMax === null ? {} : { xMax: was.xMax }),
+  });
+  if ('error' in now) {
+    setCurveFitState(dataset, null);
+    return now.error;
+  }
+  const { coefficients, n } = now.curveFit;
+  const same = n === was.n && coefficients.length === was.coefficients.length && coefficients.every((c, i) => c === was.coefficients[i]);
+  if (!same) setCurveFitState(dataset, now.curveFit);
+  return null;
+}
