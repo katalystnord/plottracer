@@ -1,12 +1,16 @@
 //! The bar along the bottom: what can be done now, and the state of the view.
 
 use crate::app::PlotTracerApp;
+use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::warning_line;
+use crate::widgets::{warning_line, warning_line_sized};
 use egui::{Align, Layout, RichText, Ui};
 use plottracer_engine::calibration_session::GuidanceUi;
 use plottracer_engine::canvas_click_route::EyedropperTarget;
 use plottracer_engine::guidance_tip::Eyedropper;
+
+/// The room a tip is worth showing in.
+const LEAST_TIP: f32 = 120.0;
 
 impl PlotTracerApp {
     pub(crate) fn tip(&self) -> String {
@@ -52,18 +56,26 @@ impl PlotTracerApp {
             let tip = self.tip();
             // the tip gives way, never the state on the right: what that took a frame ago is kept free
             let kept = egui::Id::unique("bottom-bar-kept");
-            let room = ui.available_width() - ui.data(|d| d.get_temp::<f32>(kept)).unwrap_or(0.0);
+            let v = self.w.view;
+            let place = format!("scale: {:.3}, offset: ({:.1}, {:.1})", v.scale, v.offset_x, v.offset_y);
+            let place_width = 12.0 + ui.painter().layout_no_wrap(place.clone(), theme::font(theme::REGULAR), theme::TEXT_LEGEND).size().x;
+            let mut room = ui.available_width() - ui.data(|d| d.get_temp::<f32>(kept)).unwrap_or(0.0);
+            // where both do not fit, where the picture stands is the first to go: nothing is done with it
+            let has_place = room - place_width >= LEAST_TIP;
+            if has_place {
+                room -= place_width;
+            }
             ui.scope(|ui| {
-                ui.set_max_width(room.max(60.0));
+                ui.set_max_width(room.max(20.0));
                 if let Some(why) = self.w.calib.refusal.clone() {
-                    warning_line(ui, &mut self.icons, &why);
+                    warning_line_sized(ui, &mut self.icons, &why, theme::REGULAR);
                 } else if let Some(t) = crate::legend_card::legend_tip(&self.w) {
-                    ui.label("\u{1f4a1}");
+                    ui.add(self.icons.image(ui.ctx(), Icon::Bulb, 14.0));
                     ui.add(egui::Label::new(t).truncate());
                 } else if self.w.ruler.error.as_ref() == Some(&tip) {
-                    warning_line(ui, &mut self.icons, &tip);
+                    warning_line_sized(ui, &mut self.icons, &tip, theme::REGULAR);
                 } else {
-                    ui.label("\u{1f4a1}");
+                    ui.add(self.icons.image(ui.ctx(), Icon::Bulb, 14.0));
                     ui.add(egui::Label::new(tip).truncate());
                 }
             });
@@ -83,12 +95,13 @@ impl PlotTracerApp {
                 };
                 let status = if self.w.session.is_calibrated() { "Calibrated" } else { "Not calibrated" };
                 grey(ui, format!("{status}{}", if self.w.image.is_some() { "" } else { " \u{b7} no image loaded" }));
-                let v = self.w.view;
-                grey(ui, format!("scale: {:.3}, offset: ({:.1}, {:.1})", v.scale, v.offset_x, v.offset_y));
+                if has_place {
+                    grey(ui, place);
+                }
                 grey(ui, format!("{}%", (v.scale * 100.0).round()));
                 self.document_status(ui);
                 self.pager(ui);
-                let state = end - ui.cursor().right();
+                let state = end - ui.cursor().right() - if has_place { place_width } else { 0.0 };
                 ui.data_mut(|d| d.insert_temp(kept, hints + state + 12.0));
             });
         });

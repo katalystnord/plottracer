@@ -140,11 +140,11 @@ pub fn small(text: impl Into<String>) -> RichText {
 pub fn folding_title(ui: &mut Ui, icons: &mut crate::icons::Icons, text: &str, open: &mut bool) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        let (rect, r) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::click());
+        let (rect, r) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::click());
         let word = if *open { "Fold" } else { "Unfold" };
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, word));
         let turn = if *open { 0.0 } else { -std::f32::consts::FRAC_PI_2 };
-        icons.image(ui.ctx(), crate::icons::Icon::ChevronDown, 14.0).tint(theme::ICON).rotate(turn, vec2(0.5, 0.5)).paint_at(ui, Rect::from_center_size(rect.center(), vec2(14.0, 14.0)));
+        icons.image(ui.ctx(), crate::icons::Icon::ChevronDown, 24.0).tint(theme::ICON).rotate(turn, vec2(0.5, 0.5)).paint_at(ui, Rect::from_center_size(rect.center(), vec2(24.0, 24.0)));
         if r.on_hover_text(word).clicked() {
             *open = !*open;
         }

@@ -1,0 +1,104 @@
+//! What has to hold of the window's layout however narrow it is or whatever is open: nothing over or out of anything.
+
+mod driver;
+
+use driver::{gpu, repo, App};
+use egui::accesskit::Role;
+use egui::{vec2, Rect};
+use egui_kittest::kittest::Queryable;
+use egui_kittest::Harness;
+use plottracer_app::app::PlotTracerApp;
+
+fn window(width: f32) -> App {
+    let mut h = Harness::builder().with_size(vec2(width, 940.0)).with_step_dt(1.0 / 60.0).wgpu_setup(gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
+    h.run_steps(5);
+    App(h)
+}
+
+fn open(a: &mut App, file: &str) {
+    a.0.state_mut().open_path(&repo().join(file));
+    for _ in 0..1000 {
+        a.0.step();
+        if a.w().image.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    a.0.run_steps(5);
+}
+
+fn button(a: &App, name: &str) -> Rect {
+    a.0.get_by_role_and_label(Role::Button, name).rect()
+}
+
+fn apart(all: &[(&str, Rect)], window: Rect) {
+    for (i, (name, r)) in all.iter().enumerate() {
+        assert!(window.contains_rect(*r), "{name} is out of the window: {r:?}");
+        for (other, o) in &all[i + 1..] {
+            assert!(!r.shrink(1.0).intersects(*o), "{name} is under {other}: {r:?} {o:?}");
+        }
+    }
+}
+
+#[test]
+fn the_top_bar_takes_a_second_row_where_one_is_too_short() {
+    for width in [900.0, 1000.0, 1440.0] {
+        let mut a = window(width);
+        open(&mut a, "samples/xy-stress-strain.png");
+        a.0.state_mut().w.zoom_to(1.0);
+        a.0.run_steps(3);
+        let names = ["Open Image", "XY", "Open Project", "Save Project", "Export", "Grid Removal", "Zoom 100%", "Hide all marks on the figure (H)", "Settings", "Help (F1)"];
+        let all: Vec<_> = names.iter().map(|n| (*n, button(&a, n))).collect();
+        apart(&all, Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 940.0)));
+        assert_eq!(all[0].1.center().y == all[9].1.center().y, width > 1200.0, "one row where there is room for it");
+    }
+}
+
+#[test]
+fn in_a_narrow_window_the_bottom_bar_keeps_the_pager_clear_of_the_tip() {
+    let mut a = window(1000.0);
+    open(&mut a, "samples/multipage-figures.pdf");
+    let words = ["for shortcuts", "Page 1 / 3", "source PDF included", "Not calibrated"];
+    let mut all: Vec<_> = words.iter().map(|w| (*w, a.0.get_by_label_contains(w).rect())).collect();
+    for b in ["Previous PDF page", "Next PDF page", "+ Extract another graph"] {
+        all.push((b, button(&a, b)));
+    }
+    apart(&all, Rect::from_min_size(egui::Pos2::ZERO, vec2(1000.0, 940.0)));
+}
+
+#[test]
+fn a_long_row_of_the_calibration_card_goes_on_below_instead_of_widening_the_card() {
+    let a = App::over("Polar", "polar-diffusion-rate");
+    let canvas = a.w().canvas_size.0 as f32;
+    let answers: Vec<_> = ["Degrees", "Clockwise"].iter().map(|n| (*n, a.0.get_by_role_and_label(Role::RadioButton, n).rect())).collect();
+    let last = a.0.get_by_role_and_label(Role::CheckBox, "Log radial").rect();
+    assert!(answers[1].1.top() > answers[0].1.top(), "on a second row");
+    assert!(last.height() < 30.0, "its words stay on one line: {last:?}");
+    assert!(last.right() - answers[0].1.left() < canvas / 2.0);
+    // a question is not parted from its answers
+    let (q, first) = (a.0.get_by_label("Direction").rect(), a.0.get_by_role_and_label(Role::RadioButton, "Anticlockwise").rect());
+    assert!((q.center().y - first.center().y).abs() < 6.0, "{q:?} {first:?}");
+}
+
+#[test]
+fn a_table_with_nothing_in_it_says_how_to_start_inside_its_frame() {
+    let mut a = window(1440.0);
+    let hint = |a: &App| a.0.query_by_label_contains("No points yet").map(|n| n.rect());
+    assert!(hint(&a).is_none(), "nothing is asked for before there are axes");
+    open(&mut a, "samples/xy-stress-strain.png");
+    a.press("Capture figure");
+    a.press("OK");
+    let t = driver::truth("xy-stress-strain");
+    let k = &t["calibration"]["anchors"];
+    a.mark(driver::px(&k["y2"]), driver::px(&k["x2"]));
+    a.walk_anchors(&t);
+    a.calibrate();
+    let r = hint(&a).expect("the hint");
+    let sheet = button_of_series(&a);
+    assert!(r.left() < sheet.left(), "from the frame's own edge: {r:?} {sheet:?}");
+    assert!(r.left() > a.0.get_by_label("DATA POINTS").rect().left() + 4.0, "set in from it");
+}
+
+fn button_of_series(a: &App) -> Rect {
+    a.0.get_by_role_and_label(Role::ColumnHeader, "Series 1").rect()
+}

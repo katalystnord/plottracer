@@ -2,7 +2,7 @@
 
 use crate::icons::{Icon, Icons};
 use crate::theme;
-use egui::{vec2, Align2, Color32, CornerRadius, Response, Sense, Shape, Stroke, Ui, Role, WidgetInfo};
+use egui::{vec2, Align2, Color32, CornerRadius, Response, RichText, Sense, Shape, Stroke, Ui, Role, WidgetInfo};
 
 fn named(r: &Response, enabled: bool, name: &str) {
     r.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
@@ -59,7 +59,9 @@ pub fn tool_button(ui: &mut Ui, icons: &mut Icons, b: ToolButton) -> Response {
         (false, true) => (theme::BG_CANVAS, theme::BORDER_HOVER, theme::ICON),
         (false, false) => (theme::BG_PANEL, theme::BORDER, theme::ICON),
     };
-    let ink = if enabled { ink } else { ink.gamma_multiply(0.4) };
+    // the whole button fades, a picked one too
+    let faint = |c: Color32| if enabled { c } else { c.gamma_multiply(0.4) };
+    let (fill, edge, ink) = (faint(fill), faint(edge), faint(ink));
     let p = ui.painter();
     p.rect(rect, theme::RADIUS, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
     icons.image(ui.ctx(), b.icon, 24.0).tint(ink).paint_at(ui, egui::Rect::from_center_size(rect.center(), vec2(24.0, 24.0)));
@@ -79,15 +81,82 @@ pub fn tool_button(ui: &mut Ui, icons: &mut Icons, b: ToolButton) -> Response {
 
 /// The one emphasized button of a card: teal, and it ends the card's step.
 pub fn ending_button(ui: &mut Ui, label: &str) -> Response {
-    let text = egui::RichText::new(label).size(12.0).color(Color32::WHITE);
+    let text = RichText::new(label).size(12.0).color(Color32::WHITE);
     ui.add(egui::Button::new(text).fill(theme::PRIMARY).stroke(Stroke::new(1.0, theme::PRIMARY)).corner_radius(theme::RADIUS))
+}
+
+/// A button as wide as it is told, its words in the middle.
+pub fn wide_button(ui: &mut Ui, enabled: bool, size: egui::Vec2, button: egui::Button) -> Response {
+    ui.add_enabled_ui(enabled, |ui| ui.add_sized(size, button)).inner
+}
+
+/// The blue the web app's boxes are ticked in.
+const TICKED: Color32 = Color32::from_rgb(0x00, 0x75, 0xff);
+/// The edge of a box that is not ticked: dark enough to be seen on white.
+const BOX_EDGE: Color32 = Color32::from_rgb(0x76, 0x76, 0x76);
+
+/// Drawn in the row it stands in, which breaks before it where it does not fit: a scope of its own would not.
+fn boxed(ui: &mut Ui, enabled: bool, edge: Color32, fill: Color32, mark: Color32, w: impl egui::Widget) -> Response {
+    let usual = ui.style().clone();
+    if ui.layout().is_horizontal() {
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+    }
+    let v = ui.visuals_mut();
+    for state in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active] {
+        state.bg_stroke = Stroke::new(1.0, edge);
+        state.bg_fill = fill;
+        state.fg_stroke = Stroke::new(1.5, mark);
+    }
+    v.override_text_color = Some(theme::TEXT);
+    let r = ui.add_enabled(enabled, w);
+    ui.set_style(usual);
+    r
+}
+
+/// A box to tick.
+pub fn checkbox(ui: &mut Ui, enabled: bool, on: &mut bool, text: RichText) -> Response {
+    let (edge, fill, mark) = if *on { (TICKED, TICKED, Color32::WHITE) } else { (BOX_EDGE, theme::BG_PRIMARY, theme::TEXT) };
+    boxed(ui, enabled, edge, fill, mark, egui::Checkbox::new(on, text))
+}
+
+/// One of several, of which one is picked.
+pub fn radio(ui: &mut Ui, enabled: bool, on: bool, text: RichText) -> Response {
+    boxed(ui, enabled, if on { TICKED } else { BOX_EDGE }, theme::BG_PRIMARY, TICKED, egui::RadioButton::new(on, text))
+}
+
+/// A slider that carries no number: its line filled up to the knob. egui's own takes the hand and the keys.
+pub fn slider(ui: &mut Ui, label: &str, at: &mut f64, range: std::ops::RangeInclusive<f64>, step: f64) -> Response {
+    let s = ui.scope(|ui| {
+        ui.set_opacity(0.0);
+        ui.add(egui::Slider::new(at, range.clone()).step_by(step).clamping(egui::SliderClamping::Never).show_value(false))
+    });
+    let s = s.inner;
+    let line = s.rect.shrink2(vec2(6.0, 0.0));
+    let share = ((*at - range.start()) / (range.end() - range.start())).clamp(0.0, 1.0);
+    let knob = egui::pos2(egui::lerp(line.x_range(), share as f32), line.center().y);
+    let p = ui.painter();
+    p.hline(s.rect.x_range(), knob.y, Stroke::new(4.0, theme::BORDER));
+    p.hline(s.rect.left()..=knob.x, knob.y, Stroke::new(4.0, theme::PRIMARY));
+    if s.hovered() || s.has_focus() || s.dragged() {
+        p.circle_filled(knob, 12.0, theme::PRIMARY.gamma_multiply(0.13));
+    }
+    p.circle_filled(knob, 6.0, theme::BG_PRIMARY);
+    p.circle_filled(knob, 4.0, theme::PRIMARY);
+    name(ui, &s, label);
+    s
 }
 
 /// A line saying something could not be done, with the warning triangle every such line carries.
 pub fn warning_line(ui: &mut Ui, icons: &mut Icons, text: &str) {
+    warning_line_sized(ui, icons, text, theme::SMALL);
+}
+
+pub fn warning_line_sized(ui: &mut Ui, icons: &mut Icons, text: &str, size: f32) {
     ui.horizontal_wrapped(|ui| {
-        ui.add(icons.image(ui.ctx(), Icon::Warning, 14.0).tint(theme::ERROR));
-        ui.label(egui::RichText::new(text).color(theme::ERROR));
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let side = if size > theme::SMALL { 16.0 } else { 14.0 };
+        ui.add(icons.image(ui.ctx(), Icon::Warning, side).tint(theme::ERROR));
+        ui.label(RichText::new(text).size(size).color(theme::TEXT_SECONDARY));
     });
 }
 

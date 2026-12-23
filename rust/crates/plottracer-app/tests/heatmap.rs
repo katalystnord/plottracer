@@ -188,6 +188,23 @@ fn cells_are_picked_in_the_matrix_and_on_the_figure() {
     assert_eq!(a.w().heatmap.picked.len(), 4);
 }
 
+/// Whichever end of the y axis was clicked first, the matrix stands as the figure does. Today's app prints it upside
+/// down when that was the top.
+#[test]
+fn the_matrix_stands_as_the_figure_does_when_the_rows_were_counted_from_the_top() {
+    let (mut a, mut t) = open("heatmap-assay-log");
+    let k = &mut t["calibration"]["anchors"];
+    let (low, high) = (k["y1"]["py"].clone(), k["y2"]["py"].clone());
+    for (name, at) in [("x1", &high), ("x2", &high), ("y1", &high), ("y2", &low)] {
+        k[name]["py"] = at.clone();
+    }
+    calibrate(&mut a, &t);
+    a.press("Read cells");
+    let row = |n: &str| a.0.get_by_role_and_label(Role::Button, n).rect().center().y;
+    assert!(row("Row R1") < row("Row R5"), "the figure's top row is the first");
+    a.0.get_by_label_contains("Cell C1 R1: 6.");
+}
+
 #[test]
 fn a_cell_read_by_the_user_takes_its_place_on_the_key_and_gives_it_back() {
     let (mut a, _) = read("heatmap-weld-temperature");

@@ -249,8 +249,8 @@ impl PlotTracerApp {
             if clipped && sheet.id == "bar" {
                 ui.label(RichText::new("More columns to the right - scroll sideways.").size(theme::SMALL).color(theme::TEXT_LEGEND));
             }
-            if sheet.empty {
-                ui.label(RichText::new(hint(&self.w)).size(12.5).color(theme::TEXT_LEGEND));
+            if sheet.empty && !sheet.boxed {
+                egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 0)).show(ui, |ui| ui.label(no_points(&self.w)));
             }
         }
         if let Some(t) = &built.notes.off_baseline {
@@ -305,8 +305,9 @@ fn legend(ui: &mut Ui, parts: &[(&str, u8)]) {
     });
 }
 
-fn hint(w: &Workspace) -> String {
-    no_points_hint(w.mode, &w.session.guidance_config(), false)
+/// How to start, where the table holds nothing yet.
+pub(crate) fn no_points(w: &Workspace) -> RichText {
+    RichText::new(no_points_hint(w.mode, &w.session.guidance_config(), false)).size(12.5).color(theme::TEXT_LEGEND)
 }
 
 pub(crate) fn heading(ui: &mut Ui, text: &str) {

@@ -6,7 +6,7 @@ use crate::keys::{bar_tip, redo_shortcut, shortcut};
 use crate::widgets::{bar_button, tool_button, ToolButton};
 use crate::workspace::{Confirm, Workspace};
 use crate::theme;
-use egui::{vec2, Align, Color32, Layout, Rect, Stroke, Ui};
+use egui::{vec2, Align, Color32, Id, Layout, Rect, Stroke, Ui};
 use plottracer_engine::axes_type_configs::all_axes_type_configs;
 use plottracer_engine::marks_visibility::marks_toggle_label;
 
@@ -20,73 +20,128 @@ fn group(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 
 impl PlotTracerApp {
     pub(crate) fn top_bar(&mut self, ui: &mut Ui) {
-        let has_image = self.w.image.is_some();
-        ui.horizontal(|ui| {
-            // the row's height first, or what is placed early is centered on less than the rest
-            ui.set_min_height(40.0);
-            ui.spacing_mut().item_spacing.x = 4.0;
-            let icons = &mut self.icons;
-            let has_points = !self.w.session.get_data_points().is_empty();
-            group(ui, |ui| {
-                if bar_button(ui, icons, Icon::Delete, "", false, has_points, "Clear all points in the active series").clicked() {
-                    self.w.confirm = Some(Confirm::ClearPoints);
-                }
-            });
-            let mut open = false;
-            group(ui, |ui| {
-                let b = bar_button(ui, icons, Icon::Image, "Open Image", false, true, "Open an image or PDF to digitize - PNG, JPG, GIF, BMP, WEBP, SVG, PDF (or drag-and-drop / paste one)");
-                bar_tip(ui.ctx(), b.rect, &shortcut("O", false));
-                open = b.clicked();
-            });
-            group(ui, |ui| graph_type_picker(ui, icons, &mut self.w));
-            group(ui, |ui| self.project_group(ui));
-            group(ui, |ui| self.export_group(ui));
-            group(ui, |ui| self.grid_removal_menu(ui));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                group(ui, |ui| {
-                    self.help_menu(ui);
-                    self.settings_menu(ui);
-                });
-                let icons = &mut self.icons;
-                group(ui, |ui| {
-                    ui.spacing_mut().item_spacing.x = 1.0;
-                    let redo = ToolButton { icon: Icon::Redo, label: "Redo (Ctrl+Y or Ctrl+Shift+Z)", shortcut: "", pressed: false, refused: (!self.w.can_redo()).then_some("Nothing to redo"), foldout: false };
-                    let b = tool_button(ui, icons, redo);
-                    bar_tip(ui.ctx(), b.rect, &redo_shortcut());
-                    if b.clicked() {
-                        self.w.redo();
-                    }
-                    let undo = ToolButton { icon: Icon::Undo, label: "Undo (Ctrl+Z)", shortcut: "", pressed: false, refused: (!self.w.can_undo()).then_some("Nothing to undo"), foldout: false };
-                    let b = tool_button(ui, icons, undo);
-                    bar_tip(ui.ctx(), b.rect, &shortcut("Z", false));
-                    if b.clicked() {
-                        self.w.undo();
+        // in a narrow window the groups that find no room go to a row of their own, by the widths they had a frame ago
+        const GAP: f32 = 4.0;
+        let memory = Id::unique("top-bar-widths");
+        let was = ui.data(|d| d.get_temp::<[f32; 7]>(memory)).unwrap_or_default();
+        let rows = rows(&was, ui.available_width(), GAP);
+        let mut now = was;
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+            for row in rows {
+                ui.horizontal(|ui| {
+                    // the row's height first, or what is placed early is centered on less than the rest
+                    ui.set_min_height(40.0);
+                    for part in row {
+                        let from = ui.cursor();
+                        if part == VIEW_PART {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let from = ui.cursor().right();
+                                self.view_part(ui);
+                                now[part] = from - ui.min_rect().left();
+                            });
+                        } else {
+                            self.document_part(ui, part);
+                            now[part] = ui.min_rect().right() - from.left();
+                        }
                     }
                 });
-                group(ui, |ui| {
-                    let hidden = self.w.marks_hidden;
-                    let label = format!("{} (H)", marks_toggle_label(hidden));
-                    let marks = ToolButton {
-                        icon: if hidden { Icon::MarksHidden } else { Icon::MarksVisible },
-                        label: &label,
-                        shortcut: "",
-                        pressed: hidden,
-                        refused: (!has_image).then_some("Open an image first"),
-                        foldout: false,
-                    };
-                    let b = tool_button(ui, icons, marks);
-                    bar_tip(ui.ctx(), b.rect, &shortcut("H", false));
-                    if b.clicked() {
-                        self.w.marks_hidden = !hidden;
-                    }
-                    crate::zoom_control::show(ui, icons, &mut self.w);
-                });
-            });
-            if open {
-                self.w.ask_for(crate::documents::Wanted::PickImage);
             }
         });
+        if now.iter().zip(&was).any(|(a, b)| (a - b).abs() > 0.5) {
+            ui.ctx().request_repaint();
+        }
+        ui.data_mut(|d| d.insert_temp(memory, now));
     }
+
+    /// What is done to the document: the groups on the left, by their place.
+    fn document_part(&mut self, ui: &mut Ui, part: usize) {
+        let icons = &mut self.icons;
+        match part {
+            0 => {
+                let has_points = !self.w.session.get_data_points().is_empty();
+                group(ui, |ui| {
+                    if bar_button(ui, icons, Icon::Delete, "", false, has_points, "Clear all points in the active series").clicked() {
+                        self.w.confirm = Some(Confirm::ClearPoints);
+                    }
+                });
+            }
+            1 => {
+                let mut open = false;
+                group(ui, |ui| {
+                    let b = bar_button(ui, icons, Icon::Image, "Open Image", false, true, "Open an image or PDF to digitize - PNG, JPG, GIF, BMP, WEBP, SVG, PDF (or drag-and-drop / paste one)");
+                    bar_tip(ui.ctx(), b.rect, &shortcut("O", false));
+                    open = b.clicked();
+                });
+                if open {
+                    self.w.ask_for(crate::documents::Wanted::PickImage);
+                }
+            }
+            2 => group(ui, |ui| graph_type_picker(ui, icons, &mut self.w)),
+            3 => group(ui, |ui| self.project_group(ui)),
+            4 => group(ui, |ui| self.export_group(ui)),
+            _ => group(ui, |ui| self.grid_removal_menu(ui)),
+        }
+    }
+
+    /// The view, undo, settings and help: right to left.
+    fn view_part(&mut self, ui: &mut Ui) {
+        group(ui, |ui| {
+            self.help_menu(ui);
+            self.settings_menu(ui);
+        });
+        let icons = &mut self.icons;
+        group(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 1.0;
+            let redo = ToolButton { icon: Icon::Redo, label: "Redo (Ctrl+Y or Ctrl+Shift+Z)", shortcut: "", pressed: false, refused: (!self.w.can_redo()).then_some("Nothing to redo"), foldout: false };
+            let b = tool_button(ui, icons, redo);
+            bar_tip(ui.ctx(), b.rect, &redo_shortcut());
+            if b.clicked() {
+                self.w.redo();
+            }
+            let undo = ToolButton { icon: Icon::Undo, label: "Undo (Ctrl+Z)", shortcut: "", pressed: false, refused: (!self.w.can_undo()).then_some("Nothing to undo"), foldout: false };
+            let b = tool_button(ui, icons, undo);
+            bar_tip(ui.ctx(), b.rect, &shortcut("Z", false));
+            if b.clicked() {
+                self.w.undo();
+            }
+        });
+        group(ui, |ui| {
+            let hidden = self.w.marks_hidden;
+            let label = format!("{} (H)", marks_toggle_label(hidden));
+            let marks = ToolButton {
+                icon: if hidden { Icon::MarksHidden } else { Icon::MarksVisible },
+                label: &label,
+                shortcut: "",
+                pressed: hidden,
+                refused: self.w.image.is_none().then_some("Open an image first"),
+                foldout: false,
+            };
+            let b = tool_button(ui, icons, marks);
+            bar_tip(ui.ctx(), b.rect, &shortcut("H", false));
+            if b.clicked() {
+                self.w.marks_hidden = !hidden;
+            }
+            crate::zoom_control::show(ui, icons, &mut self.w);
+        });
+    }
+}
+
+const VIEW_PART: usize = 6;
+
+/// Which parts stand on which row. The view's part is last, on the right of the last row.
+fn rows(widths: &[f32; 7], room: f32, gap: f32) -> Vec<Vec<usize>> {
+    let mut rows = vec![Vec::new()];
+    let mut used = 0.0;
+    for (part, w) in widths.iter().enumerate() {
+        if used > 0.0 && used + w > room {
+            rows.push(Vec::new());
+            used = 0.0;
+        }
+        rows.last_mut().expect("there is always a row").push(part);
+        used += w + gap;
+    }
+    rows
 }
 
 fn graph_type_picker(ui: &mut Ui, icons: &mut Icons, w: &mut Workspace) {
@@ -139,5 +194,19 @@ fn graph_type_picker(ui: &mut Ui, icons: &mut Icons, w: &mut Workspace) {
     });
     if let Some(id) = pick {
         w.request_type(id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_part_without_room_starts_a_row_of_its_own() {
+        let w = [40.0, 100.0, 200.0, 200.0, 100.0, 150.0, 300.0];
+        assert_eq!(rows(&w, 1200.0, 4.0), [vec![0, 1, 2, 3, 4, 5, 6]]);
+        assert_eq!(rows(&w, 1000.0, 4.0), [vec![0, 1, 2, 3, 4, 5], vec![6]]);
+        assert_eq!(rows(&w, 700.0, 4.0), [vec![0, 1, 2, 3, 4], vec![5, 6]]);
+        assert_eq!(rows(&[900.0; 7], 700.0, 4.0).len(), 7, "each has a row, however narrow the window");
     }
 }

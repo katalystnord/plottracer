@@ -44,7 +44,9 @@ fn open_capture_calibrate_and_place_a_point() {
     let mut h = Harness::builder().with_size(egui::vec2(1440.0, 940.0)).wgpu_setup(driver::gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
     h.run_steps(3);
     shot(&mut h, "01-empty");
-    h.get_by_role_and_label(Role::Button, "Open an image");
+    h.get_by_role_and_label(Role::Button, "Open Image\u{2026}");
+    h.get_by_label("Open an image to start digitizing");
+    assert_eq!(h.state().w.mode, plottracer_engine::tool_mode::ToolMode::Calibrate, "the tool the first figure needs is the one in hand");
 
     let fig = repo().join("samples/errorbar-tensile-cure.png");
     h.state_mut().open_path(&fig);

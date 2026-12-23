@@ -4,7 +4,7 @@
 use crate::app::PlotTracerApp;
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{chip, name};
+use crate::widgets::{checkbox, chip, name, radio, wide_button};
 use crate::workspace::Confirm;
 use egui::{vec2, Color32, Id, Key, Rect, Response, RichText, Stroke, TextEdit, Ui};
 use plottracer_engine::axes_type_configs::{common_origin_pairs, option_bool, AxesOption, AxesOptionKind, CalibStepInfo};
@@ -22,6 +22,8 @@ const TEXT: f32 = 12.0;
 #[derive(Clone, Copy, Default)]
 struct Widths {
     rows: f32,
+    /// The widest row that cannot be broken in two.
+    whole: f32,
     ending: f32,
 }
 
@@ -128,7 +130,8 @@ impl PlotTracerApp {
         let mut now = Widths::default();
         egui::Area::new(Id::unique("calibration")).order(egui::Order::Middle).pivot(egui::Align2::CENTER_TOP).fixed_pos(canvas.center_top() + vec2(0.0, 8.0)).show(ctx, |ui| {
             theme::floating_card(calibrated).show(ui, |ui| {
-                ui.set_max_width((canvas.width() - 38.0).max(120.0));
+                // half the canvas, as the web app's, unless a row needs more: long rows go on below
+                ui.set_max_width((canvas.width() / 2.0 - 22.0).max(was.whole).min(canvas.width() - 38.0).max(120.0));
                 ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
                 if !self.w.figure_captured {
                     self.capture_prompt(ui);
@@ -136,6 +139,7 @@ impl PlotTracerApp {
                 }
                 let model = self.w.card_model();
                 self.card_heading(ui, calibrated, &model, was, &mut now);
+                let mut walk = 0.0;
                 let mut row = |ui: &mut Ui, app: &mut Self, draw: &dyn Fn(&mut Self, &mut Ui)| {
                     let r = ui.scope(|ui| draw(app, ui)).response.rect;
                     now.rows = now.rows.max(r.width());
@@ -151,7 +155,7 @@ impl PlotTracerApp {
                         row(ui, self, &|a, ui| a.figure_kind_note(ui));
                     }
                     row(ui, self, &|a, ui| a.data_area_chip(ui));
-                    row(ui, self, &|a, ui| a.walk(ui));
+                    walk = self.walk(ui, was.rows);
                     if repeats {
                         row(ui, self, &|a, ui| a.repeats(ui));
                     }
@@ -177,9 +181,10 @@ impl PlotTracerApp {
                 if model.shows_walk && has_globals {
                     row(ui, self, &|a, ui| a.global_fields(ui));
                 }
+                (now.rows, now.whole) = (now.rows.max(walk), now.whole.max(walk));
             });
         });
-        if (was.rows - now.rows).abs() > 0.5 || (was.ending - now.ending).abs() > 0.5 {
+        if (was.rows - now.rows).abs() > 0.5 || (was.ending - now.ending).abs() > 0.5 || (was.whole - now.whole).abs() > 0.5 {
             ctx.request_repaint();
         }
         ctx.data_mut(|d| d.insert_temp(memory, now));
@@ -193,7 +198,7 @@ impl PlotTracerApp {
                 ui.label(RichText::new("Capture figure first").font(theme::bold(theme::REGULAR)));
                 ui.label(RichText::new("What you see in the window is what you capture.").size(theme::SMALL).color(theme::TEXT_SECONDARY));
             });
-            let image = self.icons.image(ui.ctx(), Icon::Camera, 18.0).tint(Color32::WHITE);
+            let image = self.icons.image(ui.ctx(), Icon::Camera, 24.0).tint(Color32::WHITE);
             let text = RichText::new("Capture figure").font(theme::bold(theme::REGULAR)).color(Color32::WHITE);
             let b = ui.add(egui::Button::image_and_text(image, text).fill(theme::PRIMARY).corner_radius(theme::RADIUS).min_size(vec2(0.0, 28.0)));
             let b = b.on_hover_text("Frame the whole figure (plot, axes, tick labels, title) in the window, then capture it as the image you calibrate and trace on");
@@ -208,11 +213,11 @@ impl PlotTracerApp {
         ui.horizontal(|ui| {
             let left = ui.cursor().left();
             let open = self.w.calib_expanded;
-            let (r, fold) = ui.allocate_exact_size(vec2(20.0, 20.0), egui::Sense::click());
+            let (r, fold) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::click());
             let tip = if open { "Fold calibration" } else { "Unfold calibration" };
             fold.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
             let turn = if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 };
-            self.icons.image(ui.ctx(), Icon::ChevronDown, 16.0).tint(theme::ICON).rotate(turn, vec2(0.5, 0.5)).paint_at(ui, Rect::from_center_size(r.center(), vec2(16.0, 16.0)));
+            self.icons.image(ui.ctx(), Icon::ChevronDown, 24.0).tint(theme::ICON).rotate(turn, vec2(0.5, 0.5)).paint_at(ui, Rect::from_center_size(r.center(), vec2(24.0, 24.0)));
             if fold.on_hover_text(tip).clicked() {
                 self.w.open_card(!open);
             }
@@ -238,7 +243,8 @@ impl PlotTracerApp {
                 }
             }
             let said = ui.min_rect().right() - left;
-            now.rows = now.rows.max(said + 16.0 + was.ending);
+            now.whole = said + 16.0 + was.ending;
+            now.rows = now.rows.max(now.whole);
             ui.add_space((was.rows - said - was.ending - 8.0).max(8.0));
             let start = ui.cursor().left();
             self.ending(ui, calibrated, model, categories);
@@ -287,8 +293,8 @@ impl PlotTracerApp {
         let applies = self.w.auto_axes_apply();
         let busy = self.auto_axes.busy();
         let words = if busy { "Detecting the axes\u{2026}" } else { "Automatic axis detection" };
-        let b = egui::Button::new(small(words)).min_size(vec2(width, 0.0));
-        let r = ui.add_enabled(applies && !busy, b);
+        let b = egui::Button::new(small(words));
+        let r = wide_button(ui, applies && !busy, vec2(width.max(160.0), 20.0), b);
         let r = if applies { r } else { r.on_disabled_hover_text(AUTO_AXES_GREYED) };
         if r.clicked() {
             let ctx = ui.ctx().clone();
@@ -310,22 +316,27 @@ impl PlotTracerApp {
         });
     }
 
-    /// The points, two to a row, so an XY figure reads as one row an axis.
-    fn walk(&mut self, ui: &mut Ui) {
+    /// The points, two to a row, so an XY figure reads as one row an axis; each takes half the card. Returns the width
+    /// they need.
+    fn walk(&mut self, ui: &mut Ui, card: f32) -> f32 {
+        const GAP: f32 = 16.0;
         let steps = self.w.session.get_steps();
         let current = self.w.session.get_current_step().map(|s| s.key).filter(|_| !self.w.data_area_step());
-        egui::Grid::new("walk").num_columns(2).spacing(vec2(16.0, 5.0)).show(ui, |ui| {
+        let mut widest = 0.0f32;
+        egui::Grid::new("walk").num_columns(2).min_col_width(((card - GAP) / 2.0).max(0.0)).spacing(vec2(GAP, 5.0)).show(ui, |ui| {
             for (n, step) in steps.iter().enumerate() {
                 let active = current.as_deref() == Some(step.key.as_str());
-                ui.horizontal(|ui| {
+                let r = ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     self.step(ui, step, active);
                 });
+                widest = widest.max(r.response.rect.width());
                 if n % 2 == 1 {
                     ui.end_row();
                 }
             }
         });
+        2.0 * widest + GAP
     }
 
     fn step(&mut self, ui: &mut Ui, step: &CalibStepInfo, active: bool) {
@@ -415,7 +426,7 @@ impl PlotTracerApp {
                 self.w.commit();
             }
             let noun = if n == 1 { rep.noun } else { rep.noun_plural };
-            ui.label(grey(format!("{n} {noun} - {}", rep.hint)));
+            ui.add(egui::Label::new(grey(format!("{n} {noun} - {}", rep.hint))).wrap());
         });
     }
 
@@ -427,7 +438,7 @@ impl PlotTracerApp {
         let shared = pairs.iter().map(|p| format!("{} & {}", name(p.from), name(p.to))).collect::<Vec<_>>().join(", ");
         let text = if pairs.len() > 1 { format!("Shared corners - {shared} are the same points") } else { format!("Common origin - {shared} are the same point") };
         let mut on = self.w.common_origin;
-        if ui.checkbox(&mut on, secondary(text)).changed() {
+        if checkbox(ui, true, &mut on, secondary(text)).changed() {
             self.w.set_common_origin(on);
         }
     }
@@ -476,17 +487,24 @@ impl PlotTracerApp {
             match &o.kind {
                 AxesOptionKind::Checkbox { .. } => {
                     let mut ticked = option_bool(&values, o.key);
-                    if ui.add_enabled(on, egui::Checkbox::new(&mut ticked, secondary(o.label))).changed() {
+                    if checkbox(ui, on, &mut ticked, secondary(o.label)).changed() {
                         change = Some(ticked.to_string());
                     }
                 }
                 AxesOptionKind::Choice { choices, default } => {
                     let now = values.get(o.key).map_or(*default, String::as_str);
+                    // the question and its answers stay on one line
+                    let words: Vec<&str> = std::iter::once(o.label).filter(|l| !l.is_empty()).chain(choices.iter().map(|c| c.1)).collect();
+                    let text: f32 = words.iter().map(|t| ui.painter().layout_no_wrap(t.to_string(), theme::font(TEXT), theme::TEXT).size().x).sum();
+                    let width = text + choices.len() as f32 * (ui.spacing().icon_width + ui.spacing().icon_spacing) + (words.len() - 1) as f32 * ui.spacing().item_spacing.x;
+                    if ui.available_size_before_wrap().x < width {
+                        ui.end_row();
+                    }
                     if !o.label.is_empty() {
                         ui.label(if on { secondary(o.label) } else { grey(o.label) });
                     }
                     for (v, text) in choices {
-                        if ui.add_enabled(on, egui::RadioButton::new(*v == now, secondary(*text))).clicked() && *v != now {
+                        if radio(ui, on, *v == now, secondary(*text)).clicked() && *v != now {
                             change = Some(v.to_string());
                         }
                     }

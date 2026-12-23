@@ -8,7 +8,7 @@ use crate::documents::{stem, Wanted};
 use crate::icons::Icon;
 use crate::raster::Raster;
 use crate::theme;
-use crate::widgets::bar_button;
+use crate::widgets::{bar_button, checkbox};
 use crate::workspace::Workspace;
 use egui::{vec2, Rect, RichText, Sense, Shape, Stroke, Ui};
 use plottracer_core::model::export_precision::PrecisionMode;
@@ -260,7 +260,7 @@ impl PlotTracerApp {
             let small = |t: String| egui::Label::new(RichText::new(t).size(theme::SMALL).color(theme::TEXT_SECONDARY)).wrap();
             let label = RichText::new("Full precision").size(theme::SMALL).color(theme::TEXT_SECONDARY);
             let mut full = self.full_precision();
-            if ui.checkbox(&mut full, label).on_hover_text("Off: round each value to the figure's own resolution (~half a pixel). On: export every computed digit.").changed() {
+            if checkbox(ui, true, &mut full, label).on_hover_text("Off: round each value to the figure's own resolution (~half a pixel). On: export every computed digit.").changed() {
                 self.export_menu.full_precision = Some(full);
             }
             if self.decimal_comma() {

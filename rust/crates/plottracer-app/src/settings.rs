@@ -6,7 +6,7 @@ use crate::app::PlotTracerApp;
 use crate::dialogs::write_whole;
 use crate::panel;
 use crate::theme;
-use crate::widgets::name;
+use crate::widgets::{checkbox, name, radio};
 use egui::{vec2, Align, Layout, RichText, TextEdit, Ui};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -416,7 +416,7 @@ fn row(ui: &mut Ui, s: &Spec, now: &Settings) -> Option<Value> {
     match s.kind {
         Kind::Switch => {
             let mut on = value == json!(true);
-            if ui.checkbox(&mut on, bold(s.label)).changed() {
+            if checkbox(ui, true, &mut on, bold(s.label)).changed() {
                 out = Some(json!(on));
             }
         }
@@ -438,7 +438,7 @@ fn row(ui: &mut Ui, s: &Spec, now: &Settings) -> Option<Value> {
                 ui.label(bold(s.label));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     for (v, label) in options.iter().rev() {
-                        if ui.radio(value == json!(v), *label).clicked() {
+                        if radio(ui, true, value == json!(v), RichText::new(*label)).clicked() {
                             out = Some(json!(v));
                         }
                     }

@@ -163,6 +163,14 @@ impl Sheet {
         }
     }
 
+    /// Whether this column has a cell to type in, which needs its room; a column of dashes takes no more than its heading.
+    fn typed_in(&self, col: usize) -> bool {
+        match &self.body {
+            Body::Points(_) => self.rows > 0,
+            Body::Cells(rows) => rows.iter().any(|r| r.get(col).is_some_and(|c| c.edit.is_some())),
+        }
+    }
+
     /// What a press beside the values of a row is about.
     pub fn row_target(&self, row: usize) -> Target {
         match &self.body {

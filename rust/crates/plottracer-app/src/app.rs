@@ -1,7 +1,7 @@
 //! The window: top bar, canvas with its floating rail and calibration card, sidebar, tips bar (`layout.tsx`).
 
 use crate::canvas::Canvas;
-use crate::icons::{Icon, Icons};
+use crate::icons::Icons;
 use crate::widgets::ending_button;
 use crate::workspace::{Confirm, Workspace};
 use crate::theme;
@@ -77,12 +77,19 @@ impl PlotTracerApp {
         }
     }
 
+    /// Nothing open yet: what to do first, and what can be opened (`ImageCanvas.tsx`).
     fn empty_canvas(&mut self, ctx: &egui::Context, canvas: Rect) {
         let mut open = false;
         egui::Area::new(egui::Id::unique("empty")).order(egui::Order::Middle).pivot(egui::Align2::CENTER_CENTER).fixed_pos(canvas.center()).show(ctx, |ui| {
-            let image = self.icons.image(ui.ctx(), Icon::Image, 18.0).tint(Color32::WHITE);
-            let text = RichText::new("Open an image").color(Color32::WHITE);
-            open = ui.add(egui::Button::image_and_text(image, text).fill(theme::PRIMARY).corner_radius(theme::RADIUS).min_size(vec2(0.0, 32.0))).clicked();
+            ui.set_width((canvas.width() - 48.0).clamp(100.0, 400.0));
+            ui.spacing_mut().item_spacing.y = 10.0;
+            ui.vertical_centered(|ui| {
+                ui.label(RichText::new("Open an image to start digitizing").font(theme::bold(16.0)));
+                let text = RichText::new("Open Image\u{2026}").font(theme::bold(14.0)).color(Color32::WHITE);
+                open = ui.add(egui::Button::new(text).fill(theme::PRIMARY).corner_radius(theme::RADIUS).min_size(vec2(128.0, 34.0))).clicked();
+                ui.label(RichText::new("\u{2026}or drag & drop or paste one").size(12.0).color(theme::TEXT_LEGEND));
+                ui.label(RichText::new(format!("Supported: {}", crate::documents::SUPPORTED_IMAGE_FORMATS)).size(12.0).color(theme::TEXT_LEGEND));
+            });
         });
         if open {
             self.w.ask_for(crate::documents::Wanted::PickImage);

@@ -3,6 +3,7 @@
 //! costing time. The rules (the draw, the scoring, what is revealed) are the engine's.
 
 use crate::app::PlotTracerApp;
+use crate::icons::Icon;
 use crate::overlays::{LineMark, Mark, Overlay, Radius};
 use crate::settings::{read_own, write_own};
 use crate::theme;
@@ -407,7 +408,10 @@ impl PlotTracerApp {
         let mut answer = None;
         egui::Modal::new(egui::Id::unique("challenge")).frame(frame(10, 32, 77).inner_margin(20)).backdrop_color(Color32::from_black_alpha(89)).show(ctx, |ui| {
             ui.set_width(400.0);
-            ui.label(RichText::new("\u{1f3af} The Trace Challenge").font(theme::bold(20.0)));
+            ui.horizontal(|ui| {
+                ui.add(self.icons.image(ui.ctx(), Icon::Target, 20.0));
+                ui.label(RichText::new("The Trace Challenge").font(theme::bold(20.0)));
+            });
             ui.add_space(8.0);
             let p = |ui: &mut Ui, text: &str, ink: Color32| {
                 ui.label(crate::help::runs(text, theme::REGULAR, ink, ink));

@@ -8,6 +8,7 @@ use crate::extraction_card::pick_button;
 use crate::overlays::{BoxDrag, Gesture, GestureKind};
 use crate::rail::RailTool;
 use crate::theme;
+use crate::widgets::wide_button;
 use crate::workspace::Workspace;
 use egui::{vec2, Button, Margin, RichText};
 use plottracer_core::model::plot_data_format::NotDataRegion;
@@ -68,14 +69,14 @@ pub fn legend_tip(w: &Workspace) -> Option<&'static str> {
 impl PlotTracerApp {
     pub(crate) fn legend_card(&mut self, ctx: &egui::Context) {
         let Some(at) = self.rail_state.anchor(RailTool::Legend) else { return };
-        let look = CardLook { width: 176.0, margin: Margin::symmetric(10, 8), gap: 6.0, click_through: true };
+        let look = CardLook { width: 198.0, margin: Margin::symmetric(10, 8), gap: 6.0, click_through: true };
         card::show(ctx, "legend", at, look, |ui| {
             card::title(ui, "Legend");
             let wide = ui.available_width();
             let detecting = self.w.extraction.run.as_ref().is_some_and(|r| r.kind == RunKind::DetectLegend);
             let label = if detecting { "Detecting\u{2026}" } else { "Auto detect legend" };
-            let detect = Button::new(RichText::new(label).size(theme::SMALL)).min_size(vec2(wide, 24.0)).corner_radius(theme::RADIUS);
-            if ui.add_enabled(!self.w.extraction.busy(), detect).clicked() {
+            let detect = Button::new(RichText::new(label).size(theme::SMALL)).corner_radius(theme::RADIUS);
+            if wide_button(ui, !self.w.extraction.busy(), vec2(wide, 24.0), detect).clicked() {
                 self.w.legend_drag = None;
                 self.w.ask_run(RunKind::DetectLegend);
             }

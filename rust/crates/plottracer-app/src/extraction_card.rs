@@ -9,7 +9,7 @@ use crate::overlays::{Gesture, GestureKind, LineMark, Mark, Overlay};
 use crate::rail::RailTool;
 use crate::series_panel::field;
 use crate::theme;
-use crate::widgets::{ending_button, name, warning_line};
+use crate::widgets::{name, warning_line, wide_button};
 use crate::workspace::Workspace;
 use egui::{vec2, Button, Color32, DragValue, Id, Margin, RichText, Sense, Stroke, StrokeKind, TextEdit, TextureHandle, TextureOptions, Ui};
 use plottracer_core::algorithms::color_filter::{color_filter, mask_to_rgba, ColorFilterMode};
@@ -48,16 +48,22 @@ pub struct Pictures {
 /// A small button of the card, filled teal while it is the picked one; greyed in its place with the reason on hover.
 pub(crate) fn pick_button(ui: &mut Ui, width: f32, label: &str, on: bool, refused: Option<&str>) -> egui::Response {
     let ink = if on { Color32::WHITE } else { theme::TEXT };
-    let mut b = Button::new(RichText::new(label).size(theme::SMALL).color(ink)).min_size(vec2(width, 24.0)).corner_radius(theme::RADIUS);
+    let mut b = Button::new(RichText::new(label).size(theme::SMALL).color(ink)).wrap_mode(egui::TextWrapMode::Extend).corner_radius(theme::RADIUS);
     if on {
         b = b.fill(theme::PRIMARY).stroke(Stroke::new(1.0, theme::PRIMARY));
     }
-    let r = ui.add_enabled(refused.is_none(), b);
+    let r = wide_button(ui, refused.is_none(), vec2(width, 24.0), b);
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, refused.is_none(), on, label));
     match refused {
         Some(why) => r.on_disabled_hover_text(why),
         None => r,
     }
+}
+
+/// The button that runs the tool in hand: the one with weight on the card.
+fn run_button(ui: &mut Ui, label: &str) -> egui::Response {
+    let text = RichText::new(label).font(theme::bold(theme::REGULAR)).color(Color32::WHITE);
+    ui.add(Button::new(text).fill(theme::PRIMARY).stroke(Stroke::new(1.0, theme::PRIMARY)).corner_radius(theme::RADIUS).min_size(vec2(70.0, 24.0)))
 }
 
 fn swatch(ui: &mut Ui, side: f32, color: Option<Color32>) {
@@ -161,7 +167,7 @@ impl PlotTracerApp {
 
     pub(crate) fn extraction_card(&mut self, ctx: &egui::Context) {
         let Some(at) = self.rail_state.anchor(RailTool::DataExtraction) else { return };
-        let look = CardLook { width: 232.0, margin: Margin::symmetric(10, 8), gap: 8.0, click_through: true };
+        let look = CardLook { width: 254.0, margin: Margin::symmetric(10, 8), gap: 8.0, click_through: true };
         card::show(ctx, "data-extraction", at, look, |ui| {
             card::title(ui, "Data extraction");
             self.auto_extract_part(ui);
@@ -307,7 +313,7 @@ impl PlotTracerApp {
                 shown.on_hover_text("The figure where the colour was picked");
             }
             let armed = self.w.eyedropper == Some(EyedropperTarget::Trace);
-            let icon = self.icons.image(ui.ctx(), Icon::Eyedropper, 14.0).tint(theme::ICON);
+            let icon = self.icons.image(ui.ctx(), Icon::Eyedropper, 24.0).tint(theme::ICON);
             if ui.add(Button::image_and_text(icon, RichText::new("Pick from image").size(theme::SMALL)).selected(armed)).clicked() {
                 self.w.eyedropper = Some(EyedropperTarget::Trace);
             }
@@ -328,7 +334,7 @@ impl PlotTracerApp {
                 n => format!("Find the lines again - replaces the {n} found last time (a line you renamed is kept)"),
             };
             // the picked tool above has the same words: this one runs it
-            let run = ui.add_enabled_ui(!busy, |ui| ending_button(ui, "Find lines")).inner;
+            let run = ui.add_enabled_ui(!busy, |ui| run_button(ui, "Find lines")).inner;
             if run.on_hover_text(tip).clicked() {
                 self.w.ask_run(RunKind::FindLines);
             }
@@ -387,7 +393,7 @@ impl PlotTracerApp {
             ui.label(small("Tolerance:"));
             number(ui, "Tolerance", &mut self.w.extraction.inputs.tolerance, 1.0..=255.0);
             let idle = !self.w.extraction.busy() || reading;
-            if ui.add_enabled_ui(idle, |ui| ending_button(ui, "Trace")).inner.on_hover_text("Trace this colour into the series").clicked() {
+            if ui.add_enabled_ui(idle, |ui| run_button(ui, "Trace")).inner.on_hover_text("Trace this colour into the series").clicked() {
                 self.w.ask_run(RunKind::Trace);
             }
         });

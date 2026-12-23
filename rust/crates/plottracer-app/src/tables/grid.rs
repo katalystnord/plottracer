@@ -40,7 +40,7 @@ pub fn measure(ui: &Ui, sheet: &Sheet, known: &mut Widths) -> Measured {
     let font = if sheet.boxed || sheet.id == "conflict" { 12.5 } else { 13.0 };
     let mut widths: HashMap<(char, bool), f32> = HashMap::new();
     let n = sheet.columns.len();
-    let mut inner: Vec<f32> = sheet.columns.iter().map(|c| c.min).collect();
+    let mut inner: Vec<f32> = sheet.columns.iter().enumerate().map(|(c, col)| if sheet.typed_in(c) { col.min } else { 0.0 }).collect();
     let mut cross = vec![false; n];
     ui.fonts_mut(|f| {
         let mut width = |s: &str, bold: bool| -> f32 {
@@ -159,6 +159,7 @@ fn at(rect: Rect, size: egui::Vec2, align: Align) -> Pos2 {
 pub fn show(ui: &mut Ui, sheet: &Sheet, m: &Measured, editing: &mut Option<Editing>, w: &mut Workspace, fade: bool) -> bool {
     let size = vec2(*m.edges.last().unwrap_or(&0.0), m.head * sheet.heads.len() as f32 + m.row * sheet.rows as f32);
     let mut acts = Vec::new();
+    let empty = sheet.empty.then(|| crate::sidebar::no_points(w));
     let mut keep = editing.take().filter(|e| sheet.rows > e.row && e.still_on(sheet.cell(e.row, e.col).edit.as_ref()));
     let body = |ui: &mut Ui| {
         let (all, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -176,8 +177,13 @@ pub fn show(ui: &mut Ui, sheet: &Sheet, m: &Measured, editing: &mut Option<Editi
     states.hovered.bg_fill = theme::TEXT_LEGEND;
     states.active.bg_fill = theme::TEXT_SECONDARY;
     let clipped = if sheet.boxed {
-        let frame = egui::Frame::new().fill(theme::BG_PRIMARY).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(theme::RADIUS);
-        frame.show(ui, |ui| ScrollArea::both().id_salt(sheet.id).max_height(BOX_HEIGHT).auto_shrink([false, true]).show(ui, body));
+        let frame = egui::Frame::new().fill(theme::BG_PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(theme::RADIUS);
+        frame.show(ui, |ui| {
+            ScrollArea::both().id_salt(sheet.id).max_height(BOX_HEIGHT).auto_shrink([false, true]).show(ui, body);
+            if let Some(says) = empty {
+                egui::Frame::new().inner_margin(8).show(ui, |ui| ui.label(says));
+            }
+        });
         false
     } else {
         let out = ScrollArea::horizontal().id_salt(sheet.id).auto_shrink([false, true]).show(ui, body);

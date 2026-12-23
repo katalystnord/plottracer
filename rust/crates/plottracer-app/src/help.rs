@@ -138,8 +138,9 @@ impl PlotTracerApp {
             panel::rule(ui);
             ui.allocate_ui_with_layout(vec2(ui.available_width(), 32.0), Layout::right_to_left(Align::Center), |ui| {
                 manual_button(ui);
-                let text = RichText::new("\u{1f3af} Take The Trace Challenge").font(theme::bold(theme::REGULAR)).color(theme::TEXT);
-                let b = egui::Button::new(text).fill(theme::PRIMARY_CLICKED).stroke(Stroke::new(1.0, theme::PRIMARY)).corner_radius(theme::RADIUS);
+                let text = RichText::new("Take The Trace Challenge").font(theme::bold(theme::REGULAR)).color(theme::TEXT);
+                let target = icons.image(ui.ctx(), Icon::Target, 16.0);
+                let b = egui::Button::image_and_text(target, text).fill(theme::PRIMARY_CLICKED).stroke(Stroke::new(1.0, theme::PRIMARY)).corner_radius(theme::RADIUS);
                 let tip = format!(
                     "Race the clock tracing {} pre-calibrated example figures by hand, scored against their true values",
                     rounds_per_game(&DEFAULT_GRADE_PLAN)

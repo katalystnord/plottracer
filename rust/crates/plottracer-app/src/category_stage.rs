@@ -5,7 +5,7 @@ use crate::app::PlotTracerApp;
 use crate::calibration::LabelTarget;
 use crate::calibration_card::{plain, plain_if, secondary, small, stage_row};
 use crate::theme;
-use crate::widgets::{name, warning_line};
+use crate::widgets::{name, radio, warning_line};
 use egui::{vec2, Key, RichText, TextEdit, Ui};
 use plottracer_core::model::banded_axis::TickConvention;
 use plottracer_core::model::math_functions::js;
@@ -22,7 +22,7 @@ impl PlotTracerApp {
         stage_row(ui, "Ticks at", |ui| {
             ui.spacing_mut().item_spacing.x = 14.0;
             for (c, words) in [(TickConvention::Edge, CONVENTION_LABELS.edge), (TickConvention::Centered, CONVENTION_LABELS.centred)] {
-                if ui.radio(convention == c, small(words)).on_hover_text(CATEGORY_TICK_DRAG_HINT).clicked() {
+                if radio(ui, true, convention == c, small(words)).on_hover_text(CATEGORY_TICK_DRAG_HINT).clicked() {
                     self.w.set_tick_convention(c);
                 }
             }

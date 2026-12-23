@@ -122,7 +122,7 @@ impl Default for Workspace {
             image_name: String::new(),
             image_revision: 0,
             figure_captured: false,
-            mode: ToolMode::Pan,
+            mode: ToolMode::Calibrate,
             view: ViewState { scale: 1.0, offset_x: 0.0, offset_y: 0.0 },
             canvas: Default::default(),
             canvas_size: (0.0, 0.0),
@@ -274,7 +274,6 @@ impl Workspace {
     pub fn close_document(&mut self) {
         self.config_id = "xy".into();
         self.start_document(None, String::new());
-        self.mode = ToolMode::Pan;
     }
 
     /// Undo starts again from the document as it now stands, with nothing unsaved.

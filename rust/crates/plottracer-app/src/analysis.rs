@@ -8,7 +8,7 @@ use crate::overlays::{alpha, LineMark, Mark, Overlay, Px, Radius};
 use crate::rail::RailTool;
 use crate::sidebar::heading;
 use crate::theme;
-use crate::widgets::{name, warning_line};
+use crate::widgets::{checkbox, name, warning_line};
 use crate::workspace::Workspace;
 use egui::{vec2, Align, Color32, ComboBox, Layout, Margin, Mesh, RichText, Shape, Stroke, TextEdit, Ui};
 use plottracer_core::algorithms::curve_fit::{js_to_precision, CURVE_FIT_MAX_DEGREE};
@@ -262,7 +262,7 @@ impl PlotTracerApp {
                     name(ui, &r.response, "Degree");
                     ui.add_space(6.0);
                 }
-                ui.checkbox(&mut c.restrict, "Restrict");
+                checkbox(ui, true, &mut c.restrict, RichText::new("Restrict"));
                 ui.add_space(6.0);
                 run = ui.button("Fit").clicked();
                 ui.add_space(6.0);
@@ -303,7 +303,7 @@ impl PlotTracerApp {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 let on = w.analysis.geometry.clone();
                 let mut closed = on.as_ref().map_or(w.analysis.closed, |g| g.closed);
-                if ui.checkbox(&mut closed, "Closed curve").changed() {
+                if checkbox(ui, true, &mut closed, RichText::new("Closed curve")).changed() {
                     w.analysis.closed = closed;
                     if on.is_some() {
                         w.set_geometry(Some(closed));
@@ -350,7 +350,7 @@ impl PlotTracerApp {
         ui.label(small(&geometry_summary(r)));
         let count = r.per_point.len();
         let toggle = if a.table_open { "Hide per-point table".to_string() } else { format!("Per-point table ({count})") };
-        if ui.link(small(&toggle)).clicked() {
+        if ui.link(small(&toggle).underline()).clicked() {
             a.table_open = !a.table_open;
         }
         if !a.table_open {

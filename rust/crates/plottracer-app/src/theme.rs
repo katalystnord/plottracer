@@ -52,8 +52,9 @@ pub fn group_frame() -> egui::Frame {
 }
 
 /// A card floating over the canvas: solid while it is the working surface, glass once it only reports.
+/// The web app blurs what is behind its glass; egui cannot, so hardly anything may show through or text runs into text.
 pub fn floating_card(glass: bool) -> egui::Frame {
-    let fill = if glass { Color32::from_rgba_unmultiplied(255, 255, 255, 215) } else { BG_PRIMARY };
+    let fill = if glass { Color32::from_rgba_unmultiplied(255, 255, 255, 248) } else { BG_PRIMARY };
     egui::Frame::new()
         .fill(fill)
         .stroke(Stroke::new(1.0, BORDER))

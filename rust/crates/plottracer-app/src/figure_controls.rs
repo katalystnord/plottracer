@@ -3,6 +3,7 @@
 
 use crate::app::PlotTracerApp;
 use crate::theme;
+use crate::widgets::checkbox;
 use egui::{vec2, Align2, Color32, CornerRadius, Id, Margin, Rect, RichText, Shadow, Stroke, Ui};
 use plottracer_engine::calibration_session::ExplodedStage;
 use plottracer_engine::tool_mode::ToolMode;
@@ -87,7 +88,7 @@ impl PlotTracerApp {
                     let small = |t: &str| RichText::new(t).size(theme::SMALL).color(theme::TEXT_SECONDARY);
                     ui.add(egui::Label::new(small(&text)).extend());
                     let mut flipped = was;
-                    let r = ui.checkbox(&mut flipped, small("Swap which color rises"));
+                    let r = checkbox(ui, true, &mut flipped, small("Swap which color rises"));
                     ctx.data_mut(|d| d.insert_temp(id, r.rect));
                     if flipped != was {
                         self.w.session.set_candles_flipped(flipped);

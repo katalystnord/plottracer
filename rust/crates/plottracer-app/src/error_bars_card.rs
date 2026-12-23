@@ -7,7 +7,7 @@ use crate::overlays::{Gesture, GestureKind, Px};
 use crate::places::{append_places, LinePlace, ListedBy, PlaceSort};
 use crate::rail::RailTool;
 use crate::theme;
-use crate::widgets::{name, warning_line};
+use crate::widgets::{name, warning_line, wide_button};
 use crate::workspace::Workspace;
 use egui::{text::LayoutJob, vec2, Button, Label, Popup, RichText, Sense, TextEdit, TextFormat, Ui};
 use plottracer_core::algorithms::error_bar_find::{AbsentWhy, RasterImage};
@@ -141,7 +141,7 @@ fn hint(ui: &mut Ui, text: &str) {
 impl PlotTracerApp {
     pub(crate) fn error_bars_card(&mut self, ctx: &egui::Context) {
         let Some(at) = self.rail_state.anchor(RailTool::ErrorBars) else { return };
-        card::show(ctx, "error-bars", at, CardLook::default(), |ui| {
+        card::show(ctx, "error-bars", at, CardLook { width: 232.0, ..Default::default() }, |ui| {
             let mut open = self.w.error_bars.open;
             card::folding_title(ui, &mut self.icons, "Error bars", &mut open);
             self.w.error_bars.open = open;
@@ -162,7 +162,8 @@ impl PlotTracerApp {
         } else {
             None
         };
-        let find = ui.add_enabled(greyed.is_none(), Button::new(RichText::new("Find error bars").size(12.0)).min_size(vec2(ui.available_width(), 22.0)));
+        let size = vec2(ui.available_width(), 22.0);
+        let find = wide_button(ui, greyed.is_none(), size, Button::new(RichText::new("Find error bars").size(12.0)));
         let find = match greyed {
             Some(why) => find.on_disabled_hover_text(why),
             None => find,
@@ -248,7 +249,7 @@ impl PlotTracerApp {
     /// Free text, with the caption's usual words offered under it while it is empty or being typed.
     fn error_name_field(&mut self, ui: &mut Ui) {
         let e = &mut self.w.error_bars;
-        let r = ui.add(TextEdit::singleline(&mut e.base_name).hint_text("from the caption\u{2026}").desired_width(f32::INFINITY).font(theme::font(theme::SMALL)));
+        let r = ui.add(TextEdit::singleline(&mut e.base_name).hint_text(RichText::new("from the caption\u{2026}").size(theme::SMALL)).desired_width(f32::INFINITY).font(theme::font(theme::SMALL)));
         name(ui, &r, "Name");
         let mut changed = r.changed();
         let typed = e.base_name.to_lowercase();

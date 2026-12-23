@@ -127,6 +127,25 @@ fn another_graph_is_taken_from_the_same_document() {
     h.get_by_label("Figure 3 of 3");
 }
 
+/// Today's app loses both figures here without a word.
+#[test]
+fn the_work_that_waits_behind_another_graph_is_asked_about() {
+    let mut h = window();
+    open(&mut h, &repo().join("samples/multipage-figures.pdf"));
+    capture(&mut h);
+    h.state_mut().w.commit();
+    press(&mut h, "+ Extract another graph");
+    settle(&mut h);
+    h.get_by_label("Figure 2 of 2");
+    assert!(h.state().w.is_dirty());
+    h.state_mut().dialogs.answer_with(Some(repo().join("samples/xy-stress-strain.png")));
+    press(&mut h, "Open Image");
+    settle(&mut h);
+    h.get_by_label(LOSES);
+    press(&mut h, "Cancel");
+    h.get_by_label("Figure 2 of 2");
+}
+
 #[test]
 fn a_tiff_of_several_pages_is_a_document_too() {
     let mut h = window();

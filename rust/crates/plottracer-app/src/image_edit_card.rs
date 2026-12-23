@@ -7,7 +7,7 @@ use crate::icons::Icon;
 use crate::overlays::{alpha, BoxDrag, Gesture, GestureKind, LineMark, Mark, Overlay};
 use crate::rail::RailTool;
 use crate::theme;
-use crate::widgets::name;
+use crate::widgets::{name, slider};
 use crate::workspace::Workspace;
 use egui::{vec2, Align, Color32, Layout, Margin, RichText, Ui};
 use plottracer_engine::data_area::DataArea;
@@ -98,12 +98,8 @@ impl PlotTracerApp {
                 });
             });
             ui.spacing_mut().slider_width = ui.available_width();
-            ui.visuals_mut().widgets.inactive.bg_fill = theme::BORDER;
-            ui.visuals_mut().selection.bg_fill = theme::PRIMARY;
             // an angle worked out by Auto-straighten may lie outside the slider's own reach
-            let slider = egui::Slider::new(&mut w.image_editing.angle, -15.0..=15.0).step_by(0.1).clamping(egui::SliderClamping::Never).show_value(false).trailing_fill(true).handle_shape(egui::style::HandleShape::Circle);
-            let r = ui.add(slider);
-            name(ui, &r, "Straighten");
+            slider(ui, "Straighten", &mut w.image_editing.angle, -15.0..=15.0, 0.1);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
                 ui.spacing_mut().button_padding.x = 3.0;

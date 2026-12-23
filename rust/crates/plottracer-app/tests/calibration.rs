@@ -304,6 +304,9 @@ fn a_chart_recorder_reads_its_clock() {
     // 2026/01/01 is 1767225600 seconds; the right of the circle is six hours on
     close((got[0] / 1000.0 - 1_767_225_600.0) / 3600.0, 6.0, 0.05);
     close(got[1], at_six["value"].as_f64().unwrap(), 0.15);
+    // the table prints the time as it was typed, never as a count of milliseconds
+    let formats = a.w().session.get_table_date_formats();
+    assert!(formats[0].is_some() && formats[1].is_none(), "{formats:?}");
 }
 
 #[test]

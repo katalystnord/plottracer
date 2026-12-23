@@ -105,7 +105,7 @@ fn the_challenge_is_played_from_start_to_finish() {
     shot(&mut h, "challenge-saved");
     press(&mut h, "Finish");
     assert!(h.state().w.image.is_none() && h.state().w.challenge.phase.is_none());
-    h.get_by_role_and_label(Role::Button, "Open an image");
+    h.get_by_role_and_label(Role::Button, "Open Image\u{2026}");
     assert!(std::fs::read_to_string(dir.join("challenge-scores.json")).unwrap().contains("David"));
     std::fs::remove_dir_all(dir).unwrap();
 }

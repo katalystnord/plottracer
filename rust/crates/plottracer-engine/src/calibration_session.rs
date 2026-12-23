@@ -4482,6 +4482,7 @@ impl CalibrationSession {
         let all: Vec<Option<String>> = (0..l.len())
             .map(|i| match a {
                 AnyAxes::XY(x) if x.is_date(i) => x.get_initial_date_format(i),
+                AnyAxes::CircularChartRecorder(r) if r.is_date(i) => r.get_initial_date_format(i).map(str::to_string),
                 _ => None,
             })
             .collect();

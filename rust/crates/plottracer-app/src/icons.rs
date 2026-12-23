@@ -47,6 +47,9 @@ icons! {
         RotateCcw = r#"<path d="M3 8a5 5 0 1 1 1.5 3.6"/><path d="M3 5v3h3"/>"#,
         RotateCw = r#"<path d="M13 8a5 5 0 1 0-1.5 3.6"/><path d="M13 5v3h-3"/>"#,
         FlipH = r#"<path d="M8 2v12"/><path d="M6 5 3 8l3 3"/><path d="M10 5l3 3-3 3"/>"#,
+        // the light bulb before a tip, in the colors of the one the web app prints
+        Bulb = r##"<path d="M8 1.2a4.6 4.6 0 0 0-2.7 8.3c.5.4.7.9.7 1.4v.3h4v-.3c0-.5.2-1 .7-1.4A4.6 4.6 0 0 0 8 1.2z" fill="#fcc21b" stroke="#e0a10a" stroke-width="0.8"/><path d="M6.3 12.8h3.4M6.8 14.6h2.4" stroke="#82888d"/>"##,
+        Target = r##"<circle cx="8" cy="8" r="7" fill="#dd2e44" stroke="none"/><circle cx="8" cy="8" r="4.8" fill="#ffffff" stroke="none"/><circle cx="8" cy="8" r="2.6" fill="#dd2e44" stroke="none"/>"##,
         FlipV = r#"<path d="M2 8h12"/><path d="M5 6 8 3l3 3"/><path d="M5 10l3 3 3-3"/>"#,
     }
 }
@@ -62,8 +65,11 @@ fn raster(icon: Icon) -> Result<ColorImage, String> {
     let mut pixmap = resvg::tiny_skia::Pixmap::new(side, side).ok_or("no pixmap")?;
     let k = side as f32 / tree.size().width().max(tree.size().height());
     resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(k, k), &mut pixmap.as_mut());
-    // an icon drawn without currentColor is black: only its coverage is kept, so every icon takes the tint
-    let pixels = pixmap.pixels().iter().map(|p| egui::Color32::from_white_alpha(p.alpha())).collect();
+    // an icon drawn without currentColor is black: only its coverage is kept, so every icon takes the tint. The two that
+    // stand for a colored sign keep their own
+    let own_colors = matches!(icon, Icon::Bulb | Icon::Target);
+    let pixel = |p: &resvg::tiny_skia::PremultipliedColorU8| if own_colors { egui::Color32::from_rgba_premultiplied(p.red(), p.green(), p.blue(), p.alpha()) } else { egui::Color32::from_white_alpha(p.alpha()) };
+    let pixels = pixmap.pixels().iter().map(pixel).collect();
     Ok(ColorImage::new([side as usize, side as usize], pixels))
 }
 

@@ -4,9 +4,9 @@
 use crate::icons::{Icon, Icons};
 use crate::keys::shortcut;
 use crate::theme;
-use crate::widgets::name;
+use crate::widgets::slider;
 use crate::workspace::Workspace;
-use egui::{pos2, vec2, Align2, Popup, PopupCloseBehavior, Rect, Sense, Stroke, Ui};
+use egui::{vec2, Align2, Popup, PopupCloseBehavior, Rect, Sense, Stroke, Ui};
 use plottracer_engine::canvas_view::{scale_to_slider, slider_to_scale, DEFAULT_VIEW_LIMITS};
 
 const WIDTH: f32 = 180.0;
@@ -39,23 +39,7 @@ pub fn show(ui: &mut Ui, icons: &mut Icons, w: &mut Workspace) {
             ui.spacing_mut().slider_width = WIDTH - 32.0;
             // on its own steps already: else the slider would set it there, and call that a change
             let mut at = scale_to_slider(w.view.scale, DEFAULT_VIEW_LIMITS).round().clamp(0.0, 100.0);
-            // egui's slider takes the hand and the keys; the line and the knob are drawn as the web app draws them
-            let s = ui.scope(|ui| {
-                ui.set_opacity(0.0);
-                ui.add(egui::Slider::new(&mut at, 0.0..=100.0).step_by(1.0).show_value(false))
-            });
-            let s = s.inner;
-            let line = s.rect.shrink2(vec2(6.0, 0.0));
-            let knob = pos2(egui::lerp(line.x_range(), at as f32 / 100.0), line.center().y);
-            let p = ui.painter();
-            p.hline(s.rect.x_range(), knob.y, Stroke::new(4.0, theme::BORDER));
-            p.hline(s.rect.left()..=knob.x, knob.y, Stroke::new(4.0, theme::PRIMARY));
-            if s.hovered() || s.has_focus() || s.dragged() {
-                p.circle_filled(knob, 12.0, theme::PRIMARY.gamma_multiply(0.13));
-            }
-            p.circle_filled(knob, 6.0, theme::BG_PRIMARY);
-            p.circle_filled(knob, 4.0, theme::PRIMARY);
-            name(ui, &s, "Zoom");
+            let s = slider(ui, "Zoom", &mut at, 0.0..=100.0, 1.0);
             if s.changed() {
                 w.zoom_to(slider_to_scale(at, DEFAULT_VIEW_LIMITS));
             }

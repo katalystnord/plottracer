@@ -11,6 +11,9 @@ use egui::{Margin, Popup, PopupCloseBehavior, RichText, Ui};
 pub fn top_bar_panel<R>(ui: &mut Ui, icons: &mut Icons, icon: Icon, label: &str, shortcut: &str, width: f32, content: impl FnOnce(&mut Ui, &mut Icons) -> R) -> Option<R> {
     let tip = if shortcut.is_empty() { label.to_string() } else { format!("{label} ({shortcut})") };
     let r = bar_button(ui, icons, icon, "", true, true, &tip);
+    if !shortcut.is_empty() {
+        crate::keys::bar_tip(ui.ctx(), r.rect, shortcut);
+    }
     under(&r, width, |ui| content(ui, icons))
 }
 
@@ -19,8 +22,7 @@ pub fn under<R>(button: &egui::Response, width: f32, content: impl FnOnce(&mut U
     let popup = Popup::from_toggle_button_response(button)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .gap(2.0)
-        // the web app blurs what is behind its panels; without that they are read more easily when hardly anything shows through
-        .frame(theme::floating_card(true).fill(egui::Color32::from_white_alpha(248)).inner_margin(Margin::symmetric(14, 10)));
+        .frame(theme::floating_card(true).inner_margin(Margin::symmetric(14, 10)));
     let room = button.ctx.content_rect().bottom() - button.rect.bottom() - 40.0;
     popup
         .show(|ui| {
