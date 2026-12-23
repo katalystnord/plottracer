@@ -43,10 +43,7 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 **Before the release**
 - [ ] The accuracy benchmark run on the Rust app, against the numbers on the accuracy page
 - [ ] The manual and the website brought up to date
-- [x] The license for 3.0: **GPL-3.0** (David, 2026-12-23). Companies avoid AGPL; a closed product on PlotTracer's
-      engine stays ruled out. Until 3.0 everything stays AGPL-3.0
-- [ ] A lawyer reads `docs/cleanroom/` before 3.0: under GPL no WebPlotDigitizer code may be left (*suggested*)
-- [ ] The license changed everywhere it is named: `LICENSE`, `Cargo.toml`, README, About, our own models' notices
+- [ ] The license for 3.0: open, David's to decide. AGPL-3.0 until he does
 - [ ] What outside contributors agree to, before the first contribution is accepted (*suggested*)
 
 ## Next: more read automatically
