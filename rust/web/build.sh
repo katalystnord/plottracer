@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 # Builds the web version into rust/dist/web: static files that any web server can hand out.
 #
-#   rust/web/build.sh && python3 -m http.server --bind 127.0.0.1 --directory rust/dist/web 8377
+#   rust/web/build.sh && rust/web/serve.py
+#
+# The models read several times faster on several threads, which a browser gives a page only when its server sends
+#   Cross-Origin-Opener-Policy: same-origin
+#   Cross-Origin-Embedder-Policy: require-corp
+# with every file, as serve.py does. Without them all works, on one thread.
+#
+# The models (142 MB) and their runtime come from the repository's ui/ and node_modules/ (`npm ci`); a browser fetches
+# each when it is first needed, and keeps it.
 #
 # Needs `rustup target add wasm32-unknown-unknown` and the wasm-bindgen of Cargo.lock's version (WASM_BINDGEN).
 set -euo pipefail
@@ -11,5 +19,11 @@ cargo build --release --target wasm32-unknown-unknown -p plottracer-app --bin pl
 rm -rf dist/web
 mkdir -p dist/web
 "$bindgen" --target web --no-typescript --out-dir dist/web target/wasm32-unknown-unknown/release/plottracer.wasm
-cp web/index.html dist/web/
+cp web/index.html web/ort.mjs web/models.js dist/web/
+runtime=../node_modules/onnxruntime-web
+mkdir -p dist/web/ort dist/web/models
+cp "$runtime"/dist/ort-wasm-simd-threaded.{mjs,wasm} dist/web/ort/
+for m in ocr-model figtype-model figdet-model; do
+  cp -r "../ui/$m" dist/web/models/
+done
 du -h dist/web/plottracer_bg.wasm

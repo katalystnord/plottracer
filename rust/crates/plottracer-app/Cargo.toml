@@ -14,6 +14,7 @@ path = "src/main.rs"
 plottracer-core = { path = "../plottracer-core" }
 plottracer-engine = { path = "../plottracer-engine" }
 plottracer-pdf = { path = "../plottracer-pdf" }
+plottracer-models = { path = "../plottracer-models" }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 eframe = { version = "0.38", features = ["wgpu"] }
 # the clock, which std has not in a browser; on a desktop it is std's own (MIT or Apache-2.0); already in the tree
@@ -28,7 +29,6 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 getrandom = "0.4"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-plottracer-models = { path = "../plottracer-models" }
 # the system's own file dialogs
 rfd = "0.18"
 

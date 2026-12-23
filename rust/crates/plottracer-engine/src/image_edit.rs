@@ -36,7 +36,7 @@ impl ImageEditOp {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CropRect {
     pub x: f64,
     pub y: f64,

@@ -13,7 +13,7 @@ use std::collections::HashMap;
 pub type Rgb = [f64; 3];
 
 /// A rectangle in image pixels, inclusive bounds.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Box {
     pub x0: f64,
     pub y0: f64,

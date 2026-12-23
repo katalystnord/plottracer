@@ -5,6 +5,7 @@
 //! run, or one model's loading) is bounded. A step that cannot even be stopped is answered for and its thread left
 //! behind; the next request starts a fresh one.
 
+use crate::question::{Answer, Question};
 use crate::reader::{About, ModelDirs, Reader};
 use crate::runtime::{Gpu, Stop, CANCELLED};
 use std::path::PathBuf;
@@ -74,6 +75,11 @@ impl Models {
         Pending { rx, stop, about, models: self.clone(), over: false }
     }
 
+    /// Ask one of the questions the models know, about the pixels of a picture of this size.
+    pub fn put<P: AsRef<[u8]> + Send + Sync + 'static>(&self, question: Question, pixels: Arc<P>, size: (usize, usize), wake: impl FnOnce() + Send + 'static) -> Asked {
+        self.ask(question.about(), move |reader, stop| question.put(reader, (*pixels).as_ref(), size.0, size.1, stop), wake)
+    }
+
     fn jobs(&self) -> std::sync::MutexGuard<'_, Option<Sender<Job>>> {
         self.0.jobs.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -97,6 +103,9 @@ impl Models {
             .map(|_| tx)
     }
 }
+
+/// A question's answer.
+pub type Asked = Pending<Answer>;
 
 /// An answer on its way. Dropping it cancels the request.
 pub struct Pending<T> {

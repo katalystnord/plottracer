@@ -54,7 +54,7 @@ pub struct LegendEntry {
 }
 
 /// A word the text reader found, in the picture's pixels.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OcrWord {
     pub text: String,
     pub bbox: IBox,

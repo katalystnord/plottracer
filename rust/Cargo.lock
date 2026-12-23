@@ -3107,10 +3107,15 @@ name = "plottracer-models"
 version = "0.1.0"
 dependencies = [
  "image",
+ "js-sys",
  "ort",
  "plottracer-core",
  "plottracer-engine",
+ "serde",
  "serde_json",
+ "wasm-bindgen",
+ "web-sys",
+ "web-time",
 ]
 
 [[package]]

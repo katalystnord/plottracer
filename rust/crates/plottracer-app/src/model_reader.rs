@@ -1,37 +1,37 @@
 //! The bundled models answering `auto_axes.rs`'s questions: a picture's axes, and a row of printed names.
 
 use crate::auto_axes::{Answer, FigureReader, LabelBand, Wake};
+use crate::extraction_readers::OTHER;
 use crate::raster::Raster;
 use plottracer_engine::label_calibration::AxesFromLabels;
 use plottracer_engine::ocr_words_to_ticks::TickReading;
-use plottracer_models::reader::{About, Band};
-use plottracer_models::{Models, Picture};
+use plottracer_models::reader::Band;
+use plottracer_models::{Answer as Read, Models, Question};
 use std::sync::Arc;
 
 pub struct ModelReader(pub Models);
 
-const NO_PIXELS: &str = "The figure has no pixels to read.";
-
 impl FigureReader for ModelReader {
     fn axes(&self, img: Arc<Raster>, wake: Wake) -> Answer<AxesFromLabels> {
-        let mut pending = self.0.ask(
-            About::Axes,
-            move |reader, stop| reader.read_picture_axes(&Picture::new(&img.rgba, img.width, img.height).ok_or(NO_PIXELS)?, stop),
-            wake,
-        );
-        Box::new(move || pending.poll())
+        let size = (img.width, img.height);
+        let mut pending = self.0.put(Question::Axes, img, size, wake);
+        Box::new(move || {
+            Some(pending.poll()?.and_then(|a| match a {
+                Read::Axes(read) => Ok(*read),
+                _ => Err(OTHER.into()),
+            }))
+        })
     }
 
     fn names(&self, img: Arc<Raster>, band: LabelBand, wake: Wake) -> Answer<(Vec<TickReading>, f64)> {
         let band = Band { rect: band.rect, dividers: band.dividers, along: band.along, axis_at: band.axis_at, angle_radians: band.angle_radians };
-        let mut pending = self.0.ask(
-            About::Text,
-            move |reader, stop| {
-                let read = reader.read_band(&Picture::new(&img.rgba, img.width, img.height).ok_or(NO_PIXELS)?, &band, stop)?;
-                Ok((read.proposals, read.angle_radians))
-            },
-            wake,
-        );
-        Box::new(move || pending.poll())
+        let size = (img.width, img.height);
+        let mut pending = self.0.put(Question::Names(band), img, size, wake);
+        Box::new(move || {
+            Some(pending.poll()?.and_then(|a| match a {
+                Read::Names(read) => Ok((read.proposals, read.angle_radians)),
+                _ => Err(OTHER.into()),
+            }))
+        })
     }
 }

@@ -157,6 +157,7 @@ pub fn rgb(c: [f64; 3]) -> Color32 {
 type Pair = (FontData, FontData);
 
 /// A font at one weight. A variable font holds them all in one file and is told which; others take no notice.
+#[cfg(not(target_arch = "wasm32"))]
 fn weighted(bytes: Vec<u8>, index: u32, weight: f32) -> FontData {
     let mut font = FontData::from_owned(bytes);
     font.index = index;

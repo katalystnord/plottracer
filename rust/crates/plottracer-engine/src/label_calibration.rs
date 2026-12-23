@@ -22,7 +22,7 @@ use plottracer_core::model::math_functions::js::{is_space, string_to_number, tri
 
 pub type Pt = [f64; 2];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum VetHow {
     Reread,
     Reassigned,
@@ -38,7 +38,7 @@ impl VetHow {
 }
 
 /// A label paired with the tick mark drawn at it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LabelPair {
     pub value: f64,
     /// The label as read, an exponent written `10^3`.
@@ -51,7 +51,7 @@ pub struct LabelPair {
 }
 
 /// A label or tick mark that was not used, and why.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct UnusedMark {
     /// The label's text, or None for a tick mark with no label.
     pub label: Option<String>,
@@ -59,7 +59,7 @@ pub struct UnusedMark {
     pub reason: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Side {
     Bottom,
     Top,
@@ -79,7 +79,7 @@ impl Side {
 }
 
 /// What an axis that read says beyond its pairs.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AxisRead {
     pub log: bool,
     /// Which edge of the plot the labels were read along.
@@ -90,7 +90,7 @@ pub struct AxisRead {
 }
 
 /// One axis: read (`outcome` Ok) or refused with the reason (Err), with the pairs and the unused marks either way.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AxisFromLabels {
     /// 'x' or 'y'.
     pub axis: char,
@@ -106,7 +106,7 @@ impl AxisFromLabels {
 }
 
 /// A calibration point: picture px and the data value there.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CalPoint {
     pub px: f64,
     pub py: f64,
@@ -114,7 +114,7 @@ pub struct CalPoint {
     pub y: f64,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AxesFromLabels {
     pub x: AxisFromLabels,
     pub y: AxisFromLabels,

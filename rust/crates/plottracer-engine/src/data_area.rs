@@ -8,7 +8,7 @@ use plottracer_core::algorithms::find_lines::from_drawing::PlacedDrawing;
 use plottracer_core::algorithms::find_lines::geom::js;
 use serde_json::Value;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DataArea {
     pub x: f64,
     pub y: f64,

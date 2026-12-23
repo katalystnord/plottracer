@@ -1,5 +1,9 @@
 //! The bundled models answering a run's questions (`extraction::FigureReaders`): the legend and the bars from the
 //! detectors, the words of a legend and of a contour's label from the text reader.
+//!
+//! A run waits for each answer on a thread of its own. In a browser it has none, and waiting would stop the page the
+//! answer comes through: there a run notes what it has to know, the models read all of that, and the run goes again
+//! with the answers (`extraction::follow_run`).
 
 use crate::app::PlotTracerApp;
 use crate::extraction::FigureReaders;
@@ -10,18 +14,20 @@ use plottracer_core::algorithms::find_lines::labels::RawRead;
 use plottracer_engine::image_edit::CropRect;
 use plottracer_engine::legend_read::OcrWord;
 use plottracer_engine::picture_axes::Detection;
-use plottracer_models::reader::{About, Reader};
-use plottracer_models::runtime::Stop;
-use plottracer_models::{Models, Picture};
+use plottracer_models::{Answer, Models, Question};
 use std::sync::Arc;
 
-const NO_PIXELS: &str = "The figure has no pixels to read.";
+pub(crate) const OTHER: &str = "The reader answered another question.";
 
 impl ModelReader {
-    /// A run has its own thread, and waits there for the models' one.
-    fn wait<T: Send + 'static>(&self, about: About, img: &Raster, job: impl FnOnce(&mut Reader, &Picture, &Stop) -> Result<T, String> + Send + 'static) -> Result<T, String> {
-        let img = img.clone();
-        self.0.ask(about, move |reader, stop| job(reader, &Picture::new(&img.rgba, img.width, img.height).ok_or(NO_PIXELS)?, stop), || {}).wait()
+    #[cfg(not(target_arch = "wasm32"))]
+    fn wait(&self, question: Question, img: &Raster) -> Result<Answer, String> {
+        self.0.put(question, Arc::new(img.clone()), (img.width, img.height), || {}).wait()
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn wait(&self, question: Question, img: &Raster) -> Result<Answer, String> {
+        later::known(question, img)
     }
 }
 
@@ -36,21 +42,95 @@ impl PlotTracerApp {
 
 impl FigureReaders for ModelReader {
     fn elements(&self, img: &Raster) -> Result<Vec<Detection>, String> {
-        self.wait(About::Axes, img, |r, p, stop| r.detect_elements(p, stop))
+        let Answer::Elements(found) = self.wait(Question::Elements, img)? else { return Err(OTHER.into()) };
+        Ok(found)
     }
 
     fn bars(&self, img: &Raster) -> Result<Vec<DetectedBarProposal>, String> {
-        let seen = self.wait(About::Axes, img, |r, p, stop| r.detect_bars(p, stop))?;
+        let Answer::Bars(seen) = self.wait(Question::Bars, img)? else { return Err(OTHER.into()) };
         Ok(seen.iter().map(|b| DetectedBarProposal { x0: b.r#box.x0, y0: b.r#box.y0, x1: b.r#box.x1, y1: b.r#box.y1, score: b.score }).collect())
     }
 
     fn words(&self, img: &Raster, part: &CropRect, whiten_color: bool) -> Result<Vec<OcrWord>, String> {
-        let part = *part;
-        self.wait(About::Text, img, move |r, p, stop| r.read_region_words(p, &part, whiten_color, stop))
+        let Answer::Words(words) = self.wait(Question::Words { part: *part, whiten: whiten_color }, img)? else { return Err(OTHER.into()) };
+        Ok(words)
     }
 
     fn label(&self, crop: &Raster) -> Result<RawRead, String> {
-        let (text, confidence) = self.wait(About::Text, crop, |r, p, stop| r.read_label_crop(p, stop))?;
+        let Answer::Label(text, confidence) = self.wait(Question::Label, crop)? else { return Err(OTHER.into()) };
         Ok(RawRead { text: Some(text), confidence: Some(confidence) })
+    }
+}
+
+/// What a run in the browser has to know, and what it has been told.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) mod later {
+    use super::*;
+    use std::cell::RefCell;
+
+    type Told = Vec<(Question, u64, Result<Answer, String>)>;
+
+    thread_local! {
+        static TOLD: RefCell<Told> = RefCell::default();
+        static ASKED: RefCell<Vec<(Question, u64, Arc<Raster>)>> = RefCell::default();
+    }
+
+    /// Which picture it is, by what is in it: a run cuts its labels out anew each time.
+    fn picture(img: &Raster) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (img.width, img.height, &img.rgba).hash(&mut h);
+        h.finish()
+    }
+
+    pub(crate) fn known(question: Question, img: &Raster) -> Result<Answer, String> {
+        let of = picture(img);
+        if let Some(a) = TOLD.with_borrow(|t| t.iter().find(|(q, i, _)| *i == of && *q == question).map(|t| t.2.clone())) {
+            return a;
+        }
+        ASKED.with_borrow_mut(|a| {
+            if !a.iter().any(|(q, i, _)| *i == of && *q == question) {
+                a.push((question, of, Arc::new(img.clone())));
+            }
+        });
+        Err("It is still being read.".into())
+    }
+
+    /// A new run knows nothing.
+    pub(crate) fn begin() {
+        TOLD.take();
+        ASKED.take();
+    }
+
+    /// What the last go had to know and was not told; empty when that go is good.
+    pub(crate) fn asked() -> Vec<(Question, u64, Arc<Raster>)> {
+        ASKED.take()
+    }
+
+    pub(crate) fn tell(question: Question, of: u64, answer: Result<Answer, String>) {
+        TOLD.with_borrow_mut(|t| t.push((question, of, answer)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// In a browser a run goes again until nothing it had to know is missing.
+    #[test]
+    fn a_question_is_noted_once_and_answered_the_next_time() {
+        later::begin();
+        let img = Raster { rgba: vec![9; 16], width: 2, height: 2 };
+        assert!(later::known(Question::Label, &img).is_err() && later::known(Question::Label, &img.clone()).is_err());
+        let asked = later::asked();
+        assert_eq!(asked.len(), 1);
+        for (q, of, _) in asked {
+            later::tell(q, of, Ok(Answer::Label("7".into(), 0.9)));
+        }
+        assert_eq!(later::known(Question::Label, &img), Ok(Answer::Label("7".into(), 0.9)));
+        assert!(later::known(Question::Bars, &img).is_err(), "another question");
+        let other = Raster { rgba: vec![8; 16], width: 2, height: 2 };
+        assert!(later::known(Question::Label, &other).is_err(), "another picture");
+        assert_eq!(later::asked().len(), 2);
     }
 }

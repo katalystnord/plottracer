@@ -25,7 +25,7 @@ use plottracer_core::model::math_functions::js::{string_to_number, trim};
 
 /// One box a detector found, in the figure's pixels. Classes are the training set's: x_tick, y_tick, x_tick_label,
 /// y_tick_label, plot_area, legend_*, ...
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Detection {
     pub cls: String,
     pub r#box: IBox,

@@ -27,6 +27,12 @@ impl std::fmt::Debug for Raster {
     }
 }
 
+impl AsRef<[u8]> for Raster {
+    fn as_ref(&self) -> &[u8] {
+        &self.rgba
+    }
+}
+
 impl Raster {
     pub fn decode(bytes: &[u8]) -> Result<Raster, String> {
         if looks_like_svg(bytes) {

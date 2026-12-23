@@ -1,0 +1,74 @@
+//! What may be asked of the models, as something that can be sent: in a browser the models live in a worker of their
+//! own, and a question goes there and its answer comes back as text.
+
+use crate::picture::Picture;
+use crate::reader::{About, Band, BandReading, Reader, SeenBar};
+use crate::runtime::Stop;
+use plottracer_engine::image_edit::CropRect;
+use plottracer_engine::label_calibration::AxesFromLabels;
+use plottracer_engine::legend_read::OcrWord;
+use plottracer_engine::picture_axes::Detection;
+use serde::{Deserialize, Serialize};
+
+const NO_PIXELS: &str = "The figure has no pixels to read.";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Question {
+    GraphType,
+    Axes,
+    Names(Band),
+    Elements,
+    Bars,
+    Words { part: CropRect, whiten: bool },
+    Label,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Answer {
+    GraphType(Option<String>),
+    Axes(Box<AxesFromLabels>),
+    Names(BandReading),
+    Elements(Vec<Detection>),
+    Bars(Vec<SeenBar>),
+    Words(Vec<OcrWord>),
+    /// The text, and how sure of it the reader is, 0 to 1.
+    Label(String, f64),
+}
+
+impl Question {
+    pub fn about(&self) -> About {
+        match self {
+            Question::GraphType => About::GraphType,
+            Question::Axes | Question::Elements | Question::Bars => About::Axes,
+            Question::Names(_) | Question::Words { .. } | Question::Label => About::Text,
+        }
+    }
+
+    /// The model files it needs, under the folder of all of them.
+    pub fn files(&self) -> Vec<&'static str> {
+        const TEXT: [&str; 3] = ["ocr-model/det.onnx", "ocr-model/rec.onnx", "ocr-model/rec-chars.json"];
+        const DETECTOR: &str = "figdet-model/detector.onnx";
+        match self {
+            Question::GraphType => vec!["figtype-model/own.onnx", "figtype-model/docling.onnx"],
+            Question::Elements | Question::Bars => vec![DETECTOR],
+            Question::Axes => [&TEXT[..], &[DETECTOR]].concat(),
+            Question::Names(_) | Question::Words { .. } | Question::Label => TEXT.to_vec(),
+        }
+    }
+
+    pub fn put(&self, reader: &mut Reader, rgba: &[u8], width: usize, height: usize, stop: &Stop) -> Result<Answer, String> {
+        let img = &Picture::new(rgba, width, height).ok_or(NO_PIXELS)?;
+        Ok(match self {
+            Question::GraphType => Answer::GraphType(reader.suggest_type(img, stop)?.map(str::to_string)),
+            Question::Axes => Answer::Axes(Box::new(reader.read_picture_axes(img, stop)?)),
+            Question::Names(band) => Answer::Names(reader.read_band(img, band, stop)?),
+            Question::Elements => Answer::Elements(reader.detect_elements(img, stop)?),
+            Question::Bars => Answer::Bars(reader.detect_bars(img, stop)?),
+            Question::Words { part, whiten } => Answer::Words(reader.read_region_words(img, part, *whiten, stop)?),
+            Question::Label => {
+                let (text, confidence) = reader.read_label_crop(img, stop)?;
+                Answer::Label(text, confidence)
+            }
+        })
+    }
+}

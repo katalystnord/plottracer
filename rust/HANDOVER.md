@@ -34,8 +34,8 @@ work on beast. Beast's copy of `rust-core` stops here: brick's is the one that m
 ## Toolchain on brick
 
 - `~/.local/share/plottracer-rust`: rustc 1.93.1 with `wasm32-unknown-unknown` and wasm-bindgen-cli 0.2.130,
-  copied from beast. Used only by `rust/wasm/build.sh`; brick's own rustup (1.96.1) is untouched and runs the
-  native tests.
+  copied from beast. Used only by `rust/wasm/build.sh`; brick's own rustup (1.96.1) runs the native
+  tests, and builds the web version (its wasm target was added on 2026-12-23).
 - Node 24 through nvm: `source ~/.nvm/nvm.sh; nvm use 24` before any npm or vitest command (brick's system
   node is 22; the golden data was generated on 24, keep it that way).
 
@@ -85,9 +85,8 @@ Each fix: golden data regenerated, the Rust replay seen failing, the fix ported,
      DRAWN (not in a click handler) still empties the window. What it should show instead is a design question.
 2. **The egui app (stage 2). BUILT overnight 2026-12-22/23, not yet tried by David.** On his word the night before
    ("burn through as many tokens as you can") it copies today's screen, nothing designed anew. See the next section.
-3. **A web version from the same code.** eframe 0.38 has `eframe::WebRunner` for wasm32 (checked in its
-   source). Open checks before planning it: whether the `ort` crate runs in wasm (not checked), and the size of
-   the page with the models. Hosting: Cloudflare Pages caps a file at 25 MiB and GitHub Pages at 100 MiB, and
+3. **A web version from the same code. BUILT 2026-12-23, models included;** see its own section. Not on the internet.
+   Hosting: Cloudflare Pages caps a file at 25 MiB and GitHub Pages at 100 MiB, and
    `detector.onnx` is 105 MiB, ChartDete's backbone 41 MiB; Cloudflare's route for big files is R2, and its
    `_headers` file can set the cross-origin isolation headers threaded wasm needs.
 
@@ -109,7 +108,8 @@ rust/packaging/build-deb.sh                     # rust/dist/plottracer-rust_<ver
   is on winit 0.31.
 - **Checked against today's app:** the pictures side by side (`rust/target/compare/pairs`, not in git) and today's
   window tests case by case (`crates/plottracer-app/tests/WEB_CASES.md`).
-- **State on 2026-12-23 (f5b4e91):** 857 Rust tests pass (2 ignored), the wasm module builds, 937 bridge tests pass.
+- **State on 2026-12-23, with the fixes of 2.9.3 to 2.9.5 and the whole review list but E10:** 898 Rust tests pass (2
+  ignored), 941 bridge tests pass.
 - **Can the app's tests fail?** 537 deliberate mistakes in `src` were tried; 34 go unnoticed, 28 of them harmless by
   reading. Open: a legend swatch held back from bars read off a PDF's drawing, series order when Auto-extract runs
   again, a spider's off-axis note carried to the next figure, and three that only change looks. The agents' server
@@ -142,8 +142,16 @@ app has too.
 `rust/web/build.sh` builds the same app for a browser into `rust/dist/web` (25 MB). `src/web.rs` is the browser's side of
 files (a picked file is read into memory and has a path there; writing is a download), `src/background.rs` of work off the
 drawing thread (none in a browser: the page stands still meanwhile). Driven in Chromium: open, calibrate, place points,
-CSV, save, open the project again. Not there yet: the models (automatic axes, legend, names, bars, graph type), kept
-settings, agents. The models: onnxruntime-web 1.31.1 is in the repository (today's app uses it), each model to be fetched when first needed. It needs the `wasm32-unknown-unknown` target, added to brick's stable rustup on 2026-12-23. Pictures and text paste (egui's browser side takes text only, `web::take_pastes` the rest). Not tried: PDF, drop, a snapshot, phones. Its fonts are Noto Sans (OFL).
+CSV, save, open the project again. Not there yet: kept settings, agents. It needs the `wasm32-unknown-unknown` target, added to brick's stable rustup on 2026-12-23. Pictures and text paste (egui's browser side takes text only, `web::take_pastes` the rest). Not tried: PDF, drop, a snapshot, phones. Its fonts are Noto Sans (OFL).
+
+**The models in the browser** (2026-12-23). A worker (`rust/web/models.js`) runs the same wasm and answers
+`plottracer_models::Question`s with the same `Reader` as the desktop; ONNX Runtime's browser build is called without
+waiting (`ort.mjs`; its internal functions, so tied to onnxruntime-web 1.31.1: check it when that is updated). A model's
+file is fetched when a question first needs it and kept by the browser. A run (Auto-extract, Find lines) cannot wait on
+the page's own thread, so it notes what it has to know, the worker reads that, and the run goes again
+(`extraction::go_until_known`). Driven in Chromium: graph type, axes, category names, legend, bars, contour labels.
+Several threads need two headers from the server (`rust/web/serve.py` sends them); measured on brick while busy, the
+detector took 15 s on one thread and 5.5 s on four. With the models the folder is 183 MB. Not tried: Firefox, Safari.
 
 ## Open with David (not decided)
 

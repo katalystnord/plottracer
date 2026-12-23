@@ -90,21 +90,21 @@ impl About {
 }
 
 /// A bar the detector saw, whatever its fill.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SeenBar {
     pub r#box: IBox,
     pub score: f64,
 }
 
 /// One row of a category axis read: a proposal per tick, and the angle the axis was read at.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BandReading {
     pub proposals: Vec<TickReading>,
     pub angle_radians: f64,
 }
 
 /// A label row to be read (`readBandAtAngle`).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Band {
     pub rect: CropRect,
     pub dividers: Vec<(f64, f64)>,
@@ -298,6 +298,7 @@ impl Reader {
     }
 
     /// Once an answer is out: the GPU trials that are waiting, one model at a time.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn idle(&mut self, limit: std::time::Duration) {
         for m in self.figdet.iter_mut().chain(self.figtype.iter_mut().flat_map(|(a, b)| [a, b])) {
             m.try_gpu(limit);
@@ -330,7 +331,7 @@ fn js_len(s: &str) -> f64 {
 /// The recognizer's characters, held as code points; 0 is the blank between two of the same letter.
 fn characters(path: &Path) -> Result<Vec<String>, String> {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let bytes = std::fs::read(path).map_err(|e| format!("the model file {name} could not be read ({e})"))?;
+    let bytes = crate::runtime::file_text(path).map_err(|e| format!("the model file {name} could not be read ({e})"))?;
     let points: Vec<u32> = serde_json::from_slice(&bytes).map_err(|e| format!("the model file {name} is damaged ({e})"))?;
     Ok(points.into_iter().map(|c| char::from_u32(c).filter(|_| c != 0).map(String::from).unwrap_or_default()).collect())
 }

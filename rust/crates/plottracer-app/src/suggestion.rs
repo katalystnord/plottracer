@@ -6,8 +6,7 @@
 
 use crate::app::PlotTracerApp;
 use crate::workspace::Workspace;
-#[cfg(not(target_arch = "wasm32"))]
-use plottracer_models::{reader::About, Models, Pending, Picture};
+use plottracer_models::{Answer, Asked, Models, Question};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum When {
@@ -74,23 +73,11 @@ impl Workspace {
 
 /// The question on its way.
 #[derive(Default)]
-#[cfg(not(target_arch = "wasm32"))]
 pub struct Suggesting {
     pub models: Option<Models>,
-    asked: Option<(u64, When, Pending<Option<&'static str>>)>,
+    asked: Option<(u64, When, Asked)>,
 }
 
-#[cfg(target_arch = "wasm32")]
-#[derive(Default)]
-pub struct Suggesting;
-
-#[cfg(target_arch = "wasm32")]
-impl PlotTracerApp {
-    /// The web version has no models yet.
-    pub(crate) fn follow_suggestion(&mut self, _: &egui::Context) {}
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 impl PlotTracerApp {
     /// Once a frame: ask about the figure in hand, and take the answer.
     pub(crate) fn follow_suggestion(&mut self, ctx: &egui::Context) {
@@ -102,19 +89,14 @@ impl PlotTracerApp {
         if let Some(answer) = s.asked.as_mut().and_then(|(_, when, p)| Some((*when, p.poll()?))) {
             s.asked = None;
             let (when, read) = answer;
-            self.w.take_suggestion(read.ok().flatten(), when);
+            let id = if let Ok(Answer::GraphType(id)) = read { id } else { None };
+            self.w.take_suggestion(id.as_deref(), when);
         }
         let Some(when) = self.w.suggestion.wanted.take() else { return };
         let (Some(models), Some(img)) = (&self.suggesting.models, self.w.image.clone()) else { return };
         let wake = ctx.clone();
-        let pending = models.ask(
-            About::GraphType,
-            move |reader, stop| {
-                let picture = Picture::new(&img.rgba, img.width, img.height).ok_or("The figure has no pixels to read.")?;
-                reader.suggest_type(&picture, stop)
-            },
-            move || wake.request_repaint(),
-        );
+        let size = (img.width, img.height);
+        let pending = models.put(Question::GraphType, img, size, move || wake.request_repaint());
         self.suggesting.asked = Some((self.w.suggestion.about, when, pending));
     }
 }

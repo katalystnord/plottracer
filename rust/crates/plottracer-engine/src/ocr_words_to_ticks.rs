@@ -23,13 +23,13 @@ pub struct OcrWord {
     pub bbox: WordBox,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Along {
     X,
     Y,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TickReading {
     pub category_index: usize,
     pub text: String,

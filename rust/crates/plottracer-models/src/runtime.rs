@@ -18,6 +18,11 @@ const WARMUP_LIMIT: f64 = 20.0;
 /// The GPU must take less than this share of the CPU's time to be kept.
 const GPU_MUST_BE: f64 = 0.8;
 
+/// A small file that goes with a model.
+pub(crate) fn file_text(path: &Path) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|e| e.to_string())
+}
+
 pub struct Output {
     pub name: String,
     pub dims: Vec<usize>,

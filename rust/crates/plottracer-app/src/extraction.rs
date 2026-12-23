@@ -228,6 +228,54 @@ pub fn bars_from_boxes(boxes: &[BarBox]) -> Vec<((f64, f64), (f64, f64))> {
     boxes.iter().map(|b| ((b.start.x, b.start.y), (b.end.x, b.end.y))).collect()
 }
 
+/// A run in a browser, between two frames of the page. It cannot wait for the models there, so it goes until it meets
+/// something it has to know; the models read that, and it goes again from the start with the answers.
+#[cfg(target_arch = "wasm32")]
+fn go_until_known(go: impl Fn() -> Finished + 'static, back: Line, given_up: Arc<AtomicBool>) -> Result<(), String> {
+    use crate::extraction_readers::later;
+    /// More than any run needs: the legend, its words, the bars, the labels.
+    const MOST_GOES: usize = 8;
+    let tell = move |n: News| {
+        let _ = back.tx.send(n);
+        (back.wake)();
+    };
+    wasm_bindgen_futures::spawn_local(async move {
+        let models = plottracer_models::Models;
+        later::begin();
+        for n in 1..=MOST_GOES {
+            crate::web::pause(40).await;
+            if given_up.load(Ordering::Relaxed) {
+                return;
+            }
+            let done = go();
+            let asked = later::asked();
+            if asked.is_empty() || n == MOST_GOES {
+                tell(News::Done(Box::new(done)));
+                break;
+            }
+            let all = asked.len();
+            for (i, (question, of, img)) in asked.into_iter().enumerate() {
+                let size = (img.width, img.height);
+                let mut pending = models.put(question.clone(), img, size, || {});
+                let answer = loop {
+                    if let Some(a) = pending.poll() {
+                        break a;
+                    }
+                    if given_up.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let doing = if all > 1 { format!("Reading labels {} of {all}\u{2026}", i + 1) } else { "Reading the figure\u{2026}".into() };
+                    tell(News::Busy(models.fetching().unwrap_or(doing), (all > 1).then_some((i, all))));
+                    crate::web::pause(100).await;
+                };
+                later::tell(question, of, answer);
+            }
+        }
+        later::begin();
+    });
+    Ok(())
+}
+
 impl Workspace {
     // ---------------------------------------------------------------- a run and its thread
 
@@ -254,6 +302,7 @@ impl Workspace {
         if let Some(kind) = self.extraction.asked.take() {
             let (tx, rx) = channel();
             let line = Line { tx, wake: Arc::new(wake) };
+            let back = line.clone();
             let session = self.session.revision();
             let busy = match kind {
                 RunKind::FindLines | RunKind::FindOne(_) => "Finding lines\u{2026}".to_string(),
@@ -263,23 +312,25 @@ impl Workspace {
             let job = kind.clone();
             let given_up = Arc::new(AtomicBool::new(false));
             let flag = given_up.clone();
-            let started = crate::background::start("extraction", move || {
-                // in a browser the run has the page's own thread, which nothing may end
-                if cfg!(not(target_arch = "wasm32")) {
-                    plottracer_core::given_up::watch(flag);
-                }
-                let (config_id, snapshot, image, inputs, said, places) = copy;
-                let mut w = Workspace::working_copy(&config_id, &snapshot, image);
-                w.extraction.inputs = inputs;
-                w.extraction.said = said;
-                w.extraction.places = places;
+            let go = move || {
+                let (config_id, snapshot, image, inputs, said, places) = &copy;
+                let mut w = Workspace::working_copy(config_id, snapshot, image.clone());
+                w.extraction.inputs = inputs.clone();
+                w.extraction.said = said.clone();
+                w.extraction.places = places.clone();
                 w.extraction.line = Some(line.clone());
                 let changed = w.carry_out(&job);
                 let e = std::mem::take(&mut w.extraction);
-                let done = Finished { session: w.session.capture_state(), changed, said: e.said, places: e.places, bars_seen: e.inputs.bars_seen };
-                let _ = line.tx.send(News::Done(Box::new(done)));
-                (line.wake)();
+                Finished { session: w.session.capture_state(), changed, said: e.said, places: e.places, bars_seen: e.inputs.bars_seen }
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            let started = crate::background::start("extraction", move || {
+                plottracer_core::given_up::watch(flag);
+                let _ = back.tx.send(News::Done(Box::new(go())));
+                (back.wake)();
             });
+            #[cfg(target_arch = "wasm32")]
+            let started = go_until_known(go, back, flag);
             match started {
                 Ok(_) => self.extraction.run = Some(Running { kind, busy, share: None, news: rx, heard: Instant::now(), session, image: self.image_revision, given_up }),
                 Err(e) => self.refuse_run(&kind, format!("The reading could not be started: {e}")),

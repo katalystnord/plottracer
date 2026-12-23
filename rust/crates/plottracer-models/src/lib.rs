@@ -6,14 +6,23 @@
 //! - [`reader::Reader`] is what runs on that thread: the calls the app makes, each a sentence when it is refused.
 //! - `paddle`, `figdet`, `figtype`: pixels to tensors and back, ported number for number.
 
+#[cfg(target_arch = "wasm32")]
+pub mod browser;
 pub mod figdet;
 pub mod figtype;
 pub mod paddle;
 pub mod picture;
+pub mod question;
 pub mod reader;
+#[cfg_attr(target_arch = "wasm32", path = "runtime_web.rs")]
 pub mod runtime;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod worker;
 
+#[cfg(target_arch = "wasm32")]
+pub use browser::{Asked, Models};
 pub use picture::Picture;
+pub use question::{Answer, Question};
 pub use reader::Reader;
-pub use worker::{Models, Pending};
+#[cfg(not(target_arch = "wasm32"))]
+pub use worker::{Asked, Models, Pending};

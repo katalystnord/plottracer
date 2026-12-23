@@ -6,13 +6,21 @@
 fn main() {
     use wasm_bindgen::JsCast as _;
     console_error_panic_hook::set_once();
+    // the models' worker runs this same program, and has no page to draw
+    if web_sys::window().is_none() {
+        return;
+    }
     wasm_bindgen_futures::spawn_local(async {
         let page = web_sys::window().and_then(|w| w.document()).expect("a page");
         let canvas = page.get_element_by_id("plottracer").and_then(|c| c.dyn_into::<web_sys::HtmlCanvasElement>().ok()).expect("the page's canvas");
         let started = eframe::WebRunner::new()
             .start(canvas.clone(), eframe::WebOptions::default(), Box::new(|cc| {
                 plottracer_app::web::take_pastes(cc.egui_ctx.clone());
-                Ok(Box::new(plottracer_app::app::PlotTracerApp::new(cc)))
+                let mut app = plottracer_app::app::PlotTracerApp::new(cc);
+                app.use_models(plottracer_models::Models);
+                let ctx = cc.egui_ctx.clone();
+                plottracer_models::Models.redraw_with(move || ctx.request_repaint());
+                Ok(Box::new(app))
             }))
             .await;
         let Some(note) = page.get_element_by_id("note") else { return };

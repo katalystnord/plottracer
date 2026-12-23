@@ -12,6 +12,17 @@ use plottracer_engine::guidance_tip::Eyedropper;
 /// The room a tip is worth showing in.
 const LEAST_TIP: f32 = 120.0;
 
+/// A model on its way to the browser; on a desktop they are part of the program.
+#[cfg(target_arch = "wasm32")]
+fn fetching() -> Option<String> {
+    plottracer_models::Models.fetching()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn fetching() -> Option<String> {
+    None
+}
+
 impl PlotTracerApp {
     pub(crate) fn tip(&self) -> String {
         let w = &self.w;
@@ -69,6 +80,8 @@ impl PlotTracerApp {
                 ui.set_max_width(room.max(20.0));
                 if let Some(why) = self.w.calib.refusal.clone() {
                     warning_line_sized(ui, &mut self.icons, &why, theme::REGULAR);
+                } else if let Some(t) = fetching() {
+                    ui.add(egui::Label::new(t).truncate());
                 } else if let Some(t) = crate::legend_card::legend_tip(&self.w) {
                     ui.add(self.icons.image(ui.ctx(), Icon::Bulb, 14.0));
                     ui.add(egui::Label::new(t).truncate());

@@ -24,6 +24,7 @@ export default tseslint.config(
       // rust/wasm/build.sh's output: wasm-bindgen glue and the wasm as base64, generated and not committed
       'rust/wasm/pkg/**',
       'rust/target/**',
+      'rust/dist/**',
       // ⚑⚑ THE MUTATION RUN'S OWN SANDBOX. Stryker copies the whole project
       // into `.stryker-tmp/sandbox-*` and rewrites it, so while a run is in
       // flight `eslint .` walks thousands of instrumented copies and reports
@@ -74,6 +75,14 @@ export default tseslint.config(
       // across checkpoints 3-15, not the bug this newer/React-Compiler-
       // oriented rule is meant to catch. See CLAUDE.md checkpoint 16.
       'react-hooks/refs': 'off',
+    },
+  },
+  {
+    // The Rust app's web version: the models' worker, in a browser.
+    files: ['rust/web/**/*.{js,mjs}'],
+    languageOptions: {
+      globals: { ...globals.browser, ...globals.worker },
+      sourceType: 'module',
     },
   },
   {
