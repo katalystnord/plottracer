@@ -107,6 +107,11 @@ rust/packaging/build-deb.sh                     # rust/dist/plottracer-rust_<ver
   is on winit 0.31.
 - **Checked against today's app:** the pictures side by side (`rust/target/compare/pairs`, not in git) and today's
   window tests case by case (`crates/plottracer-app/tests/WEB_CASES.md`).
+- **State on 2026-12-23 (f5b4e91):** 857 Rust tests pass (2 ignored), the wasm module builds, 937 bridge tests pass.
+- **Can the app's tests fail?** 537 deliberate mistakes in `src` were tried; 34 go unnoticed, 28 of them harmless by
+  reading. Open: a legend swatch held back from bars read off a PDF's drawing, series order when Auto-extract runs
+  again, a spider's off-axis note carried to the next figure, and three that only change looks. The agents' server
+  (`src/mcp`), the engine and the core were not part of it.
 - **Off or missing:** the models on the GPU (the rule is ported, never run), three TIFF forms, PDF annotation
   appearances, right-to-left text order. Never run on Windows or macOS.
 
