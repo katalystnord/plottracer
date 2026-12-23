@@ -277,7 +277,8 @@ fn draw(ui: &mut Ui, sheet: &Sheet, m: &Measured, origin: Pos2, editing: &mut Op
                     i.current_text_value = Some(cell.text.clone());
                     i
                 });
-                if resp.double_clicked() && cell.edit.is_some() {
+                // a third press shortly after others elsewhere counts as a triple click
+                if (resp.double_clicked() || resp.triple_clicked()) && cell.edit.is_some() {
                     acts.push(Act::Open(r, c));
                 } else if resp.clicked() {
                     // a name is not a value: a press on one does not select

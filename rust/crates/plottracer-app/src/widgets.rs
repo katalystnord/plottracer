@@ -133,7 +133,18 @@ pub fn slider(ui: &mut Ui, label: &str, at: &mut f64, range: std::ops::RangeIncl
         ui.set_opacity(0.0);
         ui.add(egui::Slider::new(at, range.clone()).step_by(step).clamping(egui::SliderClamping::Never).show_value(false))
     });
-    let s = s.inner;
+    let mut s = s.inner;
+    // pressed, it has the keyboard, so that the arrows take it the rest of the way a step at a time
+    if s.drag_started() || s.clicked() {
+        s.request_focus();
+    }
+    if s.has_focus() {
+        let end = ui.input_mut(|i| [(egui::Key::Home, *range.start()), (egui::Key::End, *range.end())].into_iter().find(|(k, _)| i.consume_key(egui::Modifiers::NONE, *k)));
+        if let Some((_, v)) = end {
+            *at = v;
+            s.mark_changed();
+        }
+    }
     let line = s.rect.shrink2(vec2(6.0, 0.0));
     let share = ((*at - range.start()) / (range.end() - range.start())).clamp(0.0, 1.0);
     let knob = egui::pos2(egui::lerp(line.x_range(), share as f32), line.center().y);

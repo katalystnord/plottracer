@@ -220,7 +220,9 @@ impl Workspace {
         let target = self.active_point.filter(|&p| p < count).unwrap_or(count - 1);
         let last = target == count - 1;
         let linked = self.session.get_error_relation(self.session.get_active_dataset_index() as i64).is_some() || self.session.active_has_error_series();
-        if linked || (self.session.has_slots() && !last) {
+        // a plain series with error bars: the point takes its own along (today's app leaves them behind, unseen)
+        let error_bars = self.session.get_dataset().has_slots() && !self.session.has_slots();
+        if linked || error_bars || (self.session.has_slots() && !last) {
             self.session.remove_data_points(&[target as i64]);
         } else if last {
             self.session.remove_last_point();

@@ -315,6 +315,9 @@ impl Workspace {
         self.extraction.forget_figure();
         self.error_bars.forget_figure();
         self.legend_drag = None;
+        self.common_origin = true;
+        self.analysis.forget_figure();
+        self.eyedropper = None;
         self.image_name = name;
         self.figure_captured = false;
         self.mode = ToolMode::Calibrate;
@@ -405,6 +408,9 @@ impl Workspace {
         self.extraction.forget_figure();
         self.error_bars.forget_figure();
         self.legend_drag = None;
+        self.common_origin = true;
+        self.analysis.forget_figure();
+        self.eyedropper = None;
         self.restore_heatmap();
         self.mode = if keep { ToolMode::Pan } else { ToolMode::Calibrate };
         self.calib_expanded = !keep;

@@ -702,3 +702,85 @@ fn a_drawn_line_chart_is_read_from_its_drawing() {
     let state = call(&mut app, &c, "get_state", json!({})).text;
     assert!(state.contains("[1] \"Control\" - 80 points") && state.contains("[2] \"Treated\" - 80 points"), "{state}");
 }
+
+#[test]
+fn a_region_is_filled_onto_its_curve_and_one_undo_takes_it_back() {
+    let t = truth("xy-stress-strain");
+    let (mut app, c, _own, _f) = connected("fill", &[("samples/xy-stress-strain.png", "stress.png")], &[]);
+    steps(&mut app, &c, &[("open_figure", json!({ "path": "stress.png" })), ("capture_figure", json!({})), ("set_graph_type", json!({ "type": "xy" })), ("detect_axes", json!({}))]);
+    app.press("Calibrate");
+    let k = &t["calibration"]["anchors"];
+    let n = |a: &str, f: &str| k[a][f].as_f64().unwrap();
+    let curve: Vec<(f64, f64)> = t["series"][0]["points"].as_array().unwrap().iter().map(|p| (p["x"].as_f64().unwrap(), p["y"].as_f64().unwrap())).collect();
+    let on = curve[curve.len() / 3];
+    let x = n("x1", "px") + (on.0 - n("x1", "value")) / (n("x2", "value") - n("x1", "value")) * (n("x2", "px") - n("x1", "px"));
+    let y = n("x1", "py") + on.1 / n("y2", "value") * (n("y2", "py") - n("x1", "py"));
+    let filled = steps(&mut app, &c, &[("fill_region", json!({ "series": 1, "at": { "x": x.round(), "y": y.round() } }))]).remove(0);
+    assert!(filled.starts_with("Filled the region at pixel (") && filled.contains(" points, read as a curve.\nInto series [1]"), "{filled}");
+    let v = values(&call(&mut app, &c, "list_points", json!({ "series": 1, "count": 5000 })).text);
+    let truth_at = |x: f64| {
+        let i = curve.iter().position(|q| q.0 >= x).unwrap_or(curve.len() - 1).max(1);
+        let (a, b) = (curve[i - 1], curve[i]);
+        a.1 + (x - a.0) / (b.0 - a.0) * (b.1 - a.1)
+    };
+    // only the frame the curve ends in, at its right, is off it
+    let off = v.iter().filter(|p| (p.1 - truth_at(p.0)).abs() >= 0.02 * n("y2", "value")).inspect(|p| assert!(p.0 > 14.95, "{p:?}")).count();
+    assert!(v.len() - off > 400);
+    assert!(call(&mut app, &c, "undo", json!({})).text.contains("Undid your last step: Filled a region"));
+    assert!(call(&mut app, &c, "list_points", json!({ "series": 1 })).text.contains("no points"));
+}
+
+#[test]
+fn an_axis_detection_that_finds_less_than_all_names_what_is_left_to_the_person() {
+    let (mut app, c, _own, _f) = connected("partly", &[("samples/bar-stacked-cost.png", "stacked.png")], &[]);
+    let said = steps(&mut app, &c, &[("open_figure", json!({ "path": "stacked.png" })), ("capture_figure", json!({})), ("set_graph_type", json!({ "type": "stacked" })), ("detect_axes", json!({}))]).remove(3);
+    assert!(said.contains("placed: Cat 1 at pixel"), "{said}");
+    assert!(said.contains("Not placed: P1, P2. Detection could not fix them, and no tool places a calibration point: ask the user to place them and press Calibrate."), "{said}");
+    assert!(app.w().session.get_placed_points().0.len() == 2);
+
+    // a blank picture: nothing at all
+    let (mut app, c, _own, folder) = connected("nothing", &[], &[]);
+    image::RgbaImage::from_pixel(400, 300, image::Rgba([255; 4])).save(folder.0.join("blank.png")).unwrap();
+    steps(&mut app, &c, &[("open_figure", json!({ "path": "blank.png" })), ("capture_figure", json!({})), ("set_graph_type", json!({ "type": "xy" }))]);
+    let r = call(&mut app, &c, "detect_axes", json!({}));
+    let none = "No calibration points could be fixed on this figure - place them by hand: click a point\u{2019}s chip, then the figure.";
+    let next = "No tool places a calibration point: ask the user to calibrate the figure by hand, then call get_state.";
+    assert!(r.refused && r.text.starts_with(&format!("The card says: \"{none}\"")) && r.text.ends_with(next), "{}", r.text);
+    assert!(app.has("No calibration points could be fixed on this figure"));
+    assert!(!call(&mut app, &c, "get_state", json!({})).text.contains("Placed so far"));
+}
+
+#[test]
+fn a_document_opens_at_the_page_the_agent_asks_for() {
+    let (mut app, c, _own, _f) = connected("pages", &[("samples/multipage-figures.pdf", "paper.pdf")], &[]);
+    let said = steps(&mut app, &c, &[("open_figure", json!({ "path": "paper.pdf", "page": 2 }))]).remove(0);
+    assert!(said.contains("Opened paper.pdf, page 2 of 3 ("), "{said}");
+    assert!(app.has("Page 2 / 3"));
+    let r = call(&mut app, &c, "open_figure", json!({ "path": "paper.pdf", "page": 9 }));
+    assert!(r.refused && r.text.contains("has no page 9; it has 3"), "{}", r.text);
+}
+
+#[test]
+fn guide_points_laid_by_an_agent_draw_the_curve_and_a_drawing_answers_find_lines() {
+    let t = truth("xy-multiseries-modulus");
+    let (mut app, c, _own, _f) = calibrated("guides");
+    app.press("Automatic");
+    let k = &t["calibration"]["anchors"];
+    let n = |a: &str, f: &str| k[a][f].as_f64().unwrap();
+    let blend = t["series"].as_array().unwrap().iter().find(|s| s["name"] == "Blend C").unwrap();
+    let points: Vec<Value> = blend["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            let (x, y) = (p["x"].as_f64().unwrap(), p["y"].as_f64().unwrap());
+            json!({ "x": n("x1", "px") + (x - n("x1", "value")) * (n("x2", "px") - n("x1", "px")) / (n("x2", "value") - n("x1", "value")), "y": n("y1", "py") + (y - n("y1", "value")) * (n("y2", "py") - n("y1", "py")) / (n("y2", "value") - n("y1", "value")) })
+        })
+        .collect();
+    let said = steps(&mut app, &c, &[("add_series", json!({ "name": "Blend C" })), ("place_guide_points", json!({ "series": "Blend C", "points": points }))]);
+    assert!(said[1].starts_with("Laid 9 guide points in series [2] \"Blend C\" (now ") && said[1].contains("PlotTracer drew the curve through them"), "{}", said[1]);
+
+    let (mut app, c, _own, _f) = over_a_drawing("cross", "lines-cross.pdf");
+    let said = steps(&mut app, &c, &[("find_lines", json!({ "colour": "#000000" }))]).remove(0);
+    assert!(said.contains("The Find lines card says: \"Read from the figure\u{2019}s drawing: 3 lines found, 0 gaps bridged"), "{said}");
+}

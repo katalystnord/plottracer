@@ -76,6 +76,8 @@ pub fn show(ctx: &egui::Context, name: &str, at: Anchor, look: CardLook, content
             let scroll = egui::scroll_area::ScrollSource { drag: egui::scroll_area::DragScroll::Never, ..Default::default() };
             egui::ScrollArea::vertical().max_height(inside).auto_shrink([look.width <= 0.0, true]).scroll_source(scroll).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = look.gap;
+                // words that could be selected would take the press meant for the figure under them
+                ui.style_mut().interaction.selectable_labels &= !look.click_through;
                 content(ui);
             });
         });

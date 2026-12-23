@@ -382,6 +382,7 @@ impl Workspace {
         self.eyedropper = None;
         self.marks_hidden = false;
         self.common_origin = true;
+        self.analysis.closed = false;
         self.error = None;
         self.notice = None;
         self.documents.picker = None;

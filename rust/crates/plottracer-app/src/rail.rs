@@ -261,6 +261,13 @@ impl PlotTracerApp {
             if left || (outside && !egui::Popup::is_any_open(ctx)) {
                 self.rail_state.flyout = None;
             }
+        } else if self.w.canvas.select_open && self.w.mode == ToolMode::Select {
+            let button = self.rail_state.buttons.get(&R::Select).copied().unwrap_or(Rect::NOTHING);
+            let strip = card::open_card(ctx).unwrap_or(Rect::NOTHING);
+            let pressed = ctx.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten());
+            if pressed.is_some_and(|p| !strip.contains(p) && !button.contains(p)) {
+                self.w.canvas.select_open = false;
+            }
         }
     }
 

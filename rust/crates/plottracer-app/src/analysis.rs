@@ -57,6 +57,8 @@ pub struct Analysis {
     pub controls: FitControls,
     /// The Closed curve box while geometry is off; on, the stored one is shown.
     pub closed: bool,
+    /// The series the box was last set for.
+    closed_of: Option<usize>,
     table_open: bool,
     /// The curve on the figure was clicked: its flyout is to open.
     pub open_fit: bool,
@@ -70,6 +72,14 @@ pub struct Analysis {
     path: Vec<Px>,
     /// The enclosed area as triangles over `path`.
     enclosed: Vec<[usize; 3]>,
+}
+
+impl Analysis {
+    /// Another figure or graph type: what was set for the last one says nothing about it.
+    pub(crate) fn forget_figure(&mut self) {
+        self.controls = FitControls::default();
+        self.closed = false;
+    }
 }
 
 impl Workspace {
@@ -98,6 +108,10 @@ impl Workspace {
             _ => Vec::new(),
         };
         a.geometry = if config.supports_geometry == Some(true) { get_geometry_state(d) } else { None };
+        if a.closed_of != Some(series) {
+            a.closed_of = Some(series);
+            a.closed = a.geometry.as_ref().is_some_and(|g| g.closed);
+        }
         a.measured = a.geometry.as_ref().map(|g| match axes {
             Some(axes) => run_geometry(d, axes, g.closed),
             None => Err("Calibrate the axes first.".into()),
