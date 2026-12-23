@@ -7,7 +7,7 @@
 //!
 //! Our own format has no `list` here: it opens through the project loader, which owns the session restore.
 
-use crate::dig_import::{count_engauge_figures, import_engauge_figure, is_engauge_document, read_engauge_project, CoordsType};
+use crate::dig_import::{import_engauge_figure, is_engauge_document, read_engauge_project, read_engauge_systems, CoordsType};
 use crate::project_container::{is_tar_or_gzipped_tar, is_zip_container};
 use crate::starry_import::{import_starry_figure_at, is_starry_project, list_starry_figures, ImportError, StarryProject};
 use crate::wpd_import::{list_wpd_project, ListedWpdProject};
@@ -154,10 +154,10 @@ pub fn list_project(id: ImportFormatId, bytes: &[u8], clock: &Clock) -> Option<R
 
 /// Every coordinate system of a `.dig` is a figure; one that cannot be read is listed with the reason.
 fn list_engauge(bytes: &[u8]) -> Result<ListedProject, ImportError> {
-    let count = count_engauge_figures(bytes)?;
+    let systems = read_engauge_systems(bytes)?;
+    let count = systems.len();
     let mut figures = Vec::new();
-    for index in 0..count {
-        let parsed = read_engauge_project(bytes, index as i64);
+    for (index, parsed) in systems.into_iter().enumerate() {
         let name = if count == 1 { "The figure".to_string() } else { format!("Coordinate system {}", index + 1) };
         figures.push(match parsed {
             Ok(p) => ForeignFigure {
@@ -202,4 +202,17 @@ pub fn import_dialog_extensions() -> Vec<&'static str> {
         }
     }
     seen
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The whole file was read again for each: these took minutes.
+    #[test]
+    fn a_file_of_very_many_coordinate_systems_is_read_once() {
+        let doc = format!("<?xml version=\"1.0\"?><!DOCTYPE engauge><Document VersionNumber=\"11.0\">{}</Document>", "<CoordSystem><Coords/></CoordSystem>".repeat(20_000));
+        let Ok(ListedProject::Engauge { figures, .. }) = list_engauge(doc.as_bytes()) else { panic!("not listed") };
+        assert_eq!(figures.len(), 20_000);
+    }
 }

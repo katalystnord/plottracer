@@ -130,8 +130,11 @@ fn not_iterable(what: &str) -> ImportError {
     ImportError::Threw(format!("{what} is not iterable (cannot read property Symbol(Symbol.iterator))"))
 }
 
+/// Axis sets times datasets, far past any project.
+const MOST_PAIRS: usize = 4_000_000;
+
 fn parse_json(bytes: &[u8]) -> Option<Value> {
-    serde_json::from_str(&utf8_decode(bytes)).ok()
+    crate::bounded_json::parse(&utf8_decode(bytes)).ok()
 }
 
 /// Does this zip hold a StarryDigitizer project? Reads only `project.json` (a sniffer runs on every candidate file,
@@ -250,6 +253,10 @@ pub fn list_starry_figures(bytes: &[u8]) -> Result<StarryProject, ImportError> {
         return Err(ImportError::Refused("This StarryDigitizer project has no calibrated axes.".into()));
     }
     let all = array_or_empty(prop(Some(&json), "datasets")?);
+    // each axis set is looked for in every dataset
+    if axis_sets.len().saturating_mul(all.len()) > MOST_PAIRS {
+        return Err(ImportError::Refused(crate::bounded_json::TOO_MUCH.into()));
+    }
     let mut figures = Vec::new();
     for (index, a) in axis_sets.iter().enumerate() {
         let a = Some(a);

@@ -100,7 +100,10 @@ pub fn read_wpd_archive(bytes: &[u8]) -> Result<WpdArchive, String> {
         return Err(format!("This WebPlotDigitizer project is missing its {project}/wpd.json."));
     };
     let wpd_json: Value =
-        serde_json::from_str(&entry_text(json_entry)).map_err(|_| "This project's wpd.json is not valid JSON.".to_string())?;
+        crate::bounded_json::parse(&entry_text(json_entry)).map_err(|e| match e {
+            crate::bounded_json::JsonError::TooMuch => crate::bounded_json::TOO_MUCH.to_string(),
+            crate::bounded_json::JsonError::NotJson => "This project's wpd.json is not valid JSON.".to_string(),
+        })?;
     let prefix = format!("{project}/");
     let images = entries
         .iter()

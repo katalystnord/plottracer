@@ -268,3 +268,23 @@ fn undo_returns_the_grid_that_was_there() {
     a.0.run_steps(3);
     assert_eq!(a.w().shown_grid().map(|g| g.x_dividers), was.map(|g| g.x_dividers));
 }
+
+/// W4 of the 2026-12-23 review: every cell was laid out again in every frame.
+#[test]
+fn the_tables_are_laid_out_again_only_when_the_cells_change() {
+    let (mut a, _) = read("heatmap-weld-temperature");
+    for (button, other) in [("Table", "Matrix"), ("Matrix", "Table")] {
+        a.press(button);
+        assert!(a.has(other));
+        let was = a.w().heatmap.plans_made;
+        a.0.hover_at(egui::pos2(300.0, 300.0));
+        a.0.run_steps(5);
+        assert_eq!(a.w().heatmap.plans_made, was, "{button}");
+    }
+    let at = a.0.get_by_label_contains("Cell C2 R1:").rect().center();
+    a.press_at(at, 1);
+    let was = a.w().heatmap.plans_made;
+    a.double("Value of C2 R1, picked cell");
+    a.enter("400");
+    assert!(a.w().heatmap.plans_made > was);
+}

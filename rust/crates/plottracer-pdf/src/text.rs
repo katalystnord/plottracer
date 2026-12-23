@@ -3,7 +3,7 @@
 //! keeps the order it has in the file.
 
 use crate::content::{Arg, Broken, Op, Ops};
-use crate::drawing::{matrix, MAX_FORMS};
+use crate::drawing::{matrix, Forms, MAX_FORMS};
 use hayro::hayro_interpret::hayro_cmap::BfString;
 use hayro::hayro_interpret::hayro_syntax::object::{Array, Dict, Name, Object, Stream};
 use hayro::hayro_interpret::hayro_syntax::page::Resources;
@@ -318,12 +318,14 @@ pub struct TextWalk<'a, 's> {
     spaces: [bool; 2],
     view: [f64; 4],
     stop: &'s dyn Fn() -> bool,
+    stopped: bool,
+    forms: Forms,
     steps: usize,
 }
 
 impl<'a, 's> TextWalk<'a, 's> {
     pub fn new(view: [f64; 4], settings: InterpreterSettings, stop: &'s dyn Fn() -> bool) -> Self {
-        TextWalk { out: Vec::new(), settings, cache: FontCache::new(), fonts: HashMap::new(), piece: Piece::default(), spaces: [true; 2], view, stop, steps: 0 }
+        TextWalk { out: Vec::new(), settings, cache: FontCache::new(), fonts: HashMap::new(), piece: Piece::default(), spaces: [true; 2], view, stop, stopped: false, forms: Forms::default(), steps: 0 }
     }
 
     pub fn page(&mut self, data: &[u8], res: &Resources<'a>) {
@@ -359,7 +361,9 @@ impl<'a, 's> TextWalk<'a, 's> {
         let mut own_font = false;
         while let Some((op, args)) = ops.next()? {
             self.steps += 1;
-            if self.steps % 1024 == 0 && (self.stop)() {
+            // once told to stop, the forms around this one stop too
+            self.stopped |= self.steps % 1024 == 0 && (self.stop)();
+            if self.stopped {
                 return Err(Broken);
             }
             let n = |i: usize| args.get(i).map_or(f64::NAN, Arg::num);
@@ -448,6 +452,10 @@ impl<'a, 's> TextWalk<'a, 's> {
                         continue;
                     }
                     let Ok(inner) = x.decoded_data() else { continue };
+                    if !self.forms.one_more(inner.len()) {
+                        self.stopped = true;
+                        return Err(Broken);
+                    }
                     let mut start = s.clone();
                     if let Some(m) = matrix(d) {
                         start.ctm = mul(&start.ctm, &m);

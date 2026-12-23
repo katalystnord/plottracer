@@ -10,6 +10,7 @@ pub mod bar_glyph;
 pub mod bars_from_drawing;
 pub mod base64;
 pub mod blob_detect_run;
+pub mod bounded_json;
 pub mod box_plot_glyph;
 pub mod calibration_card_model;
 pub mod calibration_preview;

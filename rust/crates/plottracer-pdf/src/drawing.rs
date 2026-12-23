@@ -15,6 +15,24 @@ use std::rc::Rc;
 /// Forms in forms: past this a file is only going round in circles.
 pub const MAX_FORMS: usize = 24;
 
+/// What a page may draw through its forms: a form that calls another twice, and that one again, doubles at every
+/// level. A figure that draws each marker as a form has tens of thousands.
+#[derive(Default)]
+pub struct Forms {
+    drawn: usize,
+    bytes: usize,
+}
+
+impl Forms {
+    /// Counts one more; false once there are too many.
+    pub fn one_more(&mut self, bytes: usize) -> bool {
+        self.drawn += 1;
+        self.bytes += bytes;
+        self.drawn <= 500_000 && self.bytes <= 1 << 30
+    }
+}
+
+
 /// pdf.js's numbers for the operators written out.
 const TABLE: [(&str, f64); 31] = [
     ("setLineWidth", 2.0), ("setDash", 6.0), ("setGState", 9.0), ("save", 10.0), ("restore", 11.0), ("transform", 12.0),
@@ -45,6 +63,8 @@ struct Colors {
 pub struct Walk<'s> {
     pub out: PdfOperatorList,
     stop: &'s dyn Fn() -> bool,
+    stopped: bool,
+    forms: Forms,
     /// The path being built is the last thing written: what comes next joins it.
     in_path: bool,
     steps: usize,
@@ -52,7 +72,7 @@ pub struct Walk<'s> {
 
 impl<'s> Walk<'s> {
     pub fn new(stop: &'s dyn Fn() -> bool) -> Self {
-        Walk { out: PdfOperatorList::default(), stop, in_path: false, steps: 0 }
+        Walk { out: PdfOperatorList::default(), stop, stopped: false, forms: Forms::default(), in_path: false, steps: 0 }
     }
 
     fn put(&mut self, op: &str, args: Value) {
@@ -108,7 +128,9 @@ impl<'s> Walk<'s> {
         let mut in_text = false;
         while let Some((op, args)) = ops.next()? {
             self.steps += 1;
-            if self.steps % 1024 == 0 && (self.stop)() {
+            // once told to stop, the forms around this one stop too
+            self.stopped |= self.steps % 1024 == 0 && (self.stop)();
+            if self.stopped {
                 return Err(Broken);
             }
             let nums = || Value::Array(args.iter().map(|a| json!(a.num())).collect());
@@ -190,6 +212,12 @@ impl<'s> Walk<'s> {
                     match d.get::<Name<'_>>("Subtype").as_deref() {
                         Some(b"Form") if depth < MAX_FORMS => {
                             let Ok(inner) = x.decoded_data() else { continue };
+                            if !self.forms.one_more(inner.len()) {
+                                // half a drawing would be read as the whole of it: the page is a picture then
+                                self.out = PdfOperatorList::default();
+                                self.stopped = true;
+                                return Err(Broken);
+                            }
                             let own = d.get::<Dict<'_>>("Resources").map(Resources::new);
                             self.put("paintFormXObjectBegin", json!([matrix(d), null]));
                             self.stream(&inner, own.as_ref().unwrap_or(res), now.clone(), depth + 1);

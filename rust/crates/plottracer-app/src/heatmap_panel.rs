@@ -10,6 +10,7 @@ use crate::heatmap::{EditingName, Place};
 use crate::theme;
 use crate::widgets::{name, warning_line};
 use crate::workspace::Workspace;
+use std::collections::HashMap;
 use egui::{pos2, vec2, Align2, Color32, Id, Rect, RichText, Sense, Stroke, Ui};
 use plottracer_core::algorithms::curve_fit::js_to_precision;
 use plottracer_engine::guidance_tip::no_points_hint;
@@ -225,7 +226,7 @@ fn put(ui: &Ui, r: Rect, align: Align2, text: &str, bold: bool, color: Color32) 
 
 /// A column's or row's name in its box, typed there after a double click.
 #[allow(clippy::too_many_arguments)]
-fn band_name(ui: &mut Ui, w: &mut Workspace, r: Rect, columns: bool, index: usize, stored: &str, place: Place, acts: &mut Vec<Act>, keys: Vec<String>) {
+fn band_name(ui: &mut Ui, w: &mut Workspace, r: Rect, columns: bool, index: usize, stored: &str, place: Place, acts: &mut Vec<Act>, keys: &dyn Fn() -> Vec<String>) {
     let what = if columns { "Column" } else { "Row" };
     let label = format!("{what} {} name{}", index + 1, place.said());
     let hint = format!("{what} {}", index + 1);
@@ -243,8 +244,7 @@ fn band_name(ui: &mut Ui, w: &mut Workspace, r: Rect, columns: bool, index: usiz
         }
         Edited::Cancel => w.heatmap.editing_name = None,
         Edited::Pressed => {
-            let add = ui.input(|i| i.modifiers.shift);
-            acts.push(Box::new(move |w| w.pick_cells(keys, add)));
+            picks(ui, keys(), acts);
         }
         Edited::No => {}
     }
@@ -269,34 +269,89 @@ fn picks(ui: &Ui, keys: Vec<String>, acts: &mut Vec<Act>) {
     acts.push(Box::new(move |w| w.pick_cells(keys, add)));
 }
 
-fn matrix(ui: &mut Ui, w: &mut Workspace, cells: &[HeatmapRow], acts: &mut Vec<Act>) -> bool {
-    let (back_x, back_y) = w.matrix_order_reversed();
-    let order = |mut v: Vec<usize>, back: bool| {
-        v.sort_unstable();
-        v.dedup();
-        if back {
-            v.reverse();
+/// What a table was laid out from: these cells, on a screen of this scale.
+type Stamp = (*const HeatmapRow, usize, u64, u64, u32);
+pub(crate) type Planned<T> = Option<std::rc::Rc<(Stamp, T)>>;
+
+fn stamp(ui: &Ui, w: &Workspace, cells: &[HeatmapRow]) -> Stamp {
+    (cells.as_ptr(), cells.len(), w.session.revision(), w.image_revision, ui.pixels_per_point().to_bits())
+}
+
+/// The layout made before, where nothing it was made from has changed: every cell is looked at for it.
+fn plan_of<T>(ui: &Ui, w: &Workspace, cells: &[HeatmapRow], made: &Planned<T>) -> Planned<T> {
+    made.clone().filter(|p| p.0 == stamp(ui, w, cells))
+}
+
+/// How the matrix is laid out. Cells are known by their place in the list.
+pub(crate) struct MatrixPlan {
+    columns: Vec<usize>,
+    rows: Vec<usize>,
+    at: HashMap<(usize, usize), usize>,
+    /// The first cell of each column and of each row.
+    col_cell: HashMap<usize, usize>,
+    row_cell: HashMap<usize, usize>,
+    widths: Vec<f32>,
+    code: f32,
+    left: f32,
+}
+
+impl MatrixPlan {
+    fn new(ui: &Ui, w: &Workspace, cells: &[HeatmapRow]) -> MatrixPlan {
+        let (back_x, back_y) = w.matrix_order_reversed();
+        let (mut at, mut col_cell, mut row_cell) = (HashMap::new(), HashMap::new(), HashMap::new());
+        // digits are one width, so the longest text of a column is the widest
+        let mut longest: HashMap<usize, String> = HashMap::new();
+        for (i, c) in cells.iter().enumerate() {
+            at.insert((c.col, c.row), i);
+            col_cell.entry(c.col).or_insert(i);
+            row_cell.entry(c.row).or_insert(i);
+            let (text, most) = (shown(c), longest.entry(c.col).or_default());
+            if text.chars().count() > most.chars().count() {
+                *most = text;
+            }
         }
-        v
+        let order = |of: &HashMap<usize, usize>, back: bool| {
+            let mut v: Vec<usize> = of.keys().copied().collect();
+            v.sort_unstable();
+            if back {
+                v.reverse();
+            }
+            v
+        };
+        let (columns, rows) = (order(&col_cell, back_x), order(&row_cell, back_y));
+        let widths = columns
+            .iter()
+            .map(|col| {
+                let c = &cells[col_cell[col]];
+                let head = if c.x_is_category { wide(ui, &c.x_label, false).max(90.0) } else { wide(ui, &span(c.x_min, c.x_max), false) };
+                wide(ui, &longest[col], false).max(head) + 2.0 * PAD
+            })
+            .collect();
+        let code = rows.iter().map(|r| wide(ui, &format!("R{}", r + 1), true)).fold(0.0, f32::max) + 5.0;
+        let side = rows.iter().map(|r| &cells[row_cell[r]]).map(|c| if c.y_is_category { wide(ui, &c.y_label, false).max(90.0) } else { wide(ui, &span(c.y_min, c.y_max), false) });
+        let left = code + side.fold(0.0, f32::max) + PAD;
+        MatrixPlan { columns, rows, at, col_cell, row_cell, widths, code, left }
+    }
+}
+
+fn shown(c: &HeatmapRow) -> String {
+    format!("{}{}", value_of(c), if c.warning.is_empty() { "" } else { "\u{2020}" })
+}
+
+fn matrix(ui: &mut Ui, w: &mut Workspace, cells: &[HeatmapRow], acts: &mut Vec<Act>) -> bool {
+    let plan = match plan_of(ui, w, cells, &w.heatmap.matrix_plan) {
+        Some(p) => p,
+        None => {
+            let p = std::rc::Rc::new((stamp(ui, w, cells), MatrixPlan::new(ui, w, cells)));
+            w.heatmap.matrix_plan = Some(p.clone());
+            w.heatmap.plans_made += 1;
+            p
+        }
     };
-    let columns = order(cells.iter().map(|c| c.col).collect(), back_x);
-    let rows = order(cells.iter().map(|c| c.row).collect(), back_y);
-    let at: std::collections::HashMap<(usize, usize), &HeatmapRow> = cells.iter().map(|c| ((c.col, c.row), c)).collect();
-    let of_col = |c: usize| cells.iter().find(|x| x.col == c);
-    let of_row = |r: usize| cells.iter().find(|x| x.row == r);
-    let shown = |c: &HeatmapRow| format!("{}{}", value_of(c), if c.warning.is_empty() { "" } else { "\u{2020}" });
-    // digits are one width, so the longest text of a column is the widest
-    let widths: Vec<f32> = columns
-        .iter()
-        .map(|&col| {
-            let longest = rows.iter().filter_map(|&r| at.get(&(col, r)).map(|c| shown(c))).max_by_key(|t| t.chars().count()).unwrap_or_default();
-            let head = of_col(col).map_or(0.0, |c| if c.x_is_category { wide(ui, &c.x_label, false).max(90.0) } else { wide(ui, &span(c.x_min, c.x_max), false) });
-            wide(ui, &longest, false).max(head) + 2.0 * PAD
-        })
-        .collect();
-    let code = rows.iter().map(|r| wide(ui, &format!("R{}", r + 1), true)).fold(0.0, f32::max) + 5.0;
-    let side = rows.iter().filter_map(|&r| of_row(r)).map(|c| if c.y_is_category { wide(ui, &c.y_label, false).max(90.0) } else { wide(ui, &span(c.y_min, c.y_max), false) });
-    let left = code + side.fold(0.0, f32::max) + PAD;
+    let MatrixPlan { columns, rows, at, col_cell, row_cell, widths, code, left } = &plan.1;
+    let (code, left) = (*code, *left);
+    let of_col = |c: usize| col_cell.get(&c).map(|&i| &cells[i]);
+    let of_row = |r: usize| row_cell.get(&r).map(|&i| &cells[i]);
     let top = 2.0 * LINE + 4.0;
     let picked: std::collections::HashSet<String> = w.heatmap.picked.iter().cloned().collect();
     let has = |c: usize, r: usize| picked.contains(&run::cell_key(c, r));
@@ -304,7 +359,7 @@ fn matrix(ui: &mut Ui, w: &mut Workspace, cells: &[HeatmapRow], acts: &mut Vec<A
     sheet(ui, "heatmap-matrix", size, |ui, s| {
         let legend = theme::TEXT_LEGEND;
         let mut x = s.origin.x + left;
-        for (&col, &wd) in columns.iter().zip(&widths) {
+        for (&col, &wd) in columns.iter().zip(widths) {
             let r = Rect::from_min_size(pos2(x, s.origin.y), vec2(wd, top - 2.0));
             x += wd;
             if !r.intersects(s.seen) {
@@ -312,20 +367,20 @@ fn matrix(ui: &mut Ui, w: &mut Workspace, cells: &[HeatmapRow], acts: &mut Vec<A
             }
             let hit = ui.interact(r, Id::unique(("heatmap-column", col)), Sense::click());
             hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Column C{}", col + 1)));
-            let keys: Vec<String> = rows.iter().map(|&r| run::cell_key(col, r)).collect();
+            let keys = || rows.iter().map(|&r| run::cell_key(col, r)).collect::<Vec<String>>();
             if hit.on_hover_text("Click to select this whole column - Shift to add it to the picked cells").clicked() {
-                picks(ui, keys.clone(), acts);
+                picks(ui, keys(), acts);
             }
             let (one, two) = (Rect::from_min_size(r.min, vec2(wd, LINE)), Rect::from_min_size(r.min + vec2(PAD, LINE), vec2(wd - 2.0 * PAD, LINE)));
             put(ui, one.shrink2(vec2(PAD, 0.0)), Align2::LEFT_CENTER, &format!("C{}", col + 1), true, legend);
             if let Some(c) = of_col(col) {
                 if c.x_is_category {
-                    band_name(ui, w, two, true, col, &c.x_label, Place::Matrix, acts, keys);
+                    band_name(ui, w, two, true, col, &c.x_label, Place::Matrix, acts, &keys);
                 } else {
                     put(ui, two, Align2::LEFT_CENTER, &span(c.x_min, c.x_max), false, legend);
                 }
             }
-            if rows.iter().all(|&r| has(col, r)) {
+            if picked.len() >= rows.len() && rows.iter().all(|&r| has(col, r)) {
                 paint_outline(ui, r);
             }
         }
@@ -337,27 +392,30 @@ fn matrix(ui: &mut Ui, w: &mut Workspace, cells: &[HeatmapRow], acts: &mut Vec<A
             let head = Rect::from_min_size(pos2(s.origin.x, y), vec2(left - 4.0, LINE));
             let hit = ui.interact(head, Id::unique(("heatmap-row", row)), Sense::click());
             hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Row R{}", row + 1)));
-            let keys: Vec<String> = columns.iter().map(|&c| run::cell_key(c, row)).collect();
+            let keys = || columns.iter().map(|&c| run::cell_key(c, row)).collect::<Vec<String>>();
             if hit.on_hover_text("Click to select this whole row - Shift to add it to the picked cells").clicked() {
-                picks(ui, keys.clone(), acts);
+                picks(ui, keys(), acts);
             }
             put(ui, head, Align2::LEFT_CENTER, &format!("R{}", row + 1), true, theme::TEXT);
             if let Some(c) = of_row(row) {
                 let r = Rect::from_min_max(head.min + vec2(code, 0.0), head.max - vec2(4.0, 0.0));
                 if c.y_is_category {
-                    band_name(ui, w, r, false, row, &c.y_label, Place::Matrix, acts, keys);
+                    band_name(ui, w, r, false, row, &c.y_label, Place::Matrix, acts, &keys);
                 } else {
                     put(ui, r, Align2::LEFT_CENTER, &span(c.y_min, c.y_max), false, legend);
                 }
             }
-            if columns.iter().all(|&c| has(c, row)) {
+            if picked.len() >= columns.len() && columns.iter().all(|&c| has(c, row)) {
                 paint_outline(ui, head);
             }
             let mut x = s.origin.x + left;
-            for (&col, &wd) in columns.iter().zip(&widths) {
+            for (&col, &wd) in columns.iter().zip(widths) {
                 let r = Rect::from_min_size(pos2(x, y), vec2(wd, LINE + 1.0));
                 x += wd;
-                let Some(c) = at.get(&(col, row)).filter(|_| r.intersects(s.seen)) else { continue };
+                if !r.intersects(s.seen) {
+                    continue;
+                }
+                let Some(c) = at.get(&(col, row)).map(|&i| &cells[i]) else { continue };
                 let fill = tint(w, c);
                 if let Some(f) = fill {
                     ui.painter().rect_filled(r, 0.0, theme::rgb(f));
@@ -403,18 +461,34 @@ fn cell_value(ui: &mut Ui, w: &mut Workspace, c: &HeatmapRow, place: Place, ink:
     false
 }
 
-fn long_view(ui: &mut Ui, w: &mut Workspace, cells: &[HeatmapRow], acts: &mut Vec<Act>) -> bool {
-    let band = |category: bool, name: &str, centre: f64| if category { String::new() } else if name.is_empty() { num(centre, 4) } else { name.to_string() };
+/// A value axis' own coordinate, or the name typed over it.
+fn band_text(category: bool, name: &str, centre: f64) -> String {
+    if category { String::new() } else if name.is_empty() { num(centre, 4) } else { name.to_string() }
+}
+
+fn table_widths(ui: &Ui, cells: &[HeatmapRow]) -> [f32; 6] {
     let widest = |f: &dyn Fn(&HeatmapRow) -> String, least: f32, ui: &Ui| wide(ui, &cells.iter().map(f).max_by_key(|t| t.chars().count()).unwrap_or_default(), false).max(least) + PAD;
     let named = |yes: bool| if yes { 90.0 } else { 0.0 };
-    let widths = [
+    [
         wide(ui, "column", true) + PAD,
         wide(ui, "row", true).max(24.0) + PAD,
-        widest(&|c| if c.x_is_category { c.x_label.clone() } else { band(false, &c.x_label, c.x_centre) }, named(cells.iter().any(|c| c.x_is_category)), ui),
-        widest(&|c| if c.y_is_category { c.y_label.clone() } else { band(false, &c.y_label, c.y_centre) }, named(cells.iter().any(|c| c.y_is_category)), ui),
+        widest(&|c| if c.x_is_category { c.x_label.clone() } else { band_text(false, &c.x_label, c.x_centre) }, named(cells.iter().any(|c| c.x_is_category)), ui),
+        widest(&|c| if c.y_is_category { c.y_label.clone() } else { band_text(false, &c.y_label, c.y_centre) }, named(cells.iter().any(|c| c.y_is_category)), ui),
         widest(&value_of, 64.0, ui),
         widest(&|c| c.warning.clone(), 30.0, ui),
-    ];
+    ]
+}
+
+fn long_view(ui: &mut Ui, w: &mut Workspace, cells: &[HeatmapRow], acts: &mut Vec<Act>) -> bool {
+    let widths = match plan_of(ui, w, cells, &w.heatmap.table_plan) {
+        Some(p) => p.1,
+        None => {
+            let widths = table_widths(ui, cells);
+            w.heatmap.table_plan = Some(std::rc::Rc::new((stamp(ui, w, cells), widths)));
+            w.heatmap.plans_made += 1;
+            widths
+        }
+    };
     let picked: std::collections::HashSet<String> = w.heatmap.picked.iter().cloned().collect();
     let size = vec2(widths.iter().sum::<f32>().max(ui.available_width() - 14.0), (cells.len() + 1) as f32 * (LINE + 1.0));
     sheet(ui, "heatmap-table", size, |ui, s| {
@@ -429,9 +503,13 @@ fn long_view(ui: &mut Ui, w: &mut Workspace, cells: &[HeatmapRow], acts: &mut Ve
         for (r, t) in boxes(s.origin.y).into_iter().zip(["column", "row", "x", "y", "value", "note"]) {
             put(ui, r, Align2::LEFT_CENTER, t, true, theme::TEXT_LEGEND);
         }
-        for (i, c) in cells.iter().enumerate() {
+        let above = ((s.seen.top() - s.origin.y) / (LINE + 1.0) - 2.0).max(0.0) as usize;
+        for (i, c) in cells.iter().enumerate().skip(above) {
             let y = s.origin.y + (i + 1) as f32 * (LINE + 1.0);
-            if y > s.seen.bottom() || y + LINE < s.seen.top() {
+            if y > s.seen.bottom() {
+                break;
+            }
+            if y + LINE < s.seen.top() {
                 continue;
             }
             let line = Rect::from_min_size(pos2(s.origin.x, y), vec2(size.x, LINE + 1.0));
@@ -453,9 +531,9 @@ fn long_view(ui: &mut Ui, w: &mut Workspace, cells: &[HeatmapRow], acts: &mut Ve
             let place = Place::Line(c.col, c.row);
             for (r, columns, category, index, stored, centre) in [(b[2], true, c.x_is_category, c.col, &c.x_label, c.x_centre), (b[3], false, c.y_is_category, c.row, &c.y_label, c.y_centre)] {
                 if category {
-                    band_name(ui, w, r, columns, index, stored, place, acts, vec![key.clone()]);
+                    band_name(ui, w, r, columns, index, stored, place, acts, &|| vec![key.clone()]);
                 } else {
-                    put(ui, r, Align2::LEFT_CENTER, &band(false, stored, centre), false, theme::TEXT);
+                    put(ui, r, Align2::LEFT_CENTER, &band_text(false, stored, centre), false, theme::TEXT);
                 }
             }
             let fill = tint(w, c);

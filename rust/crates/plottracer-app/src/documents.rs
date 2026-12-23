@@ -20,6 +20,7 @@ use plottracer_core::model::dataset::Dataset;
 use plottracer_core::model::plot_data_axes::PlotAxes;
 use plottracer_engine::axes_type_configs::{config_by_id, xy_axes_config};
 use plottracer_engine::base64::{base64_to_bytes, bytes_to_base64};
+use plottracer_engine::bounded_json::{self, JsonError};
 use plottracer_engine::calibration_session::CalibrationSession;
 use plottracer_engine::import_registry::{identify_project, list_project, unsupported_file_message, ForeignFigure, ImportFormatId, ImportedFigure, ListedProject};
 use plottracer_engine::pdf_detect::paged_document_format;
@@ -310,7 +311,10 @@ fn read_project(id: ImportFormatId, bytes: &[u8]) -> Result<Arrived, String> {
     }
     // from before the archive: the project as plain JSON
     let text = String::from_utf8_lossy(bytes);
-    let json = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|_| "Could not open project - not a PlotTracer project (.zip) or valid JSON.")?;
+    let json = bounded_json::parse(text.trim_start_matches('\u{feff}')).map_err(|e| match e {
+        JsonError::TooMuch => bounded_json::TOO_MUCH,
+        JsonError::NotJson => "Could not open project - not a PlotTracer project (.zip) or valid JSON.",
+    })?;
     let p = deserialize_project(&json, &clock)?;
     let raster = picture(&p.image_data_url);
     Ok(Arrived::Project(Box::new(p), raster))

@@ -1121,13 +1121,25 @@ fn parse_dig_document(bytes: &[u8]) -> DigResult<XVal> {
 /// than returning a half-read project.
 pub fn read_engauge_project(bytes: &[u8], system_index: i64) -> DigResult<DigProject> {
     let root = parse_dig_document(bytes)?;
-    let root = &root;
+    let systems = as_array(root.get("CoordSystem"));
+    read_system(&root, &systems, system_index, true)
+}
+
+/// Every coordinate system of the document, or why it cannot be read, out of one parse; without the picture.
+pub fn read_engauge_systems(bytes: &[u8]) -> DigResult<Vec<DigResult<DigProject>>> {
+    let root = parse_dig_document(bytes)?;
+    let systems = as_array(root.get("CoordSystem"));
+    let count = count_systems(&root, &systems)?;
+    Ok((0..count).map(|i| read_system(&root, &systems, i as i64, false)).collect())
+}
+
+fn read_system(root: &XVal, systems: &[&XVal], system_index: i64, with_picture: bool) -> DigResult<DigProject> {
     let version = attr(Some(root), "VersionNumber").unwrap_or_else(|| "unknown".into());
 
     // The image. A corrupt payload is not fatal: the calibration and points are still worth importing.
     let mut image_data_url = None;
     let mut image_size = None;
-    if let Some(node) = root.get("Image").filter(|n| n.truthy()) {
+    if let Some(node) = root.get("Image").filter(|n| with_picture && n.truthy()) {
         if let (Some(w), Some(h)) = (num_attr(Some(node), "Width"), num_attr(Some(node), "Height")) {
             image_size = Some((w, h));
         }
@@ -1145,7 +1157,6 @@ pub fn read_engauge_project(bytes: &[u8], system_index: i64) -> DigResult<DigPro
 
     // The coordinate system: repeated <CoordSystem> siblings (there is no wrapper element), or Engauge 6.3's flat
     // <Coords/> on the Document itself, which is one figure at index 0. Which system is read is the caller's choice.
-    let systems = as_array(root.get("CoordSystem"));
     let picked = usize::try_from(system_index).ok().and_then(|i| systems.get(i).copied());
     let coord_system = match picked {
         Some(s) => Some(s),
@@ -1243,7 +1254,10 @@ pub fn read_engauge_project(bytes: &[u8], system_index: i64) -> DigResult<DigPro
 /// read a figure would inherit its refusals, and one unreadable system would hide every readable one beside it.
 pub fn count_engauge_figures(bytes: &[u8]) -> DigResult<usize> {
     let root = parse_dig_document(bytes)?;
-    let systems = as_array(root.get("CoordSystem"));
+    count_systems(&root, &as_array(root.get("CoordSystem")))
+}
+
+fn count_systems(root: &XVal, systems: &[&XVal]) -> DigResult<usize> {
     if systems.is_empty() {
         return if root.get("Coords").is_some_and(XVal::truthy) {
             Ok(1)

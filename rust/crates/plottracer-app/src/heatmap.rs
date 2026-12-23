@@ -80,6 +80,10 @@ pub struct Heatmap {
     pub editing_name: Option<EditingName>,
     /// The Cells panel shows a table, not the matrix.
     pub as_table: bool,
+    /// How the matrix and the table were last laid out, and how many times one was.
+    pub(crate) matrix_plan: crate::heatmap_panel::Planned<crate::heatmap_panel::MatrixPlan>,
+    pub(crate) table_plan: crate::heatmap_panel::Planned<[f32; 6]>,
+    pub plans_made: u64,
     /// While the key's marker is dragged: the picked cell shown in the ink under it.
     pub drag_tint: Option<(usize, usize, [u8; 3])>,
 }

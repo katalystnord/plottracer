@@ -164,3 +164,25 @@ fn a_spline_missing_a_knot_has_no_value() {
     assert!(eval_spline(&NaturalSpline { values: vec![], m: vec![] }, 1.5).value.is_nan());
     assert!(eval_spline(&NaturalSpline { values: whole.values, m: vec![0.0] }, 1.5).value.is_nan());
 }
+
+#[test]
+fn a_grid_of_more_cells_than_any_figure_has_is_no_grid() {
+    use plottracer_core::model::heatmap_grid::cells_of;
+    let edges = |n: usize| (0..=n).map(|i| i as f64).collect::<Vec<f64>>();
+    assert_eq!(cells_of(&edges(1000), &edges(1000)).map(|c| c.len()), Some(1_000_000));
+    assert!(cells_of(&edges(1000), &edges(1001)).is_none());
+}
+
+#[test]
+fn a_dataset_of_more_slots_than_memory_holds_is_refused() {
+    use plottracer_core::model::date_conversion::{Clock, Utc};
+    use plottracer_core::model::plot_data::{DeserializeResult, PlotData};
+    let read = |n: usize| {
+        let points: Vec<_> = (0..n).map(|i| serde_json::json!({ "x": i, "y": 1, "tuple": i, "group": 0 })).collect();
+        let names: Vec<String> = (0..n).map(|i| format!("g{i}")).collect();
+        let file = serde_json::json!({ "version": [4, 2], "axesColl": [], "datasetColl": [{ "name": "d", "groupNames": names, "data": points }] });
+        PlotData::new().deserialize(&file, &Clock::new(0.0, &Utc))
+    };
+    assert!(matches!(read(50), DeserializeResult::Version4(_)));
+    assert!(matches!(read(4500), DeserializeResult::Failed));
+}

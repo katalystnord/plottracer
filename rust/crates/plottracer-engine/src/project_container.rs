@@ -20,7 +20,8 @@ use crate::project_file::{
     DeserializedProject, MultiFigureProjectFile, ProjectFile, SourceDocument,
 };
 use crate::tar_read::utf8_decode;
-use crate::zip_read::{unzip_bounded, unzip_entry, ZipError, DEFAULT_ENTRY_MAX, MAX_TOTAL_UNCOMPRESSED, ZIP_TOO_LARGE_MESSAGE};
+use crate::bounded_json::{self, JsonError};
+use crate::zip_read::{unzip_bounded, unzip_entry, ZipError, MAX_TOTAL_UNCOMPRESSED, ZIP_TOO_LARGE_MESSAGE};
 use plottracer_core::model::date_conversion::{fields_of, local_time, Clock};
 use plottracer_core::model::plot_data_format::Json;
 use serde_json::Value;
@@ -135,7 +136,12 @@ fn inflate_member(input: &[u8], out: &mut Vec<u8>, limit: usize, offset: usize, 
         pos_out += n_out;
         match status {
             TINFLStatus::Done => {
-                out.extend_from_slice(&buf[..pos_out]);
+                if out.is_empty() {
+                    buf.truncate(pos_out);
+                    *out = buf;
+                } else {
+                    out.extend_from_slice(&buf[..pos_out]);
+                }
                 return Ok((pos_in, false));
             }
             TINFLStatus::HasMoreOutput => {
@@ -143,7 +149,9 @@ fn inflate_member(input: &[u8], out: &mut Vec<u8>, limit: usize, offset: usize, 
                     out.extend_from_slice(&buf[..pos_out]);
                     return Ok((pos_in, true));
                 }
-                buf.resize(buf.len() * 2, 0);
+                // never more room than it takes to pass the limit
+                let enough = (limit - start).saturating_add(1);
+                buf.resize((buf.len() * 2).min(enough.max(buf.len() + 1)), 0);
             }
             _ => {
                 // What fflate had inflated before pushing the piece holding the damage: if that was already past
@@ -368,7 +376,10 @@ fn read_project_json(files: &[(String, Vec<u8>)]) -> Result<Value, String> {
     let Some(bytes) = find(files, PROJECT_ENTRY) else {
         return Err("Not a PlotTracer project archive (no project.json).".into());
     };
-    serde_json::from_str(&utf8_decode(bytes)).map_err(|_| "Could not open project - project.json is not valid JSON.".into())
+    bounded_json::parse(&utf8_decode(bytes)).map_err(|e| match e {
+        JsonError::TooMuch => bounded_json::TOO_MUCH.into(),
+        JsonError::NotJson => "Could not open project - project.json is not valid JSON.".into(),
+    })
 }
 
 /// A binary entry reference: `{path, mime}` with a truthy path and a string MIME type.
@@ -482,8 +493,38 @@ pub fn deserialize_multi_figure_zip(bytes: &[u8], clock: &Clock) -> Result<Deser
 
 /// Whether an archive's `project.json` is a multi-figure project, inflating only that entry.
 pub fn is_multi_figure_container(bytes: &[u8]) -> bool {
-    match unzip_entry(bytes, PROJECT_ENTRY, DEFAULT_ENTRY_MAX) {
-        Ok(Some(b)) => serde_json::from_str::<Value>(&utf8_decode(&b)).is_ok_and(|v| is_multi_figure_project(&v)),
+    // the limit is the one the project itself is opened under: a lower one here made a large project of several
+    // figures look like one figure, and refused it
+    match unzip_entry(bytes, PROJECT_ENTRY, MAX_TOTAL_UNCOMPRESSED) {
+        Ok(Some(b)) => bounded_json::parse(&utf8_decode(&b)).is_ok_and(|v| is_multi_figure_project(&v)),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::zip_read::DEFAULT_ENTRY_MAX;
+
+    fn clock() -> Clock<'static> {
+        Clock::new(1.7e12, &plottracer_core::model::date_conversion::Utc)
+    }
+
+    #[test]
+    fn a_large_project_of_several_figures_is_still_one_of_several() {
+        let long = "a".repeat(DEFAULT_ENTRY_MAX as usize);
+        let zip = zip_sync(&[(PROJECT_ENTRY.into(), format!("{{\"figures\":[],\"pad\":\"{long}\"}}").into_bytes())], &clock()).unwrap();
+        assert!(is_multi_figure_container(&zip));
+    }
+
+    #[test]
+    fn unpacking_stops_at_its_limit() {
+        let mut z = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3];
+        z.extend(miniz_oxide::deflate::compress_to_vec(&vec![0u8; 5_000_000], 1));
+        z.extend([0u8; 8]);
+        let got = gunzip_bounded(&z, 1_000_000.0, GunzipMode::StopAt).unwrap();
+        assert!((1_000_000..=1_000_001).contains(&got.len()), "{}", got.len());
+        assert_eq!(gunzip_bounded(&z, 1_000_000.0, GunzipMode::RefuseOver), Err(GunzipError::TooLarge));
+        assert_eq!(gunzip_bounded(&z, 5_000_000.0, GunzipMode::RefuseOver).unwrap().len(), 5_000_000);
     }
 }

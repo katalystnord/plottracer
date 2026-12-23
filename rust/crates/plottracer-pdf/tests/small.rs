@@ -11,6 +11,10 @@ fn pdf(font: &str, text: &str) -> PdfFile {
         format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
         font.into(),
     ];
+    file(&parts)
+}
+
+fn file(parts: &[String]) -> PdfFile {
     let mut out = String::from("%PDF-1.4\n");
     let mut at = Vec::new();
     for (i, p) in parts.iter().enumerate() {
@@ -41,4 +45,22 @@ fn a_letter_outside_the_widths_takes_no_room() {
     let f = pdf("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 65 /LastChar 65 /Widths [600] /Encoding /WinAnsiEncoding >>", "(AB\\255)");
     let t = f.text_items(1).unwrap();
     assert_eq!((t[0].str.as_str(), t[0].width), ("AB-", 6.0));
+}
+
+/// Each form draws the next one twice: a few hundred bytes that would be drawn a million times and more.
+#[test]
+fn forms_that_double_at_every_level_are_given_up() {
+    let depth = 21;
+    let mut parts = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Contents 4 0 R /Resources << /XObject << /X 5 0 R >> >> >>".into(),
+        "<< /Length 5 >>\nstream\n/X Do\nendstream".into(),
+    ];
+    for i in 0..depth {
+        let body = if i + 1 == depth { "0 0 m 9 9 l S".to_string() } else { "/X Do /X Do".into() };
+        parts.push(format!("<< /Type /XObject /Subtype /Form /BBox [0 0 400 300] /Resources << /XObject << /X {} 0 R >> >> /Length {} >>\nstream\n{body}\nendstream", 6 + i, body.len()));
+    }
+    let read = file(&parts).read(1, &|| false).unwrap();
+    assert!(read.drawing.shapes.is_empty(), "half a drawing would pass for the whole of it: {}", read.drawing.shapes.len());
 }

@@ -72,13 +72,31 @@ impl Raster {
         Raster::decode(&std::fs::read(path).map_err(|e| e.to_string())?)
     }
 
+    /// An SVG nests as deep as it likes and is walked into, so it is drawn on a stack of its own.
+    #[cfg(not(target_arch = "wasm32"))]
     fn from_svg(bytes: &[u8]) -> Result<Raster, String> {
+        std::thread::scope(|s| {
+            let draw = std::thread::Builder::new().stack_size(256 << 20).spawn_scoped(s, || Raster::draw_svg(bytes)).map_err(|e| e.to_string())?;
+            draw.join().map_err(|_| "The SVG could not be drawn.".to_string())?
+        })
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn from_svg(bytes: &[u8]) -> Result<Raster, String> {
+        Raster::draw_svg(bytes)
+    }
+
+    fn draw_svg(bytes: &[u8]) -> Result<Raster, String> {
         let mut opt = resvg::usvg::Options::default();
         opt.fontdb_mut().load_system_fonts();
         // a figure is its own file: it names no other on this computer, as in a browser, where one could be endless
         opt.image_href_resolver.resolve_string = Box::new(|_, _| None);
         let data = resvg::usvg::ImageHrefResolver::default_data_resolver();
         opt.image_href_resolver.resolve_data = Box::new(move |mime, bytes, opt| {
+            // packed SVG says nothing of the size it unpacks to
+            if bytes.starts_with(&[0x1f, 0x8b]) {
+                return None;
+            }
             let size = image::ImageReader::new(std::io::Cursor::new(bytes.as_slice())).with_guessed_format().ok().and_then(|r| r.into_dimensions().ok());
             if size.is_some_and(|(w, h)| too_large(w.into(), h.into()).is_some()) {
                 return None;
@@ -89,6 +107,10 @@ impl Raster {
         let size = tree.size().to_int_size();
         if let Some(why) = too_large(size.width().into(), size.height().into()) {
             return Err(why);
+        }
+        let layers = Layers::of(tree.root(), f64::from(size.width()) * f64::from(size.height()));
+        if layers.at_once * 4.0 > 2.0 * MAX_BYTES as f64 || layers.in_all > MOST_LAYER_PIXELS {
+            return Err(format!("{TOO_LARGE}: its layers"));
         }
         let mut pix = resvg::tiny_skia::Pixmap::new(size.width(), size.height()).ok_or("The SVG has no size.")?;
         resvg::render(&tree, resvg::tiny_skia::Transform::identity(), &mut pix.as_mut());
@@ -107,6 +129,53 @@ impl Raster {
             rgba.extend_from_slice(&self.rgba[(row * self.width + x) * 4..(row * self.width + x1) * 4]);
         }
         Some(Raster { rgba, width: x1 - x, height: y1 - y })
+    }
+}
+
+/// What an SVG draws its layers on, all told: about a thousand full ones of a large figure.
+const MOST_LAYER_PIXELS: f64 = 3e10;
+
+/// Every group that is faded, clipped, masked or filtered is drawn on a sheet of its own, up to five times the figure
+/// each way (resvg's own limit); those inside one another are there at the same time.
+#[derive(Default)]
+struct Layers {
+    at_once: f64,
+    in_all: f64,
+}
+
+impl Layers {
+    fn of(g: &resvg::usvg::Group, figure: f64) -> Layers {
+        let mut l = Layers::default();
+        let mut inside = |g: &resvg::usvg::Group| {
+            let i = Layers::of(g, figure);
+            l.at_once = l.at_once.max(i.at_once);
+            l.in_all += i.in_all;
+        };
+        for n in g.children() {
+            match n {
+                resvg::usvg::Node::Group(g) => inside(g),
+                resvg::usvg::Node::Text(t) => inside(t.flattened()),
+                resvg::usvg::Node::Image(i) => {
+                    if let resvg::usvg::ImageKind::SVG(t) = i.kind() {
+                        inside(t.root());
+                    }
+                }
+                resvg::usvg::Node::Path(_) => {}
+            }
+        }
+        if let Some(m) = g.mask() {
+            inside(m.root());
+        }
+        if g.should_isolate() {
+            let b = g.abs_layer_bounding_box();
+            let one = (f64::from(b.width()) * f64::from(b.height())).min(25.0 * figure);
+            // the sheet, and one more for a clip, a mask and every step of a filter
+            let steps: usize = g.filters().iter().map(|f| f.primitives().len() + 1).sum();
+            let own = one * (1 + usize::from(g.clip_path().is_some()) + usize::from(g.mask().is_some()) + steps) as f64;
+            l.at_once += own;
+            l.in_all += own;
+        }
+        l
     }
 }
 
@@ -133,6 +202,25 @@ mod tests {
     fn an_svg_figure_opens() {
         let r = Raster::decode(b"<svg xmlns='http://www.w3.org/2000/svg' width='4' height='2'><rect width='4' height='2' fill='#ff0000'/></svg>").unwrap();
         assert_eq!((r.width, r.height, &r.rgba[..4]), (4, 2, &[255u8, 0, 0, 255][..]));
+    }
+
+    #[test]
+    fn an_svg_of_layers_in_layers_is_refused_and_a_deep_one_is_drawn() {
+        let svg = |n: usize, g: &str, side: usize| format!("<svg xmlns='http://www.w3.org/2000/svg' width='{side}' height='{side}'>{}<rect width='{side}' height='{side}' fill='#ff0000'/>{}</svg>", g.repeat(n), "</g>".repeat(n));
+        let r = Raster::decode(svg(12, "<g opacity='0.99'>", 8000).as_bytes());
+        assert!(r.as_ref().is_err_and(|e| e.contains("layers")), "{r:?}");
+        let r = Raster::decode(svg(900, "<g id='a'>", 4).as_bytes()).unwrap();
+        assert_eq!(&r.rgba[..4], &[255u8, 0, 0, 255][..]);
+        let r = Raster::decode(svg(3, "<g opacity='0.5'>", 400).as_bytes()).unwrap();
+        assert!((30..34).contains(&r.rgba[3]), "faded three times: {}", r.rgba[3]);
+    }
+
+    #[test]
+    fn a_packed_svg_inside_an_svg_is_left_out() {
+        // a red rectangle of 4 by 2, packed
+        let packed = "H4sIAAAAAAAC/23MSQ6AIAxA0as0cdEdJerKAJdRpgSHQGM9vrh3/X+eaXeEZy9Hs5iYr4VIRJRM6qyRRq019QNB8sbJ4oyQfI6JLY7oTPUr/yYIuRSLQwhd0EjOfIx7AUJlph9uAAAA";
+        let r = Raster::decode(format!("<svg xmlns='http://www.w3.org/2000/svg' width='4' height='2'><image width='4' height='2' href='data:image/svg+xml;base64,{packed}'/></svg>").as_bytes()).unwrap();
+        assert_eq!(r.rgba[3], 0);
     }
 
     #[test]

@@ -51,6 +51,9 @@ enum Group {
     Measurements,
 }
 
+/// Tuples times groups one dataset may have.
+const MOST_SLOTS: f64 = 20_000_000.0;
+
 /// Collects the `file` and `page` keys of an entry into the document metadata, indexed by the key's text.
 fn collect_file_page(doc: &mut ReadDocument, entry: &Value, group: Group, built: Member) {
     for where_ in ["file", "page"] {
@@ -195,11 +198,15 @@ fn dataset_from(plot: &mut PlotData, e: &Value) -> Result<(Dataset, Vec<Binding>
         let mut used: Vec<f64> = claims.iter().map(|c| c.0).collect();
         used.sort_by(|a, b| a.partial_cmp(b).expect("finite"));
         used.dedup();
+        // a tuple has a slot for every group, filled or not: past this it is no figure's, and would take all memory
+        if used.len() as f64 * slot_count > MOST_SLOTS {
+            return Err(ReadError);
+        }
         for i in 0..used.len() {
             ds.add_empty_tuple_at(i as i64);
         }
         for (t, g, index) in claims {
-            let dense = used.iter().position(|u| *u == t).expect("present") as i64;
+            let dense = used.partition_point(|u| *u < t) as i64;
             // A later claim on the same slot takes it. Each claim names a different point, so the "already holds
             // this point" refusal of `add_to_tuple_at` never applies and this is a plain assignment.
             ds.add_to_tuple_at(dense, g, index).map_err(|_| ReadError)?;

@@ -154,11 +154,17 @@ pub fn remove_divider(dividers: &[f64], index: f64) -> Option<Vec<f64>> {
     Some(next)
 }
 
+/// Cells one grid may have, a thousand each way: a file can name any number of boundaries, and every cell is read.
+pub const MOST_CELLS: usize = 1_000_000;
+
 /// Every cell, row-major, with its bounds in data coordinates. `None` when either axis is unusable, never half a
 /// grid: an incomplete lattice would export cells silently wrong at the edges.
 pub fn cells_of(x_dividers: &[f64], y_dividers: &[f64]) -> Option<Vec<HeatmapCell>> {
     let xs = check_dividers(x_dividers).ok()?;
     let ys = check_dividers(y_dividers).ok()?;
+    if (xs.len() - 1).saturating_mul(ys.len() - 1) > MOST_CELLS {
+        return None;
+    }
     let mut cells = Vec::with_capacity((xs.len() - 1) * (ys.len() - 1));
     for row in 0..ys.len() - 1 {
         for col in 0..xs.len() - 1 {

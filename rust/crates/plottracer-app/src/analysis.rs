@@ -180,6 +180,9 @@ impl Workspace {
     }
 }
 
+/// Corners looked at for one shading: a tenth of a second's work. An outline that takes more is drawn without it.
+const MOST_LOOKED: usize = 50_000_000;
+
 /// A closed outline as triangles, by clipping ears. An outline that crosses itself gives what can be cut from it.
 fn triangles(p: &[Px]) -> Vec<[usize; 3]> {
     let cross = |a: Px, b: Px, c: Px| (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
@@ -191,9 +194,12 @@ fn triangles(p: &[Px]) -> Vec<[usize; 3]> {
     if left.len() > 2000 {
         return out;
     }
+    // on from the last cut: from the start each time, a comb's teeth are gone through again for every one of them
+    let (mut from, mut looked) = (0, 0usize);
     while left.len() > 2 {
         let n = left.len();
-        let ear = (0..n).find(|&i| {
+        let ear = (0..n).map(|k| (from + k) % n).find(|&i| {
+            looked += n;
             let (a, b, c) = (p[left[(i + n - 1) % n]], p[left[i]], p[left[(i + 1) % n]]);
             cross(a, b, c) * turn >= 0.0
                 && !left.iter().any(|&k| {
@@ -201,7 +207,11 @@ fn triangles(p: &[Px]) -> Vec<[usize; 3]> {
                     q != a && q != b && q != c && [cross(a, b, q), cross(b, c, q), cross(c, a, q)].iter().all(|s| s * turn > 0.0)
                 })
         });
+        if looked > MOST_LOOKED {
+            return Vec::new();
+        }
         let Some(i) = ear else { break };
+        from = i;
         out.push([left[(i + n - 1) % n], left[i], left[(i + 1) % n]]);
         left.remove(i);
     }
@@ -496,5 +506,10 @@ mod tests {
         let back: Vec<Px> = l.iter().rev().copied().collect();
         assert_eq!(area(&back, &triangles(&back)), 7.0);
         assert!(triangles(&l[..2]).is_empty());
+        // a comb: every tooth is an ear, every gap none
+        let teeth = 400;
+        let mut comb: Vec<Px> = (0..=2 * teeth).map(|i| (i as f64, if i % 2 == 1 { 10.0 } else { 1.0 })).collect();
+        comb.extend([(2.0 * teeth as f64, 0.0), (0.0, 0.0)]);
+        assert_eq!(area(&comb, &triangles(&comb)), 2.0 * teeth as f64 + 9.0 * teeth as f64);
     }
 }
