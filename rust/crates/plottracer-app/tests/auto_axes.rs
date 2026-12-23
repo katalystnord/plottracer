@@ -310,6 +310,7 @@ fn a_bar_figure_s_scale_and_ticks_are_as_they_were_read() {
         data_area: Some(DataArea { x: 77.5, y: 39.3, width: 807.5, height: 621.0 }),
         tick_labels: Some(labels.to_vec()),
     });
+    *fake.names.lock().unwrap() = Ok(vec!["Flax", "Hemp", "Jute"]);
     let mut a = App::over("Bar", "bar-tensile-strength");
     fake.give(&mut a);
     a.press(DETECT);
@@ -319,6 +320,13 @@ fn a_bar_figure_s_scale_and_ticks_are_as_they_were_read() {
     let ca = a.w().session.get_category_axis();
     assert_eq!((ca.get_convention(), ca.get_category_count()), (TickConvention::Centered, 3));
     close(a.reads(200.0, 350.0)[0], 1000f64.sqrt(), 0.01);
+    // the names under them are offered; looked at and canceled, they are offered no more
+    a.0.run_steps(4);
+    assert!(a.w().calib.name_offer.is_some());
+    a.press("Check them");
+    assert!(a.w().calib.checking.is_some());
+    a.press("Cancel");
+    assert!(a.w().calib.checking.is_none() && a.w().calib.name_offer.is_none() && !a.has("Use them"));
 }
 
 /// X read over a Y that was placed at the shared corner by hand: the corner is not Y's any more.

@@ -1779,6 +1779,13 @@ fn full_precision_writes_more_figures_and_starts_as_the_settings_say() {
     a.key(Key::Escape);
     let full = last(out(&mut a, &d, "CSV (.csv)"));
     assert!(full > auto, "{full} {auto}");
+    // a setting changed is the later word: turned on and off again, the export rounds
+    for _ in 0..2 {
+        a.press("Settings");
+        a.tick(Role::CheckBox, "Full precision");
+        a.key(Key::Escape);
+    }
+    assert_eq!(last(out(&mut a, &d, "CSV (.csv)")), auto);
     let mut b = App::web("XY");
     b.0.state_mut().settings.now.export_full_precision = true;
     b.calibrate_standard();
@@ -2811,4 +2818,172 @@ fn the_rows_found_are_held_against_the_rows_said() {
     a.press("Detect grid");
     let said = a.w().heatmap.note.as_ref().unwrap().0.clone();
     assert!(said.contains("5 columns, matching the 4") && said.contains("4 rows, matching the 3"), "{said}");
+}
+
+// ------------------------------------------------------------------ the rail
+
+#[test]
+fn a_card_closed_by_its_button_gives_back_the_tool_before_it() {
+    let mut a = two();
+    a.press(SELECT);
+    assert_eq!(a.mode(), ToolMode::Select);
+    a.press("Measure");
+    assert_eq!(a.mode(), ToolMode::Measure);
+    a.press("Measure");
+    assert_eq!(a.mode(), ToolMode::Select);
+    // another way of leaving it first: the tool before is the one before this card, not an older one
+    a.press("Pan");
+    a.press("Measure");
+    a.press("Measure");
+    assert_eq!(a.mode(), ToolMode::Pan);
+}
+
+#[test]
+fn the_ways_of_selecting_fold_out_at_the_second_press_and_in_at_the_third() {
+    let mut a = two();
+    for open in [false, true, false, true] {
+        a.press(SELECT);
+        assert_eq!(a.w().canvas.select_open, open);
+    }
+}
+
+/// AltGr types characters, and reports itself as Ctrl with Alt.
+#[test]
+fn the_keys_names_come_with_alt_alone() {
+    use egui::{Event, Modifiers};
+    let mut a = App::web("XY");
+    let alt_gr = Modifiers { ctrl: true, command: true, ..Modifiers::ALT };
+    for (held, shown) in [(alt_gr, false), (Modifiers { shift: true, ..Modifiers::ALT }, false), (Modifiers::ALT, true)] {
+        a.0.event_modifiers(Event::ModifiersChanged(held), held);
+        a.0.step();
+        a.0.event(Event::ModifiersChanged(Modifiers::NONE));
+        a.0.run_steps(2);
+        assert_eq!(plottracer_app::keys::tips_shown(&a.0.ctx), shown, "{held:?}");
+    }
+}
+
+#[test]
+fn there_is_nothing_to_clear_where_there_is_no_point() {
+    let mut a = App::web("XY");
+    a.calibrate_standard();
+    assert!(a.greyed("Clear all points in the active series"));
+    a.tap(300.0, 200.0);
+    assert!(!a.greyed("Clear all points in the active series"));
+}
+
+#[test]
+fn a_step_picked_puts_the_last_handle_down() {
+    let mut a = App::web("XY");
+    a.calibrate_only();
+    a.press("Calibrate");
+    a.pull((400.0, 250.0), (410.0, 250.0));
+    a.tap(410.0, 250.0);
+    a.assert_says("Not calibrated");
+    let x2 = |a: &App| a.w().session.get_placed_points().get("x2").map(|p| (p.px, p.py));
+    assert_eq!(a.w().active_handle.as_deref(), Some("x2"));
+    let was = x2(&a);
+    a.press("X1");
+    a.key(Key::ArrowRight);
+    assert_eq!(x2(&a), was);
+}
+
+#[test]
+fn a_setting_for_the_contour_labels_reaches_the_tool_that_reads_them() {
+    let mut a = App::web("Contour");
+    assert!(a.w().extraction.inputs.read_contour_labels);
+    a.press("Settings");
+    a.tick(Role::CheckBox, "Read contour labels");
+    a.key(Key::Escape);
+    assert!(!a.w().extraction.inputs.read_contour_labels);
+}
+
+#[test]
+fn a_place_gone_to_stays_in_view_when_the_window_is_resized() {
+    let mut a = two();
+    a.0.state_mut().w.center_on(100.0, 100.0, 3.0);
+    a.0.run_steps(2);
+    let was = a.w().view;
+    a.0.set_size(egui::vec2(1500.0, 900.0));
+    a.0.run_steps(3);
+    assert_eq!(a.w().view.scale, was.scale);
+}
+
+#[test]
+fn the_zoom_menu_goes_in_and_out() {
+    let mut a = App::web("XY");
+    let scale = |a: &App| a.w().view.scale;
+    let was = scale(&a);
+    let menu = |a: &mut App, row: &str| {
+        let name = format!("Zoom {}%", (a.w().view.scale * 100.0).round());
+        a.press(&name);
+        let at = a.0.get_by_label_contains(row).rect().center();
+        a.press_at(at, 1);
+        a.key(Key::Escape);
+    };
+    menu(&mut a, "Zoom Out");
+    close(scale(&a), was * 0.8, 1e-9);
+    menu(&mut a, "Zoom In");
+    close(scale(&a), was, 1e-9);
+}
+
+#[test]
+fn the_challenge_asks_before_it_takes_unsaved_work_and_its_rounds_have_nothing_to_undo() {
+    let dir = folder("wiring-game");
+    let mut a = two();
+    a.0.state_mut().use_config_dir(dir);
+    a.press("Help (F1)");
+    a.press("Take The Trace Challenge");
+    assert!(a.has("Cancel") && a.w().challenge.phase.is_none(), "it asks");
+    a.press("Cancel");
+    assert_eq!(a.points().len(), 2);
+    a.press("Help (F1)");
+    a.press("Take The Trace Challenge");
+    a.press("OK");
+    a.press("Start the challenge");
+    assert!(a.greyed("Undo (Ctrl+Z)"));
+}
+
+/// Bars are drawn in any order: which is which is told by where they stand.
+#[test]
+fn a_round_of_bars_drawn_from_the_right_is_scored_as_one_drawn_from_the_left() {
+    let dir = folder("wiring-bars-game");
+    let mut a = App::web_empty();
+    a.0.state_mut().use_config_dir(dir.clone());
+    let at = (0..500)
+        .find_map(|seed: u32| {
+            std::fs::write(dir.join("challenge-seed.json"), seed.to_string()).unwrap();
+            let w = &mut a.0.state_mut().w;
+            w.start_challenge();
+            w.challenge.rounds().iter().position(|r| *r == "bar-grouped")
+        })
+        .expect("a game with the bars in it");
+    let mut heights = Vec::new();
+    for turn in 0..2 {
+        let w = &mut a.0.state_mut().w;
+        w.start_challenge();
+        w.begin_challenge();
+        for _ in 0..at {
+            w.finish_round();
+            w.next_round();
+        }
+        a.0.run_steps(3);
+        if turn == 1 {
+            let base = px(&truth("bar-grouped-viability")["calibration"]["anchors"]["p1"]).1;
+            for (i, y) in heights.iter().enumerate().rev() {
+                let x = 150.0 + 60.0 * i as f64;
+                a.0.state_mut().w.session.add_bar_detect_boxes(&[((x, *y), (x + 20.0, base))]);
+            }
+        }
+        let w = &mut a.0.state_mut().w;
+        w.finish_round();
+        heights = w.challenge.reveal.clone().unwrap().curves.iter().map(|c| c[0].1).collect();
+    }
+    let s = a.w().challenge.scores.last().unwrap();
+    assert!(heights.len() > 2 && s.breakdown.misses == 0 && s.penalty_seconds < 0.5, "{s:?} {heights:?}");
+}
+
+#[test]
+fn a_type_whose_corner_is_always_shared_offers_no_box_for_it() {
+    assert!(App::web("XY").has(SHARED));
+    assert!(!App::web("Heatmap").has(SHARED));
 }

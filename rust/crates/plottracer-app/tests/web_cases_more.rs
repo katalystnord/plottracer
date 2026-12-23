@@ -127,3 +127,31 @@ fn a_new_picture_brings_its_own_suggestion_and_a_spider_chart_none() {
     let spider = std::fs::read_dir(repo().join("samples")).unwrap().filter_map(|f| f.ok()?.file_name().into_string().ok()).find(|f| f.starts_with("spider") && f.ends_with(".png")).unwrap();
     assert_eq!(open(&mut a, spider.trim_end_matches(".png")), (None, "pie".to_string()), "nothing named, and the type stays");
 }
+
+/// The answer comes some time after the picture: what the person did meanwhile stands.
+#[test]
+fn a_suggestion_changes_no_type_picked_or_figure_begun_while_it_was_thought_of() {
+    for begun in [false, true] {
+        let mut a = App::web_empty();
+        with_models(&mut a);
+        a.0.state_mut().open_path(&repo().join("samples/pie-filler-composition.png"));
+        while a.w().image.is_none() {
+            a.0.step();
+        }
+        // no frame in between: the answer is taken in the next one at the earliest
+        let w = &mut a.0.state_mut().w;
+        if begun {
+            w.capture_figure();
+            w.session.set_data_area(plottracer_engine::data_area::DataArea { x: 60.0, y: 60.0, width: 300.0, height: 300.0 });
+            w.canvas_click(60.0, 360.0);
+            w.value_inputs[0] = "0".into();
+            w.confirm_value();
+            assert!(!w.session.get_placed_points().0.is_empty());
+        } else {
+            // the type it has already, picked all the same
+            w.request_type("xy");
+        }
+        a.until("the classifiers", |a| a.w().suggestion.answered >= 1);
+        assert_eq!((a.w().suggestion.shown.as_deref(), a.w().config_id.as_str()), (Some("pie"), "xy"), "{begun}");
+    }
+}

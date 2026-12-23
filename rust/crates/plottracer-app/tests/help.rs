@@ -54,6 +54,9 @@ fn settings_are_changed_kept_and_put_back() {
     assert_eq!((&kept["decimalComma"], &kept["gridRemovalTolerance"]), (&serde_json::json!(true), &serde_json::json!(90)));
     press(&mut h, "Restore defaults");
     assert_eq!(h.state().settings.now, Default::default());
+    let kept: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
+    assert_eq!((&kept["decimalComma"], &kept["gridRemovalTolerance"]), (&serde_json::json!(false), &serde_json::json!(40)));
+    assert_eq!(h.state().w.grid_removal.tolerance, 40.0);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
