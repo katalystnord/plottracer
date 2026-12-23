@@ -41,6 +41,13 @@ impl Dialogs {
         Asked::Dialog(Box::pin(Self::dialog(filters, window).pick_file()))
     }
 
+    pub fn pick_folder(&mut self, title: &str, window: &eframe::Frame) -> Asked {
+        if self.scripted {
+            return Asked::Answer(self.answers.pop_front().flatten());
+        }
+        Asked::Dialog(Box::pin(Self::dialog(&[], window).set_title(title).pick_folder()))
+    }
+
     pub fn save_file(&mut self, name: &str, filters: &[Filter], window: &eframe::Frame) -> Asked {
         self.last_offered = Some(name.to_string());
         if self.scripted {

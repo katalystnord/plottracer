@@ -164,6 +164,8 @@ pub struct Extraction {
     pub(crate) pictures: crate::extraction_card::Pictures,
     asked: Option<RunKind>,
     pub run: Option<Running>,
+    /// The state of the document the last run left, when it changed it (`Workspace::stamp`).
+    pub(crate) applied: Option<u64>,
     /// A run's thread talks through this; only a run's own copy of the document has one.
     pub(crate) line: Option<Line>,
 }
@@ -348,6 +350,7 @@ impl Workspace {
             self.session.restore_state(&f.session);
             self.clear_selection();
             self.commit();
+            self.extraction.applied = Some(self.stamp());
         }
     }
 
@@ -476,20 +479,22 @@ impl Workspace {
 
     /// Fill the region at a pixel into the active series.
     pub fn fill_region_at(&mut self, x: f64, y: f64) {
-        let Some(img) = self.reading_image() else {
-            self.extraction.fill_error = Some("No image loaded.".into());
-            return;
-        };
+        match self.fill_points(x, y) {
+            Err(e) => self.extraction.fill_error = Some(e),
+            Ok(_) => self.commit(),
+        }
+    }
+
+    /// The points of the region at a pixel, put in the active series; how many it holds more.
+    pub(crate) fn fill_points(&mut self, x: f64, y: f64) -> Result<usize, String> {
+        let img = self.reading_image().ok_or("No image loaded.")?;
         let region = self.search_region().map(|r| Region { x: r.x, y: r.y, width: r.width, height: r.height });
         let i = &self.extraction.inputs;
-        match run_segment_fill(&img.rgba, img.width, img.height, x, y, i.fill_threshold, i.points_per_trace, region) {
-            Err(e) => self.extraction.fill_error = Some(e),
-            Ok(r) => {
-                self.extraction.fill_error = None;
-                self.session.add_segment_fill_points(&r.points.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>());
-                self.commit();
-            }
-        }
+        let r = run_segment_fill(&img.rgba, img.width, img.height, x, y, i.fill_threshold, i.points_per_trace, region)?;
+        self.extraction.fill_error = None;
+        let before = self.session.get_data_points().len();
+        self.session.add_segment_fill_points(&r.points.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>());
+        Ok(self.session.get_data_points().len().saturating_sub(before))
     }
 
     /// Follow guide points: another anchor, and the curve through all of them drawn again.

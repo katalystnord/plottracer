@@ -116,6 +116,10 @@ impl Canvas {
             self.rubber(&place, w, &mut drawn);
             p.extend(drawn.iter().cloned());
         }
+        // over everything, also where PlotTracer's own marks are hidden: the agent is pointing them out
+        let pointed = shapes(w.canvas.agent_marks.iter(), &place);
+        p.extend(pointed.iter().cloned());
+        drawn.extend(pointed);
         let panning = matches!(self.press, Some(Press::Pan { .. }));
         if let (Some(hover), false) = (w.canvas.hover, panning) {
             self.scene = Some(Scene { figure, shapes: drawn, at: place.at(hover), hover, canvas: rect });
@@ -123,6 +127,16 @@ impl Canvas {
         self.cursor(ui, &resp, w);
         self.popup_was_open = egui::Popup::is_any_open(ui.ctx());
         rect
+    }
+
+    /// Everything drawn over the figure now, for a picture of it.
+    pub(crate) fn marks(&mut self, w: &Workspace) -> Vec<Mark> {
+        let gesture = armed(w);
+        self.refresh(w, gesture.as_ref());
+        let (mut all, over) = layers(w);
+        all.extend(self.built.iter().flat_map(|b| b.1.iter().cloned()));
+        all.extend(over);
+        all
     }
 
     fn place<'a>(&self, painter: &'a egui::Painter, canvas: Rect, w: &Workspace, drag: Option<&'a LiveDrag>) -> Place<'a> {
@@ -707,13 +721,20 @@ impl Workspace {
     /// Add a point where the figure was clicked. A contour clicked all the way round closes by itself, when its own ink
     /// fills the gap back to where it began.
     pub fn place_point(&mut self, x: f64, y: f64) {
+        if self.place_point_like_a_click(x, y) {
+            self.commit();
+        }
+    }
+
+    /// The point alone, not yet a step of its own. Whether it was placed.
+    pub(crate) fn place_point_like_a_click(&mut self, x: f64, y: f64) -> bool {
         self.note_off_axis(x, y);
         match self.session.add_data_point(x, y) {
             Ok(DataPointClickResult::PointAdded) => {}
-            Ok(DataPointClickResult::Ignored) => return,
+            Ok(DataPointClickResult::Ignored) => return false,
             Err(e) => {
                 self.error = Some(e.to_string());
-                return;
+                return false;
             }
         }
         let pts: Vec<Px> = self.session.get_data_points().iter().map(|p| (p.px, p.py)).collect();
@@ -724,7 +745,7 @@ impl Workspace {
             self.session.close_line(line);
             self.active_point = None;
         }
-        self.commit();
+        true
     }
 
     fn closes_on_its_ink(&self) -> bool {

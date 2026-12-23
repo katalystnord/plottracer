@@ -1,5 +1,6 @@
 //! PlotTracer in Rust: the desktop app over `plottracer-engine`.
 
+pub mod agent_strip;
 pub mod analysis;
 pub mod app;
 pub mod auto_axes;
@@ -33,6 +34,7 @@ pub mod help;
 pub mod icons;
 pub mod image_edit_card;
 pub mod image_edits;
+pub mod mcp;
 pub mod measure_card;
 pub mod model_reader;
 pub mod keys;

@@ -24,6 +24,7 @@ pub struct PlotTracerApp {
     pub page_drawings: crate::page_drawing::PageDrawings,
     pub suggesting: crate::suggestion::Suggesting,
     pub status_ring: crate::status_ring::StatusRing,
+    pub agents: crate::mcp::Agents,
 }
 
 impl PlotTracerApp {
@@ -35,6 +36,10 @@ impl PlotTracerApp {
     /// Where the canvas starts in the window, for a test that clicks on the figure.
     pub fn canvas_origin(&self) -> egui::Pos2 {
         self.canvas_rect.map_or(egui::Pos2::ZERO, |r| r.min)
+    }
+
+    pub(crate) fn canvas_marks(&mut self) -> Vec<crate::overlays::Mark> {
+        self.canvas.marks(&self.w)
     }
 
     /// The magnifier, clear of the rail and of the card open beside it.
@@ -98,11 +103,16 @@ impl PlotTracerApp {
 }
 
 impl eframe::App for PlotTracerApp {
+    fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.agents_while_hidden(ctx);
+    }
+
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         // a name can hold any character: one that no font draws is a box, never the end of the program
         ctx.set_missing_glyph_policy(egui::epaint::text::MissingGlyphPolicy::Tofu);
         self.documents_frame(&ctx, frame);
+        self.agents_frame(&ctx, frame);
         self.keys(&ctx);
         self.open_pdf_example(&ctx);
         self.w.refresh_analysis();
@@ -131,6 +141,7 @@ impl eframe::App for PlotTracerApp {
         } else {
             self.empty_canvas(&ctx, canvas);
         }
+        self.agent_strip(&ctx, canvas);
         self.names_window(&ctx);
         self.figure_jumper(&ctx, canvas);
         self.gesture_banner(&ctx, canvas);

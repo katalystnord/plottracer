@@ -131,6 +131,11 @@ impl PlotTracerApp {
         }
     }
 
+    /// The buttons that are drawn, top to bottom, each with its name.
+    pub(crate) fn tools_on_rail(&self) -> Vec<(RailTool, &'static str)> {
+        GROUPS.iter().flat_map(|g| g.iter().copied()).filter(|&t| self.on_rail(t)).map(|t| (t, self.rail_look(t).1)).collect()
+    }
+
     fn rail_pressed(&self, tool: RailTool) -> bool {
         match tool.mode() {
             None => self.rail_state.flyout == Some(tool),

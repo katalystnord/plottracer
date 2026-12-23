@@ -383,11 +383,11 @@ impl Workspace {
 }
 
 impl PlotTracerApp {
-    fn full_precision(&self) -> bool {
+    pub(crate) fn full_precision(&self) -> bool {
         self.export_menu.full_precision.unwrap_or(self.settings.now.export_full_precision)
     }
 
-    fn decimal_comma(&self) -> bool {
+    pub(crate) fn decimal_comma(&self) -> bool {
         self.settings.now.decimal_comma
     }
 }

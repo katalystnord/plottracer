@@ -233,7 +233,7 @@ impl Workspace {
 
     /// Erase something else and keep the selection. Erasing renumbers points and can split a line, so it is carried
     /// by place: what still stands where a selected point stood is selected.
-    fn keeping_selection(&mut self, erase: impl FnOnce(&mut Self)) {
+    pub(crate) fn keeping_selection(&mut self, erase: impl FnOnce(&mut Self)) {
         let across = !self.canvas.lines.is_empty();
         let mut keys = HashSet::new();
         if across {

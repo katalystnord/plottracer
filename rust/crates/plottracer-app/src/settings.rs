@@ -189,10 +189,6 @@ pub const SPECS: [Spec; 14] = [
     },
 ];
 
-/// There is no agent server in this version yet, so its settings are shown greyed: a switch that does nothing would
-/// say an agent can connect.
-const AGENTS_WAIT: &str = "Agents cannot connect to this version yet.";
-
 fn valid(kind: Kind, n: f64) -> bool {
     matches!(kind, Kind::Number { min, max, whole } if n.is_finite() && n >= min && n <= max && (!whole || n.fract() == 0.0))
 }
@@ -357,8 +353,9 @@ impl PlotTracerApp {
     }
 
     pub(crate) fn settings_menu(&mut self, ui: &mut Ui) {
-        let Some(changes) = panel::top_bar_panel(ui, &mut self.icons, crate::icons::Icon::Settings, "Settings", "", 448.0, |ui, _| {
+        let Some(changes) = panel::top_bar_panel(ui, &mut self.icons, crate::icons::Icon::Settings, "Settings", "", 448.0, |ui, icons| {
             let mut changes = Vec::new();
+            let mut choose = false;
             let mut last = "";
             for s in &SPECS {
                 if s.under.is_some_and(|u| self.settings.now.get(u) != json!(true)) {
@@ -367,18 +364,16 @@ impl PlotTracerApp {
                 if s.group != last {
                     last = s.group;
                     panel::caption(ui, s.group);
-                    if s.group == "Agents" {
-                        ui.label(RichText::new(AGENTS_WAIT).size(theme::SMALL).color(theme::TEXT_LEGEND));
-                    }
                 }
-                ui.add_enabled_ui(s.group != "Agents", |ui| {
-                    egui::Frame::new().inner_margin(egui::Margin { left: if s.under.is_some() { 22 } else { 0 }, right: 0, top: 3, bottom: 5 }).show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        if let Some(v) = row(ui, s, &self.settings.now) {
-                            changes.push((s.key, v));
-                        }
-                        ui.label(RichText::new(s.explains).size(theme::SMALL).color(theme::TEXT_SECONDARY));
-                    });
+                egui::Frame::new().inner_margin(egui::Margin { left: if s.under.is_some() { 22 } else { 0 }, right: 0, top: 3, bottom: 5 }).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    if let Some(v) = row(ui, s, &self.settings.now, &mut choose) {
+                        changes.push((s.key, v));
+                    }
+                    ui.label(RichText::new(s.explains).size(theme::SMALL).color(theme::TEXT_SECONDARY));
+                    if s.key == "agentsEnabled" && self.settings.now.agents_enabled {
+                        crate::agent_strip::connection(ui, icons, &self.agents);
+                    }
                 });
             }
             panel::rule(ui);
@@ -391,13 +386,14 @@ impl PlotTracerApp {
                     restore = ui.add_enabled(!same, egui::Button::new("Restore defaults")).on_hover_text(tip).on_disabled_hover_text(tip).clicked();
                 });
             });
-            (changes, restore)
+            (changes, restore, choose)
         }) else {
             return;
         };
         for (key, v) in changes.0 {
             self.change_setting(key, &v);
         }
+        self.agents.choose_folder |= changes.2;
         if changes.1 {
             let was = std::mem::take(&mut self.settings.now);
             self.keep_settings(&was);
@@ -410,7 +406,8 @@ fn bold(text: &str) -> RichText {
 }
 
 /// One setting's control. The new value, when it was changed.
-fn row(ui: &mut Ui, s: &Spec, now: &Settings) -> Option<Value> {
+/// `choose` is set when the folder's own picker is asked for.
+fn row(ui: &mut Ui, s: &Spec, now: &Settings, choose: &mut bool) -> Option<Value> {
     let value = now.get(s.key);
     let mut out = None;
     match s.kind {
@@ -425,8 +422,7 @@ fn row(ui: &mut Ui, s: &Spec, now: &Settings) -> Option<Value> {
             let folder = value.as_str().unwrap_or("");
             let (text, ink) = if folder.is_empty() { ("None chosen - agents cannot open or save files", theme::TEXT_LEGEND) } else { (folder, theme::TEXT) };
             ui.horizontal(|ui| {
-                // chosen with the system's own picker, once agents can use it
-                let _ = ui.button("Choose\u{2026}");
+                *choose |= ui.button("Choose\u{2026}").clicked();
                 if !folder.is_empty() && ui.button("Clear").clicked() {
                     out = Some(json!(""));
                 }

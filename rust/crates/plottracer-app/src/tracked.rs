@@ -7,16 +7,22 @@ use std::ops::{Deref, DerefMut};
 pub struct Tracked<T> {
     value: T,
     revision: u64,
+    generation: u64,
 }
 
 impl<T> Tracked<T> {
     pub fn new(value: T) -> Self {
-        Tracked { value, revision: 0 }
+        Tracked { value, revision: 0, generation: 0 }
     }
 
     /// Grows with every change; compare it to know whether what you built from the value still holds.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Which value this is: grows only when another is put in its place.
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
     /// Mutable access that is not a change, for a method that takes `&mut self` only to read.
@@ -33,6 +39,7 @@ impl<T> Tracked<T> {
     pub fn replace(&mut self, value: T) {
         self.value = value;
         self.revision += 1;
+        self.generation += 1;
     }
 }
 
@@ -63,6 +70,6 @@ mod tests {
         t.quiet().sort();
         assert_eq!(t.revision(), 1);
         t.replace(vec![]);
-        assert_eq!((t.len(), t.revision()), (0, 2));
+        assert_eq!((t.len(), t.revision(), t.generation()), (0, 2, 1));
     }
 }

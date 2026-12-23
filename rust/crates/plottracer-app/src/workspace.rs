@@ -10,10 +10,11 @@ use plottracer_engine::calibration_session::{CalibrationClickResult, Calibration
 use plottracer_engine::canvas_click_route::{route_canvas_click, CanvasClickInput, CanvasClickRoute, EyedropperTarget};
 use plottracer_engine::canvas_view::{screen_to_image, ViewState};
 use plottracer_engine::history::History;
-use plottracer_engine::image_edit::{crop_image, CropRect};
+use plottracer_engine::image_edit::{clamp_crop_rect, crop_image, CropRect};
 use plottracer_engine::marks_visibility::inert_while_marks_hidden;
 use plottracer_engine::project_file::Provenance;
 use plottracer_engine::tool_mode::ToolMode;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 /// One undoable state of the document.
@@ -24,6 +25,13 @@ pub struct Doc {
     pub image: Option<Arc<Raster>>,
     pub measures: Measures,
     pub provenance: Provenance,
+    /// Its own number: tells whether the document is still in the state somebody left it in.
+    pub stamp: u64,
+}
+
+fn next_stamp() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed)
 }
 
 /// A question that stops everything until it is answered.
@@ -109,12 +117,16 @@ pub struct Workspace {
     pub(crate) history: History<Doc>,
     pub(crate) dirty: bool,
     pub suggestion: crate::suggestion::Suggestion,
+    /// Counts the pictures put in hand, each a new document.
+    pub(crate) figures_opened: u64,
+    /// The session (`Tracked::generation`) an agent pressed Calibrate on; nobody has looked at it since.
+    pub(crate) calibrated_by_agent: Option<u64>,
 }
 
 impl Default for Workspace {
     fn default() -> Self {
         let session = crate::documents::new_session("xy");
-        let doc = Doc { config_id: "xy".into(), session: session.capture_state(), image: None, measures: Measures::default(), provenance: Provenance::default() };
+        let doc = Doc { config_id: "xy".into(), session: session.capture_state(), image: None, measures: Measures::default(), provenance: Provenance::default(), stamp: next_stamp() };
         Workspace {
             session: Tracked::new(session),
             config_id: "xy".into(),
@@ -158,13 +170,15 @@ impl Default for Workspace {
             history: History::new(doc),
             dirty: false,
             suggestion: Default::default(),
+            figures_opened: 0,
+            calibrated_by_agent: None,
         }
     }
 }
 
 impl Workspace {
     pub(crate) fn doc(&self) -> Doc {
-        Doc { config_id: self.config_id.clone(), session: self.session.capture_state(), image: self.image.clone(), measures: self.measures.clone(), provenance: self.provenance.clone() }
+        Doc { config_id: self.config_id.clone(), session: self.session.capture_state(), image: self.image.clone(), measures: self.measures.clone(), provenance: self.provenance.clone(), stamp: next_stamp() }
     }
 
     /// Record the document as it now stands: one undoable step.
@@ -172,6 +186,11 @@ impl Workspace {
         let doc = self.doc();
         self.history.commit(doc);
         self.mark_unsaved();
+    }
+
+    /// Which state of the document this is.
+    pub(crate) fn stamp(&self) -> u64 {
+        self.history.present().stamp
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -284,6 +303,7 @@ impl Workspace {
     }
 
     fn start_document(&mut self, raster: Option<Arc<Raster>>, name: String) {
+        self.figures_opened += 1;
         self.session.replace(crate::documents::new_session(&self.config_id));
         self.clear_measurements();
         self.provenance = Provenance::default();
@@ -319,19 +339,23 @@ impl Workspace {
 
     /// Freeze what the window shows as the figure of record. The whole image in view is kept as it is.
     pub fn capture_figure(&mut self) {
-        let (Some(img), Some((x, y, w, h))) = (self.image.clone(), self.view_image_rect()) else {
-            self.error = Some("Load an image before capturing the figure.".into());
-            return;
+        let captured = match self.view_image_rect() {
+            Some((x, y, w, h)) => self.capture_rect(&CropRect { x: x as f64, y: y as f64, width: w as f64, height: h as f64 }),
+            None => Err("Load an image before capturing the figure.".into()),
         };
-        if (x, y, w, h) != (0, 0, img.width, img.height) {
-            let rect = CropRect { x: x as f64, y: y as f64, width: w as f64, height: h as f64 };
-            match crop_image(&img.rgba, img.width, img.height, &rect) {
-                Some(c) => self.take_edited_image(c, true),
-                None => {
-                    self.error = Some("That rectangle holds none of the figure.".into());
-                    return;
-                }
-            }
+        if let Err(why) = captured {
+            self.error = Some(why);
+        }
+    }
+
+    /// Freeze this part of the picture as the figure of record, or say why not.
+    pub(crate) fn capture_rect(&mut self, rect: &CropRect) -> Result<(), String> {
+        let img = self.image.clone().ok_or("Load an image before capturing the figure.")?;
+        const NONE: &str = "That rectangle holds none of the figure.";
+        let c = clamp_crop_rect(rect, img.width as f64, img.height as f64).ok_or(NONE)?;
+        if (c.x, c.y, c.width, c.height) != (0.0, 0.0, img.width as f64, img.height as f64) {
+            let cut = crop_image(&img.rgba, img.width, img.height, rect).ok_or(NONE)?;
+            self.take_edited_image(cut, true);
         }
         self.figure_captured = true;
         self.mode = ToolMode::Calibrate;
@@ -339,6 +363,7 @@ impl Workspace {
         self.history.reset(self.doc());
         self.prefill_values();
         self.suggestion.captured();
+        Ok(())
     }
 
     // ---------------------------------------------------------------- graph type
@@ -459,6 +484,7 @@ impl Workspace {
     }
 
     pub fn run_calibration(&mut self) {
+        self.calibrated_by_agent = None;
         if !self.session.run_calibration() {
             return;
         }

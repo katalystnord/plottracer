@@ -3049,6 +3049,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui_kittest",
+ "getrandom",
  "image",
  "plottracer-core",
  "plottracer-engine",

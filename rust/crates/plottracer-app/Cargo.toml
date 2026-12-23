@@ -25,6 +25,8 @@ resvg = "0.47"
 rfd = "0.18"
 # this computer's time zone, for a project's file times (MIT or Apache-2.0)
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# random bytes from the system, for the agents' token (MIT or Apache-2.0); already in the tree
+getrandom = "0.4"
 
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["eframe", "wgpu"] }
