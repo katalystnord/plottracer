@@ -711,6 +711,11 @@ impl PlotTracerApp {
         if ctx.egui_wants_keyboard_input() {
             return;
         }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(p) = crate::web::pasted() {
+            self.w.ask_for(Wanted::File(p, Door::Any));
+            return;
+        }
         let pasted = ctx.input(|i| {
             i.events.iter().find_map(|e| match e {
                 egui::Event::PasteImage(img) => Some(Ok(img.clone())),

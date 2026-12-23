@@ -143,7 +143,7 @@ app has too.
 files (a picked file is read into memory and has a path there; writing is a download), `src/background.rs` of work off the
 drawing thread (none in a browser: the page stands still meanwhile). Driven in Chromium: open, calibrate, place points,
 CSV, save, open the project again. Not there yet: the models (automatic axes, legend, names, bars, graph type), kept
-settings, agents. It needs the `wasm32-unknown-unknown` target, added to brick's stable rustup on 2026-12-23. Not tried: PDF, paste, drop, a snapshot, phones. Its fonts are Noto Sans (OFL).
+settings, agents. The models: onnxruntime-web 1.31.1 is in the repository (today's app uses it), each model to be fetched when first needed. It needs the `wasm32-unknown-unknown` target, added to brick's stable rustup on 2026-12-23. Pictures and text paste (egui's browser side takes text only, `web::take_pastes` the rest). Not tried: PDF, drop, a snapshot, phones. Its fonts are Noto Sans (OFL).
 
 ## Open with David (not decided)
 

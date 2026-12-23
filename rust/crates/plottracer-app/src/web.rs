@@ -12,6 +12,7 @@ use wasm_bindgen_futures::JsFuture;
 thread_local! {
     static FILES: RefCell<HashMap<PathBuf, Vec<u8>>> = RefCell::default();
     static PICKED: Cell<u64> = const { Cell::new(0) };
+    static PASTED: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     static UNSAVED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -80,6 +81,30 @@ pub fn download(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         let _ = web_sys::Url::revoke_object_url(&url);
     });
     Ok(())
+}
+
+/// A picture or file pasted since the last look.
+pub fn pasted() -> Option<PathBuf> {
+    PASTED.take()
+}
+
+/// egui's browser side takes pasted text only, so pictures and files are taken here.
+pub fn take_pastes(ctx: egui::Context) {
+    let took = Closure::<dyn FnMut(web_sys::ClipboardEvent)>::new(move |e: web_sys::ClipboardEvent| {
+        let Some(file) = e.clipboard_data().and_then(|d| d.files()).and_then(|f| f.get(0)) else { return };
+        e.prevent_default();
+        let ctx = ctx.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Ok(bytes) = JsFuture::from(file.array_buffer()).await {
+                PASTED.set(Some(keep(&file.name(), js_sys::Uint8Array::new(&bytes).to_vec())));
+                ctx.request_repaint();
+            }
+        });
+    });
+    if let Some(d) = web_sys::window().and_then(|w| w.document()) {
+        let _ = d.add_event_listener_with_callback("paste", took.as_ref().unchecked_ref());
+    }
+    took.forget();
 }
 
 pub fn set_unsaved(unsaved: bool) {

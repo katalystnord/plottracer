@@ -10,13 +10,18 @@ fn main() {
         let page = web_sys::window().and_then(|w| w.document()).expect("a page");
         let canvas = page.get_element_by_id("plottracer").and_then(|c| c.dyn_into::<web_sys::HtmlCanvasElement>().ok()).expect("the page's canvas");
         let started = eframe::WebRunner::new()
-            .start(canvas, eframe::WebOptions::default(), Box::new(|cc| Ok(Box::new(plottracer_app::app::PlotTracerApp::new(cc)))))
+            .start(canvas.clone(), eframe::WebOptions::default(), Box::new(|cc| {
+                plottracer_app::web::take_pastes(cc.egui_ctx.clone());
+                Ok(Box::new(plottracer_app::app::PlotTracerApp::new(cc)))
+            }))
             .await;
         let Some(note) = page.get_element_by_id("note") else { return };
         match started {
             Ok(()) => note.remove(),
             Err(_) => note.set_text_content(Some("PlotTracer could not start: this browser gives it neither WebGPU nor WebGL.")),
         }
+        // so that a paste or a key works before the first click
+        let _ = canvas.focus();
         plottracer_app::web::ask_before_leaving();
     });
 }
