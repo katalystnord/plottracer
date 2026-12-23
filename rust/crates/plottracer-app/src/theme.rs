@@ -63,6 +63,16 @@ pub fn floating_card(glass: bool) -> egui::Frame {
         .shadow(card_shadow())
 }
 
+/// A question over the window.
+pub fn question_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(BG_PRIMARY)
+        .stroke(Stroke::new(1.0, BORDER))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::same(24))
+        .shadow(Shadow { offset: [0, 6], blur: 24, spread: 0, color: Color32::from_black_alpha(60) })
+}
+
 /// "#rrggbb", the engine's color form. Anything else is the overlay's own dark, never a panic.
 pub fn hex(s: &str) -> Color32 {
     let h = s.trim_start_matches('#');
@@ -86,15 +96,65 @@ pub fn rgb(c: [f64; 3]) -> Color32 {
     Color32::from_rgb(c[0].round() as u8, c[1].round() as u8, c[2].round() as u8)
 }
 
-/// The system's interface font, as `system-ui` gives the web app; egui's own where none is found.
-fn system_fonts() -> Option<(Vec<u8>, Vec<u8>)> {
+/// The interface font's regular and bold.
+type Pair = (FontData, FontData);
+
+/// A font at one weight. A variable font holds them all in one file and is told which; others take no notice.
+fn weighted(bytes: Vec<u8>, index: u32, weight: f32) -> FontData {
+    let mut font = FontData::from_owned(bytes);
+    font.index = index;
+    font.tweak.coords = egui::epaint::text::VariationCoords::new([(b"wght", weight)]);
+    font
+}
+
+/// The font the person chose for their desktop, as `system-ui` gives the web app.
+#[cfg(target_os = "linux")]
+fn desktop_fonts() -> Option<Pair> {
+    let said = |program: &str, args: &[&str]| {
+        let out = std::process::Command::new(program).args(args).stderr(std::process::Stdio::null()).output().ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    let chosen = said("gsettings", &["get", "org.gnome.desktop.interface", "font-name"]);
+    let family = chosen.as_deref().and_then(family_of).unwrap_or_else(|| "system-ui".into());
+    let find = |style: &str, weight: f32| {
+        let answer = said("fc-match", &["-f", "%{file}|%{index}", &format!("{family}:{style}")])?;
+        let (file, index) = found_font(&answer)?;
+        Some(weighted(std::fs::read(file).ok()?, index, weight))
+    };
+    Some((find("regular", 400.0)?, find("bold", 700.0)?))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn desktop_fonts() -> Option<Pair> {
+    None
+}
+
+/// "'Ubuntu Sans 11'" names the family Ubuntu Sans. What fontconfig would read as more than a name is left out.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn family_of(setting: &str) -> Option<String> {
+    let name = setting.trim().trim_matches(['\'', '"']);
+    let name = name.rsplit_once(' ').filter(|(_, size)| size.parse::<f32>().is_ok()).map_or(name, |(n, _)| n);
+    let name = name.replace([':', '-', ',', '\\'], " ");
+    (!name.trim().is_empty()).then(|| name.trim().to_string())
+}
+
+/// "file|index": the low half of the index is the face, the high half one of its named weights.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn found_font(answer: &str) -> Option<(&str, u32)> {
+    let (file, index) = answer.rsplit_once('|')?;
+    let known = [".ttf", ".otf", ".ttc"].iter().any(|e| file.to_ascii_lowercase().ends_with(e));
+    known.then_some((file, index.parse::<u32>().ok()? & 0xffff))
+}
+
+/// The usual fonts by their places, where the desktop does not say; egui's own where none is found.
+fn system_fonts() -> Option<Pair> {
     const PAIRS: [(&str, &str); 4] = [
         ("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"),
         ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
         ("C:\\Windows\\Fonts\\segoeui.ttf", "C:\\Windows\\Fonts\\segoeuib.ttf"),
         ("/System/Library/Fonts/Supplemental/Arial.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
     ];
-    PAIRS.iter().find_map(|(r, b)| Some((std::fs::read(r).ok()?, std::fs::read(b).ok()?)))
+    PAIRS.iter().find_map(|(r, b)| Some((weighted(std::fs::read(r).ok()?, 0, 400.0), weighted(std::fs::read(b).ok()?, 0, 700.0))))
 }
 
 const SYMBOL_FONTS: [&str; 3] =
@@ -104,9 +164,9 @@ pub fn install(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
     let fallbacks = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     let mut bold_family = fallbacks.clone();
-    if let Some((regular, strong)) = system_fonts() {
-        fonts.font_data.insert("ui".into(), std::sync::Arc::new(FontData::from_owned(regular)));
-        fonts.font_data.insert("ui-bold".into(), std::sync::Arc::new(FontData::from_owned(strong)));
+    if let Some((regular, strong)) = desktop_fonts().or_else(system_fonts) {
+        fonts.font_data.insert("ui".into(), std::sync::Arc::new(regular));
+        fonts.font_data.insert("ui-bold".into(), std::sync::Arc::new(strong));
         fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "ui".into());
         bold_family.insert(0, "ui-bold".into());
     }
@@ -155,6 +215,17 @@ pub fn install(ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_desktops_font_is_read_from_what_it_says() {
+        assert_eq!(family_of("'Ubuntu Sans 11'\n").as_deref(), Some("Ubuntu Sans"));
+        assert_eq!(family_of("'Source Sans 3'").as_deref(), Some("Source Sans"), "a name ending in a number loses it: fontconfig finds the nearest");
+        assert_eq!((family_of("''"), family_of("'A:file=/x 10'").as_deref()), (None, Some("A file=/x")));
+        assert_eq!(found_font("/f/Ubuntu[wdth,wght].ttf|458752"), Some(("/f/Ubuntu[wdth,wght].ttf", 0)));
+        assert_eq!(found_font("/f/Noto.ttc|2"), Some(("/f/Noto.ttc", 2)));
+        assert_eq!((found_font("/f/old.pfb|0"), found_font("")), (None, None));
+    }
+
 
     #[test]
     fn the_engines_color_strings_become_colors() {

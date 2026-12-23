@@ -787,7 +787,7 @@ impl PlotTracerApp {
         let figures = listed.figures();
         let mut chosen = None;
         let mut close = false;
-        let shown = egui::Modal::new(egui::Id::unique("figure-picker")).show(ctx, |ui| {
+        let shown = egui::Modal::new(egui::Id::unique("figure-picker")).frame(crate::theme::question_frame()).show(ctx, |ui| {
             ui.set_width(384.0);
             ui.label(egui::RichText::new("Choose a figure to import").font(theme::bold(theme::REGULAR)));
             let what = format!("This project holds {} figures. Import one - you can open the project again to import another.", figures.len());

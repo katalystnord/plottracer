@@ -76,7 +76,7 @@ impl PlotTracerApp {
         let current: Vec<String> = self.w.session.get_category_axis().get_categories().to_vec();
         let (mut apply, mut cancel, mut again) = (false, ctx.input(|i| i.key_pressed(Key::Escape)), None);
         let deg = |d: f64| format!("{}\u{b0}", js::number_to_string(js::round(d)));
-        egui::Modal::new(egui::Id::unique("names-read")).show(ctx, |ui| {
+        egui::Modal::new(egui::Id::unique("names-read")).frame(crate::theme::question_frame()).show(ctx, |ui| {
             let Some(c) = &mut self.w.calib.checking else { return };
             ui.set_width((ctx.content_rect().width() - 92.0).clamp(200.0, 516.0));
             ui.spacing_mut().item_spacing.y = 8.0;

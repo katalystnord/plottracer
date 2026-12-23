@@ -6,7 +6,7 @@ use crate::keys::{bar_tip, redo_shortcut, shortcut};
 use crate::widgets::{bar_button, tool_button, ToolButton};
 use crate::workspace::{Confirm, Workspace};
 use crate::theme;
-use egui::{vec2, Align, Color32, Id, Layout, Rect, Stroke, Ui};
+use egui::{vec2, Color32, Id, Rect, Stroke, Ui};
 use plottracer_engine::axes_type_configs::all_axes_type_configs;
 use plottracer_engine::marks_visibility::marks_toggle_label;
 
@@ -23,7 +23,7 @@ impl PlotTracerApp {
         // in a narrow window the groups that find no room go to a row of their own, by the widths they had a frame ago
         const GAP: f32 = 4.0;
         let memory = Id::unique("top-bar-widths");
-        let was = ui.data(|d| d.get_temp::<[f32; 7]>(memory)).unwrap_or_default();
+        let was = ui.data(|d| d.get_temp::<[f32; PARTS]>(memory)).unwrap_or_default();
         let rows = rows(&was, ui.available_width(), GAP);
         let mut now = was;
         ui.vertical(|ui| {
@@ -32,18 +32,23 @@ impl PlotTracerApp {
                 ui.horizontal(|ui| {
                     // the row's height first, or what is placed early is centered on less than the rest
                     ui.set_min_height(40.0);
-                    for part in row {
-                        let from = ui.cursor();
+                    for &part in &row {
                         if part == VIEW_PART {
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                let from = ui.cursor().right();
-                                self.view_part(ui);
-                                now[part] = from - ui.min_rect().left();
-                            });
-                        } else {
-                            self.document_part(ui, part);
-                            now[part] = ui.min_rect().right() - from.left();
+                            // the view's groups stand at the right end of the row they start on
+                            let right: f32 = row.iter().filter(|p| **p >= VIEW_PART).map(|p| was[*p] + GAP).sum();
+                            ui.add_space((ui.available_width() - right + GAP).max(0.0));
                         }
+                        let from = ui.cursor().left();
+                        match part {
+                            VIEW_PART => self.view_group(ui),
+                            UNDO_PART => self.undo_group(ui),
+                            HELP_PART => group(ui, |ui| {
+                                self.settings_menu(ui);
+                                self.help_menu(ui);
+                            }),
+                            _ => self.document_part(ui, part),
+                        }
+                        now[part] = ui.min_rect().right() - from;
                     }
                 });
             }
@@ -84,29 +89,30 @@ impl PlotTracerApp {
         }
     }
 
-    /// The view, undo, settings and help: right to left.
-    fn view_part(&mut self, ui: &mut Ui) {
-        group(ui, |ui| {
-            self.help_menu(ui);
-            self.settings_menu(ui);
-        });
+    fn undo_group(&mut self, ui: &mut Ui) {
         let icons = &mut self.icons;
         group(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 1.0;
-            let redo = ToolButton { icon: Icon::Redo, label: "Redo (Ctrl+Y or Ctrl+Shift+Z)", shortcut: "", pressed: false, refused: (!self.w.can_redo()).then_some("Nothing to redo"), foldout: false };
-            let b = tool_button(ui, icons, redo);
-            bar_tip(ui.ctx(), b.rect, &redo_shortcut(), self.w.can_redo());
-            if b.clicked() {
-                self.w.redo();
-            }
             let undo = ToolButton { icon: Icon::Undo, label: "Undo (Ctrl+Z)", shortcut: "", pressed: false, refused: (!self.w.can_undo()).then_some("Nothing to undo"), foldout: false };
             let b = tool_button(ui, icons, undo);
             bar_tip(ui.ctx(), b.rect, &shortcut("Z", false), self.w.can_undo());
             if b.clicked() {
                 self.w.undo();
             }
+            let redo = ToolButton { icon: Icon::Redo, label: "Redo (Ctrl+Y or Ctrl+Shift+Z)", shortcut: "", pressed: false, refused: (!self.w.can_redo()).then_some("Nothing to redo"), foldout: false };
+            let b = tool_button(ui, icons, redo);
+            bar_tip(ui.ctx(), b.rect, &redo_shortcut(), self.w.can_redo());
+            if b.clicked() {
+                self.w.redo();
+            }
         });
+    }
+
+    /// The zoom, and the marks shown or hidden.
+    fn view_group(&mut self, ui: &mut Ui) {
+        let icons = &mut self.icons;
         group(ui, |ui| {
+            crate::zoom_control::show(ui, icons, &mut self.w);
             let hidden = self.w.marks_hidden;
             let label = format!("{} (H)", marks_toggle_label(hidden));
             let marks = ToolButton {
@@ -122,15 +128,17 @@ impl PlotTracerApp {
             if b.clicked() {
                 self.w.marks_hidden = !hidden;
             }
-            crate::zoom_control::show(ui, icons, &mut self.w);
         });
     }
 }
 
 const VIEW_PART: usize = 6;
+const UNDO_PART: usize = 7;
+const HELP_PART: usize = 8;
+const PARTS: usize = 9;
 
-/// Which parts stand on which row. The view's part is last, on the right of the last row.
-fn rows(widths: &[f32; 7], room: f32, gap: f32) -> Vec<Vec<usize>> {
+/// Which parts stand on which row.
+fn rows(widths: &[f32; PARTS], room: f32, gap: f32) -> Vec<Vec<usize>> {
     let mut rows = vec![Vec::new()];
     let mut used = 0.0;
     for (part, w) in widths.iter().enumerate() {
@@ -203,10 +211,10 @@ mod tests {
 
     #[test]
     fn a_part_without_room_starts_a_row_of_its_own() {
-        let w = [40.0, 100.0, 200.0, 200.0, 100.0, 150.0, 300.0];
-        assert_eq!(rows(&w, 1200.0, 4.0), [vec![0, 1, 2, 3, 4, 5, 6]]);
-        assert_eq!(rows(&w, 1000.0, 4.0), [vec![0, 1, 2, 3, 4, 5], vec![6]]);
-        assert_eq!(rows(&w, 700.0, 4.0), [vec![0, 1, 2, 3, 4], vec![5, 6]]);
-        assert_eq!(rows(&[900.0; 7], 700.0, 4.0).len(), 7, "each has a row, however narrow the window");
+        let w = [40.0, 100.0, 200.0, 200.0, 100.0, 150.0, 120.0, 80.0, 100.0];
+        assert_eq!(rows(&w, 1200.0, 4.0), [vec![0, 1, 2, 3, 4, 5, 6, 7, 8]]);
+        assert_eq!(rows(&w, 1000.0, 4.0), [vec![0, 1, 2, 3, 4, 5, 6], vec![7, 8]]);
+        assert_eq!(rows(&w, 700.0, 4.0), [vec![0, 1, 2, 3, 4], vec![5, 6, 7, 8]]);
+        assert_eq!(rows(&[900.0; PARTS], 700.0, 4.0).len(), PARTS, "each has a row, however narrow the window");
     }
 }

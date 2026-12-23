@@ -67,11 +67,13 @@ impl PlotTracerApp {
             Confirm::Discard(_) => crate::documents::UNSAVED_WORK,
         };
         let mut answer = None;
-        let shown = egui::Modal::new(egui::Id::unique("question")).show(ctx, |ui| {
-            ui.set_max_width(420.0);
-            ui.label(text);
-            ui.add_space(10.0);
+        let shown = egui::Modal::new(egui::Id::unique("question")).frame(theme::question_frame()).show(ctx, |ui| {
+            ui.set_max_width(440.0);
+            ui.label(RichText::new(text).size(14.0));
+            ui.add_space(20.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().button_padding = vec2(18.0, 7.0);
+                ui.spacing_mut().item_spacing.x = 8.0;
                 if ending_button(ui, "OK").clicked() {
                     answer = Some(true);
                 }

@@ -147,6 +147,10 @@ impl OrtSession {
             }
             #[cfg(not(feature = "gpu"))]
             return Err("this build has no GPU support".into());
+        } else {
+            // working memory goes back after each run: kept for the next one it came to 500 MB, and saved no time
+            // (measured 2026-12-23, examples/memory.rs)
+            builder = builder.with_execution_providers([ort::ep::CPU::default().with_arena_allocator(false).build()]).map_err(|e| say(e.to_string()))?;
         }
         let session = builder.commit_from_file(path).map_err(|e| say(e.to_string()))?;
         let input = session.inputs().first().ok_or_else(|| say("it takes no input".into()))?.name().to_string();

@@ -54,6 +54,39 @@ fn the_top_bar_takes_a_second_row_where_one_is_too_short() {
     }
 }
 
+/// As the web app's bar wraps: a group at a time, the next row from the left.
+#[test]
+fn only_the_groups_without_room_go_to_the_second_row() {
+    // how much the groups need, whatever the font: a window just short of it has no room for the last one
+    let wide = window(1700.0);
+    let spare = button(&wide, "Hide all marks on the figure (H)").left() - button(&wide, "Grid Removal").right();
+    let width = (1700.0 - spare).round() + 30.0;
+    let mut a = window(width);
+    open(&mut a, "samples/xy-stress-strain.png");
+    let first = button(&a, "Open Image").center().y;
+    let redo = button(&a, "Redo (Ctrl+Y or Ctrl+Shift+Z)");
+    let settings = button(&a, "Settings");
+    a.shot("top-bar-two-rows");
+    assert!((redo.center().y - first).abs() < 3.0, "undo and redo stay on the first row: {redo:?}");
+    assert!(redo.right() > width - 30.0, "at its right end: {redo:?}");
+    assert!(settings.top() > redo.bottom() && settings.left() < 40.0, "the settings start the second: {settings:?}");
+}
+
+#[test]
+fn a_questions_words_stand_clear_of_its_edge() {
+    let mut a = window(1272.0);
+    open(&mut a, "samples/xy-stress-strain.png");
+    a.0.get_by_role_and_label(Role::Button, "Capture figure").click();
+    a.0.run_steps(4);
+    a.shot("question-1272");
+    let words = a.0.get_by_label_contains("Capture the figure to work from").rect();
+    let ok = button(&a, "OK");
+    let frame = a.0.ctx.memory(|m| m.area_rect(egui::Id::unique("question"))).expect("the question is up");
+    for (what, room) in [("left", words.left() - frame.left()), ("top", words.top() - frame.top()), ("right", frame.right() - ok.right()), ("bottom", frame.bottom() - ok.bottom())] {
+        assert!(room >= 20.0, "{what}: {room}");
+    }
+}
+
 #[test]
 fn in_a_narrow_window_the_bottom_bar_keeps_the_pager_clear_of_the_tip() {
     let mut a = window(1000.0);
