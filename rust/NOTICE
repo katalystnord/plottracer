@@ -51,6 +51,9 @@ utif2 4.1.0, Copyright (c) 2017 Photopea, MIT License (text as for fast-xml-pars
 PaddleX 3, Copyright (c) PaddlePaddle Authors, Apache License 2.0
   plottracer-models: paddle.rs is ported from the app's own port of its text detection and recognition steps.
 
+smithay-clipboard 0.7.3, Copyright (c) 2018 Lucas Timmins & Victor Berger, MIT License (vendor/smithay-clipboard/LICENSE)
+  vendor/smithay-clipboard: egui's Wayland clipboard, changed to report files dropped on the window (its CHANGES says how).
+
 Third-party crates the Rust depends on: serde, serde_json, roxmltree, png and wasm-bindgen are "MIT OR Apache-2.0";
 miniz_oxide is "MIT OR Zlib OR Apache-2.0" (read from each crate's Cargo.toml, 2026-12-22).
 hayro, hayro-font (and the hayro crates and vello_cpu under them), ort, unicode-properties and unicode-normalization

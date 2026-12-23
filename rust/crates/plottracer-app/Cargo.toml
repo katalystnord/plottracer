@@ -28,5 +28,9 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # random bytes from the system, for the agents' token (MIT or Apache-2.0); already in the tree
 getrandom = "0.4"
 
+# files dropped on the window under Wayland: egui's own clipboard library, changed (vendor/smithay-clipboard; MIT)
+[target.'cfg(target_os = "linux")'.dependencies]
+smithay-clipboard = "0.7.3"
+
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["eframe", "wgpu"] }

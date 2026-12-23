@@ -25,12 +25,18 @@ pub struct PlotTracerApp {
     pub suggesting: crate::suggestion::Suggesting,
     pub status_ring: crate::status_ring::StatusRing,
     pub agents: crate::mcp::Agents,
+    #[cfg(target_os = "linux")]
+    pub wayland_drops: crate::wayland_drop::WaylandDrops,
 }
 
 impl PlotTracerApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::install(&cc.egui_ctx);
-        PlotTracerApp::default()
+        PlotTracerApp {
+            #[cfg(target_os = "linux")]
+            wayland_drops: crate::wayland_drop::WaylandDrops::listen(&cc.egui_ctx),
+            ..Default::default()
+        }
     }
 
     /// Where the canvas starts in the window, for a test that clicks on the figure.
@@ -103,6 +109,13 @@ impl PlotTracerApp {
 }
 
 impl eframe::App for PlotTracerApp {
+    #[cfg(target_os = "linux")]
+    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
+        if let Some(e) = self.wayland_drops.hand_over(input) {
+            self.w.error = Some(e);
+        }
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.agents_while_hidden(ctx);
     }
@@ -138,7 +151,7 @@ impl eframe::App for PlotTracerApp {
         self.figure_controls(&ctx, canvas);
         if self.w.image.is_some() {
             self.calibration_card(&ctx, canvas);
-        } else {
+        } else if ctx.input(|i| i.raw.hovered_files.is_empty()) {
             self.empty_canvas(&ctx, canvas);
         }
         self.agent_strip(&ctx, canvas);

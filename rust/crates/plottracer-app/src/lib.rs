@@ -61,6 +61,8 @@ pub mod theme;
 pub mod tips_bar;
 pub mod top_bar;
 pub mod tracked;
+#[cfg(target_os = "linux")]
+pub mod wayland_drop;
 pub mod widgets;
 pub mod workspace;
 pub mod zoom_control;

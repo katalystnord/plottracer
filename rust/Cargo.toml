@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/plottracer-core", "crates/plottracer-engine", "crates/plottracer-wasm", "crates/plottracer-app", "crates/plottracer-models", "crates/plottracer-pdf"]
+exclude = ["vendor"]
 
 [workspace.package]
 edition = "2021"
@@ -14,3 +15,7 @@ opt-level = 2
 # image decoding, SVG and font work are far too slow unoptimized in a dev build
 [profile.dev.package."*"]
 opt-level = 2
+
+# egui's Wayland clipboard, changed to report files dropped on the window too: vendor/smithay-clipboard/CHANGES
+[patch.crates-io]
+smithay-clipboard = { path = "vendor/smithay-clipboard" }

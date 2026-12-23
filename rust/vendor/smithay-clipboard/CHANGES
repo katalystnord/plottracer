@@ -1,0 +1,11 @@
+smithay-clipboard 0.7.3 from crates.io, changed for PlotTracer (2026-12-23):
+
+- src/drag.rs is new: `on_drag` tells the program of files dragged over its window and dropped on it.
+- src/state.rs: the drag handlers, which did nothing, call it; `State` has the field `drag`.
+- src/lib.rs: `mod drag` and its two exports.
+
+Why here and not beside it: a Wayland program should hold one data device for each seat. GNOME's compositor (mutter
+50.1, meta-wayland-data-device.c) sends a drag to one device of a program only, and a second device made while the window
+has no focus takes the clipboard away from the first. egui's clipboard is this library, so this device is the one there is.
+
+Remove this copy (and the [patch] in rust/Cargo.toml) when egui is on winit 0.31, which reports drops on Wayland.
