@@ -53,9 +53,9 @@ pub fn sample_pixel_rgb(image: &PixelSource, x: f64, y: f64) -> Option<Rgb> {
 /// grey taken for a black line makes every line read wider than it is and neighbors look merged.
 ///
 /// `radius` is a whole number of pixels (the TypeScript, given a fractional one, indexes between pixels). A
-/// non-finite click falls back to `sample_pixel_rgb`; the TypeScript never returns for an infinite one.
+/// click farther off than any picture reaches falls back to `sample_pixel_rgb`; the TypeScript never returns for one.
 pub fn sample_ink_rgb(image: &PixelSource, x: f64, y: f64, radius: i64) -> Option<Rgb> {
-    if !x.is_finite() || !y.is_finite() {
+    if !(x.abs() < 1e12 && y.abs() < 1e12) {
         return sample_pixel_rgb(image, x, y);
     }
     let (cx, cy) = (js_round(x) as i64, js_round(y) as i64);
@@ -128,4 +128,18 @@ pub fn sample_ink_rgb(image: &PixelSource, x: f64, y: f64, radius: i64) -> Optio
         }
     }
     sample_pixel_rgb(image, x, y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_click_far_off_the_picture_is_answered() {
+        let image = PixelSource { data: &[0; 16], width: 2, height: 2 };
+        for v in [1e19, 1e300, -1e300, f64::INFINITY, f64::NAN] {
+            assert_eq!(sample_ink_rgb(&image, v, 0.0, 3), sample_pixel_rgb(&image, v, 0.0), "{v}");
+            assert_eq!(sample_ink_rgb(&image, 0.0, v, 3), sample_pixel_rgb(&image, 0.0, v), "{v}");
+        }
+    }
 }

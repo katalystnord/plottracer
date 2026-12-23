@@ -5,6 +5,8 @@ use crate::picture::Picture;
 use crate::runtime::{Model, Stop};
 
 const SIZE: usize = 224;
+/// Longer than any figure is.
+const MAX_SIDE: usize = 1 << 18;
 const MEAN: [f64; 3] = [0.485, 0.456, 0.406];
 /// Docling's own, kept for the fine-tune too.
 const STD: [f64; 3] = [0.47853944, 0.4732864, 0.47434163];
@@ -92,8 +94,16 @@ pub fn to_input(img: &Picture) -> Vec<f32> {
     out
 }
 
+fn too_long(img: &Picture) -> bool {
+    img.width.max(img.height) > MAX_SIDE
+}
+
 /// The two models' raw scores for one figure: our own, and Docling's.
 pub fn classify(own: &mut Model, docling: &mut Model, img: &Picture, stop: &Stop) -> Result<(Vec<f64>, Vec<f64>), String> {
+    // shrinking one takes room for its whole length times the models' width: a line of pixels would use all memory
+    if too_long(img) {
+        return Err("the figure is too long and narrow to read".into());
+    }
     let x = to_input(img);
     let run = |m: &mut Model, x: Vec<f32>| -> Result<Vec<f64>, String> {
         let out = m.run([1, 3, SIZE, SIZE], x, stop)?;
@@ -106,6 +116,13 @@ pub fn classify(own: &mut Model, docling: &mut Model, img: &Picture, stop: &Stop
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_of_pixels_is_not_shrunk() {
+        let px = vec![0; (MAX_SIDE + 1) * 4];
+        assert!(too_long(&Picture::new(&px, 1, MAX_SIDE + 1).unwrap()) && too_long(&Picture::new(&px, MAX_SIDE + 1, 1).unwrap()));
+        assert!(!too_long(&Picture::new(&px[..MAX_SIDE * 4], 1, MAX_SIDE).unwrap()));
+    }
 
     #[test]
     fn a_reduction_averages_what_a_pixel_covers() {

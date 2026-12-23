@@ -11,6 +11,7 @@
 //! because what a malformed archive yields is part of what this module answers. `miniz_oxide` is not used for that
 //! reason: it refuses or accepts different damaged streams than fflate does, and says so in different words.
 
+use crate::project_container::crc32;
 use crate::tar_read::utf8_decode;
 
 /// Total uncompressed bytes inflated from one archive. Generous on purpose: a project may bundle the whole source
@@ -54,11 +55,43 @@ impl ZipError {
 /// last value, as assigning to an object key does).
 pub type ZipFiles = Vec<(String, Vec<u8>)>;
 
-fn set_file(files: &mut ZipFiles, name: String, data: Vec<u8>) {
-    match files.iter_mut().find(|(n, _)| *n == name) {
-        Some(slot) => slot.1 = data,
-        None => files.push((name, data)),
+fn set_file(files: &mut ZipFiles, index: &mut std::collections::HashMap<String, usize>, name: String, data: Vec<u8>) {
+    match index.get(&name) {
+        Some(&i) => files[i].1 = data,
+        None => {
+            index.insert(name.clone(), files.len());
+            files.push((name, data));
+        }
     }
+}
+
+/// Whether an entry is what was packed: its checksum fits. fflate does not look, so a digit changed on a bad disk
+/// reads as another value. True when there is no such entry, or none that can be unpacked: that is said elsewhere.
+pub fn entry_is_intact(bytes: &[u8], entry_name: &str) -> bool {
+    let mut packed = None;
+    let mut at = 0;
+    let read = unzip_sync_headers(bytes, |file, header| {
+        if file.name == entry_name {
+            packed = Some(b4(bytes, header as i64 + 16));
+            at = file.original_size as usize;
+        }
+        false
+    });
+    let (Ok(_), Some(want)) = (read, packed) else { return true };
+    match unzip_entry(bytes, entry_name, MAX_TOTAL_UNCOMPRESSED) {
+        Ok(Some(d)) => d.len() == at && crc32(&d) == want,
+        _ => true,
+    }
+}
+
+/// What an archive's entries come to unpacked, as `unzip_bounded` counts them.
+pub fn unpacked_size(bytes: &[u8]) -> f64 {
+    let mut total = 0.0;
+    let _ = unzip_sync(bytes, |f| {
+        total += f.original_size;
+        false
+    });
+    total
 }
 
 /// What the filter sees of an entry before it is inflated.
@@ -77,7 +110,8 @@ pub fn unzip_bounded(bytes: &[u8], max_total: f64) -> Result<ZipFiles, ZipError>
     let mut budget = max_total;
     let mut refused = false;
     let files = unzip_sync(bytes, |file| {
-        budget -= file.original_size;
+        // a stored entry is as large as it is stored, whatever it declares: many can name the same bytes
+        budget -= if file.compression == 0 { file.size.min(bytes.len() as f64) } else { file.original_size };
         if budget < 0.0 {
             refused = true;
             return false;
@@ -133,7 +167,13 @@ fn str_from_u8(d: &[u8], latin1: bool) -> String {
 }
 
 fn unzip_sync(data: &[u8], mut filter: impl FnMut(&EntryInfo) -> bool) -> Result<ZipFiles, ZipError> {
+    unzip_sync_headers(data, |f, _| filter(f))
+}
+
+/// `unzip_sync`, whose filter is told where the entry's header is too.
+fn unzip_sync_headers(data: &[u8], mut filter: impl FnMut(&EntryInfo, f64) -> bool) -> Result<ZipFiles, ZipError> {
     let mut files = ZipFiles::new();
+    let mut index = std::collections::HashMap::new();
     let len = data.len() as i64;
     // The end-of-central-directory record, searched backwards over at most the comment's maximum length.
     let mut e = len - 22;
@@ -161,19 +201,23 @@ fn unzip_sync(data: &[u8], mut filter: impl FnMut(&EntryInfo) -> bool) -> Result
     while i < c {
         let (method, sc, su, name, next, off) = zip_header(data, o, z)?;
         let b = off + 30.0 + b2(data, off as i64 + 26) as f64 + b2(data, off as i64 + 28) as f64;
-        o = next;
-        if filter(&EntryInfo { name: &name, size: sc, original_size: su, compression: method }) {
+        let header = std::mem::replace(&mut o, next);
+        if filter(&EntryInfo { name: &name, size: sc, original_size: su, compression: method }, header) {
             if method == 0 {
                 let d = sub(data, b, b + sc).to_vec();
-                set_file(&mut files, name, d);
+                set_file(&mut files, &mut index, name, d);
             } else if method == 8 {
                 let d = inflate_into(sub(data, b, b + sc), su)?;
-                set_file(&mut files, name, d);
+                set_file(&mut files, &mut index, name, d);
             } else {
                 return Err(ZipError::Flate(format!("unknown compression type {method}")));
             }
         }
         i += 1.0;
+        // past the end every header reads the same, all zeros, however many the archive says there are
+        if header >= data.len() as f64 {
+            break;
+        }
     }
     Ok(files)
 }

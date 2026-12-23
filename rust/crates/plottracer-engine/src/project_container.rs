@@ -240,7 +240,7 @@ fn dos_date_time(clock: &Clock) -> Result<u32, String> {
     Ok(((y as u32) << 25) | (((m0 + 1) as u32) << 21) | ((d as u32) << 16) | ((h as u32) << 11) | ((mi as u32) << 5) | ((s as u32) >> 1))
 }
 
-fn crc32(data: &[u8]) -> u32 {
+pub(crate) fn crc32(data: &[u8]) -> u32 {
     let mut table = [0u32; 256];
     for (i, slot) in table.iter_mut().enumerate() {
         let mut c = i as u32;
@@ -452,8 +452,14 @@ pub fn deserialize_multi_figure_zip(bytes: &[u8], clock: &Clock) -> Result<Deser
         return Err("Project archive is not a multi-figure project.".into());
     };
     let mut figures = Vec::new();
+    // each figure takes a copy of its picture, and all of them can name the same one
+    let mut unpacked = 0.0;
     for mut fig in figs {
         let image_ref = fig.get("image").cloned().unwrap_or(Value::Null);
+        unpacked += entry_of(Some(&image_ref)).and_then(|(path, _)| find(&files, &path)).map_or(0.0, |b| b.len() as f64);
+        if unpacked > MAX_TOTAL_UNCOMPRESSED {
+            return Err(ZipError::TooLarge.message().into());
+        }
         let image = inline_image(
             &files,
             &image_ref,

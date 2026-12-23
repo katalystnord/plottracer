@@ -30,6 +30,8 @@ const MAX_SCALE: f64 = 6.0;
 const MAX_PARENTS: usize = 64;
 /// Past this a picture's sides do not fit the rasterizer.
 const MAX_SIDE: f64 = u16::MAX as f64;
+/// What a picture may take, as for a page of a TIFF.
+const MAX_BYTES: f64 = (1u64 << 30) as f64;
 
 pub struct PdfFile {
     pdf: Pdf,
@@ -166,7 +168,7 @@ impl PdfFile {
 }
 
 fn draw(page: &Page<'_>, t: [f64; 6], width: f64, height: f64) -> Result<(Vec<u8>, usize, usize), String> {
-    if !(width >= 1.0 && height >= 1.0 && width <= MAX_SIDE && height <= MAX_SIDE) {
+    if !(width >= 1.0 && height >= 1.0 && width <= MAX_SIDE && height <= MAX_SIDE && width * height * 4.0 <= MAX_BYTES) {
         return Err(format!("The page is {width} by {height} pixels: too large to draw."));
     }
     let (w, h) = (width as u16, height as u16);
