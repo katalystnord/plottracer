@@ -4523,6 +4523,26 @@ describe('Workspace: project save/load and CSV export (checkpoint 25)', () => {
     await page.getByTestId('figure-jumper-status').waitFor({ state: 'visible' });
     expect(await textOf('figure-jumper-status')).toMatch(/Figure 2 of 2/);
 
+    // Figure 1 is put aside, not saved: leaving now asks (2.9.2 lost both figures without a question).
+    const asked = await page.evaluate(() => {
+      const real = window.confirm;
+      let n = 0;
+      window.confirm = () => {
+        n++;
+        return false;
+      };
+      const drop = new DataTransfer();
+      drop.items.add(new File([new Uint8Array([1])], 'other.png', { type: 'image/png' }));
+      document.querySelector('canvas')!.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: drop }));
+      return new Promise<number>((done) =>
+        setTimeout(() => {
+          window.confirm = real;
+          done(n);
+        }, 300)
+      );
+    });
+    expect(asked).toBe(1);
+
     // Name figure 2 deliberately (checkpoint 113, §5a). The input pre-fills with
     // the auto-name; a real name persists across figure switches.
     expect(await page.getByTestId('figure-name').inputValue()).toBe('Figure 2');
@@ -9102,7 +9122,7 @@ describe('Workspace: error capture (checkpoint 79)', () => {
     await nameTheError('SD');
     await page.getByTestId('error-bars-find').click();
     const said = (await textOf('error-bars-find-summary')) ?? '';
-    expect(said).toMatch(/error bar ends? found/);
+    expect(said).toMatch(/error bar ends? found|No error bars found on this figure/);
     // pressed again, its entries in Places to check are replaced, not listed twice
     const listed = async () => page.locator('[data-testid^="place-go-"]').count();
     const once = await listed();
@@ -9150,6 +9170,31 @@ describe('Workspace: error capture (checkpoint 79)', () => {
     expect(await textOf('points-table')).toMatch(/SD lower/);
     expect(Number(await errorCell(0, 'upper'))).toBeCloseTo(6, 1);
     expect(Number(await errorCell(0, 'lower'))).toBeCloseTo(0.67, 1);
+  });
+
+  it('Del on a point with error bars takes them with it', async () => {
+    await resetWorkspace('xy');
+    await calibrateXYStandard();
+    await clickAt(400, 200);
+    await clickAt(250, 330);
+    await page.getByTestId('mode-error-bars').click();
+    await nameTheError('SD');
+    await dragMarker(400, 200, 400, 160);
+    expect(await errorCell(0, 'upper')).not.toBe('');
+    await pickTool('place-point');
+    await clickAt(400, 200); // the point with the bars, in hand
+    await page.keyboard.press('Delete');
+    await expect.poll(() => textOf('series-select')).toMatch(/Series 1 \(1\)/);
+    // nothing on screen tells of caps left without a point (2.9.2 left them), so the saved project is read
+    const file = path.join(os.tmpdir(), `plottracer-del-error-${process.pid}.zip`);
+    await app.evaluate(({ dialog }, f) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: f });
+    }, file);
+    await page.getByTestId('save-project').click();
+    await expect.poll(() => fs.existsSync(file) && fs.statSync(file).size > 0).toBe(true);
+    const saved = readSavedProjectJson(file) as { plotData: { datasetColl: { data: unknown[] }[] } };
+    fs.unlinkSync(file);
+    expect(saved.plotData.datasetColl.map((d) => d.data.length)).toEqual([1]);
   });
 
   it('a cap drag must NOT drag the datum it hangs off (v1.3)', async () => {

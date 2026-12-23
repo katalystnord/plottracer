@@ -216,6 +216,7 @@ import type { Dataset } from '../../core/dataset.js';
 import type { CategoryAxis } from '../../core/categoryAxis.js';
 import { buildExportJson, buildExportSections, errorColumnsByTuple } from '../../engine/exportAssembly.js';
 import { resolveErrorTarget } from '../../engine/errorRelation.js';
+import { reportErrorBarFind } from '../../engine/errorBarFindReport.js';
 import {
   buildSpreadsheetSeries,
   spreadsheetMaxRows as spreadsheetMaxRowCount,
@@ -3764,6 +3765,8 @@ export function Workspace() {
     if (
       session.getErrorRelation(session.getActiveDatasetIndex()) ||
       session.activeHasErrorSeries() ||
+      // a plain series' error bars are slots on the point's own row: without this Del left them behind, unseen
+      (session.getDataset().hasSlots() && !session.hasSlots()) ||
       (session.hasSlots() && target !== count - 1)
     ) {
       session.removeDataPoints([target]);
@@ -4949,18 +4952,9 @@ export function Workspace() {
       bump();
       return;
     }
-    const places: LinePlace[] = r.series.flatMap((sr) =>
-      sr.absent.map((x) => {
-        const text =
-          x.why === 'runs-on'
-            ? `${sr.name}: the ${x.side} error bar here runs on into other ink, so where it ends cannot be told: drag from the point to its cap.`
-            : r.expected
-              ? // David, 2026-12-20: once any point has error bars, all are expected to; one not found was not detected
-                `${sr.name}: the ${x.side} error bar here could not be detected, though the figure has error bars: drag from the point to its cap.`
-              : `${sr.name}: no ${x.side} error bar is drawn here, so none is recorded. If the figure has one, drag from the point to its cap.`;
-        return { id: 0, kind: 'errorbars' as const, at: [x.at.x, x.at.y] as [number, number], text, from: 'find-error-bars' };
-      })
-    );
+    // what no point has is said once, on the card; only a point that differs from the others is a place to check
+    const report = reportErrorBarFind(r.series, r.expected);
+    const places: LinePlace[] = report.places.map((p) => ({ id: 0, kind: 'errorbars', ...p, from: 'find-error-bars' }));
     // pressed again, its own entries from the press before are replaced, never left beside a result that has moved on
     // (David, 2026-12-20: three "runs on" entries stayed listed beside "20 error bar ends found")
     // ⚑ and Auto-extract's "press Find error bars" is done for every series whose error bars are now recorded; a series
@@ -4977,22 +4971,7 @@ export function Workspace() {
         places
       )
     );
-    setErrorFindSummary(
-      r.series.map((sr) => {
-        if (sr.refusal) return { text: `${sr.name}: ${sr.refusal}`, warns: true };
-        const parts = [`${sr.found} error bar end${sr.found === 1 ? '' : 's'} found`];
-        if (sr.kept) parts.push(`${sr.kept} already placed and left as they were`);
-        if (sr.absent.length) {
-          parts.push(
-            r.expected
-              ? `${sr.absent.length} could not be detected, listed in Places to check`
-              : `${sr.absent.length} not drawn or not readable, listed in Places to check`
-          );
-        }
-        // an expected error bar not detected is a warning, drawn with the triangle like every other one
-        return { text: `${sr.name}: ${parts.join('; ')}.`, warns: r.expected && sr.absent.length > 0 };
-      })
-    );
+    setErrorFindSummary(report.said);
     setErrorNotice(null);
     if (r.series.some((sr) => sr.found > 0)) commit();
     else bump();
@@ -6235,6 +6214,7 @@ export function Workspace() {
       const figs = figuresRef.current;
       // Stash the current live figure (grabs its image before we replace it).
       const fields = liveFigureFields();
+      const unsaved = dirtyRef.current;
       if (figs.length === 0) {
         figs.push({ id: ++figureIdRef.current, name: 'Figure 1', ...fields });
       } else {
@@ -6246,6 +6226,9 @@ export function Workspace() {
       // live refs is safe. Its image loads async; the new record's imageDataURL is
       // filled on the next stash - the live session is the fresh one right now.
       await loadPdfPageAsImage(doc, 1, src.name);
+      // ...and it marks the document clean, as a newly opened one is. This one is not new: the figure put aside is
+      // still unsaved, and without this both were lost with no question asked.
+      if (unsaved) dirtyRef.current = true;
       figs.push({
         id: ++figureIdRef.current,
         // Unique even if a figure was renamed onto the default name (audit B-F4),

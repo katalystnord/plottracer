@@ -136,6 +136,7 @@ const num = (v: number | null, digits = 4): string => (v === null ? '-' : v.toPr
 
 export function HeatmapCellsTable({
   cells,
+  orderReversed,
   noCellsHint,
   renderXName,
   renderYName,
@@ -183,6 +184,7 @@ export function HeatmapCellsTable({
       {view === 'matrix' ? (
         <MatrixView
           cells={cells}
+          orderReversed={orderReversed}
           renderXName={renderXName}
           renderYName={renderYName}
           selectedCell={selectedCell}
@@ -233,8 +235,9 @@ type ViewProps = Pick<
   | 'renderValue'
   | 'onCellContextMenu'
   | 'dragTint'
-  | 'orderReversed'
->;
+> &
+  // required, so that leaving it out is a type error and not an upside-down matrix
+  Record<'orderReversed', HeatmapCellsTableProps['orderReversed']>;
 
 /** The pick, as an OUTLINE. Same purple and same mechanism the canvas draws, so
  * the two are visibly one thing. */
@@ -602,7 +605,7 @@ function LongView({
   renderValue,
   onCellContextMenu,
   dragTint,
-}: ViewProps) {
+}: Omit<ViewProps, 'orderReversed'>) {
   // ⚑ THE MODEL'S OWN KEY FORMAT, not a fourth copy of it. A pick, a user's
   // reading and this table must all name a cell the same way or they silently
   // stop referring to the same cell.
