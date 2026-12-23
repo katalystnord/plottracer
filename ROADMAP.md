@@ -1,0 +1,102 @@
+# PlotTracer roadmap
+
+Updated 2026-12-23. It replaces the roadmap of 2026-11-07 in `plottracer-ref`.
+
+It lives beside the code so that it changes in the same commit as the work. Where a line says *suggested*, it is
+Claude's suggestion and David has not decided it.
+
+## Where things stand
+
+| | |
+|---|---|
+| **Today's app** (TypeScript, Electron) | 2.9.6 on the apt server. The last public release on GitHub is 2.9.2; 2.9.3 to 2.9.6 wait for David to read their notes. |
+| **The Rust app** (egui) | Does what today's app does, on Linux. David started using it on 2026-12-23. |
+| **The web version** | The same Rust code in a browser, AI models included. Runs on brick only; not on the internet. |
+
+Every fix is made twice until the Rust app takes over. Ending that is the reason for the order below.
+
+## Now: the Rust app becomes PlotTracer 3.0
+
+*Suggested: the Rust app is 3.0, today's app gets fixes only until then, and new features go into Rust alone.*
+
+**Used for real**
+- [ ] David uses it on his own figures for a while. What bothers him goes before everything else in this file.
+
+**Runs everywhere today's app does**
+- [x] Linux: AppImage, `.deb`
+- [ ] Windows: never built or run
+- [ ] macOS: never built or run (after the Rust conversion is done; David, 2026-12-22)
+- [ ] On the apt server under the name `plottracer`, as an ordinary update
+
+**Gaps against today's app**
+- [ ] The models on a graphics card: written, never run. A measuring program is ready
+- [ ] Three forms of TIFF, annotations in PDFs, right-to-left text
+- [ ] A real agent program connected to the agents' server
+- [ ] Speed and memory of both apps measured on a quiet computer
+
+**The web version**
+- [ ] Remembers settings between visits
+- [ ] Tried in Firefox and Safari
+- [ ] Somewhere to live: a host that takes a 106 MB file and sends the two headers for several threads
+- [ ] A "Try it in your browser" button on the website (*suggested*)
+
+**Before the release**
+- [ ] The accuracy benchmark run on the Rust app, against the numbers on the accuracy page
+- [ ] The manual and the website brought up to date
+- [x] The license for 3.0: **GPL-3.0** (David, 2026-12-23). Companies avoid AGPL; a closed product on PlotTracer's
+      engine stays ruled out. Until 3.0 everything stays AGPL-3.0
+- [ ] A lawyer reads `docs/cleanroom/` before 3.0: under GPL no WebPlotDigitizer code may be left (*suggested*)
+- [ ] The license changed everywhere it is named: `LICENSE`, `Cargo.toml`, README, About, our own models' notices
+- [ ] What outside contributors agree to, before the first contribution is accepted (*suggested*)
+
+## Next: more read automatically
+
+- [ ] **Automatic axis detection on heatmaps** (David, 2026-11-04), color key included. Works today on XY, contour,
+      histogram and the bar family.
+- [ ] **Auto-extract for heatmaps and spider charts** (David, 2026-11-29). Neither has it.
+- [ ] **A smaller chart-element detector.** It is 106 MB, the largest part of every download.
+- [ ] **A line's markers recorded as its points** (David, 2026-11-05): they often sit on the measured data.
+- [ ] **Series told apart by pattern**, such as a plain and a hatched bar in one color (David, 2026-11-03).
+- [ ] **Photographed, blurred and heavily compressed figures:** measure what they cost first. Super-resolution was
+      measured and dropped on 2026-11-07.
+
+## Then: multi-graph
+
+Bars and lines in one figure, and XY with two Y axes. *Suggested as the first large new feature after 3.0.*
+
+First the seams it depends on, which give wrong numbers once a figure holds two of something:
+- [ ] which series is which in an export (still to be defined)
+- [ ] how an error series relates to its data. Find error bars (2.9) covers part of it
+- [ ] the category axis
+
+For David to choose: the graph type as a property of each series, or two figures sharing one image. Which series belongs
+to which axis is asked, never guessed, and the export says it.
+
+## Later, in this order
+
+1. **Area:** the Map type becomes points, lines and areas
+2. **Mosaic charts**
+3. **Bubble charts**
+
+## Not placed
+
+- Bands (a model of their own)
+- Forest plots (skipped for now; David, 2026-12-20)
+- Extraction checked by a second method
+- Autotrace
+- A review of the data and plot model
+- Typable error cells
+- What pasting over a loaded figure does, and a way to clear the window
+
+## Done since the last roadmap
+
+| Release | Date | What |
+|---|---|---|
+| 2.7 | 2026-11-09 | One workflow: the automatic tools inside the cards, PaddleOCR, figures drawn in PDFs |
+| 2.8 | 2026-11-30 | Agents can use PlotTracer (MCP) |
+| 2.9 | 2026-12-21 | Find error bars, the graph type suggested on opening, models run natively and on graphics cards |
+| 2.9.1 to 2.9.6 | 2026-12-22 and 23 | Fixes, most of them found while porting and reviewing the Rust app |
+| Rust | 2026-12-21 to 23 | The whole app ported and reviewed; the web version |
+
+The "future proofing" planned for 3.0 (a code review of everything, refactoring, faults, papercuts) was done by the
+clean rewrite, the port and the review of 2026-12-23.

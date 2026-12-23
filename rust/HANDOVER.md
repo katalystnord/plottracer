@@ -161,7 +161,5 @@ detector took 15 s on one thread and 5.5 s on four. With the models the folder i
 
 ## Open with David (not decided)
 
-- The license for the clean code (all shipped npm dependencies are permissive; jszip is MIT or GPL, use MIT;
-  `buffers`, pulled in by exceljs, has no license text).
-- Typable error cells; a teal tint for the automatic buttons; pasting over a loaded figure / a clear-window
+- Typable error cells; pasting over a loaded figure / a clear-window
   option.
