@@ -10704,7 +10704,7 @@ export function Workspace() {
             <span title={autoAxesApplies ? undefined : AUTO_AXES_GREYED} style={{ display: 'flex' }}>
               <button
                 type="button"
-                data-testid="auto-axis-detect"
+                className="auto-button" data-testid="auto-axis-detect"
                 onClick={() => void detectAxes()}
                 disabled={!autoAxesApplies || axisDetecting}
                 style={{ fontSize: 12, flex: 1 }}

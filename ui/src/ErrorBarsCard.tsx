@@ -226,7 +226,7 @@ export function ErrorBarsCard({
             <span title={findGreyedReason ?? undefined} style={{ display: 'flex' }}>
               <button
                 type="button"
-                data-testid="error-bars-find"
+                className="auto-button" data-testid="error-bars-find"
                 onClick={onFind}
                 disabled={findGreyedReason !== null}
                 style={{ fontSize: 12, flex: 1 }}

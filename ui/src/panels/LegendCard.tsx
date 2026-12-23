@@ -25,19 +25,18 @@ export interface LegendCardProps {
 }
 
 export function LegendCard(p: LegendCardProps): React.ReactElement {
-  const button = (testId: string, label: string, on: boolean, onClick: () => void, disabled = false) => (
+  const button = (testId: string, label: string, on: boolean, onClick: () => void) => (
     <button
       type="button"
       data-testid={testId}
       aria-pressed={on}
-      disabled={disabled}
       onClick={onClick}
       style={{
         pointerEvents: 'auto',
         fontSize: theme.font.size.small,
         padding: '4px 8px',
         borderRadius: theme.border.radius.regular,
-        cursor: disabled ? 'default' : 'pointer',
+        cursor: 'pointer',
         border: `1px solid ${on ? theme.color.primary.main : theme.color.border.regular}`,
         background: on ? theme.color.primary.main : theme.color.background.primary,
         color: on ? '#fff' : theme.color.text.primary,
@@ -64,7 +63,16 @@ export function LegendCard(p: LegendCardProps): React.ReactElement {
       }}
     >
       <strong style={{ fontSize: theme.font.size.regular }}>Legend</strong>
-      {button('legend-auto-detect', p.detecting ? 'Detecting…' : 'Auto detect legend', false, p.onAutoDetect, p.detecting)}
+      <button
+        type="button"
+        className="auto-button"
+        data-testid="legend-auto-detect"
+        disabled={p.detecting}
+        onClick={p.onAutoDetect}
+        style={{ pointerEvents: 'auto', fontSize: theme.font.size.small, padding: '4px 8px' }}
+      >
+        {p.detecting ? 'Detecting…' : 'Auto detect legend'}
+      </button>
       {button('legend-mark', 'Mark legend', p.armed === 'legend', p.onMarkLegend)}
       {button('legend-mask', 'Mask an area', p.armed === 'mask', p.onMaskArea)}
     </div>
