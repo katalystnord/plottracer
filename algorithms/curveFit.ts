@@ -72,8 +72,49 @@ export function solveLinearSystem(A: number[][], b: number[]): number[] {
   return x;
 }
 
-/** points: [{x,y}, ...]. Returns coefficients [a0, a1, ..., aDegree] for y = a0 + a1*x + ... + aDegree*x^degree. */
+/**
+ * points: [{x,y}, ...]. Returns coefficients [a0, a1, ..., aDegree] for y = a0 + a1*x + ... + aDegree*x^degree.
+ *
+ * Solved in u = (x - middle) / half the span, which runs from -1 to 1 whatever x is measured in, and written back in x.
+ * In x itself, micrometers told in meters made every pivot smaller than the solver's limit and were refused as too few
+ * points, and the years 1980 to 2020 lost most of the digits of a cubic.
+ */
 export function fitPolynomial(points: Point2D[], degree: number): number[] {
+  let from = Infinity, to = -Infinity;
+  for (const { x } of points) {
+    from = Math.min(from, x);
+    to = Math.max(to, x);
+  }
+  const middle = from + (to - from) / 2, half = (to - from) / 2;
+  if (!Number.isFinite(middle) || !(half > 0)) return fitInPlace(points, degree);
+  const inU = fitInPlace(points.map((p) => ({ x: (p.x - middle) / half, y: p.y })), degree);
+  // Horner's scheme over polynomials: r = r * u + c, with u = (x - middle) / half
+  let r: number[] = [];
+  for (let k = degree; k >= 0; k--) {
+    const next = new Array<number>(Math.min(r.length + 1, degree + 1)).fill(0);
+    r.forEach((c, i) => {
+      next[i] = next[i]! - (c * middle) / half;
+      next[i + 1] = next[i + 1]! + c / half;
+    });
+    next[0] = next[0]! + inU[k]!;
+    r = next;
+  }
+  // Written back in x, a coefficient can leave what a number holds although the fit itself was solved. Past the top it
+  // is infinite; past the bottom it is 0, a flat line drawn as if it were the answer.
+  if (!r.every((v) => Number.isFinite(v)) || (inU[degree] !== 0 && Math.abs(r[degree]!) < Number.MIN_VALUE * 2 ** 52)) {
+    throw half > 1
+      ? tooLarge(degree)
+      : new Error(`These x values are too small for a degree ${String(degree)} fit: its coefficients overflow to infinity. Use a lower degree, or rescale the x values.`);
+  }
+  return r;
+}
+
+const tooLarge = (degree: number): Error =>
+  new Error(
+    `These x values are too large for a degree ${String(degree)} fit: raising them to the power ${String(2 * degree)} overflows to infinity, so no coefficients can be computed. Use a lower degree, or rescale the x values closer to zero.`,
+  );
+
+function fitInPlace(points: Point2D[], degree: number): number[] {
   const n = degree + 1;
   const XtX: number[][] = [];
   const Xty: number[] = [];
@@ -97,9 +138,7 @@ export function fitPolynomial(points: Point2D[], degree: number): number[] {
   // Naming the point count instead - which is what the singularity refusal below
   // would say - would send them to fix something that is not broken.
   if (!XtX.every((row) => row.every((v) => Number.isFinite(v))) || !Xty.every((v) => Number.isFinite(v))) {
-    throw new Error(
-      `These x values are too large for a degree ${String(degree)} fit: raising them to the power ${String(2 * degree)} overflows to infinity, so no coefficients can be computed. Use a lower degree, or rescale the x values closer to zero.`,
-    );
+    throw tooLarge(degree);
   }
   return solveLinearSystem(XtX, Xty);
 }

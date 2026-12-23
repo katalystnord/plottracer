@@ -274,6 +274,27 @@ async function waitForImageFitted(timeoutMs = 8000) {
 
 // 'errorbar' is deliberately absent (checkpoint 79): the graph type is retired,
 // so it is no longer selectable here. Error bars are rail tool 6 now.
+/** Drops another picture on the window, answers no to any question, and tells whether one was asked. */
+async function asksBeforeReplacing(): Promise<boolean> {
+  return page.evaluate(() => {
+    const real = window.confirm;
+    let n = 0;
+    window.confirm = () => {
+      n++;
+      return false;
+    };
+    const drop = new DataTransfer();
+    drop.items.add(new File([new Uint8Array([1])], 'other.png', { type: 'image/png' }));
+    document.querySelector('canvas')!.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: drop }));
+    return new Promise<boolean>((done) =>
+      setTimeout(() => {
+        window.confirm = real;
+        done(n > 0);
+      }, 300)
+    );
+  });
+}
+
 async function resetWorkspace(
   axesTypeId: 'xy' | 'histogram' | 'heatmap' | 'bar' | 'span' | 'stacked' | 'categorical' | 'boxplot' | 'candlestick' | 'polar' | 'spider' | 'pie' | 'ternary' | 'map' | 'ccr' | 'contour',
   // Checkpoint 103: capture is a MANDATORY first step -- axis calibration is
@@ -1949,6 +1970,11 @@ describe('Workspace: Candlestick', () => {
     await expect
       .poll(() => textOf('candlestick-directions'), { timeout: 10000 })
       .toBe('falling');
+    // it swaps Open and Close in every candle, so it is one step: undone alone, and the candle stays whole
+    await page.getByTestId('undo').click();
+    await expect.poll(() => textOf('candlestick-directions'), { timeout: 10000 }).toBe('rising');
+    expect(await page.getByTestId('candle-flip').isChecked()).toBe(false);
+    expect(await textOf('candlestick-glyph-count')).toBe('1');
   });
 
   it('files its four values under a category, in the table the rest of the family uses', async () => {
@@ -3999,6 +4025,28 @@ describe('Workspace: project save/load and CSV export (checkpoint 25)', () => {
     fs.unlinkSync(csvPath);
   });
 
+  it('exporting one series of two does not count as saving the work; exporting both does', async () => {
+    await resetWorkspace('xy');
+    await calibrateXYStandard();
+    await clickAt(250, 175);
+    await addSeries();
+    await clickAt(400, 100);
+    const exportCsv = async (scope: 'active' | 'all') => {
+      const file = tempFilePath('csv');
+      await page.getByTestId(`export-scope-${scope}`).click();
+      await stubSaveDialog(file);
+      await page.getByTestId('export-csv').click();
+      await page.getByTestId('export-format-csv').click();
+      await expect.poll(() => fs.existsSync(file) && fs.statSync(file).size > 0).toBe(true);
+      await page.waitForTimeout(200);
+      fs.unlinkSync(file);
+    };
+    await exportCsv('active');
+    expect(await asksBeforeReplacing()).toBe(true);
+    await exportCsv('all');
+    expect(await asksBeforeReplacing()).toBe(false);
+  });
+
   it('exports TSV (tab-delimited) via the format menu (checkpoint 61)', async () => {
     await resetWorkspace('xy');
     await calibrateXYStandard();
@@ -4524,24 +4572,7 @@ describe('Workspace: project save/load and CSV export (checkpoint 25)', () => {
     expect(await textOf('figure-jumper-status')).toMatch(/Figure 2 of 2/);
 
     // Figure 1 is put aside, not saved: leaving now asks (2.9.2 lost both figures without a question).
-    const asked = await page.evaluate(() => {
-      const real = window.confirm;
-      let n = 0;
-      window.confirm = () => {
-        n++;
-        return false;
-      };
-      const drop = new DataTransfer();
-      drop.items.add(new File([new Uint8Array([1])], 'other.png', { type: 'image/png' }));
-      document.querySelector('canvas')!.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: drop }));
-      return new Promise<number>((done) =>
-        setTimeout(() => {
-          window.confirm = real;
-          done(n);
-        }, 300)
-      );
-    });
-    expect(asked).toBe(1);
+    expect(await asksBeforeReplacing()).toBe(true);
 
     // Name figure 2 deliberately (checkpoint 113, §5a). The input pre-fills with
     // the auto-name; a real name persists across figure switches.
@@ -5220,6 +5251,19 @@ describe('Workspace: Curve Fit & Geometry panels (checkpoint 27)', () => {
     await page.getByTestId('curve-fit-clear').click();
     await page.waitForTimeout(100);
     expect(await page.getByTestId('curve-fit-output').count()).toBe(0);
+  });
+
+  it('fits again when the points change: no card and no file tells of a series that is gone', async () => {
+    await resetWorkspace('xy');
+    await calibrateXYStandard();
+    await addLinePoints();
+    await page.getByTestId('curve-fit-trigger').click();
+    await page.getByTestId('curve-fit-run').click();
+    await expect.poll(() => textOf('curve-fit-output')).toContain('n = 4');
+    await page.keyboard.press('Escape'); // the panel, not the fit
+    await pickTool('place-point');
+    await clickAt(220, 115);
+    await expect.poll(() => textOf('curve-fit-output'), { timeout: 5000 }).toContain('n = 5');
   });
 
   it('offers nonlinear models, and Degree only where degree means something (v1.5)', async () => {
@@ -11268,6 +11312,8 @@ describe('heatmap capture (v2.2)', () => {
     expect(await textOf('heatmap-cells-summary')).toMatch(/20 cells read/);
 
     // Change the grid: a boundary edit re-reads, so the table follows it.
+    await page.getByTestId('heatmap-matrix-cell-2-1').click();
+    await expect.poll(() => textOf('heatmap-selected-cell')).toBe('2,1');
     await openHeatmapGrid();
     await page.getByTestId('heatmap-add-column').click();
     await page.waitForTimeout(400);
@@ -11277,6 +11323,8 @@ describe('heatmap capture (v2.2)', () => {
     expect(await textOf('heatmap-grid-summary')).toMatch(/6 × 4 cells/);
     expect(await textOf('heatmap-declared-grid')).toBe('Calibration declares 5 columns × 4 rows');
     expect(await textOf('heatmap-cells-summary')).toMatch(/24 cells read/);
+    // "2,1" may be another patch of the figure now, so nothing is picked: a value typed next would have gone there
+    expect(await textOf('heatmap-selected-cell')).toBe('');
 
     // …and DETECT is a grid change too. Before this fix the table stayed at 24
     // while the card said 5 × 4 - a measurement of a grid that no longer existed.
@@ -14251,6 +14299,17 @@ describe('Workspace: Find lines, first version (v2.6)', () => {
     await page.getByTestId('series-col-1').click();
     await page.getByTestId('series-col-2').click({ modifiers: ['Shift'] });
     const both = (await countOf(1)) + (await countOf(2));
+    await expect.poll(async () => (await textOf('tips-bar')).startsWith(`💡${both} points selected`), { timeout: 5000 }).toBe(true);
+    // the arrow keys move what Delete would take: both lines, not the active one alone
+    const firstX = async (i: number) => Number(await textOf(`data-cell-${i}-0-0`));
+    const was = [await firstX(1), await firstX(2)];
+    for (let k = 0; k < 5; k++) await page.keyboard.press('Shift+ArrowRight');
+    await expect.poll(async () => (await firstX(1)) > was[0]! && (await firstX(2)) > was[1]!, { timeout: 5000 }).toBe(true);
+    // Shift-click on the active line's own name takes it off again, and Delete then takes the other alone
+    await page.getByTestId('series-col-1').click({ modifiers: ['Shift'] });
+    const other = await countOf(2);
+    await expect.poll(async () => (await textOf('tips-bar')).startsWith(`💡${other} point`), { timeout: 5000 }).toBe(true);
+    await page.getByTestId('series-col-1').click({ modifiers: ['Shift'] });
     await expect.poll(async () => (await textOf('tips-bar')).startsWith(`💡${both} points selected`), { timeout: 5000 }).toBe(true);
     await page.keyboard.press('Delete');
     await expect.poll(() => page.getByTestId('series-select').locator('option').count(), { timeout: 5000 }).toBe(twoBefore - 2);

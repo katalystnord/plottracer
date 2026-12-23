@@ -62,7 +62,7 @@ export interface AgentDoingHost {
   /** The export text; 'active' is the active series alone, 'all' every series. */
   exportText: (format: AgentExportFormat, scope: 'active' | 'all') => { content: string } | { error: string };
   /** Writes into the chosen folder, if saving is allowed (checked by the main process). */
-  saveFile: (name: string, content: string) => Promise<{ path: string } | { error: string }>;
+  saveFile: (name: string, content: string, scope: 'active' | 'all') => Promise<{ path: string } | { error: string }>;
   settings: () => { decimalComma: boolean; fullPrecision: boolean; agentMayCalibrate?: boolean };
   /** v2.8: one of the 2.7 cards' actions, done as its button does it; answered with what the card or the tips bar says. */
   card: (action: CardAction) => Promise<{ text: string; error?: boolean }>;
@@ -1034,7 +1034,7 @@ export async function doAgentTool(name: string, rawArgs: unknown, host: AgentDoi
       let saved = '';
       if (args.save_as !== undefined) {
         if (typeof args.save_as !== 'string' || !args.save_as.trim()) return refuse('save_as has to be a file name.');
-        const r = await host.saveFile(args.save_as, out.content);
+        const r = await host.saveFile(args.save_as, out.content, scope);
         if ('error' in r) return { content: [{ type: 'text', text: `${r.error} The data is below.\n${shaped}` }, { type: 'text', text: out.content }], isError: true };
         saved = ` Saved to ${r.path}.`;
       }

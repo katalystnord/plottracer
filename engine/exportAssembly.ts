@@ -50,6 +50,7 @@ import {
   type SeriesForCSV,
   type CurveFitExport,
   type MeasurementCsvRow,
+  measurementsJson,
 } from './csvExport.js';
 import type { Cell, TableSection } from './tableFormats.js';
 import type { GeometryResult } from '../algorithms/geometry.js';
@@ -139,6 +140,17 @@ function geometryFor(
 }
 
 /**
+ * Whether a file of this scope holds everything that was recorded, so that writing it counts as saving the work. One
+ * series of several is not the work, nor is one figure of several: marked saved, closing would lose the rest unasked.
+ */
+export function exportHoldsAllWork(session: CalibrationSession<CalibratedAxes>, scope: 'active' | 'all', figures: number): boolean {
+  if (figures > 1) return false;
+  const others = session.getDatasets().some((d, i) => i !== session.getActiveDatasetIndex() && d.getCount() > 0);
+  // a histogram's file holds the active series whatever the scope says
+  return !others || (scope === 'all' && session.getExportShape() !== 'bins');
+}
+
+/**
  * The JSON export: pixel-free series objects, each carrying whatever derived
  * blocks it owns. JSON is the one format with a shape of its own -- every other
  * format is built from `buildExportSections` below.
@@ -194,7 +206,11 @@ export function buildExportJson(input: ExportAssemblyInput): string {
     const block = contourSection(session, scope, input.precision);
     const keys = block.header.map(String);
     return JSON.stringify(
-      { type: 'contour', rows: block.rows.map((row) => Object.fromEntries(keys.map((k, i) => [k, row[i] === '' || row[i] === undefined ? null : row[i]]))) },
+      {
+        type: 'contour',
+        rows: block.rows.map((row) => Object.fromEntries(keys.map((k, i) => [k, row[i] === '' || row[i] === undefined ? null : row[i]]))),
+        ...(measures.length > 0 ? { measurements: measurementsJson(measures) } : {}),
+      },
       null,
       2
     );

@@ -214,7 +214,7 @@ import {
 } from '../../engine/importRegistry.js';
 import type { Dataset } from '../../core/dataset.js';
 import type { CategoryAxis } from '../../core/categoryAxis.js';
-import { buildExportJson, buildExportSections, errorColumnsByTuple } from '../../engine/exportAssembly.js';
+import { buildExportJson, buildExportSections, errorColumnsByTuple, exportHoldsAllWork } from '../../engine/exportAssembly.js';
 import { resolveErrorTarget } from '../../engine/errorRelation.js';
 import { reportErrorBarFind } from '../../engine/errorBarFindReport.js';
 import {
@@ -283,6 +283,7 @@ import { colorFilter, maskToRGBA, type FilterRegion, type RGB } from '../../algo
 import {
   runCurveFit,
   getCurveFitState,
+  refreshCurveFit,
   setCurveFitState as saveCurveFitState,
   sampleCurveFitLine,
   formatCurveFitEquation,
@@ -2161,6 +2162,14 @@ export function Workspace() {
       bump();
       return;
     }
+    // a fit is a statement about the points as they are, so it follows every change of them
+    const now = sessionRef.current, axesNow = now.getAxes();
+    if (axesNow && now.getConfig().id === 'xy') {
+      for (const d of now.getDatasets()) {
+        const gone = refreshCurveFit(d, axesNow as unknown as AnyAxes);
+        if (gone && d === now.getDataset()) setCurveFitError(gone);
+      }
+    }
     history.commit(captureDoc());
     dirtyRef.current = true;
     bump();
@@ -2973,6 +2982,15 @@ export function Workspace() {
         ? reindexCellReadings(heatmapCellReadings, heatmapShownGrid, next)
         : { readings: heatmapCellReadings, dropped: 0 };
       applyHeatmapGrid(next);
+      // Picked cells and the picked boundary are known by number: with one boundary more or fewer the same number is
+      // another cell, and the next value typed or dragged would go there.
+      if (
+        heatmapShownGrid &&
+        (next.xDividers.length !== heatmapShownGrid.xDividers.length || next.yDividers.length !== heatmapShownGrid.yDividers.length)
+      ) {
+        setSelectedCells(new Set());
+        setSelectedDividerId(null);
+      }
       if (remapped.readings !== heatmapCellReadings) {
         setHeatmapCellReadings(remapped.readings);
         // ⚑⚑ AND INTO THE RECORD, not only onto the screen. Without this line
@@ -3047,8 +3065,8 @@ export function Workspace() {
         return;
       }
       setHeatmapError(null);
-      setSelectedDividerId(added.handleId);
       applyHeatmapGridEdit(added.grid);
+      setSelectedDividerId(added.handleId);
     },
     [applyHeatmapGridEdit, heatmapShownGrid]
   );
@@ -3968,7 +3986,8 @@ export function Workspace() {
         }
         case 'nudge-selection': {
           const pts = session.getDataPoints();
-          for (const i of selectedPointIndices) {
+          if (lineSelection.length) session.nudgeSelection(lineSelection, action.dx, action.dy);
+          else for (const i of selectedPointIndices) {
             const p = pts[i];
             if (p) session.updateDataPointPixel(i, p.px + action.dx, p.py + action.dy);
           }
@@ -6657,6 +6676,14 @@ export function Workspace() {
     [session, exportScope, exportFullPrecision, axes, config]
   );
 
+  /** A written export counts as saving the work where it holds all of it (`exportHoldsAllWork`). */
+  const markExported = useCallback(
+    (scope: 'active' | 'all') => {
+      if (exportHoldsAllWork(session, scope, figuresRef.current.length)) markClean();
+    },
+    [session, markClean]
+  );
+
   const exportData = useCallback(
     // target 'clipboard' (v1.1 #4) copies the very same rendered text a file
     // export would write, in the chosen text format, rather than opening the
@@ -6710,7 +6737,7 @@ export function Workspace() {
           // when the user cancels the dialog. `saveProject` has gated this since the
           // v2.0 round-2 audit and the export path beside it did not, so cancelling
           // an export marked the work saved with nothing written (audit F8).
-          if (savedOds) markClean();
+          if (savedOds) markExported(assembly.scope);
           return;
         }
         if (format === 'xlsx') {
@@ -6727,7 +6754,7 @@ export function Workspace() {
             ],
             'base64'
           );
-          if (savedXlsx) markClean(); // a cancel is not a save (audit F8)
+          if (savedXlsx) markExported(assembly.scope); // a cancel is not a save (audit F8)
           return;
         }
         ext = TABLE_FORMAT_EXTENSION[format];
@@ -6753,12 +6780,12 @@ export function Workspace() {
         { name: EXPORT_FILTER_NAMES[format], extensions: [ext] },
         { name: 'All Files', extensions: ['*'] },
       ]);
-      if (savedText) markClean(); // a cancel is not a save (audit F8)
+      if (savedText) markExported(assembly.scope); // a cancel is not a save (audit F8)
     },
     // `axes` is a real dependency since ckpt 82: a slope's value is derived
     // from it at export time rather than read off a frozen string, so an export
     // captured with a stale axes would write stale numbers.
-    [session, markClean, exportBaseName, buildExportAssembly]
+    [session, markExported, exportBaseName, buildExportAssembly]
   );
 
   // Checkpoint 93: save a PNG snapshot of the figure with the digitization
@@ -8145,6 +8172,8 @@ export function Workspace() {
         const others = lineSelection.filter((x) => x.index !== index);
         const had = others.length !== lineSelection.length;
         setLineSelection(had ? others : [...others, ...whole.map((point) => ({ index, point }))]);
+        // the active line's own share is kept apart: left behind, it stayed ringed and moved with the arrows
+        if (index === session.getActiveDatasetIndex()) setSelectedPointIndices(had ? [] : whole);
         return;
       }
       const already =
@@ -9879,11 +9908,11 @@ export function Workspace() {
       if (format === 'json') return { content: buildExportJson(assembly) };
       return { content: renderTable(buildExportSections(assembly), format, { decimalComma: settingsRef.current.decimalComma }) };
     },
-    saveFile: async (name, content) => {
+    saveFile: async (name, content, scope) => {
       if (!window.electronAPI?.agentSaveFile) return { error: 'Saving needs the PlotTracer app.' };
       const r = await window.electronAPI.agentSaveFile(name, content);
       // A25: as the Export menu's, only a real write clears the unsaved flag
-      if ('path' in r) markClean();
+      if ('path' in r) markExported(scope);
       return r;
     },
     settings: () => ({ decimalComma: settingsRef.current.decimalComma, fullPrecision: exportFullPrecision, agentMayCalibrate: settingsRef.current.agentMayCalibrate }),
@@ -12238,7 +12267,7 @@ export function Workspace() {
                 onChange={(e) => {
                   session.setCandlesFlipped(e.target.checked);
                   setCandleFlip(e.target.checked);
-                  bump();
+                  commit(); // it swaps Open and Close in every candle: a change of the record
                 }}
                 data-testid="candle-flip"
                 style={{ pointerEvents: 'auto', cursor: 'pointer' }}

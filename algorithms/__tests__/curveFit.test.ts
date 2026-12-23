@@ -110,19 +110,31 @@ describe('a fit that overflowed must refuse, not return a curve', () => {
     }
   });
 
-  it('refuses a degree-9 fit over x ~1e18 instead of returning NaN', () => {
-    expect(() => fitPolynomial(bigX, 9)).toThrow();
+  // Since 2.9.4 the fit is solved in x scaled to -1..1, so 1e18 is a figure like any other. What still cannot be
+  // written down is a coefficient past what a number holds.
+  const hugeX = bigX.map((p) => ({ x: p.x * 1e100, y: p.y }));
+
+  it('fits over x ~1e18, and well', () => {
+    expect(computeFitStats(bigX, fitPolynomial(bigX, 9)).rSquared).toBeGreaterThan(1 - 1e-9);
+  });
+
+  it('refuses a degree-9 fit over x ~1e118 instead of drawing a flat line', () => {
+    expect(() => fitPolynomial(hugeX, 9)).toThrow();
+  });
+
+  it('refuses x ~1e-60 in words that fit it', () => {
+    expect(() => fitPolynomial(bigX.map((p) => ({ x: p.x * 1e-78, y: p.y })), 9)).toThrow(/too small/);
   });
 
   it('does not blame the point count - that would send the user to fix the wrong thing', () => {
     // 15 well-separated distinct points is plenty for degree 9. Reporting
     // "not enough distinct points" here is a wrong diagnosis, the same
     // tenet-7 defect as the map axes' `checkValues` message.
-    expect(() => fitPolynomial(bigX, 9)).not.toThrow(/not enough distinct points/);
+    expect(() => fitPolynomial(hugeX, 9)).not.toThrow(/not enough distinct points/);
   });
 
   it('names the magnitude as the requirement, so the user can act on it', () => {
-    expect(() => fitPolynomial(bigX, 9)).toThrow(/too large|overflow|magnitude|rescale/i);
+    expect(() => fitPolynomial(hugeX, 9)).toThrow(/too large|overflow|magnitude|rescale/i);
   });
 
   it('still fits the same shape once the x values are shifted near zero', () => {

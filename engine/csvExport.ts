@@ -328,6 +328,13 @@ export function buildFlatDataCSV(rows: readonly ExportRow[], fields: readonly st
  * silently compute a resolution near image origin (0,0) instead of near the
  * sector -- caught by a test that expected the exact analytic value and got a
  * suspiciously round-looking one instead. */
+/** One end of a tuple's extent along the category axis, told to what THAT axis resolves: the value axis's resolution
+ * says nothing about it, and made a bar from 1.6 to 2.4 run from 2 to 2 on a chart of values up to 1000. */
+function extentValue(row: TupleRow, end: 0 | 1, rounder: ValueRounder): number {
+  const v = row.positionSpan![end];
+  return rounder === FULL_PRECISION_ROUNDER ? v : roundToResolution(v, row.positionHalfStep ?? NaN);
+}
+
 /**
  * One tuple's member values, under the names the RECORD calls them by.
  *
@@ -482,8 +489,8 @@ export function tupleDataSection(
       // resolution.
       ...(hasSpan
         ? [
-            row.positionSpan ? rounder.at([row.positionSpan[0]], 0) : '',
-            row.positionSpan ? rounder.at([row.positionSpan[1]], 0) : '',
+            row.positionSpan ? extentValue(row, 0, rounder) : '',
+            row.positionSpan ? extentValue(row, 1, rounder) : '',
           ]
         : []),
       // ⚑⚑ THE TYPE'S OWN MEMBERS ONLY. A row carries every tuple slot, and once
@@ -1490,7 +1497,7 @@ export function buildTupleSeriesJSON(
               : {}),
             category: row.label,
             ...(row.positionSpan
-              ? { positionMin: row.positionSpan[0], positionMax: row.positionSpan[1] }
+              ? { positionMin: extentValue(row, 0, rounder), positionMax: extentValue(row, 1, rounder) }
               : {}),
             // ⚑ THE SAME RULE AS THE TABLE ABOVE, so a reader who switches
             // format meets the same columns: a type reports EITHER its named

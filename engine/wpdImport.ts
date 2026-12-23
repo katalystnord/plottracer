@@ -43,6 +43,8 @@ export interface WpdFigure {
   /** Index into the loaded PlotData's axes, or null where PlotTracer does not load this axes type at all. Differs
    *  from `index` once an earlier figure in the file is of a type we drop (wpdNewAxesTypes.test.ts). */
   loadedIndex: number | null;
+  /** Which of the archive's pictures it sits on, counted from 0. */
+  file: number;
   /** The axes' own name, e.g. "xy axes" - what the user called it in WPD. */
   name: string;
   /** WPD's class-name string, e.g. "XYAxes". */
@@ -209,6 +211,7 @@ export function listWpdFigures(wpdJson: unknown): WpdResult<{ plotData: PlotData
     return {
       index,
       loadedIndex,
+      file: Number.isInteger(Number(entry?.file)) ? Number(entry?.file) : 0,
       name,
       axesType: serializedType,
       configId,
@@ -292,14 +295,14 @@ export function listWpdProject(bytes: Uint8Array): WpdResult<ListedWpdProject> {
    * ⚑ The note rides with the FIGURE, because that is where it is true: the
    * figure opens, and it opens without a picture.
    */
-  const img = archive.images[0];
-  const imageDataURL =
-    img && img.mime !== 'application/pdf'
-      ? `data:${img.mime};base64,${bytesToBase64(img.bytes)}`
-      : null;
-  const notes = imageDataURL
-    ? []
-    : [img?.mime === 'application/pdf' ? IMAGE_IS_A_PDF_NOTE : IMAGE_UNREADABLE_NOTE];
+  // The picture a figure sits on is the one its `file` numbers, in the archive's order, which is the order
+  // WebPlotDigitizer loads them in again; an axes without one is on the first.
+  const pictureOf = (file: number): { imageDataURL: string | null; notes: string[] } => {
+    const img = archive.images[file];
+    return img && img.mime !== 'application/pdf'
+      ? { imageDataURL: `data:${img.mime};base64,${bytesToBase64(img.bytes)}`, notes: [] }
+      : { imageDataURL: null, notes: [img?.mime === 'application/pdf' ? IMAGE_IS_A_PDF_NOTE : IMAGE_UNREADABLE_NOTE] };
+  };
   const { plotData, figures } = listed;
   return {
     figures,
@@ -310,8 +313,7 @@ export function listWpdProject(bytes: Uint8Array): WpdResult<ListedWpdProject> {
         configId: figure.configId,
         axes: figure.axes,
         datasets: figure.datasets,
-        imageDataURL,
-        notes: [...notes],
+        ...pictureOf(figures.find((f) => f.index === index)?.file ?? 0),
       };
     },
   };
