@@ -258,21 +258,21 @@ impl PlotTracerApp {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.label("Model");
                 let shown = |id: &str| find_fit_model(id).map_or("Polynomial".to_string(), |m| format!("{} - {}", m.label, m.form));
-                let r = ComboBox::from_id_salt("fit-model").width(120.0).truncate().selected_text(shown(&c.model)).show_ui(ui, |ui| {
+                let r = crate::widgets::on_white(ui, theme::CONTROL_EDGE, |ui| ComboBox::from_id_salt("fit-model").width(120.0).truncate().selected_text(shown(&c.model)).icon(crate::widgets::chevron).show_ui(ui, |ui| {
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                     for id in std::iter::once(POLYNOMIAL).chain(FIT_MODELS.iter().map(|m| m.id.as_str())) {
                         ui.selectable_value(&mut c.model, id.to_string(), shown(id));
                     }
-                });
+                }));
                 name(ui, &r.response, "Model");
                 ui.add_space(6.0);
                 if c.model == POLYNOMIAL {
                     ui.label("Degree");
-                    let r = ComboBox::from_id_salt("fit-degree").width(44.0).selected_text(c.degree.to_string()).show_ui(ui, |ui| {
+                    let r = crate::widgets::on_white(ui, theme::CONTROL_EDGE, |ui| ComboBox::from_id_salt("fit-degree").width(44.0).selected_text(c.degree.to_string()).icon(crate::widgets::chevron).show_ui(ui, |ui| {
                         for d in 1..=CURVE_FIT_MAX_DEGREE {
                             ui.selectable_value(&mut c.degree, d, d.to_string());
                         }
-                    });
+                    }));
                     name(ui, &r.response, "Degree");
                     ui.add_space(6.0);
                 }

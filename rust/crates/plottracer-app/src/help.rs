@@ -8,7 +8,7 @@ use crate::panel;
 use crate::theme;
 use crate::widgets::name;
 use egui::text::{LayoutJob, TextFormat};
-use egui::{vec2, Align, Color32, CornerRadius, FontId, Key, Layout, Margin, RichText, Sense, Stroke, Ui};
+use egui::{vec2, Align, Color32, CornerRadius, FontId, Key, Layout, Margin, RichText, Sense, Ui};
 use plottracer_engine::trace_challenge::{rounds_per_game, DEFAULT_GRADE_PLAN};
 
 pub const MANUAL_URL: &str = "https://github.com/katalystnord/plottracer/blob/master/MANUAL.md";
@@ -106,6 +106,7 @@ impl PlotTracerApp {
             let first = egui::Button::new(RichText::new("How to use PlotTracer").font(theme::bold(theme::REGULAR)))
                 .right_text(RichText::new("F1").size(theme::SMALL).color(theme::TEXT_LEGEND))
                 .fill(theme::BG_PANEL)
+                .stroke(theme::line(theme::BORDER))
                 .corner_radius(theme::RADIUS)
                 .min_size(vec2(ui.available_width(), 32.0));
             let r = ui.add(first).on_hover_text("The workflow and the keys, on one card");
@@ -140,7 +141,7 @@ impl PlotTracerApp {
                 manual_button(ui);
                 let text = RichText::new("Take The Trace Challenge").font(theme::bold(theme::REGULAR)).color(theme::TEXT);
                 let target = icons.image(ui.ctx(), Icon::Target, 16.0);
-                let b = egui::Button::image_and_text(target, text).fill(theme::PRIMARY_CLICKED).stroke(Stroke::new(1.0, theme::PRIMARY)).corner_radius(theme::RADIUS);
+                let b = egui::Button::image_and_text(target, text).fill(theme::PRIMARY_CLICKED).stroke(theme::line(theme::PRIMARY)).corner_radius(theme::RADIUS);
                 let tip = format!(
                     "Race the clock tracing {} pre-calibrated example figures by hand, scored against their true values",
                     rounds_per_game(&DEFAULT_GRADE_PLAN)
@@ -177,7 +178,7 @@ impl PlotTracerApp {
         let icons = &mut self.icons;
         let frame = egui::Frame::new()
             .fill(theme::BG_PRIMARY)
-            .stroke(Stroke::new(1.0, theme::BORDER))
+            .stroke(theme::line(theme::BORDER))
             .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin { left: 22, right: 22, top: 18, bottom: 16 })
             .shadow(egui::Shadow { offset: [0, 8], blur: 32, spread: 0, color: Color32::from_black_alpha(77) });
@@ -259,7 +260,7 @@ fn heading(ui: &mut Ui, text: &str) {
 }
 
 fn key_cap(ui: &mut Ui, key: &str) {
-    egui::Frame::new().fill(theme::BG_PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(CornerRadius::same(4)).inner_margin(Margin::symmetric(5, 1)).show(ui, |ui| {
+    egui::Frame::new().fill(theme::BG_PANEL).stroke(theme::line(theme::BORDER)).corner_radius(CornerRadius::same(4)).inner_margin(Margin::symmetric(5, 1)).show(ui, |ui| {
         ui.label(RichText::new(key).font(FontId::monospace(11.0)));
     });
 }

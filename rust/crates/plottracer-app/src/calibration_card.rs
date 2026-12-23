@@ -6,7 +6,7 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{checkbox, chip, name, radio, wide_button};
 use crate::workspace::Confirm;
-use egui::{vec2, Color32, Id, Key, Rect, Response, RichText, Stroke, TextEdit, Ui};
+use egui::{vec2, Color32, Id, Key, Rect, Response, RichText, TextEdit, Ui};
 use plottracer_engine::axes_type_configs::{common_origin_pairs, option_bool, AxesOption, AxesOptionKind, CalibStepInfo};
 use plottracer_engine::calibration_card_model::{CalibrationCardModel, CardStage};
 use plottracer_engine::category_tick_overlay::category_stage_line;
@@ -92,7 +92,7 @@ pub(crate) fn editable(ui: &mut Ui, id: Id, label: &str, tip: &str, shown: RichT
             })
             .inner;
         let rule = Rect::from_min_max(r.rect.left_bottom(), egui::pos2(r.rect.left() + width.max(r.rect.width()), r.rect.bottom()));
-        ui.painter().extend(egui::Shape::dashed_line(&[rule.left_top(), rule.right_top()], Stroke::new(1.0, theme::BORDER), 3.0, 2.0));
+        ui.painter().extend(egui::Shape::dashed_line(&[rule.left_top(), rule.right_top()], theme::line(theme::BORDER), 3.0, 2.0));
         // the whole width of the rule takes the double click, as the cell it stands for
         let hit = ui.interact(r.rect.union(rule), id.with("rest"), egui::Sense::click());
         hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
@@ -550,9 +550,9 @@ impl PlotTracerApp {
 /// The card's one teal button. Greyed, its hover says what it waits for.
 fn ends_step(ui: &mut Ui, words: &str, ready: bool, tip: &str) -> bool {
     let text = small(words).color(if ready { Color32::WHITE } else { theme::TEXT_LEGEND });
-    let mut b = egui::Button::new(text).corner_radius(theme::RADIUS);
+    let mut b = crate::widgets::quiet(egui::Button::new(text));
     if ready {
-        b = b.fill(theme::PRIMARY).stroke(Stroke::new(1.0, theme::PRIMARY));
+        b = b.fill(theme::PRIMARY).stroke(theme::line(theme::PRIMARY));
     }
     let r = ui.add_enabled(ready, b);
     let r = if tip.is_empty() { r } else { r.on_hover_text(tip).on_disabled_hover_text(tip) };

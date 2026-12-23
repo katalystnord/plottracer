@@ -118,7 +118,7 @@ impl PlotTracerApp {
             }
             let small = |t: &str| RichText::new(t).size(theme::SMALL).color(theme::TEXT_LEGEND);
             ui.label(small("Hold"));
-            egui::Frame::new().stroke(egui::Stroke::new(1.0, theme::BORDER)).corner_radius(3).inner_margin(egui::Margin::symmetric(4, 0)).show(ui, |ui| ui.label(small("Alt")));
+            egui::Frame::new().stroke(theme::line(theme::BORDER)).corner_radius(3).inner_margin(egui::Margin::symmetric(4, 0)).show(ui, |ui| ui.label(small("Alt")));
             ui.label(small("for shortcuts"));
         });
     }

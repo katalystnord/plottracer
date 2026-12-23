@@ -64,7 +64,7 @@ impl PlotTracerApp {
         // the three clicks land under it: only text, and no click stops here
         let above = button.inner.right_top() - vec2(0.0, 8.0);
         egui::Area::new(Id::unique("exploded-guide")).order(egui::Order::Middle).interactable(false).pivot(Align2::RIGHT_BOTTOM).fixed_pos(above).show(ctx, |ui| {
-            let frame = egui::Frame::new().fill(theme::BG_PRIMARY).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(8).inner_margin(Margin::symmetric(14, 12)).shadow(shadow(4, 16, 46));
+            let frame = egui::Frame::new().fill(theme::BG_PRIMARY).stroke(theme::line(theme::BORDER)).corner_radius(8).inner_margin(Margin::symmetric(14, 12)).shadow(shadow(4, 16, 46));
             frame.show(ui, |ui| guide(ui, reached));
         });
     }
@@ -82,7 +82,7 @@ impl PlotTracerApp {
         // the card belongs to the canvas but for its checkbox: it takes the pointer only over that
         let over = ctx.data(|d| d.get_temp::<Rect>(id)).zip(ctx.pointer_hover_pos()).is_some_and(|(r, p)| r.contains(p));
         egui::Area::new(id).order(egui::Order::Middle).interactable(over).pivot(Align2::CENTER_BOTTOM).fixed_pos(canvas.center_bottom() - vec2(0.0, up)).show(ctx, |ui| {
-            let frame = egui::Frame::new().fill(theme::BG_PRIMARY).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(CornerRadius::same(6)).inner_margin(Margin::symmetric(12, 6)).shadow(shadow(2, 6, 46));
+            let frame = egui::Frame::new().fill(theme::BG_PRIMARY).stroke(theme::line(theme::BORDER)).corner_radius(CornerRadius::same(6)).inner_margin(Margin::symmetric(12, 6)).shadow(shadow(2, 6, 46));
             frame.show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let small = |t: &str| RichText::new(t).size(theme::SMALL).color(theme::TEXT_SECONDARY);

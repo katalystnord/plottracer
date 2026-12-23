@@ -168,8 +168,8 @@ impl PlotTracerApp {
             for (table, words) in [(false, "Matrix"), (true, "Table")] {
                 let on = self.w.heatmap.as_table == table;
                 let ink = if on { Color32::WHITE } else { theme::TEXT };
-                let b = egui::Button::new(RichText::new(words).size(TINY).color(ink)).corner_radius(theme::RADIUS);
-                let b = if on { b.fill(theme::PRIMARY).stroke(Stroke::new(1.0, theme::PRIMARY)) } else { b.fill(theme::BG_PRIMARY) };
+                let b = crate::widgets::quiet(egui::Button::new(RichText::new(words).size(TINY).color(ink)));
+                let b = if on { b.fill(theme::PRIMARY).stroke(theme::line(theme::PRIMARY)) } else { b };
                 if ui.add(b).clicked() {
                     self.w.heatmap.as_table = table;
                 }

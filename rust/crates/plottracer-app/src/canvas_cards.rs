@@ -4,7 +4,7 @@ use crate::app::PlotTracerApp;
 use crate::canvas_ui::{Menu, MenuItem};
 use crate::theme;
 use crate::workspace::{point_index, Confirm, Workspace};
-use egui::{vec2, Align2, Color32, Context, Id, Margin, Order, Rect, RichText, Shadow, Stroke};
+use egui::{vec2, Align2, Color32, Context, Id, Margin, Order, Rect, RichText, Shadow};
 use plottracer_engine::axes_type_configs::{OutputPanel, TupleMembers};
 use plottracer_engine::canvas_overlays::PointRole;
 use plottracer_engine::spreadsheet_model::edits_values_in_table;
@@ -56,7 +56,7 @@ impl PlotTracerApp {
                     match item {
                         MenuItem::Divider => {
                             let (r, _) = ui.allocate_exact_size(vec2(width, 17.0), egui::Sense::hover());
-                            ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0, theme::BORDER));
+                            ui.painter().hline(r.x_range(), r.center().y, theme::line(theme::BORDER));
                         }
                         MenuItem::Do { label, enabled, .. } => {
                             let (r, b) = ui.allocate_exact_size(vec2(width, 36.0), if *enabled { egui::Sense::click() } else { egui::Sense::hover() });
@@ -99,7 +99,7 @@ impl PlotTracerApp {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     ui.add(egui::Label::new(RichText::new(text).size(theme::SMALL).color(Color32::WHITE)).extend());
-                    let b = egui::Button::new(RichText::new("Cancel").size(13.0).color(Color32::WHITE)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, Color32::from_white_alpha(153))).corner_radius(4);
+                    let b = egui::Button::new(RichText::new("Cancel").size(13.0).color(Color32::WHITE)).fill(Color32::TRANSPARENT).stroke(theme::line(Color32::from_white_alpha(153))).corner_radius(4);
                     let b = ui.add(b);
                     ui.ctx().data_mut(|d| d.insert_temp(id, b.rect));
                     out = b.clicked();

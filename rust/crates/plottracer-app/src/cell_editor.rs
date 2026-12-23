@@ -7,7 +7,7 @@ use crate::table_actions::{NameOf, ValueOf};
 use crate::theme;
 use crate::widgets::name;
 use crate::workspace::Workspace;
-use egui::{Align, FontId, Id, Key, Margin, Rect, Stroke, TextEdit, Ui};
+use egui::{Align, FontId, Id, Key, Margin, Rect, TextEdit, Ui};
 
 /// What a double click on a cell opens.
 #[derive(Debug, Clone, PartialEq)]
@@ -88,7 +88,7 @@ impl Editing {
         let need = ui.painter().layout_no_wrap(shown.clone(), font.clone(), theme::TEXT).size().x + 10.0;
         let grow = (need - cell.width()).max(0.0);
         let rect = if align == Align::Max { Rect::from_min_max(cell.min - egui::vec2(grow, 0.0), cell.max) } else { Rect::from_min_max(cell.min, cell.max + egui::vec2(grow, 0.0)) };
-        ui.painter().rect(rect, 2.0, theme::BG_PRIMARY, Stroke::new(1.0, theme::PRIMARY), egui::StrokeKind::Inside);
+        ui.painter().rect(rect, 2.0, theme::BG_PRIMARY, theme::line(theme::PRIMARY), egui::StrokeKind::Inside);
         let before = self.text.clone();
         let edit = TextEdit::singleline(&mut self.text)
             .id(Id::unique("cell-editor"))

@@ -8,7 +8,7 @@ use crate::raster::Raster;
 use crate::theme;
 use crate::widgets::{name, warning_line};
 use crate::workspace::{Confirm, Workspace};
-use egui::{pos2, vec2, Rect, RichText, Stroke, Ui};
+use egui::{pos2, vec2, Rect, RichText, Ui};
 use plottracer_engine::calibration_session::CalibrationSession;
 use plottracer_engine::project_file::{Provenance, ProvenanceSource};
 use plottracer_engine::project_save_inputs::SourceDocument;
@@ -287,7 +287,7 @@ pub(crate) fn picture_of(image: Option<&Arc<Raster>>, original: Option<&Original
 }
 
 fn small_frame() -> egui::Frame {
-    egui::Frame::new().fill(theme::BG_PRIMARY).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(theme::RADIUS).inner_margin(egui::Margin::symmetric(8, 2))
+    egui::Frame::new().fill(theme::BG_PRIMARY).stroke(theme::line(theme::BORDER)).corner_radius(theme::RADIUS).inner_margin(egui::Margin::symmetric(8, 2))
 }
 
 impl PlotTracerApp {
@@ -334,7 +334,7 @@ impl PlotTracerApp {
             let mut text = figs.name_draft.clone().or_else(|| figs.active_name().map(str::to_string)).unwrap_or_default();
             let bad = figs.name_notice.is_some();
             let edge = if bad { theme::ERROR } else { theme::BORDER };
-            let frame = egui::Frame::new().fill(theme::BG_PRIMARY).stroke(Stroke::new(1.0, edge)).corner_radius(theme::RADIUS).inner_margin(egui::Margin::symmetric(6, 2));
+            let frame = egui::Frame::new().fill(theme::BG_PRIMARY).stroke(theme::line(edge)).corner_radius(theme::RADIUS).inner_margin(egui::Margin::symmetric(6, 2));
             let r = frame.show(ui, |ui| ui.add(egui::TextEdit::singleline(&mut text).id_salt(("figure-name", active)).frame(egui::Frame::NONE).desired_width(138.0).font(theme::font(theme::SMALL)))).inner;
             name(ui, &r, "Name this figure");
             if r.changed() {

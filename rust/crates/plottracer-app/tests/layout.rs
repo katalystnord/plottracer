@@ -135,3 +135,46 @@ fn a_table_with_nothing_in_it_says_how_to_start_inside_its_frame() {
 fn button_of_series(a: &App) -> Rect {
     a.0.get_by_role_and_label(Role::ColumnHeader, "Series 1").rect()
 }
+
+/// On a screen at 150%, as David's: one point is one and a half pixels, and what is not on whole pixels is washed out.
+#[test]
+fn thin_lines_are_one_sharp_pixel_of_their_own_color_at_150_percent() {
+    let mut h = Harness::builder().with_size(vec2(1200.0, 800.0)).with_pixels_per_point(1.5).with_step_dt(1.0 / 60.0).wgpu_setup(gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
+    h.run_steps(5);
+    let mut a = App(h);
+    open(&mut a, "samples/scatter-crosslink-modulus.png");
+    a.0.get_by_role_and_label(Role::Button, "Capture figure").click();
+    a.0.run_steps(4);
+    a.0.get_by_role_and_label(Role::Button, "OK").click();
+    a.0.run_steps(30);
+    a.shot("at-150-percent");
+    let auto = button(&a, "Automatic axis detection");
+    let list = a.0.get_by_role_and_label(Role::ComboBox, "Active series").rect();
+    let canvas = a.w().canvas_size;
+    let from = a.0.state().canvas_origin();
+    let picture = a.0.render().expect("a picture");
+    let hex = |x: f32, y: f32| { let p = picture.get_pixel(x as u32, y as u32).0; format!("{:02x}{:02x}{:02x}", p[0], p[1], p[2]) };
+    // how many pixels in a row hold each color, going across an edge
+    let across = |x: f32, y: f32, (dx, dy): (f32, f32)| {
+        let mut runs: Vec<(String, usize)> = Vec::new();
+        for i in -6..=6 {
+            let c = hex((x * 1.5).round() + dx * i as f32, (y * 1.5).round() + dy * i as f32);
+            match runs.last_mut().filter(|r| r.0 == c) {
+                Some(r) => r.1 += 1,
+                None => runs.push((c, 1)),
+            }
+        }
+        runs
+    };
+    let one = |runs: &[(String, usize)], color: &str, beside: [&str; 2], what: &str| {
+        let at = runs.iter().position(|r| r.0 == color).unwrap_or_else(|| panic!("{what}: no {color} in {runs:?}"));
+        assert_eq!(runs[at].1, 1, "{what}: {runs:?}");
+        assert_eq!([runs[at - 1].0.as_str(), runs[at + 1].0.as_str()], beside, "{what}: {runs:?}");
+    };
+    let (right, bottom) = (from.x + canvas.0 as f32, from.y + canvas.1 as f32);
+    one(&across(right, from.y + 20.0, (1.0, 0.0)), "cad3dd", ["f2f2f2", "f5f6f7"], "beside the panel");
+    one(&across(700.0, from.y, (0.0, 1.0)), "cad3dd", ["f5f6f7", "f2f2f2"], "under the top bar");
+    one(&across(700.0, bottom, (0.0, 1.0)), "cad3dd", ["f2f2f2", "f5f6f7"], "over the bottom bar");
+    one(&across(auto.left() + 20.0, auto.top(), (0.0, 1.0)), "767676", ["ffffff", "efefef"], "a plain button");
+    one(&across(list.left() + 60.0, list.top(), (0.0, 1.0)), "cad3dd", ["f5f6f7", "ffffff"], "the list of series");
+}

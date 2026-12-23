@@ -39,7 +39,7 @@ fn instrument(ui: &mut Ui, icons: &mut Icons, icon: Icon, on: bool, tip: &str) -
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
     let (fill, ink) = if on { (theme::PRIMARY_CLICKED, theme::BG_PRIMARY) } else { (theme::BG_PRIMARY, theme::ICON) };
     let edge = if on || r.hovered() { theme::PRIMARY } else { theme::BORDER };
-    ui.painter().rect(rect, theme::RADIUS, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+    ui.painter().rect(rect, theme::RADIUS, fill, theme::line(edge), egui::StrokeKind::Inside);
     icons.image(ui.ctx(), icon, 18.0).tint(ink).paint_at(ui, egui::Rect::from_center_size(rect.center(), vec2(18.0, 18.0)));
     r.on_hover_text(tip).clicked()
 }
@@ -164,7 +164,7 @@ impl PlotTracerApp {
                 ui.add(icons.image(ui.ctx(), tool_icon(v.tool), 18.0).tint(theme::ICON));
                 if let Some(c) = v.swatch {
                     let (rect, r) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-                    ui.painter().rect(rect, 2.0, theme::rgb(c), Stroke::new(1.0, theme::BORDER), egui::StrokeKind::Inside);
+                    ui.painter().rect(rect, 2.0, theme::rgb(c), theme::line(theme::BORDER), egui::StrokeKind::Inside);
                     r.on_hover_text(format!("rgb({}, {}, {})", c[0], c[1], c[2]));
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

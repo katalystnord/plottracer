@@ -177,7 +177,7 @@ pub fn show(ui: &mut Ui, sheet: &Sheet, m: &Measured, editing: &mut Option<Editi
     states.hovered.bg_fill = theme::TEXT_LEGEND;
     states.active.bg_fill = theme::TEXT_SECONDARY;
     let clipped = if sheet.boxed {
-        let frame = egui::Frame::new().fill(theme::BG_PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(theme::RADIUS);
+        let frame = egui::Frame::new().fill(theme::BG_PANEL).stroke(theme::line(theme::BORDER)).corner_radius(theme::RADIUS);
         frame.show(ui, |ui| {
             ScrollArea::both().id_salt(sheet.id).max_height(BOX_HEIGHT).auto_shrink([false, true]).show(ui, body);
             if let Some(says) = empty {
@@ -260,7 +260,7 @@ fn draw(ui: &mut Ui, sheet: &Sheet, m: &Measured, origin: Pos2, editing: &mut Op
                 }
             }
             if col.rule {
-                p.vline(rect.left(), rect.y_range(), Stroke::new(1.0, faded(theme::BORDER)));
+                p.vline(rect.left(), rect.y_range(), theme::line(faded(theme::BORDER)));
             }
             if matches!(&cell.target, Target::Value { series, .. } if *series == active) && row_on {
                 p.rect_stroke(rect, 0.0, outline, StrokeKind::Inside);
@@ -332,7 +332,7 @@ fn draw_cell(ui: &Ui, p: &egui::Painter, cell: &Cell, text: Rect, align: Align, 
         // the dashed rule says a double click opens it, over the box the editor will take
         let from = at(text, wide, align).x;
         let y = text.bottom() - 1.5;
-        let stroke = Stroke::new(1.0, if pen.fade { theme::BORDER.gamma_multiply(FADE) } else { theme::BORDER });
+        let stroke = theme::line(if pen.fade { theme::BORDER.gamma_multiply(FADE) } else { theme::BORDER });
         p.extend(Shape::dashed_line(&[pos2(from, y), pos2(from + wide.x, y)], stroke, 3.0, 2.0));
     }
     p.galley(at(text, galley.size(), align), galley, color);
@@ -351,7 +351,7 @@ fn draw_heads(ui: &Ui, sheet: &Sheet, m: &Measured, origin: Pos2, left: f32, pen
         let rect = Rect::from_min_size(pos2(x, origin.y + m.head * level as f32), vec2(m.edges[end] - m.edges[h.col], m.head * h.tall as f32));
         let p = ui.painter().with_clip_rect(area.intersect(clip));
         if sheet.columns[h.col].rule {
-            p.vline(rect.left(), rect.y_range(), Stroke::new(1.0, theme::BORDER));
+            p.vline(rect.left(), rect.y_range(), theme::line(theme::BORDER));
         }
         let mut text = Rect::from_min_max(rect.min + vec2(sheet.columns[h.col].pad.0, 0.0), rect.max - vec2(sheet.columns[end - 1].pad.1, 0.0));
         if let Some(c) = h.swatch {

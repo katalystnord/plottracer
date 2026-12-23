@@ -5,7 +5,7 @@ use crate::app::PlotTracerApp;
 use crate::rail::RailTool;
 use crate::theme;
 use crate::workspace::Workspace;
-use egui::{pos2, vec2, Align2, Color32, Context, Event, Key, Modifiers, Pos2, Stroke, StrokeKind};
+use egui::{pos2, vec2, Align2, Color32, Context, Event, Key, Modifiers, Pos2, StrokeKind};
 use plottracer_core::model::measurement_values::RecordedMeasureTool;
 use plottracer_engine::keyboard_actions::{is_nudge_release, resolve_key_down, KeyAction, KeyPress, KeyboardState};
 use plottracer_engine::tool_mode::ToolMode;
@@ -72,7 +72,7 @@ pub fn tip(ctx: &Context, at: Pos2, align: Align2, text: &str, enabled: bool) {
     let faint = |c: Color32| if enabled { c } else { c.gamma_multiply(crate::widgets::REFUSED) };
     let g = p.layout_no_wrap(text.to_string(), theme::bold(9.0), faint(Color32::WHITE));
     let r = align.anchor_size(at, g.size() + vec2(8.0, 2.0));
-    p.rect(r, 3.0, faint(theme::PRIMARY), Stroke::new(1.0, faint(Color32::WHITE)), StrokeKind::Outside);
+    p.rect(r, 3.0, faint(theme::PRIMARY), theme::line(faint(Color32::WHITE)), StrokeKind::Outside);
     p.galley(r.min + vec2(4.0, 1.0), g, faint(Color32::WHITE));
 }
 

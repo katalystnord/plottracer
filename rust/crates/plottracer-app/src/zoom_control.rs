@@ -46,7 +46,7 @@ pub fn show(ui: &mut Ui, icons: &mut Icons, w: &mut Workspace) {
         });
         ui.add_space(6.0);
         let (line, _) = ui.allocate_exact_size(vec2(WIDTH, 9.0), Sense::hover());
-        ui.painter().hline(line.x_range(), line.center().y, Stroke::new(1.0, theme::BORDER));
+        ui.painter().hline(line.x_range(), line.center().y, theme::line(theme::BORDER));
         let actions: [(&str, &str, fn(&mut Workspace)); 4] = [
             ("Zoom In", "=", |w| w.zoom(1.25)),
             ("Zoom Out", "-", |w| w.zoom(0.8)),

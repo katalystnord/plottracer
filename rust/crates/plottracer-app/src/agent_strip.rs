@@ -59,7 +59,7 @@ fn row(ui: &mut Ui, fill: Color32, signed: bool, words: Words, buttons: impl FnO
     let height = galley.size().y.max(if taken > 0.0 { 24.0 } else { 0.0 });
     let (rect, _) = ui.allocate_exact_size(vec2(width, height + 8.0), Sense::hover());
     ui.painter().rect_filled(rect, 0, fill);
-    ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, theme::BORDER));
+    ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, theme::line(theme::BORDER));
     let inner = rect.shrink2(vec2(12.0, 4.0));
     // a child of its own: put here, the words would end the row at their own lower edge
     let at = Rect::from_min_size(pos2(inner.left() + sign, inner.center().y - galley.size().y / 2.0), galley.size());
@@ -93,7 +93,7 @@ fn segment(ui: &mut Ui, label: &str, on: bool, left: bool) -> bool {
     let (fill, ink) = if on { (theme::PRIMARY, Color32::WHITE) } else { (theme::BG_PANEL, theme::TEXT) };
     let r = theme::RADIUS.nw;
     let round = if left { CornerRadius { nw: r, sw: r, ..CornerRadius::ZERO } } else { CornerRadius { ne: r, se: r, ..CornerRadius::ZERO } };
-    let b = egui::Button::new(RichText::new(label).color(ink)).fill(fill).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(round).selected(on);
+    let b = egui::Button::new(RichText::new(label).color(ink)).fill(fill).stroke(theme::line(theme::BORDER)).corner_radius(round).selected(on);
     ui.add(b).clicked()
 }
 
@@ -247,7 +247,7 @@ pub(crate) fn connection(ui: &mut Ui, icons: &mut Icons, agents: &Agents) {
     ui.add(Label::new(words.0).wrap());
     ui.add_space(2.0);
     ui.add(small("To connect an agent, give it these MCP settings:", theme::TEXT));
-    Frame::new().fill(theme::BG_PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(theme::RADIUS).inner_margin(Margin::symmetric(6, 4)).show(ui, |ui| {
+    Frame::new().fill(theme::BG_PANEL).stroke(theme::line(theme::BORDER)).corner_radius(theme::RADIUS).inner_margin(Margin::symmetric(6, 4)).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         let r = ui.add(Label::new(RichText::new(&json).font(mono).color(theme::TEXT)).wrap());
         name(ui, &r, "The MCP settings");

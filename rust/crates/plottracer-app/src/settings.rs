@@ -457,6 +457,7 @@ fn row(ui: &mut Ui, s: &Spec, now: &Settings, choose: &mut bool) -> Option<Value
                         ui.set_min_width(70.0);
                         ui.label(RichText::new(side).size(theme::SMALL).color(ink));
                     });
+                    ui.visuals_mut().widgets.inactive.bg_stroke.color = theme::BORDER;
                     if !ok {
                         ui.visuals_mut().selection.stroke.color = theme::ERROR;
                         ui.visuals_mut().widgets.inactive.bg_stroke.color = theme::ERROR;

@@ -99,7 +99,7 @@ impl PlotTracerApp {
             ui.vertical_centered(|ui| {
                 ui.label(RichText::new("Open an image to start digitizing").font(theme::bold(16.0)));
                 let text = RichText::new("Open Image\u{2026}").font(theme::bold(14.0)).color(Color32::WHITE);
-                open = ui.add(egui::Button::new(text).fill(theme::PRIMARY).corner_radius(theme::RADIUS).min_size(vec2(128.0, 34.0))).clicked();
+                open = ui.add(egui::Button::new(text).fill(theme::PRIMARY).stroke(theme::line(theme::PRIMARY)).corner_radius(theme::RADIUS).min_size(vec2(128.0, 34.0))).clicked();
                 ui.label(RichText::new("\u{2026}or drag & drop or paste one").size(12.0).color(theme::TEXT_LEGEND));
                 ui.label(RichText::new(format!("Supported: {}", crate::documents::SUPPORTED_IMAGE_FORMATS)).size(12.0).color(theme::TEXT_LEGEND));
             });
@@ -111,6 +111,11 @@ impl PlotTracerApp {
 }
 
 impl eframe::App for PlotTracerApp {
+    /// Behind everything, and so in any part of a pixel that nothing fills.
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        theme::BG_PANEL.to_normalized_gamma_f32()
+    }
+
     #[cfg(target_os = "linux")]
     fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
         if let Some(e) = self.wayland_drops.hand_over(input) {
@@ -126,6 +131,7 @@ impl eframe::App for PlotTracerApp {
         let ctx = ui.ctx().clone();
         // a name can hold any character: one that no font draws is a box, never the end of the program
         ctx.set_missing_glyph_policy(egui::epaint::text::MissingGlyphPolicy::Tofu);
+        theme::follow_scale(&ctx);
         self.documents_frame(&ctx, frame);
         self.agents_frame(&ctx, frame);
         self.keys(&ctx);
@@ -137,12 +143,16 @@ impl eframe::App for PlotTracerApp {
         self.follow_suggestion(&ctx);
         self.follow_reader(&ctx);
         let bar = |x, y| egui::Frame::new().fill(theme::BG_PANEL).inner_margin(egui::Margin::symmetric(x, y));
-        egui::Panel::top("top").frame(bar(10, 5)).show(ui, |ui| self.top_bar(ui));
-        egui::Panel::bottom("bottom").frame(bar(12, 5)).show(ui, |ui| self.bottom_bar(ui));
-        self.right_panel(ui);
+        let top = egui::Panel::top("top").show_separator_line(false).frame(bar(10, 5)).show(ui, |ui| self.top_bar(ui));
+        let bottom = egui::Panel::bottom("bottom").show_separator_line(false).frame(bar(12, 5)).show(ui, |ui| self.bottom_bar(ui));
+        let right = self.right_panel(ui);
         let sharp = self.sharp_part();
         let canvas = egui::CentralPanel::no_frame().show(ui, |ui| self.canvas.show(ui, &mut self.w, sharp)).inner;
         self.canvas_rect = Some(canvas);
+        // drawn here and not by egui, whose own line lies in a gap where the window's dark ground shines through
+        theme::panel_edge(ui, right, egui::Align2::LEFT_CENTER);
+        theme::panel_edge(ui, top.response.rect, egui::Align2::CENTER_BOTTOM);
+        theme::panel_edge(ui, bottom.response.rect, egui::Align2::CENTER_TOP);
         if self.drawing_picture(&ctx) {
             self.take_picture(&ctx, canvas);
             return;

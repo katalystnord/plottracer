@@ -172,7 +172,7 @@ fn a_map_picked_after_the_picture_counts_from_its_bottom() {
     let per_px = 30.0 / (300.0 / a.w().view.scale);
     let height = a.w().image.as_ref().unwrap().height as f64;
     close(a.number(0, 1), x * per_px, 0.1);
-    close(a.number(0, 2), (height - y) * per_px, 0.1);
+    close(a.number(0, 2), (height - 1.0 - y) * per_px, 0.051); // the bottom row of pixels is 0; one decimal is shown
 }
 
 #[test]

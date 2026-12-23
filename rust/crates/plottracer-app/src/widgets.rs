@@ -63,7 +63,7 @@ pub fn tool_button(ui: &mut Ui, icons: &mut Icons, b: ToolButton) -> Response {
     let faint = |c: Color32| if enabled { c } else { c.gamma_multiply(REFUSED) };
     let (fill, edge, ink) = (faint(fill), faint(edge), faint(ink));
     let p = ui.painter();
-    p.rect(rect, theme::RADIUS, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
+    p.rect(rect, theme::RADIUS, fill, theme::line(edge), egui::StrokeKind::Inside);
     icons.image(ui.ctx(), b.icon, 24.0).tint(ink).paint_at(ui, egui::Rect::from_center_size(rect.center(), vec2(24.0, 24.0)));
     if !b.shortcut.is_empty() {
         p.text(rect.min + vec2(3.0, 1.0), Align2::LEFT_TOP, b.shortcut, theme::font(9.0), ink.gamma_multiply(0.75));
@@ -82,12 +82,41 @@ pub fn tool_button(ui: &mut Ui, icons: &mut Icons, b: ToolButton) -> Response {
 /// The one emphasized button of a card: teal, and it ends the card's step.
 pub fn ending_button(ui: &mut Ui, label: &str) -> Response {
     let text = RichText::new(label).size(12.0).color(Color32::WHITE);
-    ui.add(egui::Button::new(text).fill(theme::PRIMARY).stroke(Stroke::new(1.0, theme::PRIMARY)).corner_radius(theme::RADIUS))
+    ui.add(egui::Button::new(text).fill(theme::PRIMARY).stroke(theme::line(theme::PRIMARY)).corner_radius(theme::RADIUS))
 }
 
 /// A button as wide as it is told, its words in the middle.
 pub fn wide_button(ui: &mut Ui, enabled: bool, size: egui::Vec2, button: egui::Button) -> Response {
     ui.add_enabled_ui(enabled, |ui| ui.add_sized(size, button)).inner
+}
+
+/// A button of the app's own look: white with the light edge, among the browser's gray ones.
+pub fn quiet(button: egui::Button<'_>) -> egui::Button<'_> {
+    button.fill(theme::BG_PRIMARY).stroke(theme::line(theme::BORDER)).corner_radius(theme::RADIUS)
+}
+
+/// What is chosen from or typed in stands on white: `edge` is the browser's dark one, or the app's own light one.
+pub fn on_white<R>(ui: &mut Ui, edge: Color32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let usual = ui.style().clone();
+    let w = &mut ui.visuals_mut().widgets;
+    for state in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+        state.weak_bg_fill = theme::BG_PRIMARY;
+        state.bg_fill = theme::BG_PRIMARY;
+        state.bg_stroke = theme::line(edge);
+        if edge == theme::BORDER {
+            state.corner_radius = theme::RADIUS;
+        }
+    }
+    let r = add(ui);
+    ui.set_style(usual);
+    r
+}
+
+/// The thin arrow of a list to choose from.
+pub fn chevron(ui: &Ui, at: egui::Rect, look: &egui::style::WidgetVisuals, _open: bool) {
+    let (c, h) = (at.center(), vec2(3.5, 1.75));
+    let points = vec![c - h, c + vec2(0.0, h.y), c + vec2(h.x, -h.y)];
+    ui.painter().add(Shape::line(points, Stroke::new(1.5, look.fg_stroke.color)));
 }
 
 /// How much of a control is left when it is greyed.
@@ -96,7 +125,7 @@ pub const REFUSED: f32 = 0.4;
 /// The blue the web app's boxes are ticked in.
 const TICKED: Color32 = Color32::from_rgb(0x00, 0x75, 0xff);
 /// The edge of a box that is not ticked: dark enough to be seen on white.
-const BOX_EDGE: Color32 = Color32::from_rgb(0x76, 0x76, 0x76);
+const BOX_EDGE: Color32 = theme::CONTROL_EDGE;
 
 /// Drawn in the row it stands in, which breaks before it where it does not fit: a scope of its own would not.
 fn boxed(ui: &mut Ui, enabled: bool, edge: Color32, fill: Color32, mark: Color32, w: impl egui::Widget) -> Response {
@@ -106,7 +135,7 @@ fn boxed(ui: &mut Ui, enabled: bool, edge: Color32, fill: Color32, mark: Color32
     }
     let v = ui.visuals_mut();
     for state in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active] {
-        state.bg_stroke = Stroke::new(1.0, edge);
+        state.bg_stroke = theme::line(edge);
         state.bg_fill = fill;
         state.fg_stroke = Stroke::new(1.5, mark);
     }

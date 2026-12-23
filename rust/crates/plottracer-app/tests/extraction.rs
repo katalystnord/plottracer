@@ -931,3 +931,63 @@ fn a_category_with_no_bar_is_named_whichever_way_the_categories_were_counted() {
         assert!(said.contains("no bar found for 2 categories: ") && said.contains("Glucose") && said.contains("Lactose"), "{turned} {said}");
     }
 }
+
+/// David, 2026-12-23: a figure without a single error bar gave 16 places to check, all saying so.
+#[test]
+fn a_figure_without_error_bars_is_told_so_once() {
+    let (mut w, _) = figure("bar-grouped-viability", "bar");
+    w.extraction.inputs.readers = Some(Arc::new(Told::default()));
+    w.mode = ToolMode::ColorTrace;
+    w.pick_trace_color(EyedropperTarget::Trace, 140.0, 600.0);
+    w.run_now(RunKind::Trace);
+    w.pick_trace_color(EyedropperTarget::Trace, 210.0, 600.0);
+    w.trace_into_new_series();
+    w.run_now(RunKind::Trace);
+    assert_eq!(w.session.get_dataset_infos().iter().filter(|d| d.point_count > 0).count(), 2);
+    let before = w.extraction.places.len();
+    w.mode = ToolMode::ErrorBars;
+    w.error_bars.base_name = "SD".into();
+    w.find_error_bars();
+    let found = w.error_bars.found.clone().unwrap();
+    assert_eq!(found, [("No error bars found on this figure. If it has some, drag from a data point out to its error cap.".to_string(), false)]);
+    assert_eq!(w.extraction.places.len(), before, "{:?}", w.extraction.places.iter().map(|p| w.place_text(p)).collect::<Vec<_>>());
+}
+
+/// Bars often have only their upper half drawn: that is the figure's way, not a fault at every point.
+#[test]
+fn a_side_no_point_has_is_said_once_and_a_single_gap_is_listed() {
+    let run = |keep_lower_of: Option<usize>| {
+        let (mut w, _) = figure("errorbar-failure-time-asymmetric", "xy");
+        w.run_now(RunKind::AutoExtract);
+        let points: Vec<(f64, f64)> = w.session.get_data_points().iter().map(|p| (p.px, p.py)).collect();
+        assert_eq!(points.len(), 7);
+        let mut img = (*w.image.clone().unwrap()).clone();
+        let mut rgba = img.rgba.to_vec();
+        for (i, (x, y)) in points.iter().enumerate() {
+            // one point loses its upper bar where the lower ones are all kept, or every point its lower one
+            let rows = match keep_lower_of {
+                None => (*y as usize + 7)..(*y as usize + 160).min(img.height),
+                Some(only) if only == i => (*y as usize).saturating_sub(170)..*y as usize - 5,
+                Some(_) => 0..0,
+            };
+            for yy in rows {
+                for xx in (*x as usize - 12)..(*x as usize + 13) {
+                    rgba[(yy * img.width + xx) * 4..][..4].copy_from_slice(&[255; 4]);
+                }
+            }
+        }
+        img.rgba = rgba.into();
+        w.image = Some(img.into());
+        w.mode = ToolMode::ErrorBars;
+        w.error_bars.base_name = "CI".into();
+        w.find_error_bars();
+        let places: Vec<String> = w.extraction.places.iter().map(|p| w.place_text(p)).collect();
+        (w.error_bars.found.clone().unwrap(), places)
+    };
+    let (found, places) = run(None);
+    assert_eq!(found, [("Series 1: 7 error bar ends found; no lower ones on any point.".to_string(), false)], "{places:?}");
+    assert!(places.is_empty(), "{places:?}");
+    let (found, places) = run(Some(2));
+    assert_eq!(found, [("Series 1: 13 error bar ends found; 1 could not be detected, listed in Places to check.".to_string(), true)]);
+    assert!(places.len() == 1 && places[0].contains("the upper error bar here could not be detected"), "{places:?}");
+}

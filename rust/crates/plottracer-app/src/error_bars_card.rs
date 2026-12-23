@@ -12,6 +12,7 @@ use crate::workspace::Workspace;
 use egui::{text::LayoutJob, vec2, Button, Label, Popup, RichText, Sense, TextEdit, TextFormat, Ui};
 use plottracer_core::algorithms::error_bar_find::{AbsentWhy, RasterImage};
 use plottracer_core::model::math_functions::js;
+use plottracer_engine::calibration_session::{AbsentEnd, SeriesErrorFind};
 use plottracer_engine::error_relation::resolve_error_target;
 use plottracer_engine::tool_mode::ToolMode;
 
@@ -56,6 +57,23 @@ impl ErrorBars {
     }
 }
 
+const NONE_AT_ALL: &str = "No error bars found on this figure. If it has some, drag from a data point out to its error cap.";
+
+/// The sides on which not one point of the series has an end, when the other side has some: a figure that draws only
+/// the upper half, or bars that hide the lower one. With an end across as well it cannot be told from the counts, and
+/// nothing is said.
+fn nowhere(sr: &SeriesErrorFind) -> Vec<&'static str> {
+    let without = |side: &str| sr.absent.iter().filter(|x| x.side == side && x.why == AbsentWhy::NoStem).count();
+    let missing = |side: &str| sr.absent.iter().filter(|x| x.side == side).count();
+    let ends = sr.found + sr.kept;
+    // the ends found are those of the points without this side's end, less the other side's own gaps
+    [("upper", "lower"), ("lower", "upper")]
+        .into_iter()
+        .filter(|(side, other)| ends > 0 && without(side) == missing(side) && missing(side).checked_sub(missing(other)) == Some(ends))
+        .map(|(side, _)| side)
+        .collect()
+}
+
 impl Workspace {
     /// The series a cap goes to: the one picked, or the active one.
     pub fn error_target(&self) -> usize {
@@ -84,14 +102,18 @@ impl Workspace {
             self.error_bars.notice = r.refusal;
             return;
         }
+        // what no point has is said once, in the card: only a point that differs from the others is a place to check
+        let listed = |sr: &SeriesErrorFind| -> Vec<AbsentEnd> {
+            let once = nowhere(sr);
+            sr.absent.iter().filter(|x| x.why == AbsentWhy::RunsOn || (r.expected && !once.contains(&x.side))).cloned().collect()
+        };
         let mut places = Vec::new();
         for sr in &r.series {
-            for x in &sr.absent {
+            for x in &listed(sr) {
                 let (n, side) = (&sr.name, x.side);
                 let text = match x.why {
                     AbsentWhy::RunsOn => format!("{n}: the {side} error bar here runs on into other ink, so where it ends cannot be told: drag from the point to its cap."),
-                    _ if r.expected => format!("{n}: the {side} error bar here could not be detected, though the figure has error bars: drag from the point to its cap."),
-                    _ => format!("{n}: no {side} error bar is drawn here, so none is recorded. If the figure has one, drag from the point to its cap."),
+                    AbsentWhy::NoStem => format!("{n}: the {side} error bar here could not be detected, though the figure has error bars: drag from the point to its cap."),
                 };
                 places.push(LinePlace::new(PlaceSort::ErrorBars, [x.at.0, x.at.1], text).from(ListedBy::FindErrorBars));
             }
@@ -105,22 +127,32 @@ impl Workspace {
             None => true,
         });
         append_places(&mut self.extraction.places, places);
+        let none_at_all = !r.expected && r.series.iter().all(|sr| sr.refusal.is_none() && listed(sr).is_empty());
         let said = r.series.iter().map(|sr| {
             if let Some(why) = &sr.refusal {
                 return (format!("{}: {why}", sr.name), true);
             }
-            let mut parts = vec![format!("{} error bar end{} found", sr.found, if sr.found == 1 { "" } else { "s" })];
+            let ends = sr.found + sr.kept;
+            let mut parts = Vec::new();
+            if ends == 0 {
+                parts.push("no error bar ends found".to_string());
+            } else {
+                parts.push(format!("{} error bar end{} found", sr.found, if sr.found == 1 { "" } else { "s" }));
+            }
             if sr.kept > 0 {
                 parts.push(format!("{} already placed and left as they were", sr.kept));
             }
-            match sr.absent.len() {
-                0 => {}
-                n if r.expected => parts.push(format!("{n} could not be detected, listed in Places to check")),
-                n => parts.push(format!("{n} not drawn or not readable, listed in Places to check")),
+            if ends > 0 {
+                parts.extend(nowhere(sr).iter().map(|side| format!("no {side} ones on any point")));
             }
-            (format!("{}: {}.", sr.name, parts.join("; ")), r.expected && !sr.absent.is_empty())
+            let listed = listed(sr).len();
+            if listed > 0 {
+                parts.push(format!("{listed} could not be detected, listed in Places to check"));
+            }
+            (format!("{}: {}.", sr.name, parts.join("; ")), listed > 0)
         });
-        self.error_bars.found = Some(said.collect());
+        let said = if none_at_all { vec![(NONE_AT_ALL.to_string(), false)] } else { said.collect() };
+        self.error_bars.found = Some(said);
         self.error_bars.notice = None;
         if r.series.iter().any(|s| s.found > 0) {
             self.commit();
@@ -186,7 +218,7 @@ impl PlotTracerApp {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
             label(ui, "Error for");
-            let c = egui::ComboBox::from_id_salt("error-target").width(ui.available_width()).selected_text(RichText::new(of).size(theme::SMALL)).show_ui(ui, |ui| {
+            let c = crate::widgets::on_white(ui, theme::BORDER, |ui| egui::ComboBox::from_id_salt("error-target").width(ui.available_width()).selected_text(RichText::new(of).size(theme::SMALL)).icon(crate::widgets::chevron).show_ui(ui, |ui| {
                 for d in &infos {
                     if ui.selectable_label(d.index == target, &d.name).clicked() {
                         self.w.error_bars.target = Some(d.name.clone());
@@ -194,7 +226,7 @@ impl PlotTracerApp {
                         self.w.error_bars.found = None;
                     }
                 }
-            });
+            }));
             name(ui, &c.response, "Error for");
         });
         ui.scope(|ui| {
@@ -249,7 +281,7 @@ impl PlotTracerApp {
     /// Free text, with the caption's usual words offered under it while it is empty or being typed.
     fn error_name_field(&mut self, ui: &mut Ui) {
         let e = &mut self.w.error_bars;
-        let r = ui.add(TextEdit::singleline(&mut e.base_name).hint_text(RichText::new("from the caption\u{2026}").size(theme::SMALL)).desired_width(f32::INFINITY).font(theme::font(theme::SMALL)));
+        let r = crate::widgets::on_white(ui, theme::BORDER, |ui| ui.add(TextEdit::singleline(&mut e.base_name).hint_text(RichText::new("from the caption\u{2026}").size(theme::SMALL)).desired_width(f32::INFINITY).font(theme::font(theme::SMALL))));
         name(ui, &r, "Name");
         let mut changed = r.changed();
         let typed = e.base_name.to_lowercase();

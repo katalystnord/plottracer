@@ -7,6 +7,12 @@ pub const BG_CANVAS: Color32 = Color32::from_rgb(0xf2, 0xf2, 0xf2);
 pub const BG_PANEL: Color32 = Color32::from_rgb(0xf5, 0xf6, 0xf7);
 pub const SELECTED_ROW: Color32 = Color32::from_rgb(0xdf, 0xf0, 0xf2);
 pub const BORDER: Color32 = Color32::from_rgb(0xca, 0xd3, 0xdd);
+/// The browser's own plain button and the edge of its fields, which today's app leaves as they are.
+pub const BUTTON: Color32 = Color32::from_rgb(0xef, 0xef, 0xef);
+pub const BUTTON_HOVER: Color32 = Color32::from_rgb(0xe5, 0xe5, 0xe5);
+pub const BUTTON_DOWN: Color32 = Color32::from_rgb(0xf5, 0xf5, 0xf5);
+pub const CONTROL_EDGE: Color32 = Color32::from_rgb(0x76, 0x76, 0x76);
+pub const CONTROL_EDGE_HOVER: Color32 = Color32::from_rgb(0x4f, 0x4f, 0x4f);
 pub const BORDER_HOVER: Color32 = Color32::from_rgb(0xdd, 0xdd, 0xdd);
 pub const TEXT: Color32 = Color32::from_rgb(0x33, 0x33, 0x33);
 pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(0x58, 0x58, 0x58);
@@ -27,6 +33,54 @@ pub const PENDING_MARKER_FILL: &str = "#ffffff";
 pub const SMALL: f32 = 11.0;
 pub const REGULAR: f32 = 13.0;
 pub const RADIUS: CornerRadius = CornerRadius::same(6);
+
+/// The width of a thin line: one pixel of the screen, whole and sharp, as the browser draws "1px". One point is one and
+/// a half pixels on a screen at 150%, and is drawn as two washed-out ones.
+static LINE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000); // 1.0
+
+fn line_width() -> f32 {
+    f32::from_bits(LINE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// How many whole pixels "1px" is on a screen of this scale, in points.
+fn whole_pixels(scale: f32) -> f32 {
+    scale.floor().max(1.0) / scale
+}
+
+/// A thin line of the interface.
+pub fn line(color: impl Into<Color32>) -> Stroke {
+    Stroke::new(line_width(), color)
+}
+
+/// Follow the scale of the screen the window is on.
+pub fn follow_scale(ctx: &egui::Context) {
+    let width = whole_pixels(ctx.pixels_per_point());
+    if width == line_width() && ctx.global_style().visuals.widgets.inactive.bg_stroke.width == width {
+        return;
+    }
+    LINE.store(width.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    ctx.all_styles_mut(|s| {
+        let w = &mut s.visuals.widgets;
+        for state in [&mut w.noninteractive, &mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+            state.bg_stroke.width = width;
+        }
+    });
+}
+
+/// The line between two panels, on whole pixels: along the left, top or bottom edge of `panel`, inside it.
+pub fn panel_edge(ui: &egui::Ui, panel: egui::Rect, side: egui::Align2) {
+    let scale = ui.ctx().pixels_per_point();
+    let snap = |v: f32| (v * scale).round() / scale;
+    let (mut r, w) = (panel, whole_pixels(scale));
+    if side == egui::Align2::LEFT_CENTER {
+        (r.min.x, r.max.x) = (snap(r.min.x), snap(r.min.x) + w);
+    } else if side == egui::Align2::CENTER_TOP {
+        (r.min.y, r.max.y) = (snap(r.min.y), snap(r.min.y) + w);
+    } else {
+        (r.min.y, r.max.y) = (snap(r.max.y) - w, snap(r.max.y));
+    }
+    ui.painter().rect_filled(r, 0.0, BORDER);
+}
 
 /// The bold family: the interface's headings and names.
 pub fn bold(size: f32) -> FontId {
@@ -57,7 +111,7 @@ pub fn floating_card(glass: bool) -> egui::Frame {
     let fill = if glass { Color32::from_rgba_unmultiplied(255, 255, 255, 248) } else { BG_PRIMARY };
     egui::Frame::new()
         .fill(fill)
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(line(BORDER))
         .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::symmetric(10, 5))
         .shadow(card_shadow())
@@ -67,7 +121,7 @@ pub fn floating_card(glass: bool) -> egui::Frame {
 pub fn question_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(BG_PRIMARY)
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(line(BORDER))
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(24))
         .shadow(Shadow { offset: [0, 6], blur: 24, spread: 0, color: Color32::from_black_alpha(60) })
@@ -197,12 +251,17 @@ pub fn install(ctx: &egui::Context) {
         let w = &mut s.visuals.widgets;
         w.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
         w.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
-        for (state, fill) in [(&mut w.inactive, BG_PRIMARY), (&mut w.hovered, BG_CANVAS), (&mut w.active, BORDER), (&mut w.open, BG_CANVAS)] {
+        for (state, fill, edge) in [
+            (&mut w.inactive, BUTTON, CONTROL_EDGE),
+            (&mut w.hovered, BUTTON_HOVER, CONTROL_EDGE_HOVER),
+            (&mut w.active, BUTTON_DOWN, CONTROL_EDGE),
+            (&mut w.open, BUTTON, CONTROL_EDGE),
+        ] {
             state.fg_stroke = Stroke::new(1.0, TEXT);
-            state.bg_stroke = Stroke::new(1.0, BORDER);
+            state.bg_stroke = Stroke::new(1.0, edge);
             state.weak_bg_fill = fill;
             state.bg_fill = fill;
-            state.corner_radius = CornerRadius::same(4);
+            state.corner_radius = CornerRadius::same(3);
             state.expansion = 0.0;
         }
         s.interaction.tooltip_delay = 0.4;
@@ -215,6 +274,13 @@ pub fn install(ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_thin_line_is_a_whole_number_of_pixels() {
+        for (scale, pixels) in [(1.0, 1.0), (1.25, 1.0), (1.5, 1.0), (2.0, 2.0), (2.5, 2.0), (0.8, 1.0)] {
+            assert!((whole_pixels(scale) * scale - pixels).abs() < 1e-5, "{scale}");
+        }
+    }
 
     #[test]
     fn the_desktops_font_is_read_from_what_it_says() {

@@ -10,7 +10,7 @@ use crate::raster::Raster;
 use crate::theme;
 use crate::widgets::{bar_button, name, warning_line};
 use crate::workspace::Workspace;
-use egui::{vec2, DragValue, RichText, Sense, Stroke, TextEdit, Ui};
+use egui::{vec2, DragValue, RichText, Sense, TextEdit, Ui};
 use plottracer_core::algorithms::grid_removal::{hex_to_rgb, remove_grid_lines_op};
 use plottracer_core::algorithms::sample_pixel::{sample_pixel_rgb, PixelSource};
 use plottracer_engine::canvas_click_route::EyedropperTarget;
@@ -114,7 +114,7 @@ impl PlotTracerApp {
                 ui.label("Grid color:");
                 let (rect, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
                 let fill = hex_to_rgb(&w.grid_removal.color).map_or(theme::BG_PRIMARY, |c| egui::Color32::from_rgb(c[0], c[1], c[2]));
-                ui.painter().rect(rect, 4.0, fill, Stroke::new(1.0, theme::BORDER), egui::StrokeKind::Inside);
+                ui.painter().rect(rect, 4.0, fill, theme::line(theme::BORDER), egui::StrokeKind::Inside);
                 let r = ui.add(TextEdit::singleline(&mut w.grid_removal.color).desired_width(68.0));
                 name(ui, &r, "Grid color");
                 let image = icons.image(ui.ctx(), Icon::Eyedropper, 16.0).tint(theme::ICON);
@@ -126,7 +126,7 @@ impl PlotTracerApp {
             });
             ui.horizontal(|ui| {
                 ui.label("Tolerance:");
-                let r = ui.add_sized(vec2(60.0, 22.0), DragValue::new(&mut w.grid_removal.tolerance).range(1.0..=255.0).max_decimals(0));
+                let r = crate::widgets::on_white(ui, theme::CONTROL_EDGE, |ui| ui.add_sized(vec2(60.0, 22.0), DragValue::new(&mut w.grid_removal.tolerance).range(1.0..=255.0).max_decimals(0)));
                 name(ui, &r, "Tolerance");
                 if ui.add_enabled(!w.grid_removal.is_working(), egui::Button::new("Remove grid lines")).clicked() {
                     let ctx = ui.ctx().clone();

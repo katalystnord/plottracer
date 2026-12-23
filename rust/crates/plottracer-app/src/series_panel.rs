@@ -62,13 +62,15 @@ impl PlotTracerApp {
         let counts = self.w.session.records_points();
         let title = |i: &DatasetInfo| if counts { format!("{} ({})", i.name, i.point_count) } else { i.name.clone() };
         let mut go_to = None;
-        let list = egui::ComboBox::from_id_salt("series").width(ui.available_width()).height(360.0).selected_text(title(&active)).show_ui(ui, |ui| {
+        let usual = std::mem::replace(&mut ui.spacing_mut().interact_size.y, 30.0);
+        let list = crate::widgets::on_white(ui, theme::BORDER, |ui| egui::ComboBox::from_id_salt("series").width(ui.available_width()).height(360.0).selected_text(title(&active)).icon(crate::widgets::chevron).show_ui(ui, |ui| {
             for i in &infos {
                 if ui.selectable_label(i.active, title(i)).clicked() {
                     go_to = Some(i.index);
                 }
             }
-        });
+        }));
+        ui.spacing_mut().interact_size.y = usual;
         name(ui, &list.response, "Active series");
         if let Some(i) = go_to {
             self.w.select_series(i);
@@ -105,13 +107,13 @@ impl PlotTracerApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Join with").size(theme::SMALL).color(theme::TEXT_SECONDARY));
                 let mut other = None;
-                let c = egui::ComboBox::from_id_salt("series-join").selected_text("choose a line\u{2026}").show_ui(ui, |ui| {
+                let c = crate::widgets::on_white(ui, theme::CONTROL_EDGE, |ui| egui::ComboBox::from_id_salt("series-join").selected_text("choose a line\u{2026}").icon(crate::widgets::chevron).show_ui(ui, |ui| {
                     for (i, n) in &others {
                         if ui.selectable_label(false, n).clicked() {
                             other = Some(*i);
                         }
                     }
-                });
+                }));
                 name(ui, &c.response, "Join with");
                 c.response.on_hover_text("Join this line with another into one line: their nearest ends are joined and the gap between them is bridged");
                 if let Some(o) = other {
@@ -127,7 +129,7 @@ impl PlotTracerApp {
 
     fn color_button(&mut self, ui: &mut Ui, active: &DatasetInfo) {
         let (rect, button) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
-        ui.painter().rect(rect, 4.0, theme::rgb(active.color), Stroke::new(1.0, Color32::from_black_alpha(64)), StrokeKind::Inside);
+        ui.painter().rect(rect, 4.0, theme::rgb(active.color), theme::line(Color32::from_black_alpha(64)), StrokeKind::Inside);
         button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Series color"));
         let button = button.on_hover_text("Series color");
         let now = rgb_to_hex(active.color);
@@ -142,7 +144,7 @@ impl PlotTracerApp {
                     let c = c.map(f64::from);
                     let hex = rgb_to_hex(c);
                     let (rect, r) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
-                    let edge = if hex == now { Stroke::new(2.0, theme::TEXT) } else { Stroke::new(1.0, Color32::from_black_alpha(51)) };
+                    let edge = if hex == now { Stroke::new(2.0, theme::TEXT) } else { theme::line(Color32::from_black_alpha(51)) };
                     ui.painter().rect(rect, 3.0, theme::rgb(c), edge, StrokeKind::Inside);
                     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, hex == now, &hex));
                     if r.on_hover_text(&hex).clicked() {

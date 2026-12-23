@@ -48,9 +48,9 @@ pub struct Pictures {
 /// A small button of the card, filled teal while it is the picked one; greyed in its place with the reason on hover.
 pub(crate) fn pick_button(ui: &mut Ui, width: f32, label: &str, on: bool, refused: Option<&str>) -> egui::Response {
     let ink = if on { Color32::WHITE } else { theme::TEXT };
-    let mut b = Button::new(RichText::new(label).size(theme::SMALL).color(ink)).wrap_mode(egui::TextWrapMode::Extend).corner_radius(theme::RADIUS);
+    let mut b = crate::widgets::quiet(Button::new(RichText::new(label).size(theme::SMALL).color(ink))).wrap_mode(egui::TextWrapMode::Extend);
     if on {
-        b = b.fill(theme::PRIMARY).stroke(Stroke::new(1.0, theme::PRIMARY));
+        b = b.fill(theme::PRIMARY).stroke(theme::line(theme::PRIMARY));
     }
     let r = wide_button(ui, refused.is_none(), vec2(width, 24.0), b);
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, refused.is_none(), on, label));
@@ -63,12 +63,12 @@ pub(crate) fn pick_button(ui: &mut Ui, width: f32, label: &str, on: bool, refuse
 /// The button that runs the tool in hand: the one with weight on the card.
 fn run_button(ui: &mut Ui, label: &str) -> egui::Response {
     let text = RichText::new(label).font(theme::bold(theme::REGULAR)).color(Color32::WHITE);
-    ui.add(Button::new(text).fill(theme::PRIMARY).stroke(Stroke::new(1.0, theme::PRIMARY)).corner_radius(theme::RADIUS).min_size(vec2(70.0, 24.0)))
+    ui.add(Button::new(text).fill(theme::PRIMARY).stroke(theme::line(theme::PRIMARY)).corner_radius(theme::RADIUS).min_size(vec2(70.0, 24.0)))
 }
 
 fn swatch(ui: &mut Ui, side: f32, color: Option<Color32>) {
     let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
-    ui.painter().rect(rect, if side > 12.0 { 4.0 } else { 2.0 }, color.unwrap_or(Color32::TRANSPARENT), if side > 12.0 { Stroke::new(1.0, theme::BORDER) } else { Stroke::NONE }, StrokeKind::Inside);
+    ui.painter().rect(rect, if side > 12.0 { 4.0 } else { 2.0 }, color.unwrap_or(Color32::TRANSPARENT), if side > 12.0 { theme::line(theme::BORDER) } else { Stroke::NONE }, StrokeKind::Inside);
 }
 
 fn small_button(ui: &mut Ui, label: &str, enabled: bool, tip: &str) -> bool {
@@ -80,7 +80,7 @@ fn wrapped(ui: &mut Ui, text: impl Into<String>) {
 }
 
 fn number(ui: &mut Ui, label: &str, v: &mut f64, range: std::ops::RangeInclusive<f64>) {
-    let r = ui.add_sized(vec2(52.0, 20.0), DragValue::new(v).range(range).max_decimals(0));
+    let r = crate::widgets::on_white(ui, theme::CONTROL_EDGE, |ui| ui.add_sized(vec2(52.0, 20.0), DragValue::new(v).range(range).max_decimals(0)));
     name(ui, &r, label);
 }
 
@@ -220,7 +220,7 @@ impl PlotTracerApp {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.label(small("Series:"));
             let room = (ui.available_width() - 46.0).max(60.0);
-            egui::Frame::new().fill(theme::BG_PRIMARY).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(theme::RADIUS).inner_margin(Margin { left: 4, right: 0, top: 0, bottom: 0 }).show(ui, |ui| {
+            egui::Frame::new().fill(theme::BG_PRIMARY).stroke(theme::line(theme::BORDER)).corner_radius(theme::RADIUS).inner_margin(Margin { left: 4, right: 0, top: 0, bottom: 0 }).show(ui, |ui| {
                 swatch(ui, 10.0, Some(theme::rgb(active.color)));
                 let f = field(ui, Id::unique("extract-series-name"), &active.name, room - 48.0, |t| t.frame(egui::Frame::NONE).font(theme::font(theme::SMALL)));
                 name(ui, &f.response, "Rename the series");
@@ -229,6 +229,8 @@ impl PlotTracerApp {
                 } else if f.draft.is_some_and(|d| d != active.name) {
                     self.w.extraction.name_notice = None;
                 }
+                // the arrow alone, without a button's face
+                ui.visuals_mut().button_frame = false;
                 let list = ui.menu_button(RichText::new("\u{23f7}").size(10.0), |ui| {
                     for i in &infos {
                         let row = Button::selectable(i.active, RichText::new(&i.name).size(theme::SMALL));
@@ -372,10 +374,10 @@ impl PlotTracerApp {
             ui.horizontal(|ui| {
                 ui.label(small("Shape:"));
                 let now = if i.scattered { "Scattered points" } else { "Curve (line)" };
-                let c = egui::ComboBox::from_id_salt("color-trace-shape").selected_text(now).show_ui(ui, |ui| {
+                let c = crate::widgets::on_white(ui, theme::CONTROL_EDGE, |ui| egui::ComboBox::from_id_salt("color-trace-shape").selected_text(now).icon(crate::widgets::chevron).show_ui(ui, |ui| {
                     ui.selectable_value(&mut i.scattered, false, "Curve (line)");
                     ui.selectable_value(&mut i.scattered, true, "Scattered points");
-                });
+                }));
                 name(ui, &c.response, "Shape");
             });
         }

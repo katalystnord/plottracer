@@ -380,7 +380,7 @@ fn primary(ui: &mut Ui, label: &str) -> bool {
 fn frame(round: u8, blur: u8, dark: u8) -> egui::Frame {
     egui::Frame::new()
         .fill(theme::BG_PRIMARY)
-        .stroke(Stroke::new(1.0, theme::BORDER))
+        .stroke(theme::line(theme::BORDER))
         .corner_radius(CornerRadius::same(round))
         .shadow(Shadow { offset: [0, 6], blur, spread: 0, color: Color32::from_black_alpha(dark) })
 }
@@ -425,7 +425,7 @@ impl PlotTracerApp {
                 if primary(ui, "Start the challenge") {
                     answer = Some(true);
                 }
-                if ui.add(egui::Button::new("Cancel").corner_radius(theme::RADIUS).min_size(vec2(0.0, 30.0))).clicked() {
+                if ui.add(crate::widgets::quiet(egui::Button::new("Cancel")).min_size(vec2(0.0, 30.0))).clicked() {
                     answer = Some(false);
                 }
             });

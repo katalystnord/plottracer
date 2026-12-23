@@ -9,7 +9,7 @@ use crate::tables::{self, grid};
 use crate::theme;
 use crate::widgets::{name, warning_line};
 use crate::workspace::Workspace;
-use egui::{pos2, vec2, Color32, Id, Rect, RichText, Sense, Stroke, Ui};
+use egui::{pos2, vec2, Color32, Id, Rect, RichText, Sense, Ui};
 use plottracer_engine::axes_type_configs::{ExportShape, OutputPanel};
 use plottracer_engine::guidance_tip::no_points_hint;
 use plottracer_engine::heatmap_run::CellSource;
@@ -50,12 +50,12 @@ impl SidebarState {
 
 impl PlotTracerApp {
     /// The panel at the window's right, with its grip.
-    pub(crate) fn right_panel(&mut self, ui: &mut Ui) {
+    pub(crate) fn right_panel(&mut self, ui: &mut Ui) -> Rect {
         let wish = self.sidebar_state.chosen.unwrap_or_else(|| panel_width::default_for(self.w.session.get_config().output_panel));
         // a small window keeps some canvas
         let width = wish.min(ui.available_width() - 120.0).max(120.0);
         let frame = egui::Frame::new().fill(theme::BG_PANEL).inner_margin(egui::Margin::symmetric(12, 10));
-        let panel = egui::Panel::right("right").frame(frame).exact_size(width).resizable(false).show(ui, |ui| {
+        let panel = egui::Panel::right("right").show_separator_line(false).frame(frame).exact_size(width).resizable(false).show(ui, |ui| {
             // what is too wide is cut off inside the panel: the panel itself never grows with it
             let room = ui.max_rect();
             let mut inside = ui.new_child(egui::UiBuilder::new().id_salt("sidebar").max_rect(room));
@@ -64,6 +64,7 @@ impl PlotTracerApp {
             ui.allocate_rect(room, Sense::hover());
         });
         self.grip(ui.ctx(), panel.response.rect);
+        panel.response.rect
     }
 
     /// The bar on the panel's edge that resizes it. Always there to be seen.
@@ -163,13 +164,13 @@ impl PlotTracerApp {
                 let others = self.w.other_lines();
                 if !others.is_empty() {
                     let mut to = None;
-                    let c = egui::ComboBox::from_id_salt("move-points").selected_text(small(&format!("Move {} selected to\u{2026}", picked))).show_ui(ui, |ui| {
+                    let c = crate::widgets::on_white(ui, theme::CONTROL_EDGE, |ui| egui::ComboBox::from_id_salt("move-points").selected_text(small(&format!("Move {} selected to\u{2026}", picked))).icon(crate::widgets::chevron).show_ui(ui, |ui| {
                         for (i, n) in &others {
                             if ui.selectable_label(false, n).clicked() {
                                 to = Some(*i);
                             }
                         }
-                    });
+                    }));
                     name(ui, &c.response, "Move selected points to");
                     c.response.on_hover_text("Move the selected points to another line - each is slotted in where it sits along that line");
                     if let Some(to) = to {
@@ -200,7 +201,7 @@ impl PlotTracerApp {
             for (label, all) in [("Active", false), ("All series", true)] {
                 let on = self.w.export_all == all;
                 let (fill, edge, ink) = if on { (theme::PRIMARY, theme::PRIMARY, Color32::WHITE) } else { (theme::BG_PRIMARY, theme::BORDER, theme::TEXT) };
-                let b = egui::Button::new(RichText::new(label).size(theme::SMALL).color(ink)).fill(fill).stroke(Stroke::new(1.0, edge)).corner_radius(theme::RADIUS);
+                let b = egui::Button::new(RichText::new(label).size(theme::SMALL).color(ink)).fill(fill).stroke(theme::line(edge)).corner_radius(theme::RADIUS);
                 let r = ui.add(b.small());
                 r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
                 if r.clicked() {
