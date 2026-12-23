@@ -173,6 +173,12 @@ describe('insertDivider and removeDivider', () => {
 });
 
 describe('cellsOf', () => {
+  it('holds a thousand by a thousand, and no more: a file can name any number of boundaries', () => {
+    const edges = (n: number) => Array.from({ length: n + 1 }, (_, i) => i);
+    expect(cellsOf(edges(1000), edges(1000))).toHaveLength(1_000_000);
+    expect(cellsOf(edges(1000), edges(1001))).toBeNull();
+  });
+
   it('enumerates the matrix row-major, with unequal cells intact', () => {
     const cells = cellsOf([0, 1, 3.5], [0, 2, 2.5])!;
     expect(cells).toHaveLength(4);

@@ -137,6 +137,29 @@ function readSavedProjectJson(zipPath: string): Record<string, unknown> {
 // Each page is 200x100pt with a filled black square at a page-specific x, so
 // the pages render to distinct rasters. Byte offsets are computed so the xref
 // table is correct (not relying on pdf.js's recovery).
+/** A TIFF of plain gray pages, each [width, height]. */
+function tiffOfPages(pages: [number, number][]): Buffer {
+  const parts: Buffer[] = [Buffer.from([0x49, 0x49, 42, 0, 8, 0, 0, 0])];
+  let at = 8;
+  pages.forEach(([w, h], i) => {
+    const tags = [[256, w], [257, h], [258, 8], [259, 1], [262, 1], [273, 0], [277, 1], [278, h], [279, w * h]] as [number, number][];
+    const size = 2 + 12 * tags.length + 4;
+    tags[5]![1] = at + size;
+    const ifd = Buffer.alloc(size);
+    ifd.writeUInt16LE(tags.length, 0);
+    tags.forEach(([tag, value], k) => {
+      ifd.writeUInt16LE(tag, 2 + 12 * k);
+      ifd.writeUInt16LE(4, 4 + 12 * k);
+      ifd.writeUInt32LE(1, 6 + 12 * k);
+      ifd.writeUInt32LE(value, 10 + 12 * k);
+    });
+    at += size + w * h;
+    ifd.writeUInt32LE(i + 1 < pages.length ? at : 0, size - 4);
+    parts.push(ifd, Buffer.alloc(w * h, 200));
+  });
+  return Buffer.concat(parts);
+}
+
 function makePdf(pageCount: number): Buffer {
   const parts: string[] = [];
   let pos = 0;
@@ -3042,6 +3065,24 @@ describe('Workspace: project save/load and CSV export (checkpoint 25)', () => {
     fs.unlinkSync(savePath);
   });
 
+  it('opens a document whose first page is broken at the next one, and says so; one that cannot be read says why', async () => {
+    await resetWorkspace('xy');
+    const tiffPath = tempFilePath('tiff');
+    fs.writeFileSync(tiffPath, tiffOfPages([[0, 40], [60, 40]])); // a page of no width, then a good one
+    await stubOpenProjectDialog(tiffPath);
+    await page.getByTestId('open-image-button').click();
+    await expect.poll(() => page.getByTestId('pdf-page-label').count(), { timeout: 15000 }).toBe(1);
+    expect(await textOf('pdf-page-label')).toMatch(/Page 2 \/ 2/);
+    expect(await textOf('project-notice')).toContain('page 1 could not be drawn');
+    fs.unlinkSync(tiffPath);
+    const pdfPath = tempFilePath('pdf');
+    fs.writeFileSync(pdfPath, '%PDF-1.4\nnothing of a document');
+    await stubOpenProjectDialog(pdfPath);
+    await page.getByTestId('open-image-button').click();
+    await expect.poll(() => textOf('project-error'), { timeout: 15000 }).toMatch(/Could not open that PDF\. \S+/);
+    fs.unlinkSync(pdfPath);
+  });
+
   it('opens a multi-page PDF, renders a page, and navigates pages (checkpoint 96)', async () => {
     await resetWorkspace('xy'); // establishes canvasBox/electronAPI wiring
     const pdfPath = tempFilePath('pdf');
@@ -3393,6 +3434,15 @@ describe('Workspace: project save/load and CSV export (checkpoint 25)', () => {
     await refreshCanvasBox();
     await dragMarker(from.lx, from.ly, to.lx, to.ly);
     await expect.poll(() => textOf('bar-category-name-0')).toBe('Day 3');
+  }, 120000);
+
+  it('names on offer are withdrawn when an undo takes their categories away', async () => {
+    await detectAndCalibrateBars();
+    await page.getByTestId('undo').click();
+    await expect.poll(() => page.getByTestId('name-offer').count()).toBe(0);
+    await page.getByTestId('redo').click();
+    await expect.poll(() => textOf('category-ticks-summary')).toBe('4 categories');
+    expect(await page.getByTestId('name-offer').count()).toBe(0);
   }, 120000);
 
   it('the category names detection read: Check them opens the review card with them, Day 3 to Day 21, and its Cancel withdraws the offer', async () => {
@@ -9663,6 +9713,19 @@ describe('series names are unique (checkpoint 75)', () => {
 
 describe('Workspace: Trace Challenge (v1.2 game)', () => {
   // docs/v2.7-workflow-walk.md, "The Trace Challenge, by hand" (David, 2026-11-08: "manual-only, give it some TLC")
+  it('Cancel before the Trace Challenge leaves the figure as it is', async () => {
+    await resetWorkspace('xy');
+    await calibrateXYStandard();
+    await clickAt(250, 175);
+    await expect.poll(() => page.getByTestId('point-row-0').count()).toBe(1);
+    await page.getByTestId('help-trigger').click();
+    await page.getByTestId('challenge-start').click();
+    await page.getByTestId('challenge-intro').waitFor({ state: 'visible' });
+    await page.getByTestId('challenge-cancel').click();
+    await expect.poll(() => page.getByTestId('challenge-intro').count()).toBe(0);
+    expect(await page.getByTestId('point-row-0').count()).toBe(1);
+  });
+
   it('a Trace Challenge round is traced by hand: the automatic tools are greyed in place, and come back after the game', async () => {
     await page.evaluate(() => window.localStorage.setItem('plottracer.challenge.seed', '20260901'));
     await page.getByTestId('help-trigger').click();
@@ -11790,6 +11853,24 @@ describe('heatmap capture (v2.2)', () => {
     expect(await textOf('heatmap-grid-summary')).toMatch(/5 × 5 cells/);
     expect(await textOf('heatmap-declared-grid')).toBe('Calibration declares 5 columns × 4 rows');
     expect(await textOf('heatmap-selected-boundary')).toMatch(/^Row boundary at y = /);
+  });
+
+  it('Calibrate on a heatmap is one step, and a turned picture takes the grid with it', async () => {
+    await resetWorkspace('heatmap');
+    await calibrateHeatmap();
+    await expect.poll(() => textOf('heatmap-grid-summary')).toBe('5 × 4 cells');
+    await page.getByTestId('mode-image-edit').click();
+    await page.getByTestId('image-edit-flip-h').click();
+    await page.waitForTimeout(500);
+    await page.getByTestId('mode-calibrate').click();
+    expect(await textOf('heatmap-grid-summary')).toBe('5 × 4 cells');
+    expect(await page.getByTestId('heatmap-axis-moved').count()).toBe(0);
+    await page.getByTestId('undo').click(); // the flip
+    await page.waitForTimeout(500);
+    expect(await page.getByTestId('heatmap-axis-moved').count()).toBe(0);
+    await page.getByTestId('undo').click(); // Calibrate, and the grid it found
+    await expect.poll(() => page.getByTestId('run-calibration').isEnabled()).toBe(true);
+    expect(await textOf('tips-bar')).toMatch(/Calibrate/);
   });
 
   it('gives a calibrated heatmap its grid straight away, and picks the handle that is CLICKED', async () => {

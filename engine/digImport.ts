@@ -518,7 +518,16 @@ function buildXYCalibration(
   isLogX: boolean,
   isLogY: boolean
 ): { calib: Calibration; note: string | null } | null {
-  const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+  // Two values are the same when they lie together on THIS axis: a limit in units took every value of a figure in
+  // femtomoles for one. On a log axis it is the decades between them that count.
+  const nearOn = (log: boolean, all: number[]) => {
+    const at = (v: number) => (log ? Math.log10(v) : v);
+    const places = all.map(at);
+    const same = 1e-9 * (Math.max(...places) - Math.min(...places));
+    return (a: number, b: number) => Math.abs(at(a) - at(b)) <= same;
+  };
+  const nearX = nearOn(isLogX, pts.map((p) => p.graph.x));
+  const nearY = nearOn(isLogY, pts.map((p) => p.graph.y));
 
   let xPair: DigAxisPoint[] | null = null;
   let yPair: DigAxisPoint[] | null = null;
@@ -534,7 +543,7 @@ function buildXYCalibration(
     // fixes Y. The corner is the point in both.
     for (let i = 0; i < pts.length && !xPair; i++) {
       for (let j = i + 1; j < pts.length; j++) {
-        if (near(pts[i]!.graph.y, pts[j]!.graph.y) && !near(pts[i]!.graph.x, pts[j]!.graph.x)) {
+        if (nearY(pts[i]!.graph.y, pts[j]!.graph.y) && !nearX(pts[i]!.graph.x, pts[j]!.graph.x)) {
           xPair = [pts[i]!, pts[j]!];
           break;
         }
@@ -542,7 +551,7 @@ function buildXYCalibration(
     }
     for (let i = 0; i < pts.length && !yPair; i++) {
       for (let j = i + 1; j < pts.length; j++) {
-        if (near(pts[i]!.graph.x, pts[j]!.graph.x) && !near(pts[i]!.graph.y, pts[j]!.graph.y)) {
+        if (nearX(pts[i]!.graph.x, pts[j]!.graph.x) && !nearY(pts[i]!.graph.y, pts[j]!.graph.y)) {
           yPair = [pts[i]!, pts[j]!];
           break;
         }
@@ -592,7 +601,9 @@ function numText(n: number): string {
 /** 2x2 inverse, or null when singular. */
 function inv2(m: [number, number, number, number]): [number, number, number, number] | null {
   const det = m[0] * m[3] - m[1] * m[2];
-  if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return null;
+  // against the size of the rows: a map from pixels to very small units has a very small determinant and is sound
+  const size = Math.hypot(m[0], m[1]) * Math.hypot(m[2], m[3]);
+  if (!Number.isFinite(det) || !(Math.abs(det) > 1e-12 * size)) return null;
   return [m[3] / det, -m[1] / det, -m[2] / det, m[0] / det];
 }
 
@@ -645,7 +656,7 @@ function buildXYFromAffine(
   const span = (vals: number[]): [number, number] => {
     const lo = Math.min(...vals);
     const hi = Math.max(...vals);
-    return hi - lo > 1e-12 ? [lo, hi] : [lo, lo + 1];
+    return hi > lo ? [lo, hi] : [lo, lo + 1];
   };
   const [x0, x1] = span(gx);
   const [y0, y1] = span(gy);
@@ -685,8 +696,9 @@ function buildXYFromAffine(
  * the file, not assumed to be first.
  */
 function buildPolarCalibration(pts: DigAxisPoint[]): Calibration | null {
-  const origin = pts.find((p) => Math.abs(p.graph.y) < 1e-12);
-  const radial = pts.filter((p) => p !== origin && Math.abs(p.graph.y) > 1e-12);
+  const none = 1e-12 * Math.max(...pts.map((p) => Math.abs(p.graph.y)));
+  const origin = pts.find((p) => Math.abs(p.graph.y) <= none);
+  const radial = pts.filter((p) => p !== origin && Math.abs(p.graph.y) > none);
   if (!origin || radial.length < 2) return null;
   // Strings, not numbers - see numText for why that distinction is load-bearing.
   const calib = new Calibration(2);

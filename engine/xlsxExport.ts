@@ -14,10 +14,10 @@
 import ExcelJS from 'exceljs';
 import type { Cell, TableSection } from './tableFormats.js';
 
-/** Excel worksheet-name rules: <=31 chars, none of : \ / ? * [ ], and unique
- * within the workbook. Sanitise, truncate, then de-duplicate with a suffix. */
+/** Excel worksheet-name rules: <=31 chars, none of : \ / ? * [ ], no straight
+ * apostrophe first or last, never "History", and unique within the workbook. Sanitise, truncate, then de-duplicate with a suffix. */
 function uniqueSheetName(raw: string, used: Set<string>): string {
-  const base = raw.replace(/[:\\/?*[\]]/g, ' ').trim().slice(0, 31) || 'Sheet';
+  const base = raw.replace(/[:\\/?*[\]]/g, ' ').trim().slice(0, 31).replace(/^'|'$/g, '\u2019') || 'Sheet';
   let name = base;
   let n = 2;
   while (used.has(name.toLowerCase())) {
@@ -37,7 +37,7 @@ function toCellValue(c: Cell): string | number | null {
 export async function sectionsToXlsx(sections: readonly TableSection[]): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'PlotTracer';
-  const used = new Set<string>();
+  const used = new Set<string>(['history']); // Excel's own sheet
   sections.forEach((section, i) => {
     const ws = wb.addWorksheet(uniqueSheetName(section.title ?? (i === 0 ? 'Data' : `Sheet ${i + 1}`), used));
     ws.addRow(section.header.map(toCellValue));

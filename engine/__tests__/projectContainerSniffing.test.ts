@@ -320,6 +320,12 @@ describe('routing between the single and multi readers', () => {
     expect(isMultiFigureContainer(zipSync({ 'project.json': strToU8('{oops') }))).toBe(false);
   });
 
+  it('knows a very large project of several figures for what it is', () => {
+    // it was looked at only up to 32 MB, so one with more points in it saved and never opened again
+    const json = strToU8(JSON.stringify({ figures: [], pad: 'a'.repeat(33 * 1024 * 1024) }));
+    expect(isMultiFigureContainer(zipSync({ 'project.json': json }))).toBe(true);
+  });
+
   it('routes a real single-figure container to the single reader', () => {
     expect(isMultiFigureContainer(zipBytes())).toBe(false);
   });

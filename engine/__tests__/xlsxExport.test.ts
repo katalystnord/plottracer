@@ -52,6 +52,15 @@ describe('sectionsToXlsx', () => {
     expect(names[0]).not.toBe(names[1]);
   });
 
+  it('writes a series with a name Excel keeps to itself, or with an apostrophe at its end', async () => {
+    const section = (title: string) => ({ title, header: ['x'], rows: [[1]] });
+    const wb = await load(await sectionsToXlsx([section('History'), section("5'"), section("'60s"), section("5'")]));
+    const names = wb.worksheets.map((w) => w.name);
+    expect(names[0]!.toLowerCase()).not.toBe('history');
+    expect(names[0]).toMatch(/^History/);
+    expect(names.slice(1)).toEqual(['5\u2019', '\u201960s', '5\u2019 (2)']);
+  });
+
   // A section's title is the SERIES NAME, typed by the user (exportAssembly.ts's
   // `title: info.name`), so every Excel naming rule below is reachable by anyone
   // who names a series descriptively. Excel refuses to open a workbook whose
