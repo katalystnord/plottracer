@@ -4,6 +4,8 @@
 //! the window (`bridge.rs`), which carries it out between two frames on the document the person sees.
 
 pub mod args;
+#[cfg(test)]
+mod attacks;
 pub mod bridge;
 pub mod cards;
 pub mod doing;

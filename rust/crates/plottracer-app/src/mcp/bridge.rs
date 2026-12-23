@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 /// How long a tool call may take: Find lines can read labels for a while.
 const CALL_LIMIT: Duration = Duration::from_secs(120);
 const LOOKING: [&str; 4] = ["get_state", "view_figure", "point_out", "list_points"];
+const TOO_LATE: &str = "This call waited too long and was not taken. Call get_state to see where PlotTracer stands.";
 /// What the marks in a picture are, so that a selection ring is not taken for a mark.
 const MARKS_IN_PICTURE: &str = "Your point_out marks are the numbered magenta badges; a selected point has a teal ring.";
 
@@ -93,26 +94,39 @@ pub struct Agents {
 
 fn on_call(calls: Sender<Call>, allowed: Arc<Mutex<Allowed>>, wake: impl Fn() + Send + Sync + 'static) -> OnCall {
     let calls = Mutex::new(calls);
+    // held from reading a figure until it is open: many asked for at once would all lie in memory
+    let opening = Mutex::new(());
     Arc::new(move |name: &str, args: Value| {
         let folder = || allowed.lock().unwrap_or_else(|e| e.into_inner()).folder.clone();
         let args = Args::new(args);
+        let deadline = Instant::now() + CALL_LIMIT;
+        let too_late = || "PlotTracer did not answer in time. Call get_state to see where it stands.".to_string();
         let mut figure = None;
+        let mut _alone = None;
         // the folder's files are this side's: the window never reads one an agent named
         match name {
             "list_folder" => return folder::list(&folder()).map(|t| text(t).to_json()),
             "open_figure" => {
+                _alone = Some(loop {
+                    match opening.try_lock() {
+                        Ok(g) => break g,
+                        Err(std::sync::TryLockError::Poisoned(e)) => break e.into_inner(),
+                        Err(_) if Instant::now() >= deadline => return Err(too_late()),
+                        Err(_) => std::thread::sleep(Duration::from_millis(20)),
+                    }
+                });
                 let page = args.number("page").filter(|p| p.fract() == 0.0 && *p != 0.0);
                 figure = Some((folder::read_figure(&folder(), args.text("path").unwrap_or(""))?, page.filter(|p| *p >= 1.0).map(|p| p as usize)));
             }
             _ => {}
         }
         let (tx, rx) = channel();
-        let call = Call { name: name.to_string(), args, figure, deadline: Instant::now() + CALL_LIMIT, answer: tx };
+        let call = Call { name: name.to_string(), args, figure, deadline, answer: tx };
         let closing = || "PlotTracer is closing, so this call was not taken.".to_string();
         calls.lock().unwrap_or_else(|e| e.into_inner()).send(call).map_err(|_| closing())?;
         wake();
-        rx.recv_timeout(CALL_LIMIT).map_err(|e| match e {
-            RecvTimeoutError::Timeout => "PlotTracer did not answer in time. Call get_state to see where it stands.".to_string(),
+        rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).map_err(|e| match e {
+            RecvTimeoutError::Timeout => too_late(),
             RecvTimeoutError::Disconnected => closing(),
         })?
     })
@@ -156,6 +170,11 @@ impl Agents {
 
     pub(crate) fn allowed(&self) -> Allowed {
         self.allowed.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn allowed_mut(&mut self) -> std::sync::MutexGuard<'_, Allowed> {
+        self.allowed.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub(crate) fn step_undone(&mut self) {
@@ -353,6 +372,8 @@ impl PlotTracerApp {
                     text(said).into()
                 }
             },
+            // the agent has been told this call failed
+            "open_figure" if Instant::now() >= deadline => refuse(TOO_LATE).into(),
             "open_figure" => match figure {
                 Some((f, page)) => self.agent_open(f, page),
                 None => refuse("open_figure is answered through the folder chosen in Settings; call list_folder.").into(),
@@ -362,7 +383,7 @@ impl PlotTracerApp {
                 let go = move |app: &mut PlotTracerApp| {
                     // the agent has been told this call failed, so it is not taken behind its back
                     if Instant::now() >= deadline {
-                        return refuse("This call waited too long and was not taken. Call get_state to see where PlotTracer stands.").into();
+                        return refuse(TOO_LATE).into();
                     }
                     app.agent_do(&name, args).unwrap_or_else(|| {
                         let names: Vec<String> = tools().as_array().into_iter().flatten().map(|t| as_text(t.get("name"))).collect();
@@ -593,5 +614,32 @@ impl PlotTracerApp {
         if !self.agents.idle() && ctx.input(|i| i.viewport().visible()) == Some(false) {
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Many asked for at once would all lie in memory: the next one is read when this one has been answered.
+    #[test]
+    fn one_figure_is_read_at_a_time() {
+        let dir = std::env::temp_dir().join(format!("plottracer-one-figure-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.png"), b"a picture").unwrap();
+        let (tx, calls) = channel();
+        let allowed = Arc::new(Mutex::new(Allowed { folder: dir.display().to_string(), may_save: false }));
+        let ask = on_call(tx, allowed, || {});
+        let agents: Vec<_> = (0..5).map(|_| {
+            let ask = ask.clone();
+            std::thread::spawn(move || ask("open_figure", json!({ "path": "a.png" })))
+        }).collect();
+        for _ in 0..5 {
+            let call = calls.recv_timeout(Duration::from_secs(10)).unwrap();
+            assert!(call.figure.is_some() && calls.recv_timeout(Duration::from_millis(100)).is_err(), "two in memory");
+            call.answer.send(Ok(json!({}))).unwrap();
+        }
+        agents.into_iter().for_each(|a| assert!(a.join().unwrap().is_ok()));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -11,13 +11,13 @@ use plottracer_engine::line_edits::LinePoint;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-fn cases(of: &str) -> Vec<Value> {
+pub fn cases(of: &str) -> Vec<Value> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../golden/data/app_agent_doing.json");
     let all: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     all["cases"].as_array().unwrap().iter().filter(|c| c["fn"] == of).cloned().collect()
 }
 
-fn started(run: &Value) -> PlotTracerApp {
+pub fn started(run: &Value) -> PlotTracerApp {
     let mut app = PlotTracerApp::default();
     app.w.change_type(run["config"].as_str().unwrap());
     app.w.open_image(Arc::new(Raster { rgba: vec![255; 500 * 300 * 4], width: 500, height: 300 }), "fig.png".into());
@@ -39,14 +39,18 @@ fn started(run: &Value) -> PlotTracerApp {
     app
 }
 
-fn carried_out(app: &mut PlotTracerApp, stage: Stage) -> Reply {
+pub fn carried_out(app: &mut PlotTracerApp, stage: Stage) -> Reply {
     let ctx = egui::Context::default();
     let mut stage = stage;
     loop {
         match stage {
             Stage::Done(r) => return r,
             Stage::Wait { mut ready, then, .. } => {
+                let start = std::time::Instant::now();
                 while !ready(app) {
+                    // the window does this every frame
+                    app.w.follow_run(|| {});
+                    assert!(start.elapsed().as_secs() < 60, "waits for what never comes");
                     std::thread::sleep(std::time::Duration::from_millis(1));
                 }
                 stage = then(app, &ctx);

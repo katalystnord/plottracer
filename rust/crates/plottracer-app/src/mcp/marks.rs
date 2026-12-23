@@ -14,6 +14,8 @@ use serde_json::Value;
 use std::sync::Arc;
 
 pub const MAX_MARKS: usize = 9;
+/// The longest sentence of a mark, in characters: the strip shows it whole, over the canvas.
+const MAX_SAY: usize = 1000;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Where {
@@ -46,6 +48,9 @@ pub fn read_marks(args: &Args, w: f64, h: f64, find: Option<FindPoint>) -> Resul
     for (i, raw) in list.iter().enumerate() {
         let n = i + 1;
         let say = raw.get("say").and_then(Value::as_str).map(js::trim).unwrap_or_default().to_string();
+        if say.chars().count() > MAX_SAY {
+            return Err(format!("Mark {n} says more than the {MAX_SAY} characters the strip has room for; nothing is shown."));
+        }
         let (point, at, region) = (raw.get("point"), raw.get("at"), raw.get("region"));
         if let Some(p) = point {
             let Some(find) = find.filter(|_| !say.is_empty() && at.is_none() && region.is_none()) else {

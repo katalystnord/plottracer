@@ -34,6 +34,9 @@ const MAY_NOT_CALIBRATE: &str = "The user approves the calibration: they check t
 const CALIBRATION_IS_THE_USERS: &str = "The figure is calibrated, and the calibration is the user's now: ask the user if it needs changing.";
 const NEEDS_REGION: &str = "Give the rectangle as region: { x, y, width, height } in figure pixels (x right, y down from the top-left corner).";
 
+/// The longest series name an agent may give, in characters.
+const MAX_NAME: usize = 200;
+
 const NEEDS_CALIBRATION: [&str; 25] = [
     "add_series", "rename_series", "remove_series", "place_points", "place_guide_points", "move_point", "select_points", "delete_points", "split_line", "join_lines", "move_to_line", "set_level",
     "use_label_read", "find_lines", "mask_area", "export", "auto_extract", "curve_fit", "clear_curve_fit", "geometry", "clear_geometry", "colour_trace", "fill_region", "erase", "use_category_names",
@@ -438,15 +441,18 @@ impl Call<'_> {
         Ok(close_up(words, added.iter().map(|&k| (all[k].x, all[k].y)).collect()))
     }
 
-    fn asked_name(&self) -> String {
-        self.args.text("name").map(js::trim).unwrap_or_default().to_string()
+    /// The name given, or `missing`. The side panel draws it in every frame.
+    fn asked_name(&self, missing: &str) -> Result<String, String> {
+        let name = self.args.text("name").map(js::trim).unwrap_or_default();
+        match name.chars().count() {
+            0 => Err(missing.into()),
+            1..=MAX_NAME => Ok(name.to_string()),
+            _ => Err(format!("name has to be at most {MAX_NAME} characters.")),
+        }
     }
 
     fn add_series(mut self) -> Done {
-        let name = self.asked_name();
-        if name.is_empty() {
-            return Err("name has to be the series' name.".into());
-        }
+        let name = self.asked_name("name has to be the series' name.")?;
         let s = &mut self.app.w.session;
         let before = s.get_active_dataset_index();
         let i = s.add_dataset(None);
@@ -462,10 +468,7 @@ impl Call<'_> {
 
     fn rename_series(mut self) -> Done {
         let i = self.which("series", "series")?;
-        let name = self.asked_name();
-        if name.is_empty() {
-            return Err("name has to be the new name.".into());
-        }
+        let name = self.asked_name("name has to be the new name.")?;
         let old = self.name(i);
         if js::trim(&old) == name {
             return Ok(text(format!("{} already has that name.", self.named(i))).into());
@@ -912,8 +915,9 @@ impl Call<'_> {
         std::thread::spawn(move || tx.send(folder::save(&allowed, &name, &written)));
         Ok(made(rx, move |app, saved| match saved.unwrap_or_else(|| Err("The file could not be written.".into())) {
             Ok(path) => {
-                // as the Export menu's: written means saved, unless something changed meanwhile
-                if app.w.edits() == edits {
+                // as the Export menu's: written means saved, unless something changed meanwhile. One series of several
+                // is not the work: marked saved, the next open_figure would discard the others
+                if app.w.edits() == edits && (!one || app.w.session.get_dataset_count() == 1) {
                     app.w.mark_clean();
                 }
                 both(format!("{shaped} Saved to {}.", path.display()), content, false).into()

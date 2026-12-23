@@ -127,11 +127,8 @@ pub fn read_figure(folder: &str, asked: &str) -> Result<Figure, String> {
         return Err(format!("\"{asked}\" is not a figure PlotTracer opens ({}).", IMAGE_EXTENSIONS.join(", ")));
     }
     let unread = || format!("\"{asked}\" cannot be read; list_folder shows what is there.");
-    // a pipe would be waited on for ever
-    if !path.is_file() {
-        return Err(unread());
-    }
-    let bytes = std::fs::read(&path).map_err(|_| unread())?;
+    // a pipe would be waited on for ever, and is no file
+    let bytes = crate::dialogs::read_whole(&path).map_err(|_| unread())?;
     Ok(Figure { name: name.to_string_lossy().into_owned(), bytes })
 }
 
@@ -145,12 +142,19 @@ pub fn save(allowed: &Allowed, name: &str, content: &str) -> Result<PathBuf, Str
     if path.exists() {
         return Err(exists());
     }
-    let wrote = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).and_then(|mut f| f.write_all(content.as_bytes()));
+    let wrote = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).and_then(|f| write_all(f, content.as_bytes()).inspect_err(|_| {
+        // half an export is none, and its name would be taken
+        let _ = std::fs::remove_file(&path);
+    }));
     match wrote {
         Ok(()) => Ok(path),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(exists()),
         Err(e) => Err(format!("\"{name}\" could not be written: {e}")),
     }
+}
+
+fn write_all(mut f: std::fs::File, bytes: &[u8]) -> std::io::Result<()> {
+    f.write_all(bytes)
 }
 
 #[cfg(test)]
@@ -205,6 +209,36 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&at).unwrap(), "1");
         assert!(save(&yes, "x.csv", "2").unwrap_err().contains("never writes over a file"));
         assert_eq!(std::fs::read_to_string(at).unwrap(), "1");
+    }
+
+    /// Written by `a_full_disk_leaves_no_half_export`, in a program of its own.
+    #[test]
+    fn saves_when_told() {
+        let Some(d) = std::env::var_os("SAVE_IN") else { return };
+        let yes = Allowed { folder: d.to_string_lossy().into_owned(), may_save: true };
+        assert!(save(&yes, "x.csv", &"1,2\n".repeat(50_000)).unwrap_err().starts_with("\"x.csv\" could not be written"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_full_disk_leaves_no_half_export() {
+        let p = Place::new("full");
+        // a limit on a file's size fails the write where a full disk does
+        let run = "trap '' XFSZ; ulimit -f 20; exec \"$0\" --exact mcp::folder::tests::saves_when_told --nocapture";
+        let out = std::process::Command::new("bash").args(["-c", run]).arg(std::env::current_exe().unwrap()).env("SAVE_IN", p.folder()).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+        assert!(!p.0.join("in/x.csv").exists(), "its name is taken by half of it");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_or_an_endless_file_is_not_waited_for() {
+        let p = Place::new("pipe");
+        assert!(std::process::Command::new("mkfifo").arg(p.0.join("in/pipe.png")).status().unwrap().success());
+        std::fs::File::create(p.0.join("in/huge.png")).unwrap().set_len(20 << 30).unwrap();
+        for f in ["pipe.png", "huge.png"] {
+            assert!(read_figure(&p.folder(), f).err().unwrap().contains("cannot be read"));
+        }
     }
 
     #[cfg(unix)]

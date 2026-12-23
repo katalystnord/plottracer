@@ -21,6 +21,8 @@ pub const HOST: &str = "127.0.0.1";
 pub const DEFAULT_PORT: u16 = 47821;
 const SUPPORTED_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const MAX_BODY: usize = 1024 * 1024;
+/// The longest name an agent goes by, in characters.
+const MAX_NAME: usize = 100;
 /// Each connection has a thread here, which it has not in the web app: more than this many at once are not taken.
 const MAX_CONNECTIONS: usize = 128;
 
@@ -42,12 +44,20 @@ fn session_id() -> Result<String, String> {
     Ok(format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..]))
 }
 
+/// No other user of this computer may read it: a copy put back or a file made by hand can be open to all.
+fn only_mine(_file: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    std::fs::set_permissions(_file, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    Ok(())
+}
+
 /// The token is made once and kept beside the settings, so a configuration pasted into a client keeps working.
 pub fn read_or_create_token(dir: &Path) -> Result<String, String> {
     let file = dir.join(TOKEN_FILE);
     if let Ok(t) = std::fs::read_to_string(&file) {
         let t = t.trim();
         if t.len() == 48 && t.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            only_mine(&file).map_err(|e| e.to_string())?;
             return Ok(t.to_string());
         }
     }
@@ -58,7 +68,10 @@ pub fn read_or_create_token(dir: &Path) -> Result<String, String> {
         o.write(true).create(true).truncate(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-        o.open(&file)?.write_all(t.as_bytes())
+        let mut f = o.open(&file)?;
+        // the mode counts only for a file that was not there
+        only_mine(&file)?;
+        f.write_all(t.as_bytes())
     };
     write().map_err(|e| e.to_string())?;
     Ok(t)
@@ -131,7 +144,8 @@ struct Shared {
     /// Something of the status changed.
     changed: Arc<dyn Fn() + Send + Sync>,
     state: Mutex<State>,
-    open: Mutex<HashMap<u64, TcpStream>>,
+    /// Every connection, and whether it has shown the token.
+    open: Mutex<HashMap<u64, (TcpStream, bool)>>,
     stopping: AtomicBool,
 }
 
@@ -212,7 +226,7 @@ impl Drop for Server {
             let _ = t.join();
         }
         lock(&self.shared.state).session = None;
-        for (_, s) in lock(&self.shared.open).drain() {
+        for (_, (s, _)) in lock(&self.shared.open).drain() {
             let _ = s.shutdown(Shutdown::Both);
         }
     }
@@ -235,14 +249,21 @@ fn accept(listener: &TcpListener, shared: &Arc<Shared>, port: u16) {
         let Ok(copy) = stream.try_clone() else { continue };
         {
             let mut open = lock(&shared.open);
-            if !from.ip().is_loopback() || open.len() >= MAX_CONNECTIONS {
+            if !from.ip().is_loopback() {
                 continue;
             }
-            open.insert(id, copy);
+            if open.len() >= MAX_CONNECTIONS {
+                // somebody who never says the token must not keep the agent out: the oldest such one goes
+                let Some(oldest) = open.iter().filter(|(_, (_, known))| !known).map(|(id, _)| *id).min() else { continue };
+                if let Some((s, _)) = open.remove(&oldest) {
+                    let _ = s.shutdown(Shutdown::Both);
+                }
+            }
+            open.insert(id, (copy, false));
         }
         let s = shared.clone();
         let started = std::thread::Builder::new().name("agent".into()).spawn(move || {
-            serve(stream, &s, port);
+            serve(stream, &s, port, id);
             lock(&s.open).remove(&id);
         });
         if started.is_err() {
@@ -251,11 +272,11 @@ fn accept(listener: &TcpListener, shared: &Arc<Shared>, port: u16) {
     }
 }
 
-fn serve(stream: TcpStream, shared: &Shared, port: u16) {
+fn serve(stream: TcpStream, shared: &Shared, port: u16, id: u64) {
     let mut c = Connection::new(stream);
     loop {
         let stop = match c.head() {
-            Ok(head) => match one(&mut c, &head, shared, port) {
+            Ok(head) => match one(&mut c, &head, shared, port, id) {
                 Ok(true) => continue,
                 Ok(false) => return,
                 Err(stop) => stop,
@@ -282,12 +303,15 @@ fn rpc_error(id: Option<&Value>, code: i64, message: &str) -> Value {
 }
 
 /// One request. Whether another may follow it.
-fn one(c: &mut Connection, head: &Head, shared: &Shared, port: u16) -> Result<bool, Stop> {
+fn one(c: &mut Connection, head: &Head, shared: &Shared, port: u16, id: u64) -> Result<bool, Stop> {
     let refused = refuse(head, shared, port);
     // a request turned away is answered before its body is looked at
     if let Some(a) = refused {
         let more = c.answer(head, &a);
         return Ok(more && head.header("expect").is_none() && c.body(head, MAX_BODY).is_ok());
+    }
+    if let Some((_, known)) = lock(&shared.open).get_mut(&id) {
+        *known = true;
     }
     let body = c.body(head, MAX_BODY)?;
     let a = message(&body, head, shared);
@@ -366,6 +390,8 @@ fn initialize(msg: &Map<String, Value>, shared: &Shared) -> Answer {
         .and_then(|p| p.get("clientInfo")?.get("name"))
         .filter(|n| !matches!(n, Value::Null | Value::Bool(false)) && n.as_str() != Some("") && n.as_f64() != Some(0.0))
         .map_or("an agent".into(), |n| as_text(Some(n)));
+    // it is drawn in every frame, on one line
+    let name: String = name.chars().filter(|c| !c.is_control()).take(MAX_NAME).collect();
     let sid = {
         let mut s = lock(&shared.state);
         if s.blocked {
