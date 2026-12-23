@@ -5,7 +5,7 @@ use crate::app::PlotTracerApp;
 use crate::calibration::LabelTarget;
 use crate::calibration_card::{plain, plain_if, secondary, small, stage_row};
 use crate::theme;
-use crate::widgets::{name, radio, warning_line};
+use crate::widgets::{automatic, name, radio, warning_line};
 use egui::{vec2, Key, RichText, TextEdit, Ui};
 use plottracer_core::model::banded_axis::TickConvention;
 use plottracer_core::model::math_functions::js;
@@ -28,7 +28,7 @@ impl PlotTracerApp {
             }
             if declared {
                 let tip = "Look just outside the axis for the tick marks the figure draws, and move the ticks onto them";
-                if plain(ui, "Find the figure's own ticks").on_hover_text(tip).clicked() {
+                if automatic(ui, |ui| plain(ui, "Find the figure's own ticks")).on_hover_text(tip).clicked() {
                     self.w.detect_ticks();
                 }
             }

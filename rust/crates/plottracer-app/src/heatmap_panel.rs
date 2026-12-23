@@ -8,7 +8,7 @@ use crate::canvas_ui::{Menu, MenuItem};
 use crate::format::{edit_seed, value_text};
 use crate::heatmap::{EditingName, Place};
 use crate::theme;
-use crate::widgets::{name, warning_line};
+use crate::widgets::{automatic, name, warning_line};
 use crate::workspace::Workspace;
 use std::collections::HashMap;
 use egui::{pos2, vec2, Align2, Color32, Id, Rect, RichText, Sense, Stroke, Ui};
@@ -87,7 +87,7 @@ impl PlotTracerApp {
             ui.label(secondary(line));
         }
         stage_row(ui, "Grid", |ui| {
-            if plain_if(ui, calibrated, "Detect grid").clicked() {
+            if automatic(ui, |ui| plain_if(ui, calibrated, "Detect grid")).clicked() {
                 self.w.detect_grid();
             }
             let tip = "Lay an evenly spaced grid over the plot - for a continuous field with no drawn cells. These boundaries are chosen, not measured.";

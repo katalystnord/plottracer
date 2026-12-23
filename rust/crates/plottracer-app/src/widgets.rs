@@ -90,9 +90,25 @@ pub fn wide_button(ui: &mut Ui, enabled: bool, size: egui::Vec2, button: egui::B
     ui.add_enabled_ui(enabled, |ui| ui.add_sized(size, button)).inner
 }
 
-/// A button that has the app read the figure by itself, at the top of a card: the same look on every card.
+/// The buttons drawn in `add` have the app read the figure by itself: a light teal tint, the same on every card (David,
+/// 2026-12-23). Solid teal stays the card's main button.
+pub fn automatic<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let usual = ui.style().clone();
+    let w = &mut ui.visuals_mut().widgets;
+    for (state, fill) in [(&mut w.inactive, theme::AUTO_BUTTON), (&mut w.hovered, theme::AUTO_BUTTON_HOVER), (&mut w.active, theme::AUTO_BUTTON_DOWN)] {
+        state.weak_bg_fill = fill;
+        state.bg_fill = fill;
+        state.bg_stroke = theme::line(theme::PRIMARY);
+        state.corner_radius = theme::RADIUS;
+    }
+    let r = add(ui);
+    ui.set_style(usual);
+    r
+}
+
+/// An automatic button at the top of a card, as wide as `size` says.
 pub fn auto_button(ui: &mut Ui, enabled: bool, size: egui::Vec2, label: egui::RichText) -> Response {
-    wide_button(ui, enabled, size, egui::Button::new(label).wrap_mode(egui::TextWrapMode::Extend))
+    automatic(ui, |ui| wide_button(ui, enabled, size, egui::Button::new(label).wrap_mode(egui::TextWrapMode::Extend)))
 }
 
 /// A button of the app's own look: white with the light edge, among the browser's gray ones.

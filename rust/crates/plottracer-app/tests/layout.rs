@@ -149,6 +149,7 @@ fn thin_lines_are_one_sharp_pixel_of_their_own_color_at_150_percent() {
     a.0.run_steps(30);
     a.shot("at-150-percent");
     let auto = button(&a, "Automatic axis detection");
+    let plain = button(&a, "Reset calibration");
     let list = a.0.get_by_role_and_label(Role::ComboBox, "Active series").rect();
     let canvas = a.w().canvas_size;
     let from = a.0.state().canvas_origin();
@@ -175,6 +176,7 @@ fn thin_lines_are_one_sharp_pixel_of_their_own_color_at_150_percent() {
     one(&across(right, from.y + 20.0, (1.0, 0.0)), "cad3dd", ["f2f2f2", "f5f6f7"], "beside the panel");
     one(&across(700.0, from.y, (0.0, 1.0)), "cad3dd", ["f5f6f7", "f2f2f2"], "under the top bar");
     one(&across(700.0, bottom, (0.0, 1.0)), "cad3dd", ["f2f2f2", "f5f6f7"], "over the bottom bar");
-    one(&across(auto.left() + 20.0, auto.top(), (0.0, 1.0)), "767676", ["ffffff", "efefef"], "a plain button");
+    one(&across(auto.left() + 20.0, auto.top(), (0.0, 1.0)), "167782", ["ffffff", "dff0f2"], "an automatic button");
+    one(&across(plain.left() + 20.0, plain.top(), (0.0, 1.0)), "767676", ["ffffff", "efefef"], "a plain button");
     one(&across(list.left() + 60.0, list.top(), (0.0, 1.0)), "cad3dd", ["f5f6f7", "ffffff"], "the list of series");
 }

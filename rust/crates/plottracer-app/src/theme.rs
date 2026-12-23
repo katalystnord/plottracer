@@ -11,6 +11,11 @@ pub const BORDER: Color32 = Color32::from_rgb(0xca, 0xd3, 0xdd);
 pub const BUTTON: Color32 = Color32::from_rgb(0xef, 0xef, 0xef);
 pub const BUTTON_HOVER: Color32 = Color32::from_rgb(0xe5, 0xe5, 0xe5);
 pub const BUTTON_DOWN: Color32 = Color32::from_rgb(0xf5, 0xf5, 0xf5);
+/// A button that has the app read the figure by itself (`.auto-button` in `ui/index.html`): the tint is the selected
+/// row's, the edge `PRIMARY`.
+pub const AUTO_BUTTON: Color32 = SELECTED_ROW;
+pub const AUTO_BUTTON_HOVER: Color32 = Color32::from_rgb(0xcb, 0xe6, 0xe9);
+pub const AUTO_BUTTON_DOWN: Color32 = Color32::from_rgb(0xb7, 0xdc, 0xe0);
 pub const CONTROL_EDGE: Color32 = Color32::from_rgb(0x76, 0x76, 0x76);
 pub const CONTROL_EDGE_HOVER: Color32 = Color32::from_rgb(0x4f, 0x4f, 0x4f);
 pub const BORDER_HOVER: Color32 = Color32::from_rgb(0xdd, 0xdd, 0xdd);

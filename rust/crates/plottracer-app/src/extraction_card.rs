@@ -9,7 +9,7 @@ use crate::overlays::{Gesture, GestureKind, LineMark, Mark, Overlay};
 use crate::rail::RailTool;
 use crate::series_panel::field;
 use crate::theme;
-use crate::widgets::{auto_button, name, warning_line, wide_button};
+use crate::widgets::{auto_button, automatic, name, warning_line, wide_button};
 use crate::workspace::Workspace;
 use egui::{vec2, Button, Color32, DragValue, Id, Margin, RichText, Sense, Stroke, StrokeKind, TextEdit, TextureHandle, TextureOptions, Ui};
 use plottracer_core::algorithms::color_filter::{color_filter, mask_to_rgba, ColorFilterMode};
@@ -350,7 +350,7 @@ impl PlotTracerApp {
         });
         if contours {
             wrapped(ui, "Set the levels you can see (type them, or use what a label reads), then fill in the rest - in equal steps between the lines you set.");
-            if option_bool(self.w.session.get_options(), "hasColourKey") && small_button(ui, "Read levels from the colour key", true, "Give every line the level its colour has on the figure's colour key") {
+            if option_bool(self.w.session.get_options(), "hasColourKey") && automatic(ui, |ui| small_button(ui, "Read levels from the colour key", true, "Give every line the level its colour has on the figure's colour key")) {
                 self.w.levels_from_key();
             }
             if ui.add(Button::new(RichText::new("Fill in the other levels").size(theme::SMALL))).clicked() {
