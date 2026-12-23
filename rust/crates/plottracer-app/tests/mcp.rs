@@ -540,6 +540,25 @@ fn a_round_waits_for_the_person_who_approves_undoes_or_pauses() {
     assert!(!app.has("is waiting for you"));
 }
 
+/// R1 of the 2026-12-23 review: with the agent gone there was no round to hold its steps, so they all ran.
+#[test]
+fn what_an_agent_still_waits_for_is_not_done_once_it_is_disconnected() {
+    let (mut app, c, _own, _f) = calibrated("gone");
+    let was = points(&app);
+    app.press("Pause");
+    let place = |i: usize| start(&c, "place_points", json!({ "series": 1, "points": [{ "x": 200 + 40 * i, "y": 400 }] }));
+    let first = place(1);
+    std::thread::sleep(Duration::from_millis(100));
+    app.0.run_steps(5);
+    let behind = place(2);
+    std::thread::sleep(Duration::from_millis(100));
+    app.0.run_steps(5);
+    app.press("Disconnect");
+    assert!(finish(&mut app, first).refused);
+    assert!(finish(&mut app, behind).refused);
+    assert_eq!(points(&app), was);
+}
+
 #[test]
 fn a_persons_own_change_is_never_undone_by_the_agent() {
     let (mut app, c, _own, _f) = calibrated("undo");

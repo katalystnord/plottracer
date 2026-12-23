@@ -34,12 +34,15 @@ pub const SMALL: f32 = 11.0;
 pub const REGULAR: f32 = 13.0;
 pub const RADIUS: CornerRadius = CornerRadius::same(6);
 
-/// The width of a thin line: one pixel of the screen, whole and sharp, as the browser draws "1px". One point is one and
-/// a half pixels on a screen at 150%, and is drawn as two washed-out ones.
-static LINE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000); // 1.0
+thread_local! {
+    /// The width of a thin line: one pixel of the screen, whole and sharp, as the browser draws "1px". One point is one
+    /// and a half pixels on a screen at 150%, and is drawn as two washed-out ones.
+    /// Of the window this thread draws: two windows on two screens do not set each other's.
+    static LINE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+}
 
 fn line_width() -> f32 {
-    f32::from_bits(LINE.load(std::sync::atomic::Ordering::Relaxed))
+    LINE.get()
 }
 
 /// How many whole pixels "1px" is on a screen of this scale, in points.
@@ -58,7 +61,7 @@ pub fn follow_scale(ctx: &egui::Context) {
     if width == line_width() && ctx.global_style().visuals.widgets.inactive.bg_stroke.width == width {
         return;
     }
-    LINE.store(width.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    LINE.set(width);
     ctx.all_styles_mut(|s| {
         let w = &mut s.visuals.widgets;
         for state in [&mut w.noninteractive, &mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
@@ -276,7 +279,12 @@ pub fn install(ctx: &egui::Context) {
         s.spacing.button_padding = egui::vec2(8.0, 3.0);
     });
     // a press that moves this far is a drag, as the engine's own rule has it
-    ctx.options_mut(|o| o.input_options.max_click_dist = plottracer_engine::canvas_view::CLICK_DRAG_THRESHOLD_PX as f32);
+    ctx.options_mut(|o| {
+        o.input_options.max_click_dist = plottracer_engine::canvas_view::CLICK_DRAG_THRESHOLD_PX as f32;
+        // as everywhere else: a press outside a text field leaves it. On the click's release, Undo came before what was
+        // typed, and a drag on the figure left the keyboard in the field
+        o.input_options.surrender_focus_on = egui::SurrenderFocusOn::Presses;
+    });
 }
 
 #[cfg(test)]

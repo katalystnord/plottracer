@@ -32,6 +32,7 @@ use plottracer_engine::starry_import::ImportError;
 use plottracer_engine::zip_read::{entry_is_intact, unpacked_size, MAX_TOTAL_UNCOMPRESSED};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use web_time::Instant;
@@ -576,6 +577,10 @@ pub struct Errand {
     edits: u64,
     /// Since when it reads. A file that takes for ever must not keep the work in hand from being saved.
     reads: Option<Instant>,
+    /// A file is being written. The window stays until it is whole.
+    writing: Arc<AtomicBool>,
+    /// The window was asked to close meanwhile.
+    close_after: bool,
 }
 
 /// After this long a reading makes way for the next thing asked for.
@@ -603,7 +608,7 @@ impl PlotTracerApp {
     fn send(&mut self, ctx: &egui::Context, work: impl FnOnce() -> Arrived + Send + 'static) {
         let (tx, rx) = channel();
         let ctx = ctx.clone();
-        self.errand = Errand { rx: Some(rx), edits: self.w.edits(), reads: None };
+        self.errand = Errand { rx: Some(rx), edits: self.w.edits(), ..Errand::default() };
         // one that does not start drops the sender, and `documents_frame` says so
         let _ = crate::background::start("file", move || {
             let _ = tx.send(work());
@@ -619,7 +624,7 @@ impl PlotTracerApp {
         {
             let (tx, rx) = channel();
             let ctx = ctx.clone();
-            self.errand = Errand { rx: Some(rx), edits: self.w.edits(), reads: None };
+            self.errand = Errand { rx: Some(rx), edits: self.w.edits(), ..Errand::default() };
             wasm_bindgen_futures::spawn_local(async move {
                 let path = asked.answer().await;
                 let _ = tx.send(then(path));
@@ -656,8 +661,14 @@ impl PlotTracerApp {
         match self.errand.rx.as_ref().map(Receiver::try_recv) {
             Some(Ok(a)) => {
                 let left_at = self.errand.edits;
-                self.errand.rx = None;
+                let close = self.errand.close_after && matches!(a, Arrived::Written { .. });
+                self.errand = Errand::default();
                 self.take_in(a, Some(left_at));
+                if close && self.w.is_dirty() {
+                    self.w.ask_for(Wanted::CloseWindow);
+                } else if close {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             }
             Some(Err(TryRecvError::Disconnected)) => {
                 self.errand.rx = None;
@@ -665,7 +676,11 @@ impl PlotTracerApp {
             }
             Some(Err(TryRecvError::Empty)) | None => {}
         }
-        if ctx.input(|i| i.viewport().close_requested()) && self.w.is_dirty() {
+        let closing = ctx.input(|i| i.viewport().close_requested());
+        if closing && self.errand.is_out() && self.errand.writing.load(Ordering::Relaxed) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.errand.close_after = true;
+        } else if closing && self.w.is_dirty() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             if self.w.confirm.is_none() {
                 self.w.ask_for(Wanted::CloseWindow);
@@ -691,7 +706,7 @@ impl PlotTracerApp {
         if let Some(f) = ctx.input(|i| i.raw.dropped_files.first().cloned()) {
             let (tx, rx) = channel();
             let ctx = ctx.clone();
-            self.errand = Errand { rx: Some(rx), edits: self.w.edits(), reads: None };
+            self.errand = Errand { rx: Some(rx), edits: self.w.edits(), ..Errand::default() };
             wasm_bindgen_futures::spawn_local(async move {
                 let name = f.path().to_string_lossy().into_owned();
                 let _ = tx.send(match f.bytes_async().await {
@@ -800,13 +815,17 @@ impl PlotTracerApp {
     /// Write what `make` gives to the file the person chooses. `saves`: writing it means the work is saved.
     pub(crate) fn write_out(&mut self, ctx: &egui::Context, asked: crate::dialogs::Asked, what: &'static str, saves: bool, make: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static) {
         let edits = saves.then(|| self.w.edits());
+        let writing = Arc::new(AtomicBool::new(false));
+        let now = writing.clone();
         self.send_asked(ctx, asked, move |path| {
             let Some(path) = path else { return Arrived::Nothing };
+            now.store(true, Ordering::Relaxed);
             match make().and_then(|b| write_whole(&path, &b).map_err(|e| e.to_string())) {
                 Ok(()) => Arrived::Written { edits },
                 Err(e) => Arrived::Refused(format!("{what} - {e}")),
             }
         });
+        self.errand.writing = writing;
     }
 
     /// Over the canvas while a file is held above the window.
@@ -948,5 +967,49 @@ mod tests {
         let now = app.w.edits();
         app.take_in(Arrived::Picked("a.png".into(), Door::Image), Some(now));
         assert_eq!(app.w.documents.wanted, Some(Wanted::File("a.png".into(), Door::Image)));
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod closing {
+    use super::*;
+    use crate::dialogs::Asked;
+
+    /// R5 of the 2026-12-23 review: the program ended with the thread that was writing.
+    #[test]
+    fn the_window_stays_until_the_file_is_whole() {
+        let at = std::env::temp_dir().join(format!("plottracer-close-{}.txt", std::process::id()));
+        let mut h = egui_kittest::Harness::builder().build_eframe(|cc| PlotTracerApp::new(cc));
+        h.run_steps(2);
+        let (go, wait) = channel::<()>();
+        let (ctx, to) = (h.ctx.clone(), at.clone());
+        h.state_mut().write_out(&ctx, Asked::Answer(Some(to)), "Could not write", true, move || {
+            let _ = wait.recv();
+            Ok(b"whole".to_vec())
+        });
+        while !h.state().errand.writing.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let said = |h: &egui_kittest::Harness<'_, PlotTracerApp>, c: egui::ViewportCommand| h.output().viewport_output.values().any(|v| v.commands.contains(&c));
+        let events = |h: &mut egui_kittest::Harness<'_, PlotTracerApp>, close: bool| {
+            let e = &mut h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events;
+            e.clear();
+            if close {
+                e.push(egui::ViewportEvent::Close);
+            }
+        };
+        events(&mut h, true);
+        h.step();
+        assert!(said(&h, egui::ViewportCommand::CancelClose), "the file is not whole yet");
+        events(&mut h, false);
+        go.send(()).unwrap();
+        let end = Instant::now() + Duration::from_secs(10);
+        while !said(&h, egui::ViewportCommand::Close) {
+            assert!(Instant::now() < end, "it closes by itself once the file is there");
+            std::thread::sleep(Duration::from_millis(2));
+            h.step();
+        }
+        assert_eq!(std::fs::read(&at).unwrap(), b"whole");
+        std::fs::remove_file(at).unwrap();
     }
 }

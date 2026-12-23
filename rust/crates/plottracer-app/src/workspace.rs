@@ -183,6 +183,7 @@ impl Workspace {
 
     /// Record the document as it now stands: one undoable step.
     pub fn commit(&mut self) {
+        self.refresh_fits();
         let doc = self.doc();
         self.history.commit(doc);
         self.mark_unsaved();
@@ -223,7 +224,10 @@ impl Workspace {
 
     fn restore(&mut self, d: Doc) {
         if d.config_id != self.config_id {
-            self.session.replace(crate::documents::new_session(&d.config_id));
+            let mut next = crate::documents::new_session(&d.config_id);
+            // a map measures up from the picture's foot
+            next.set_image_height(d.image.as_ref().map_or(0.0, |i| i.height as f64));
+            self.session.replace(next);
             self.config_id = d.config_id;
         }
         self.session.restore_state(&d.session);

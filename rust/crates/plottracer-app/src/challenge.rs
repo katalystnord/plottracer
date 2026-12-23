@@ -432,7 +432,8 @@ impl PlotTracerApp {
         });
         match answer {
             Some(true) => self.w.begin_challenge(),
-            Some(false) => self.w.end_challenge(),
+            // nothing has been opened yet: the figure in hand stays
+            Some(false) => self.w.challenge = Challenge { dir: self.w.challenge.dir.take(), ..Default::default() },
             None => {}
         }
     }

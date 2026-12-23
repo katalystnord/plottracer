@@ -910,6 +910,9 @@ impl Call<'_> {
         let name = name.as_str().filter(|n| !js::trim(n).is_empty()).ok_or("save_as has to be a file name.")?.to_string();
         let allowed = self.app.agents.allowed();
         let edits = self.app.w.edits();
+        let was = std::mem::replace(&mut self.app.w.export_all, !one);
+        let whole = self.app.w.export_is_whole();
+        self.app.w.export_all = was;
         let (tx, rx) = std::sync::mpsc::channel();
         let written = content.clone();
         std::thread::spawn(move || tx.send(folder::save(&allowed, &name, &written)));
@@ -917,7 +920,7 @@ impl Call<'_> {
             Ok(path) => {
                 // as the Export menu's: written means saved, unless something changed meanwhile. One series of several
                 // is not the work: marked saved, the next open_figure would discard the others
-                if app.w.edits() == edits && (!one || app.w.session.get_dataset_count() == 1) {
+                if app.w.edits() == edits && whole {
                     app.w.mark_clean();
                 }
                 both(format!("{shaped} Saved to {}.", path.display()), content, false).into()

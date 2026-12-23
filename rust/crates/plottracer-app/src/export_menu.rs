@@ -154,6 +154,12 @@ impl Workspace {
         })
     }
 
+    /// Whether the file holds everything recorded, so that writing it counts as saving the work.
+    pub(crate) fn export_is_whole(&self) -> bool {
+        let scope = if self.export_all { ExportScope::All } else { ExportScope::Active };
+        plottracer_engine::export_assembly::export_holds_all_work(&*self.session, scope, self.documents.figures.count())
+    }
+
     pub fn export_file_name(&self, target: ExportTarget) -> String {
         let source = self.provenance.source.as_ref().and_then(|s| s.name.as_deref());
         format!("{}.{}", export_base_name(Some(&self.image_name), source), file_kind(target).1)
@@ -176,7 +182,8 @@ impl PlotTracerApp {
         self.w.error = None;
         let (filter, ext) = file_kind(target);
         let asked = self.dialogs.save_file(&self.w.export_file_name(target), &[(filter, vec![ext]), ("All Files", vec!["*"])], frame);
-        self.write_out(ctx, asked, "Could not export the data", true, move || rendered.bytes());
+        let whole = self.w.export_is_whole();
+        self.write_out(ctx, asked, "Could not export the data", whole, move || rendered.bytes());
     }
 
     fn copy_export(&mut self, target: ExportTarget, ctx: &egui::Context) {

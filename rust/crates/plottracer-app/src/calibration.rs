@@ -126,10 +126,11 @@ impl Workspace {
     /// Calibrate has read the axes: what can be read from them now is.
     pub fn after_calibrate(&mut self) {
         self.read_levels_from_key();
-        self.commit();
+        // one press of Calibrate is one step, the grid it finds included
         if self.is_heatmap() {
-            self.detect_grid();
+            self.find_grid();
         }
+        self.commit();
         self.calib.read_label_row = self.calib.label_row.is_some() && self.session.get_category_axis().get_axis_edges().is_some();
     }
 

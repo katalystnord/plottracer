@@ -92,6 +92,7 @@ impl PlotTracerApp {
                     ctx.data_mut(|d| d.insert_temp(id, r.rect));
                     if flipped != was {
                         self.w.session.set_candles_flipped(flipped);
+                        self.w.commit();
                     }
                 });
             });

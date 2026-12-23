@@ -135,6 +135,7 @@ impl PlotTracerApp {
         let now = rgb_to_hex(active.color);
         let mut pick: Option<[f64; 3]> = None;
         let mut pipette = false;
+        let mut typing = false;
         let popup = Popup::from_toggle_button_response(&button).close_behavior(PopupCloseBehavior::CloseOnClickOutside);
         popup.show(|ui| {
             ui.set_width(176.0);
@@ -163,9 +164,7 @@ impl PlotTracerApp {
                         self.sidebar_state.color_typed = true;
                     }
                 }
-                if f.done.is_some() && std::mem::take(&mut self.sidebar_state.color_typed) {
-                    self.w.commit();
-                }
+                typing = f.draft.is_some();
                 let has_image = self.w.image.is_some();
                 let icon = self.icons.image(ui.ctx(), Icon::Eyedropper, 16.0).tint(theme::TEXT);
                 let b = ui.add_enabled(has_image, egui::Button::image(icon).min_size(vec2(26.0, 26.0)).fill(theme::BG_PRIMARY));
@@ -178,6 +177,10 @@ impl PlotTracerApp {
             });
             ui.label(RichText::new("Swatch or hex for a distinct color; the pipette takes it from the figure.").size(theme::SMALL).color(theme::TEXT_LEGEND));
         });
+        // however the box was left, by Escape or with its card, what was typed is on the figure and is a step
+        if !typing && std::mem::take(&mut self.sidebar_state.color_typed) {
+            self.w.commit();
+        }
         if let Some(c) = pick {
             if rgb_to_hex(c) != now {
                 self.w.session.set_dataset_color(active.index, c);

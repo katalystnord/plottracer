@@ -189,8 +189,13 @@ impl Workspace {
         if add && is_line && selecting && !self.canvas.lines.is_empty() {
             let before = self.canvas.lines.len();
             self.canvas.lines.retain(|l| l.0 != index);
-            if self.canvas.lines.len() == before {
+            let added = self.canvas.lines.len() == before;
+            if added {
                 self.canvas.lines.extend(whole());
+            }
+            // the active line's own share is kept apart: left behind, it stayed ringed
+            if self.session.get_active_dataset_index() == series {
+                self.selected = if added { (0..n).collect() } else { Vec::new() };
             }
             return;
         }

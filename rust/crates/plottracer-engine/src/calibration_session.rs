@@ -739,6 +739,13 @@ impl CalibrationSession {
         &self.datasets[self.active_dataset_index]
     }
 
+    /// Makes every stored curve fit again on the points as they now are. Why the active series no longer has one, if so.
+    pub fn refresh_curve_fits(&mut self) -> Option<String> {
+        let axes = &self.axes.as_ref()?.axes;
+        let gone: Vec<Option<String>> = self.datasets.iter_mut().map(|d| crate::curve_fit_panel::refresh_curve_fit(d, axes)).collect();
+        gone.into_iter().nth(self.active_dataset_index).flatten()
+    }
+
     pub fn get_dataset_mut(&mut self) -> &mut Dataset {
         &mut self.datasets[self.active_dataset_index]
     }

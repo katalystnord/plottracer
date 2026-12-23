@@ -134,7 +134,8 @@ impl Status {
     }
 }
 
-pub type OnCall = Arc<dyn Fn(&str, Value) -> Result<Value, String> + Send + Sync>;
+/// The connection it came over, the tool and its arguments.
+pub type OnCall = Arc<dyn Fn(u64, &str, Value) -> Result<Value, String> + Send + Sync>;
 
 struct Shared {
     token: String,
@@ -366,9 +367,8 @@ fn message(body: &[u8], head: &Head, shared: &Shared) -> Answer {
     }
     let id = msg.get("id");
     let Some(sid) = head.header("mcp-session-id").filter(|s| !s.is_empty()) else { return give(400, &rpc_error(id, -32000, "No session: call initialize first")) };
-    if lock(&shared.state).session.as_ref().is_none_or(|(mine, _)| *mine != sid) {
-        return give(404, &rpc_error(id, -32001, "This session has ended"));
-    }
+    let connection = lock(&shared.state).session.as_ref().filter(|(mine, _)| *mine == sid).map(|(_, c)| c.connection);
+    let Some(connection) = connection else { return give(404, &rpc_error(id, -32001, "This session has ended")) };
     let Some(id) = id else { return Answer { status: 202, kind: "application/json", extra: Vec::new(), body: Vec::new() } };
     let result = match method.and_then(Value::as_str) {
         Some("ping") => json!({}),
@@ -377,7 +377,7 @@ fn message(body: &[u8], head: &Head, shared: &Shared) -> Answer {
             let params = msg.get("params");
             let name = as_text(params.and_then(|p| p.get("name")));
             let args = params.and_then(|p| p.get("arguments")).filter(|a| !a.is_null()).cloned().unwrap_or_else(|| json!({}));
-            (shared.on_call)(&name, args).unwrap_or_else(|e| json!({ "isError": true, "content": [{ "type": "text", "text": e }] }))
+            (shared.on_call)(connection, &name, args).unwrap_or_else(|e| json!({ "isError": true, "content": [{ "type": "text", "text": e }] }))
         }
         _ => return give(200, &rpc_error(Some(id), -32601, &format!("PlotTracer has no method \"{}\".", as_text(method)))),
     };

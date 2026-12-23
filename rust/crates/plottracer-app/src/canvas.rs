@@ -59,6 +59,9 @@ pub struct Canvas {
     menu_press: Option<Pos2>,
     /// A list or menu was open when the last frame ended: a press only closes it.
     popup_was_open: bool,
+    /// Space went down for the figure: with a button or a text field holding the keyboard it is theirs, even after a
+    /// press on the figure has taken the keyboard from them.
+    space: bool,
     candles_read: Option<(u64, u64)>,
     scene: Option<Scene>,
 }
@@ -69,8 +72,20 @@ impl Canvas {
         self.scene.as_ref()
     }
 
+    fn follow_space(&mut self, ui: &Ui) {
+        let (went_down, down) = ui.input(|i| {
+            let press = |e: &egui::Event| matches!(e, egui::Event::Key { key: egui::Key::Space, pressed: true, repeat: false, .. });
+            (i.events.iter().any(press), i.key_down(egui::Key::Space))
+        });
+        if went_down {
+            self.space = ui.memory(|m| m.focused().is_none());
+        }
+        self.space &= down;
+    }
+
     pub fn show(&mut self, ui: &mut Ui, w: &mut Workspace, sharp: Option<(egui::TextureId, Rect)>) -> Rect {
         let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        self.follow_space(ui);
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, theme::BG_CANVAS);
         let size = (rect.width() as f64, rect.height() as f64);
@@ -245,7 +260,7 @@ impl Canvas {
         }
         self.pressed_in = Some(w.mode);
         let ctrl = modifiers.ctrl && !cfg!(target_os = "macos");
-        if !left || ctrl || space_held(ui) || w.marks_hidden {
+        if !left || ctrl || self.space || w.marks_hidden {
             self.press = Some(Press::Pan { start: at, last: at });
             return;
         }
@@ -426,7 +441,7 @@ impl Canvas {
         let picking = matches!(armed(w), Some(Gesture { kind: GestureKind::Pick { .. }, .. }));
         ui.ctx().set_cursor_icon(match &self.press {
             Some(Press::Pan { .. } | Press::Grip { .. }) => CursorIcon::Grabbing,
-            _ if space_held(ui) => CursorIcon::Grab,
+            _ if self.space => CursorIcon::Grab,
             _ if w.mode != ToolMode::Pan || w.eyedropper.is_some() || picking => CursorIcon::Crosshair,
             _ => CursorIcon::Grab,
         });
@@ -481,11 +496,6 @@ impl Tile {
 
 fn near(a: Pos2, b: Pos2) -> bool {
     is_click(a.x as f64, a.y as f64, b.x as f64, b.y as f64, CLICK_DRAG_THRESHOLD_PX)
-}
-
-/// Space pans, unless something on screen has the keyboard and would take it.
-fn space_held(ui: &Ui) -> bool {
-    ui.input(|i| i.key_down(egui::Key::Space)) && ui.memory(|m| m.focused().is_none())
 }
 
 fn armed(w: &Workspace) -> Option<Gesture> {

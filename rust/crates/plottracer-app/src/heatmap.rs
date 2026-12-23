@@ -290,7 +290,18 @@ impl Workspace {
         let points = placed(&self.session);
         let params = self.session.data_projector().and_then(|p| run::heatmap_grid_to_params(grid, &run::heatmap_axis_spans(&points, Some(&p))?));
         let stamp = run::heatmap_axis_stamp(&points, Some(&options(&self.session)));
-        self.heatmap.params = params.map(|p| HeatmapGridParams { axis_at: stamp, ..p });
+        self.store_params(params.map(|p| HeatmapGridParams { axis_at: stamp, ..p }));
+    }
+
+    /// The grid belongs to the axes where they are now.
+    pub(crate) fn stamp_grid(&mut self) {
+        let Some(p) = self.heatmap.params.take() else { return };
+        let stamp = run::heatmap_axis_stamp(&placed(&self.session), Some(&options(&self.session)));
+        self.store_params(Some(HeatmapGridParams { axis_at: stamp, ..p }));
+    }
+
+    fn store_params(&mut self, params: Option<HeatmapGridParams>) {
+        self.heatmap.params = params;
         let record = self.heatmap.params.as_ref().map(|p| HeatmapGridRecord { x: p.x.clone(), y: p.y.clone(), axis_at: p.axis_at.clone() });
         self.patch_layer(|l| l.grid = record);
     }
@@ -358,11 +369,14 @@ impl Workspace {
 
     /// Every change of the grid goes through here: a reading the user made stays with its patch of the figure, or is
     /// dropped and said so where the patch itself is gone.
-    fn edit_grid(&mut self, next: HeatmapState) {
-        if !self.session.is_calibrated() {
-            return;
+    fn put_grid(&mut self, next: HeatmapState) {
+        let before = self.shown_grid();
+        // a cell and a boundary are known by number: with another number of them, "C2" is another patch of the figure
+        if before.as_ref().is_some_and(|b| (b.x_dividers.len(), b.y_dividers.len()) != (next.x_dividers.len(), next.y_dividers.len())) {
+            self.heatmap.picked.clear();
+            self.heatmap.boundary = None;
         }
-        let (readings, dropped) = match self.shown_grid() {
+        let (readings, dropped) = match before {
             Some(before) => run::reindex_cell_readings(&self.heatmap.readings, &before, &next),
             None => (self.heatmap.readings.clone(), 0),
         };
@@ -389,24 +403,39 @@ impl Workspace {
                 };
             }
         }
-        self.commit();
+    }
+
+    fn edit_grid(&mut self, next: HeatmapState) {
+        if self.session.is_calibrated() {
+            self.put_grid(next);
+            self.commit();
+        }
     }
 
     /// Measure the grid off the figure's own ink.
     pub fn detect_grid(&mut self) {
+        if self.find_grid() {
+            self.commit();
+        }
+    }
+
+    /// `detect_grid` without its undo step: whether a grid was found.
+    pub(crate) fn find_grid(&mut self) -> bool {
         self.heatmap.error = None;
         let (Some(img), Some(bounds)) = (self.reading_image(), self.heatmap_bounds()) else {
             self.heatmap.error = Some("Finish the calibration first - the grid is measured against it.".into());
-            return;
+            return false;
         };
         let counts = self.heatmap_counts();
         let start = self.shown_grid().unwrap_or_else(|| run::initial_grid_for(bounds, counts));
-        let Some(p) = projector(&self.session) else { return };
+        let Some(p) = projector(&self.session) else { return false };
         let found = run::detect_grid(&source(&img), &p, &start, &run::DetectGridOptions { columns: whole(counts.0), rows: whole(counts.1) });
-        if let Some(g) = found.grid {
-            self.edit_grid(g);
+        let there = found.grid.is_some() && self.session.is_calibrated();
+        if let Some(g) = found.grid.filter(|_| there) {
+            self.put_grid(g);
         }
         self.heatmap.note = Some((found.message, run::GridNoteKind::Detection));
+        there
     }
 
     pub fn overlay_even_grid(&mut self) {
@@ -429,8 +458,8 @@ impl Workspace {
             None => self.heatmap.error = Some("There is no room for another boundary - the widest cell is already as thin as a boundary.".into()),
             Some((next, handle)) => {
                 self.heatmap.error = None;
-                self.heatmap.boundary = Some(handle);
                 self.edit_grid(next);
+                self.heatmap.boundary = Some(handle);
             }
         }
     }

@@ -42,6 +42,8 @@ type Answer = Result<Value, String>;
 
 /// A tool call on its way to the window.
 struct Call {
+    /// The connection it came over: once that is gone, nobody asks for it any more.
+    connection: u64,
     name: String,
     args: Args,
     /// For open_figure: the file, already checked and read.
@@ -97,7 +99,7 @@ fn on_call(calls: Sender<Call>, allowed: Arc<Mutex<Allowed>>, wake: impl Fn() + 
     let calls = Mutex::new(calls);
     // held from reading a figure until it is open: many asked for at once would all lie in memory
     let opening = Mutex::new(());
-    Arc::new(move |name: &str, args: Value| {
+    Arc::new(move |connection: u64, name: &str, args: Value| {
         let folder = || allowed.lock().unwrap_or_else(|e| e.into_inner()).folder.clone();
         let args = Args::new(args);
         let deadline = Instant::now() + CALL_LIMIT;
@@ -122,7 +124,7 @@ fn on_call(calls: Sender<Call>, allowed: Arc<Mutex<Allowed>>, wake: impl Fn() + 
             _ => {}
         }
         let (tx, rx) = channel();
-        let call = Call { name: name.to_string(), args, figure, deadline, answer: tx };
+        let call = Call { connection, name: name.to_string(), args, figure, deadline, answer: tx };
         let closing = || "PlotTracer is closing, so this call was not taken.".to_string();
         calls.lock().unwrap_or_else(|e| e.into_inner()).send(call).map_err(|_| closing())?;
         wake();
@@ -355,7 +357,10 @@ impl PlotTracerApp {
     }
 
     fn begin_call(&mut self, c: Call, ctx: &Context) -> Stage {
-        let Call { name, args, figure, deadline, .. } = c;
+        let Call { connection, name, args, figure, deadline, .. } = c;
+        if self.agents.connection() != Some(connection) {
+            return refuse("The user disconnected this agent before the call was taken.").into();
+        }
         match name.as_str() {
             "get_state" => {
                 // an Undo this round the agent has not heard about yet comes first
@@ -638,7 +643,7 @@ mod tests {
         let ask = on_call(tx, allowed, || {});
         let agents: Vec<_> = (0..5).map(|_| {
             let ask = ask.clone();
-            std::thread::spawn(move || ask("open_figure", json!({ "path": "a.png" })))
+            std::thread::spawn(move || ask(1, "open_figure", json!({ "path": "a.png" })))
         }).collect();
         for _ in 0..5 {
             let call = calls.recv_timeout(Duration::from_secs(10)).unwrap();

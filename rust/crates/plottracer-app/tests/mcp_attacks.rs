@@ -20,7 +20,7 @@ struct Place {
 fn listening() -> Place {
     let calls = Arc::new(AtomicUsize::new(0));
     let c = calls.clone();
-    let on_call: OnCall = Arc::new(move |_, args| {
+    let on_call: OnCall = Arc::new(move |_, _, args| {
         c.fetch_add(1, Ordering::SeqCst);
         Ok(args)
     });

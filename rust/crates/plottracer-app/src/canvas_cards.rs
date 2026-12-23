@@ -113,6 +113,7 @@ impl PlotTracerApp {
 
     /// Nothing under a question may be pressed by a key either.
     pub(crate) fn is_asking(&self) -> bool {
-        !matches!(self.w.confirm, None::<Confirm>)
+        // the help card, the names read and the picker stand over the figure too, and close on their own Escape
+        !matches!(self.w.confirm, None::<Confirm>) || self.help_open || self.w.calib.checking.is_some() || self.w.documents.picker.is_some()
     }
 }

@@ -118,3 +118,20 @@ impl PlotTracerApp {
         self.suggesting.asked = Some((self.w.suggestion.about, when, pending));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::workspace::Workspace;
+
+    /// R6 of the 2026-12-23 review: the answer about one figure switched the graph type of the next.
+    #[test]
+    fn an_answer_on_its_way_is_not_the_next_figures() {
+        let mut w = Workspace::default();
+        w.suggestion.opened();
+        let asked = w.suggestion.about;
+        let other = w.take_figure();
+        w.install_figure(other);
+        assert_ne!(w.suggestion.about, asked);
+        assert!(w.suggestion.wanted.is_none() && w.suggestion.shown.is_none());
+    }
+}

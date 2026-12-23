@@ -46,6 +46,11 @@ pub struct Figures {
 }
 
 impl Figures {
+    /// How many figures the document holds, the one in hand included.
+    pub fn count(&self) -> usize {
+        self.list.len().max(1)
+    }
+
     pub fn several(&self) -> bool {
         self.list.len() >= 2
     }
@@ -105,6 +110,8 @@ impl Workspace {
         self.documents.original = f.original;
         self.documents.source = f.source;
         self.documents.pager = None;
+        // an answer on its way is about the figure that was here
+        self.suggestion.forget();
         self.figure_captured = f.captured;
         self.reset_figure_ui();
         let calibrated = self.session.is_calibrated();

@@ -187,8 +187,14 @@ impl PlotTracerApp {
                 w.canvas.nudged = true;
             }
             KeyAction::NudgeSelection { dx, dy } => {
-                let which = w.selected.clone();
-                w.nudge_points(&which, dx, dy);
+                if w.canvas.lines.is_empty() {
+                    let which = w.selected.clone();
+                    w.nudge_points(&which, dx, dy);
+                } else {
+                    let which: Vec<(usize, i64)> = w.canvas.lines.iter().filter_map(|&(i, p)| Some((usize::try_from(i).ok()?, p))).collect();
+                    w.session.nudge_selection(&which, dx, dy);
+                    w.canvas.nudged = true;
+                }
             }
             KeyAction::NudgePoint { index, dx, dy } => w.nudge_points(&[index], dx, dy),
             KeyAction::DeleteSelection => w.delete_selection(),
