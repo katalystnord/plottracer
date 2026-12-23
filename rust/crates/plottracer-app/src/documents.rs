@@ -8,10 +8,10 @@
 
 use crate::app::PlotTracerApp;
 use crate::clock;
-use crate::dialogs::{write_whole, Filter};
+use crate::dialogs::{read_whole, write_whole, Filter};
 use crate::figures::{picture_of, FigureSlot, FigureState, Figures};
 use crate::measures::Measures;
-use crate::raster::Raster;
+use crate::raster::{Raster, TOO_LARGE};
 use crate::theme;
 use crate::workspace::{AfterDiscard, Confirm, Workspace};
 use egui::{Align2, Key, Modifiers, Rect, Stroke};
@@ -29,9 +29,11 @@ use plottracer_engine::project_container::{
 use plottracer_engine::project_file::{self, deserialize_project, serialize_multi_figure_project, serialize_project, DeserializedMultiFigureProject, DeserializedProject, FigureToSave, ProjectStamp};
 use plottracer_engine::project_save_inputs::{figures_for_opened_project, shared_project_source, source_descriptor, SourceDocument};
 use plottracer_engine::starry_import::ImportError;
+use plottracer_engine::zip_read::{entry_is_intact, unpacked_size, MAX_TOTAL_UNCOMPRESSED};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 pub const IMAGE_EXTENSIONS: [&str; 10] = ["png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "pdf", "tif", "tiff"];
 pub(crate) const SUPPORTED_IMAGE_FORMATS: &str = "PNG, JPG, GIF, BMP, WEBP, SVG, PDF, TIFF";
@@ -125,6 +127,8 @@ pub enum Wanted {
 pub enum Arrived {
     /// A dialog was closed without choosing.
     Nothing,
+    /// A dialog's answer: the file still to be read.
+    Picked(PathBuf, Door),
     Image { raster: Arc<Raster>, original: Option<Original>, name: String },
     /// A page of a PDF or a TIFF (`paged.rs`).
     Page(Box<crate::paged::ArrivedPage>),
@@ -184,7 +188,7 @@ impl ProjectToSave {
     pub fn bytes(self) -> Result<Vec<u8>, String> {
         let urls = self.pictures.iter().map(Picture::data_url).collect::<Result<Vec<_>, _>>()?;
         let clock = clock::now();
-        match self.file {
+        let bytes = match self.file {
             ProjectKind::One(mut f) => {
                 f.image_data_url = urls.into_iter().next().unwrap_or_default();
                 serialize_project_zip(&f, &clock)
@@ -195,8 +199,19 @@ impl ProjectToSave {
                 }
                 serialize_multi_figure_zip(&f, &clock)
             }
-        }
+        }?;
+        can_be_opened_again(&bytes)?;
+        Ok(bytes)
     }
+}
+
+/// Better said now than when it is opened again.
+fn can_be_opened_again(bytes: &[u8]) -> Result<(), String> {
+    let size = unpacked_size(bytes);
+    if size > MAX_TOTAL_UNCOMPRESSED {
+        return Err(format!("its pictures and pages come to {} MB, more than a project PlotTracer can open again ({} MB).", (size / 1048576.0).ceil(), MAX_TOTAL_UNCOMPRESSED / 1048576.0));
+    }
+    Ok(())
 }
 
 /// `/\.[^.]+$/` off: the name without its extension.
@@ -231,7 +246,7 @@ fn why(e: ImportError) -> String {
 
 pub fn read_file(path: &Path, door: Door) -> Arrived {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    match std::fs::read(path) {
+    match read_whole(path) {
         Ok(bytes) => read_bytes(bytes, name, door),
         Err(e) => Arrived::Refused(format!("Could not open {} - {e}", if door == Door::Project { "the project" } else { "the image" })),
     }
@@ -252,10 +267,20 @@ pub fn read_bytes(bytes: Vec<u8>, name: String, door: Door) -> Arrived {
 }
 
 fn read_image(bytes: &[u8], name: String) -> Arrived {
-    let Ok(raster) = Raster::decode(bytes) else { return Arrived::Refused(cannot_open(&name)) };
+    let raster = match Raster::decode(bytes) {
+        Ok(r) => r,
+        Err(why) if why.starts_with(TOO_LARGE) => return Arrived::Refused(format!("Can't open \"{name}\" - {why}.")),
+        Err(_) => return Arrived::Refused(cannot_open(&name)),
+    };
     let raster = Arc::new(raster);
     let original = Raster::mime(bytes).map(|m| Original::new(format!("data:{m};base64,{}", bytes_to_base64(bytes)).into(), Some(raster.clone())));
     Arrived::Image { raster, original, name }
+}
+
+/// The values can still be read, so they are not kept from the person: they are told not to trust them.
+fn say_damaged(notice: &mut Option<String>) {
+    let said = "This project file is damaged: what it holds is not what was saved. Check the values against the figure.";
+    *notice = Some(notice.take().map_or_else(|| said.to_string(), |n| format!("{said} {n}")));
 }
 
 fn read_project(id: ImportFormatId, bytes: &[u8]) -> Result<Arrived, String> {
@@ -266,12 +291,18 @@ fn read_project(id: ImportFormatId, bytes: &[u8]) -> Result<Arrived, String> {
     let picture = |url: &str| decode_data_url(url).ok().map(Arc::new);
     if is_zip_container(bytes) {
         if is_multi_figure_container(bytes) {
-            let multi = deserialize_multi_figure_zip(bytes, &clock)?;
+            let mut multi = deserialize_multi_figure_zip(bytes, &clock)?;
+            if let (false, Some(f)) = (entry_is_intact(bytes, "project.json"), multi.figures.first_mut()) {
+                say_damaged(&mut f.project.notice);
+            }
             let active = multi.figures.get(multi.active_figure as usize).or(multi.figures.first());
             let raster = active.and_then(|f| picture(&f.project.image_data_url));
             return Ok(Arrived::Figures(Box::new(multi), raster));
         }
-        let p = deserialize_project_zip(bytes, &clock)?;
+        let mut p = deserialize_project_zip(bytes, &clock)?;
+        if !entry_is_intact(bytes, "project.json") {
+            say_damaged(&mut p.notice);
+        }
         let raster = picture(&p.image_data_url);
         return Ok(Arrived::Project(Box::new(p), raster));
     }
@@ -403,7 +434,7 @@ impl Workspace {
 
     fn arrived(&mut self, a: Arrived) {
         match a {
-            Arrived::Nothing => {}
+            Arrived::Nothing | Arrived::Picked(..) => {}
             Arrived::Page(p) => self.show_page(*p),
             Arrived::Refused(why) => self.error = Some(why),
             Arrived::Written { edits } => {
@@ -542,7 +573,12 @@ pub struct Errand {
     rx: Option<Receiver<Arrived>>,
     /// The document as it was when it left.
     edits: u64,
+    /// Since when it reads. A file that takes for ever must not keep the work in hand from being saved.
+    reads: Option<Instant>,
 }
+
+/// After this long a reading makes way for the next thing asked for.
+const PATIENCE: Duration = Duration::from_secs(3);
 
 impl Errand {
     pub fn is_out(&self) -> bool {
@@ -556,11 +592,17 @@ impl PlotTracerApp {
         self.take_in(read_file(path, Door::Any), None);
     }
 
-    /// Do some slow work off the drawing thread; what it gives is taken in when it is there.
+    /// Read something off the drawing thread; what it gives is taken in when it is there.
     pub(crate) fn send_out(&mut self, ctx: &egui::Context, work: impl FnOnce() -> Arrived + Send + 'static) {
+        self.send(ctx, work);
+        self.errand.reads = Some(Instant::now());
+    }
+
+    /// The same for a dialog or a writing, which nothing cuts short.
+    fn send(&mut self, ctx: &egui::Context, work: impl FnOnce() -> Arrived + Send + 'static) {
         let (tx, rx) = channel();
         let ctx = ctx.clone();
-        self.errand = Errand { rx: Some(rx), edits: self.w.edits() };
+        self.errand = Errand { rx: Some(rx), edits: self.w.edits(), reads: None };
         std::thread::spawn(move || {
             let _ = tx.send(work());
             ctx.request_repaint();
@@ -569,6 +611,15 @@ impl PlotTracerApp {
 
     /// `left_at`: the edits when the work left. A document changed since then is asked about before it is replaced.
     fn take_in(&mut self, a: Arrived, left_at: Option<u64>) {
+        if let Arrived::Picked(p, door) = a {
+            let what = Wanted::File(p, door);
+            if self.w.is_dirty() && left_at != Some(self.w.edits()) {
+                self.w.ask_for(what);
+            } else {
+                self.w.documents.wanted = Some(what);
+            }
+            return;
+        }
         let replaces = !matches!(a, Arrived::Nothing | Arrived::Refused(_) | Arrived::Written { .. } | Arrived::Foreign(_))
             // another figure beside the others replaces none
             && !matches!(&a, Arrived::Page(p) if p.what == crate::paged::PageFor::Another);
@@ -604,6 +655,10 @@ impl PlotTracerApp {
         if self.w.confirm.is_none() {
             self.incoming(ctx);
             self.file_keys(ctx);
+        }
+        let waits = self.w.documents.wanted.as_ref().is_some_and(|w| !matches!(w, Wanted::TurnPage(_) | Wanted::ExtractAnother));
+        if waits && self.errand.reads.is_some_and(|since| since.elapsed() > PATIENCE) {
+            self.errand = Errand::default();
         }
         if !self.errand.is_out() {
             if let Some(w) = self.w.documents.wanted.take() {
@@ -662,12 +717,12 @@ impl PlotTracerApp {
             Wanted::PickImage => {
                 let filters: [Filter; 3] = [("Images, PDF & TIFF", IMAGE_EXTENSIONS.to_vec()), ("Scanned documents (PDF, TIFF)", vec!["pdf", "tif", "tiff"]), ("All Files", vec!["*"])];
                 let asked = self.dialogs.open_file(&filters, frame);
-                self.send_out(ctx, move || asked.wait().map_or(Arrived::Nothing, |p| read_file(&p, Door::Image)));
+                self.send(ctx, move || asked.wait().map_or(Arrived::Nothing, |p| Arrived::Picked(p, Door::Image)));
             }
             Wanted::PickProject => {
                 let filters: [Filter; 2] = [("Project files", plottracer_engine::import_registry::import_dialog_extensions()), ("All Files", vec!["*"])];
                 let asked = self.dialogs.open_file(&filters, frame);
-                self.send_out(ctx, move || asked.wait().map_or(Arrived::Nothing, |p| read_file(&p, Door::Project)));
+                self.send(ctx, move || asked.wait().map_or(Arrived::Nothing, |p| Arrived::Picked(p, Door::Project)));
             }
             Wanted::File(p, door) => self.send_out(ctx, move || read_file(&p, door)),
             Wanted::ForeignFigure(i) => {
@@ -705,7 +760,7 @@ impl PlotTracerApp {
     /// Write what `make` gives to the file the person chooses. `saves`: writing it means the work is saved.
     pub(crate) fn write_out(&mut self, ctx: &egui::Context, asked: crate::dialogs::Asked, what: &'static str, saves: bool, make: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static) {
         let edits = saves.then(|| self.w.edits());
-        self.send_out(ctx, move || {
+        self.send(ctx, move || {
             let Some(path) = asked.wait() else { return Arrived::Nothing };
             match make().and_then(|b| write_whole(&path, &b).map_err(|e| e.to_string())) {
                 Ok(()) => Arrived::Written { edits },
@@ -800,4 +855,58 @@ fn percent_decoded(s: &str) -> String {
         i += if hex.is_some() { 3 } else { 1 };
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Saving is what a person does when something hangs, so it must not wait behind what hangs.
+    #[test]
+    fn a_file_read_without_end_does_not_keep_the_work_from_being_saved() {
+        let dir = std::env::temp_dir().join(format!("plottracer-endless-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let to = dir.join("work.zip");
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(900.0, 700.0)).build_eframe(|cc| PlotTracerApp::new(cc));
+        h.state_mut().w = crate::workspace::tests::calibrated();
+        h.state_mut().w.commit();
+        h.run_steps(2);
+        let ctx = h.ctx.clone();
+        h.state_mut().send_out(&ctx, || loop {
+            std::thread::park();
+        });
+        h.state_mut().dialogs.answer_with(Some(to.clone()));
+        h.state_mut().w.ask_for(Wanted::SaveProject);
+        let start = Instant::now();
+        while h.state().w.is_dirty() && start.elapsed() < Duration::from_secs(20) {
+            h.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(to.is_file() && !h.state().w.is_dirty(), "{:?}", h.state().w.error);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_project_too_large_to_open_again_is_not_saved_as_if_it_could() {
+        let mut zip = crate::workspace::tests::calibrated().project_to_save().unwrap().bytes().unwrap();
+        assert_eq!(can_be_opened_again(&zip), Ok(()));
+        let at = zip.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+        zip[at + 24..at + 28].copy_from_slice(&(600u32 << 20).to_le_bytes());
+        assert!(can_be_opened_again(&zip).unwrap_err().contains("more than a project PlotTracer can open again (512 MB)"));
+    }
+
+    /// The document changed while the dialog was up: the file chosen asks before it takes its place.
+    #[test]
+    fn a_file_chosen_over_work_done_meanwhile_asks() {
+        let mut app = PlotTracerApp::default();
+        app.w = crate::workspace::tests::calibrated();
+        let left = app.w.edits();
+        app.w.commit();
+        app.take_in(Arrived::Picked("a.png".into(), Door::Image), Some(left));
+        assert!(matches!(&app.w.confirm, Some(Confirm::Discard(_))) && app.w.documents.wanted.is_none());
+        app.w.confirm = None;
+        let now = app.w.edits();
+        app.take_in(Arrived::Picked("a.png".into(), Door::Image), Some(now));
+        assert_eq!(app.w.documents.wanted, Some(Wanted::File("a.png".into(), Door::Image)));
+    }
 }

@@ -45,6 +45,10 @@ pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
                 title: format!("{} {label}", c.series_name),
             });
         }
+        // a series that has none of the type's slots has no columns, and a heading needs one to stand over
+        if columns.len() == first {
+            continue;
+        }
         names.push(Head { span: columns.len() - first, ink: if on { Ink::Primary } else { Ink::Normal }, ..Head::new(first, c.series_name.clone(), Align::Max) });
     }
 

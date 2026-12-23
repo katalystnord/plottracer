@@ -2,6 +2,18 @@
 
 use std::path::Path;
 
+/// What one picture may take unpacked, as for a page of a TIFF: 268 million pixels, more than a browser's canvas holds.
+/// A file of a few bytes can say it is far larger.
+const MAX_BYTES: u64 = 1 << 30;
+
+pub const TOO_LARGE: &str = "the picture is too large";
+
+/// Why a picture this large is not opened; None when it is.
+pub fn too_large(width: u64, height: u64) -> Option<String> {
+    let most = MAX_BYTES / 4;
+    (width.saturating_mul(height) > most).then(|| format!("{TOO_LARGE}: {width} \u{d7} {height} pixels, where PlotTracer opens up to {} million", most / 1_000_000))
+}
+
 #[derive(Clone, PartialEq)]
 pub struct Raster {
     pub rgba: Vec<u8>,
@@ -24,9 +36,16 @@ impl Raster {
         let mut decoder = reader.into_decoder().map_err(|e| e.to_string())?;
         // a camera stores which way is up beside the pixels, and a browser shows the picture that way up
         let up = image::ImageDecoder::orientation(&mut decoder).unwrap_or(image::metadata::Orientation::NoTransforms);
+        let (w, h) = image::ImageDecoder::dimensions(&decoder);
+        if let Some(why) = too_large(w.into(), h.into()) {
+            return Err(why);
+        }
+        if image::ImageDecoder::total_bytes(&decoder) > MAX_BYTES {
+            return Err(TOO_LARGE.into());
+        }
         let mut img = image::DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
         img.apply_orientation(up);
-        let img = img.to_rgba8();
+        let img = img.into_rgba8();
         let (w, h) = img.dimensions();
         Ok(Raster { rgba: img.into_raw(), width: w as usize, height: h as usize })
     }
@@ -56,8 +75,21 @@ impl Raster {
     fn from_svg(bytes: &[u8]) -> Result<Raster, String> {
         let mut opt = resvg::usvg::Options::default();
         opt.fontdb_mut().load_system_fonts();
+        // a figure is its own file: it names no other on this computer, as in a browser, where one could be endless
+        opt.image_href_resolver.resolve_string = Box::new(|_, _| None);
+        let data = resvg::usvg::ImageHrefResolver::default_data_resolver();
+        opt.image_href_resolver.resolve_data = Box::new(move |mime, bytes, opt| {
+            let size = image::ImageReader::new(std::io::Cursor::new(bytes.as_slice())).with_guessed_format().ok().and_then(|r| r.into_dimensions().ok());
+            if size.is_some_and(|(w, h)| too_large(w.into(), h.into()).is_some()) {
+                return None;
+            }
+            data(mime, bytes, opt)
+        });
         let tree = resvg::usvg::Tree::from_data(bytes, &opt).map_err(|e| e.to_string())?;
         let size = tree.size().to_int_size();
+        if let Some(why) = too_large(size.width().into(), size.height().into()) {
+            return Err(why);
+        }
         let mut pix = resvg::tiny_skia::Pixmap::new(size.width(), size.height()).ok_or("The SVG has no size.")?;
         resvg::render(&tree, resvg::tiny_skia::Transform::identity(), &mut pix.as_mut());
         let rgba = pix.pixels().iter().flat_map(|p| { let c = p.demultiply(); [c.red(), c.green(), c.blue(), c.alpha()] }).collect();
