@@ -358,6 +358,10 @@ impl PlotTracerApp {
             let mut choose = false;
             let mut last = "";
             for s in &SPECS {
+                // no program can reach a page in a browser
+                if cfg!(target_arch = "wasm32") && s.group == "Agents" {
+                    continue;
+                }
                 if s.under.is_some_and(|u| self.settings.now.get(u) != json!(true)) {
                     continue;
                 }

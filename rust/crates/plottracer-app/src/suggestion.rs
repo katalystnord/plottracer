@@ -6,8 +6,8 @@
 
 use crate::app::PlotTracerApp;
 use crate::workspace::Workspace;
-use plottracer_models::reader::About;
-use plottracer_models::{Models, Pending, Picture};
+#[cfg(not(target_arch = "wasm32"))]
+use plottracer_models::{reader::About, Models, Pending, Picture};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum When {
@@ -74,11 +74,23 @@ impl Workspace {
 
 /// The question on its way.
 #[derive(Default)]
+#[cfg(not(target_arch = "wasm32"))]
 pub struct Suggesting {
     pub models: Option<Models>,
     asked: Option<(u64, When, Pending<Option<&'static str>>)>,
 }
 
+#[cfg(target_arch = "wasm32")]
+#[derive(Default)]
+pub struct Suggesting;
+
+#[cfg(target_arch = "wasm32")]
+impl PlotTracerApp {
+    /// The web version has no models yet.
+    pub(crate) fn follow_suggestion(&mut self, _: &egui::Context) {}
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 impl PlotTracerApp {
     /// Once a frame: ask about the figure in hand, and take the answer.
     pub(crate) fn follow_suggestion(&mut self, ctx: &egui::Context) {

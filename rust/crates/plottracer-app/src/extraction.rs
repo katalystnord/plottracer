@@ -35,7 +35,8 @@ use plottracer_engine::spider_trace_run::spider_box_region;
 use plottracer_engine::tool_mode::{data_extraction_tools_for, find_lines_kind, ToolMode, AUTO_EXTRACT_MODES, DATA_EXTRACTION_MODES};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 /// What reads the picture for a run: the detector and the text reader. Every method blocks, and is only ever called
 /// from a run's own thread; an `Err` is the sentence that says why there is no answer.
@@ -251,7 +252,7 @@ impl Workspace {
             };
             let copy = (self.config_id.clone(), self.session.capture_state(), self.image.clone(), self.extraction.inputs.clone(), self.extraction.said.clone(), self.extraction.places.clone());
             let job = kind.clone();
-            let started = std::thread::Builder::new().name("extraction".into()).spawn(move || {
+            let started = crate::background::start("extraction", move || {
                 let (config_id, snapshot, image, inputs, said, places) = copy;
                 let mut w = Workspace::working_copy(&config_id, &snapshot, image);
                 w.extraction.inputs = inputs;

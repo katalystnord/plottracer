@@ -133,6 +133,8 @@ impl eframe::App for PlotTracerApp {
         ctx.set_missing_glyph_policy(egui::epaint::text::MissingGlyphPolicy::Tofu);
         theme::follow_scale(&ctx);
         self.documents_frame(&ctx, frame);
+        #[cfg(target_arch = "wasm32")]
+        crate::web::set_unsaved(self.w.is_dirty());
         self.agents_frame(&ctx, frame);
         self.keys(&ctx);
         self.open_pdf_example(&ctx);

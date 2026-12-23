@@ -90,7 +90,8 @@ fn start<T: Send + 'static>(of: Of, ctx: &egui::Context, work: impl FnOnce(&Of, 
     let (tx, rx) = channel();
     let stop = Arc::new(AtomicBool::new(false));
     let (told, about, ctx) = (stop.clone(), of.clone(), ctx.clone());
-    std::thread::spawn(move || {
+    // one that does not start drops the sender: that is an answer too
+    let _ = crate::background::start("page", move || {
         let answer = work(&about, &|| told.load(Ordering::Relaxed));
         let _ = tx.send(answer);
         ctx.request_repaint();

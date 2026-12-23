@@ -2,7 +2,8 @@
 //! the figure, and before nothing else. A step is applied and seen as it happens; the round only decides when the agent
 //! may take the next one.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {

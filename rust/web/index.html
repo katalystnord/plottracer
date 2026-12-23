@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PlotTracer</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #f3f5f8; }
+      canvas { display: block; width: 100%; height: 100%; }
+      #note { position: absolute; inset: 0; display: grid; place-items: center; font: 15px system-ui, sans-serif; color: #333; }
+    </style>
+  </head>
+  <body>
+    <canvas id="plottracer"></canvas>
+    <div id="note">Starting PlotTracer...</div>
+    <script type="module">
+      import init from './plottracer.js';
+      init().catch((e) => {
+        document.getElementById('note').textContent = 'PlotTracer could not start: ' + e;
+      });
+    </script>
+  </body>
+</html>

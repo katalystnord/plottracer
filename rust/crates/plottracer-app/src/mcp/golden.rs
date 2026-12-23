@@ -46,7 +46,7 @@ pub fn carried_out(app: &mut PlotTracerApp, stage: Stage) -> Reply {
         match stage {
             Stage::Done(r) => return r,
             Stage::Wait { mut ready, then, .. } => {
-                let start = std::time::Instant::now();
+                let start = web_time::Instant::now();
                 while !ready(app) {
                     // the window does this every frame
                     app.w.follow_run(|| {});

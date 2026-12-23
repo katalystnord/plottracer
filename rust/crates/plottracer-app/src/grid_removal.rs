@@ -69,11 +69,15 @@ impl Workspace {
         self.grid_removal.error = None;
         let tolerance = self.grid_removal.tolerance;
         let (tx, rx) = channel();
-        std::thread::spawn(move || {
+        let started = crate::background::start("grid", move || {
             let r = remove_grid_lines_op(&img.rgba, img.width, img.height, rgb.map(f64::from), [255.0; 3], tolerance);
             let _ = tx.send(Raster { rgba: r.data, width: img.width, height: img.height });
             wake();
         });
+        if started.is_err() {
+            self.grid_removal.error = Some("The grid could not be removed.".into());
+            return;
+        }
         self.grid_removal.working = Some((self.image_revision, rx));
     }
 

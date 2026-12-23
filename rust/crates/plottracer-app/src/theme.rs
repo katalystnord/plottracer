@@ -200,7 +200,15 @@ fn found_font(answer: &str) -> Option<(&str, u32)> {
     known.then_some((file, index.parse::<u32>().ok()? & 0xffff))
 }
 
+/// A browser gives a program no fonts: the web version brings its own (SIL Open Font License, `rust/web/fonts`).
+#[cfg(target_arch = "wasm32")]
+fn system_fonts() -> Option<Pair> {
+    let font = |b: &[u8]| FontData::from_owned(b.to_vec());
+    Some((font(include_bytes!("../../../web/fonts/NotoSans-Regular.ttf")), font(include_bytes!("../../../web/fonts/NotoSans-Bold.ttf"))))
+}
+
 /// The usual fonts by their places, where the desktop does not say; egui's own where none is found.
+#[cfg(not(target_arch = "wasm32"))]
 fn system_fonts() -> Option<Pair> {
     const PAIRS: [(&str, &str); 4] = [
         ("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"),

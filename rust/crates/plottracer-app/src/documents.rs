@@ -33,7 +33,8 @@ use plottracer_engine::zip_read::{entry_is_intact, unpacked_size, MAX_TOTAL_UNCO
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 pub const IMAGE_EXTENSIONS: [&str; 10] = ["png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "pdf", "tif", "tiff"];
 pub(crate) const SUPPORTED_IMAGE_FORMATS: &str = "PNG, JPG, GIF, BMP, WEBP, SVG, PDF, TIFF";
@@ -603,10 +604,28 @@ impl PlotTracerApp {
         let (tx, rx) = channel();
         let ctx = ctx.clone();
         self.errand = Errand { rx: Some(rx), edits: self.w.edits(), reads: None };
-        std::thread::spawn(move || {
+        // one that does not start drops the sender, and `documents_frame` says so
+        let _ = crate::background::start("file", move || {
             let _ = tx.send(work());
             ctx.request_repaint();
         });
+    }
+
+    /// A dialog, and what is done with the path it gives.
+    fn send_asked(&mut self, ctx: &egui::Context, asked: crate::dialogs::Asked, then: impl FnOnce(Option<PathBuf>) -> Arrived + Send + 'static) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.send(ctx, move || then(asked.wait()));
+        #[cfg(target_arch = "wasm32")]
+        {
+            let (tx, rx) = channel();
+            let ctx = ctx.clone();
+            self.errand = Errand { rx: Some(rx), edits: self.w.edits(), reads: None };
+            wasm_bindgen_futures::spawn_local(async move {
+                let path = asked.answer().await;
+                let _ = tx.send(then(path));
+                ctx.request_repaint();
+            });
+        }
     }
 
     /// `left_at`: the edits when the work left. A document changed since then is asked about before it is replaced.
@@ -668,6 +687,22 @@ impl PlotTracerApp {
     }
 
     fn incoming(&mut self, ctx: &egui::Context) {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(f) = ctx.input(|i| i.raw.dropped_files.first().cloned()) {
+            let (tx, rx) = channel();
+            let ctx = ctx.clone();
+            self.errand = Errand { rx: Some(rx), edits: self.w.edits(), reads: None };
+            wasm_bindgen_futures::spawn_local(async move {
+                let name = f.path().to_string_lossy().into_owned();
+                let _ = tx.send(match f.bytes_async().await {
+                    Ok(b) => Arrived::Picked(crate::web::keep(&name, b), Door::Any),
+                    Err(e) => Arrived::Refused(format!("Could not read {name} - {e}")),
+                });
+                ctx.request_repaint();
+            });
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(p) = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) {
             self.w.ask_for(Wanted::File(p, Door::Any));
             return;
@@ -717,12 +752,12 @@ impl PlotTracerApp {
             Wanted::PickImage => {
                 let filters: [Filter; 3] = [("Images, PDF & TIFF", IMAGE_EXTENSIONS.to_vec()), ("Scanned documents (PDF, TIFF)", vec!["pdf", "tif", "tiff"]), ("All Files", vec!["*"])];
                 let asked = self.dialogs.open_file(&filters, frame);
-                self.send(ctx, move || asked.wait().map_or(Arrived::Nothing, |p| Arrived::Picked(p, Door::Image)));
+                self.send_asked(ctx, asked, |p| p.map_or(Arrived::Nothing, |p| Arrived::Picked(p, Door::Image)));
             }
             Wanted::PickProject => {
                 let filters: [Filter; 2] = [("Project files", plottracer_engine::import_registry::import_dialog_extensions()), ("All Files", vec!["*"])];
                 let asked = self.dialogs.open_file(&filters, frame);
-                self.send(ctx, move || asked.wait().map_or(Arrived::Nothing, |p| Arrived::Picked(p, Door::Project)));
+                self.send_asked(ctx, asked, |p| p.map_or(Arrived::Nothing, |p| Arrived::Picked(p, Door::Project)));
             }
             Wanted::File(p, door) => self.send_out(ctx, move || read_file(&p, door)),
             Wanted::ForeignFigure(i) => {
@@ -760,8 +795,8 @@ impl PlotTracerApp {
     /// Write what `make` gives to the file the person chooses. `saves`: writing it means the work is saved.
     pub(crate) fn write_out(&mut self, ctx: &egui::Context, asked: crate::dialogs::Asked, what: &'static str, saves: bool, make: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static) {
         let edits = saves.then(|| self.w.edits());
-        self.send(ctx, move || {
-            let Some(path) = asked.wait() else { return Arrived::Nothing };
+        self.send_asked(ctx, asked, move |path| {
+            let Some(path) = path else { return Arrived::Nothing };
             match make().and_then(|b| write_whole(&path, &b).map_err(|e| e.to_string())) {
                 Ok(()) => Arrived::Written { edits },
                 Err(e) => Arrived::Refused(format!("{what} - {e}")),

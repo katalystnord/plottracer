@@ -22,7 +22,7 @@ use plottracer_engine::trace_challenge::{
 };
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::time::Instant;
+use web_time::Instant;
 
 // ---------------------------------------------------------------- the rounds
 
@@ -258,7 +258,7 @@ impl Workspace {
         let stored = |file| self.challenge.dir.as_deref().and_then(|d| read_own(d, file));
         let board = stored(SCORES_FILE).map(|v| board_from(&v)).unwrap_or_default();
         let seed = stored(SEED_FILE).and_then(|v| v.as_f64()).unwrap_or_else(|| {
-            let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+            let since = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).unwrap_or_default();
             f64::from(since.subsec_nanos()) + since.as_secs() as f64 % 1e6
         });
         let queue = draw_graded_rounds(POOL.len(), |i| POOL[i].grade, &DEFAULT_GRADE_PLAN, &mut seeded_rng(seed));

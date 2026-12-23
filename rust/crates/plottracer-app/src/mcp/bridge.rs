@@ -22,7 +22,8 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 /// How long a tool call may take: Find lines can read labels for a while.
 const CALL_LIMIT: Duration = Duration::from_secs(120);
@@ -591,7 +592,12 @@ impl PlotTracerApp {
         }
     }
 
+    /// A browser has no folder to give an agent, and no agents.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn choose_agent_folder(&mut self, _: &Context, _: &eframe::Frame) {}
+
     /// The system's folder picker, for the folder agents may open from.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn choose_agent_folder(&mut self, ctx: &Context, frame: &eframe::Frame) {
         if self.agents.folder.is_some() {
             return;

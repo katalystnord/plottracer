@@ -4,6 +4,7 @@ pub mod agent_strip;
 pub mod analysis;
 pub mod app;
 pub mod auto_axes;
+pub mod background;
 pub mod calibration;
 pub mod calibration_card;
 pub mod calibration_marks;
@@ -23,6 +24,7 @@ pub mod examples;
 pub mod error_bars_card;
 pub mod extraction;
 pub mod extraction_card;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod extraction_readers;
 pub mod extraction_runs;
 pub mod figure_controls;
@@ -36,6 +38,7 @@ pub mod image_edit_card;
 pub mod image_edits;
 pub mod mcp;
 pub mod measure_card;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod model_reader;
 pub mod keys;
 pub mod legend_card;
@@ -66,3 +69,5 @@ pub mod wayland_drop;
 pub mod widgets;
 pub mod workspace;
 pub mod zoom_control;
+#[cfg(target_arch = "wasm32")]
+pub mod web;

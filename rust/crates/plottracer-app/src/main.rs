@@ -1,7 +1,27 @@
-//! PlotTracer. `plottracer FILE` opens an image or a project.
+//! PlotTracer. `plottracer FILE` opens an image or a project. In a browser it draws in the page's canvas (`rust/web`).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    use wasm_bindgen::JsCast as _;
+    console_error_panic_hook::set_once();
+    wasm_bindgen_futures::spawn_local(async {
+        let page = web_sys::window().and_then(|w| w.document()).expect("a page");
+        let canvas = page.get_element_by_id("plottracer").and_then(|c| c.dyn_into::<web_sys::HtmlCanvasElement>().ok()).expect("the page's canvas");
+        let started = eframe::WebRunner::new()
+            .start(canvas, eframe::WebOptions::default(), Box::new(|cc| Ok(Box::new(plottracer_app::app::PlotTracerApp::new(cc)))))
+            .await;
+        let Some(note) = page.get_element_by_id("note") else { return };
+        match started {
+            Ok(()) => note.remove(),
+            Err(_) => note.set_text_content(Some("PlotTracer could not start: this browser gives it neither WebGPU nor WebGL.")),
+        }
+        plottracer_app::web::ask_before_leaving();
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
     let file = std::env::args_os().nth(1);
     let options = eframe::NativeOptions {

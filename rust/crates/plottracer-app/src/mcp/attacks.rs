@@ -61,7 +61,7 @@ fn any_arguments_are_answered_and_undone() {
     let tools = crate::mcp::bridge::tools().as_array().unwrap().clone();
     let runs = cases("run");
     let mut asked = 0;
-    let start = std::time::Instant::now();
+    let start = web_time::Instant::now();
     for seed in 1.. {
         if start.elapsed().as_secs() >= 10 {
             break;

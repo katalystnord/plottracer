@@ -24,7 +24,8 @@ use plottracer_engine::geometry_panel::get_geometry_state;
 use plottracer_engine::ods_export::sections_to_ods;
 use plottracer_engine::table_formats::{render_table, RenderOptions, TableFormat, TableSection};
 use plottracer_engine::xlsx_export::sections_to_xlsx;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExportFormat {
@@ -228,14 +229,31 @@ impl PlotTracerApp {
                     repaint.request_repaint();
                 });
                 self.export_menu.picture = Snapshot::Drawing;
-                self.write_out(ctx, asked, "Could not save the image", false, move || {
-                    let img = rx.recv().map_err(|_| "the window gave no picture")?;
+                let cut = move |img: &egui::ColorImage| {
                     let px = |v: f32| (v * k).round().max(0.0) as usize;
                     let rgba: Vec<u8> = img.pixels().iter().flat_map(|p| p.to_srgba_unmultiplied()).collect();
                     let whole = Raster { rgba, width: img.resolution()[0], height: img.resolution()[1] };
                     let (x, y) = (px(canvas.left()), px(canvas.top()));
                     whole.crop(x, y, px(canvas.right() - GRIP).saturating_sub(x), px(canvas.bottom()).saturating_sub(y)).ok_or("the canvas is not on the window")?.to_png()
-                });
+                };
+                // a browser's one thread cannot wait for the picture it is to draw
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let ctx2 = ctx.clone();
+                    let mut asked = Some(asked);
+                    wasm_bindgen_futures::spawn_local(async move {
+                        for _ in 0..100 {
+                            crate::web::pause(50).await;
+                            let Ok(img) = rx.try_recv() else { continue };
+                            if let (Some(Asked::Answer(Some(p))), Ok(b)) = (asked.take(), cut(&img)) {
+                                let _ = crate::web::download(&p, &b);
+                            }
+                            return ctx2.request_repaint();
+                        }
+                    });
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                self.write_out(ctx, asked, "Could not save the image", false, move || cut(&*rx.recv().map_err(|_| "the window gave no picture")?));
                 ctx.request_repaint();
             }
             Snapshot::Drawing => {}

@@ -131,6 +131,20 @@ error survives a good key drag; deleting a closed line's last point throws; the 
 of its color; a recorder with straight time lines refuses three points exactly in line; the agents' `open_figure` says
 "Opened" for a file it could not read.
 
+### Faults fixed in 2.9.3 (2026-12-23), and the review
+
+The two reproduced faults above, places to check without error bars, and Del leaving a point's error caps are fixed in
+today's app. The full review of the Rust code is in `REVIEW-2026-12-23.md`, a list to tick off; "Both" marks what today's
+app has too.
+
+### The web version (first build 2026-12-23)
+
+`rust/web/build.sh` builds the same app for a browser into `rust/dist/web` (25 MB). `src/web.rs` is the browser's side of
+files (a picked file is read into memory and has a path there; writing is a download), `src/background.rs` of work off the
+drawing thread (none in a browser: the page stands still meanwhile). Driven in Chromium: open, calibrate, place points,
+CSV, save, open the project again. Not there yet: the models (automatic axes, legend, names, bars, graph type), kept
+settings, agents. It needs the `wasm32-unknown-unknown` target, added to brick's stable rustup on 2026-12-23. Not tried: PDF, paste, drop, a snapshot, phones. Its fonts are Noto Sans (OFL).
+
 ## Open with David (not decided)
 
 - The license for the clean code (all shipped npm dependencies are permissive; jszip is MIT or GPL, use MIT;

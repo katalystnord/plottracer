@@ -200,7 +200,7 @@ impl PlotTracerApp {
             });
             let image = self.icons.image(ui.ctx(), Icon::Camera, 24.0).tint(Color32::WHITE);
             let text = RichText::new("Capture figure").font(theme::bold(theme::REGULAR)).color(Color32::WHITE);
-            let b = ui.add(egui::Button::image_and_text(image, text).fill(theme::PRIMARY).corner_radius(theme::RADIUS).min_size(vec2(0.0, 28.0)));
+            let b = ui.add(egui::Button::image_and_text(image, text).fill(theme::PRIMARY).stroke(theme::line(theme::PRIMARY)).corner_radius(theme::RADIUS).min_size(vec2(0.0, 28.0)));
             let b = b.on_hover_text("Frame the whole figure (plot, axes, tick labels, title) in the window, then capture it as the image you calibrate and trace on");
             if b.clicked() {
                 self.w.confirm = Some(Confirm::Capture);

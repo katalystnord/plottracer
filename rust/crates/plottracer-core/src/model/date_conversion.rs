@@ -50,8 +50,8 @@ impl<'a> Clock<'a> {
 
     /// The system's current time, read in `zone`.
     pub fn system(zone: &'a dyn TimeZone) -> Self {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let now = web_time::SystemTime::now()
+            .duration_since(web_time::UNIX_EPOCH)
             .map(|d| d.as_millis() as f64)
             .unwrap_or(0.0);
         Clock { now_ms: now, zone }

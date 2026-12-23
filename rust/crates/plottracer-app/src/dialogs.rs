@@ -3,7 +3,9 @@
 
 use std::future::Future;
 use std::path::PathBuf;
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
+#[cfg(not(target_arch = "wasm32"))]
 use std::task::{Context, Poll, Wake, Waker};
 
 pub type Filter = (&'static str, Vec<&'static str>);
@@ -17,10 +19,16 @@ pub struct Dialogs {
     pub last_offered: Option<String>,
 }
 
+/// A browser's question can only be waited for on the thread that draws.
+#[cfg(not(target_arch = "wasm32"))]
+type Question = std::pin::Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>>;
+#[cfg(target_arch = "wasm32")]
+type Question = std::pin::Pin<Box<dyn Future<Output = Option<PathBuf>>>>;
+
 /// A dialog that has been put up; `wait` gives the path, or None when it was closed without one.
 pub enum Asked {
     Answer(Option<PathBuf>),
-    Dialog(std::pin::Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>>),
+    Dialog(Question),
 }
 
 impl Dialogs {
@@ -30,6 +38,7 @@ impl Dialogs {
         self.answers.push_back(path);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn dialog(filters: &[Filter], window: &eframe::Frame) -> rfd::AsyncFileDialog {
         filters.iter().fold(rfd::AsyncFileDialog::new().set_parent(window), |d, (name, ext)| d.add_filter(*name, ext))
     }
@@ -38,6 +47,14 @@ impl Dialogs {
         if self.scripted {
             return Asked::Answer(self.answers.pop_front().flatten());
         }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = window;
+            // "All Files" is always offered beside the kinds: a browser has one list, so it goes without
+            let all = filters.iter().flat_map(|(_, ext)| ext).filter(|e| **e != "*").map(|e| e.to_string()).collect();
+            Asked::Dialog(Box::pin(crate::web::pick(all)))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         Asked::Dialog(Box::pin(Self::dialog(filters, window).pick_file()))
     }
 
@@ -45,6 +62,12 @@ impl Dialogs {
         if self.scripted {
             return Asked::Answer(self.answers.pop_front().flatten());
         }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (title, window);
+            Asked::Answer(None)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         Asked::Dialog(Box::pin(Self::dialog(&[], window).set_title(title).pick_folder()))
     }
 
@@ -53,12 +76,28 @@ impl Dialogs {
         if self.scripted {
             return Asked::Answer(self.answers.pop_front().flatten());
         }
+        // a download goes where the browser puts it
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (filters, window);
+            Asked::Answer(Some(PathBuf::from("/download").join(name.replace('/', "_"))))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         Asked::Dialog(Box::pin(Self::dialog(filters, window).set_file_name(name).save_file()))
     }
 }
 
 impl Asked {
+    #[cfg(target_arch = "wasm32")]
+    pub async fn answer(self) -> Option<PathBuf> {
+        match self {
+            Asked::Answer(p) => p,
+            Asked::Dialog(d) => d.await,
+        }
+    }
+
     /// Wait for the person: never on the thread that draws.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn wait(self) -> Option<PathBuf> {
         match self {
             Asked::Answer(p) => p,
@@ -67,14 +106,17 @@ impl Asked {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 struct Unpark(std::thread::Thread);
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Wake for Unpark {
     fn wake(self: Arc<Self>) {
         self.0.unpark();
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn wait_for<T>(mut f: std::pin::Pin<Box<dyn Future<Output = T> + Send>>) -> T {
     let waker = Waker::from(Arc::new(Unpark(std::thread::current())));
     let mut cx = Context::from_waker(&waker);
@@ -87,9 +129,14 @@ fn wait_for<T>(mut f: std::pin::Pin<Box<dyn Future<Output = T> + Send>>) -> T {
 }
 
 /// A larger file is not read: it would take the memory the open document lives in.
+#[cfg(not(target_arch = "wasm32"))]
 const MAX_FILE: u64 = 1 << 30;
 
+#[cfg(target_arch = "wasm32")]
+pub use crate::web::{download as write_whole, take as read_whole};
+
 /// A file's bytes. Only a file has them: a pipe or a device would be read for ever.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn read_whole(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
     use std::io::{Error, Read};
     if !std::fs::metadata(path)?.is_file() {
@@ -105,6 +152,7 @@ pub fn read_whole(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
 
 /// Write a file so that it is either the old one or the whole new one, never half of it: into a file beside it, then
 /// renamed over it. Where the folder takes no new file but the file itself can be written, it is written in place.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn write_whole(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::{ErrorKind, Write};
     // a link is followed, so that the file it names is the one replaced
@@ -142,6 +190,7 @@ pub fn write_whole(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> 
 }
 
 /// Write over a file. The room for it is taken first, so that a full disk is met while the old file is still whole.
+#[cfg(not(target_arch = "wasm32"))]
 fn write_in_place(target: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::{Seek, SeekFrom, Write};
     let mut f = std::fs::OpenOptions::new().write(true).open(target)?;

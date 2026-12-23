@@ -13,20 +13,36 @@ path = "src/main.rs"
 [dependencies]
 plottracer-core = { path = "../plottracer-core" }
 plottracer-engine = { path = "../plottracer-engine" }
-plottracer-models = { path = "../plottracer-models" }
 plottracer-pdf = { path = "../plottracer-pdf" }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 eframe = { version = "0.38", features = ["wgpu"] }
+# the clock, which std has not in a browser; on a desktop it is std's own (MIT or Apache-2.0); already in the tree
+web-time = "1.1"
 egui = { version = "0.38", features = ["monochrome_emoji_fonts"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp", "tiff"] }
 # the icon set is SVG, and an SVG figure can be opened
 resvg = "0.47"
-# the system's own file dialogs
-rfd = "0.18"
 # this computer's time zone, for a project's file times (MIT or Apache-2.0)
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # random bytes from the system, for the agents' token (MIT or Apache-2.0); already in the tree
 getrandom = "0.4"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+plottracer-models = { path = "../plottracer-models" }
+# the system's own file dialogs
+rfd = "0.18"
+
+# the web version: the browser's own interfaces (all MIT or Apache-2.0, already in the tree)
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "HtmlCanvasElement", "HtmlInputElement", "HtmlAnchorElement", "File", "FileList", "Blob", "BlobPropertyBag", "Url", "BeforeUnloadEvent", "Event", "EventTarget"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "wasmbind"] }
+getrandom = { version = "0.4", features = ["wasm_js"] }
+# browsers without WebGPU draw with WebGL
+wgpu = { version = "30", default-features = false, features = ["webgl"] }
+console_error_panic_hook = "0.1"
 
 # files dropped on the window under Wayland: egui's own clipboard library, changed (vendor/smithay-clipboard; MIT)
 [target.'cfg(target_os = "linux")'.dependencies]
