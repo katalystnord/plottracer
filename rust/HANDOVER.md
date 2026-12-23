@@ -103,6 +103,8 @@ rust/packaging/build-deb.sh                     # rust/dist/plottracer-rust_<ver
 
 - **The package is a preview** of its own name, installed beside today's PlotTracer, with its own settings folder
   (`~/.config/plottracer-rust`). It needs the C library of the system it was built on or newer (brick: 2.43).
+- **`rust/packaging/build-appimage.sh`** makes the same app as one file that runs without installing, on glibc 2.35 or
+  newer (started in an Ubuntu 22.04 system folder: figure, PDF, capture, automatic axis detection).
 - **`rust/vendor/smithay-clipboard`** is a changed copy: winit 0.30 has no file drop on Wayland. Remove it once egui
   is on winit 0.31.
 - **Checked against today's app:** the pictures side by side (`rust/target/compare/pairs`, not in git) and today's
