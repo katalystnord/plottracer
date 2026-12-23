@@ -4,8 +4,7 @@
 //!
 //! The TypeScript drives exceljs 4.4.0 (MIT). This module writes the workbook that exceljs writes for these inputs,
 //! part for part: the same entries in the same order (JSZip's folder entries included), the same XML byte for byte,
-//! shared strings in first-use order, the bold header style, exceljs's own refusals of a sheet name ("History", a
-//! leading or trailing apostrophe), and JSZip's UTC DOS times. Only the deflate streams differ (miniz_oxide).
+//! shared strings in first-use order, the bold header style, and JSZip's UTC DOS times. Only the deflate streams differ (miniz_oxide).
 
 use crate::table_formats::{Cell, TableSection};
 use plottracer_core::model::date_conversion::{fields_of, Clock};
@@ -23,12 +22,18 @@ fn lossy(s: &[u16]) -> String {
     String::from_utf16_lossy(s)
 }
 
-/// Excel's worksheet-name rules: at most 31 characters, none of `: \ / ? * [ ]`, unique within the workbook
-/// (case-insensitively). Sanitize, truncate, then de-duplicate with a ` (n)` suffix.
+/// Excel's worksheet-name rules: at most 31 characters, none of `: \ / ? * [ ]`, no straight apostrophe first or last,
+/// never "History", and unique within the workbook (case-insensitively). Sanitize, truncate, then de-duplicate with a ` (n)` suffix.
 fn unique_sheet_name(raw: &str, used: &mut Vec<String>) -> String {
     let replaced: String = raw.chars().map(|c| if matches!(c, ':' | '\\' | '/' | '?' | '*' | '[' | ']') { ' ' } else { c }).collect();
     let trimmed: Vec<u16> = js::trim(&replaced).encode_utf16().collect();
     let mut base = utf16_slice(&trimmed, 31);
+    // Excel refuses a straight apostrophe at either end
+    for at in [0, base.len().wrapping_sub(1)] {
+        if base.get(at) == Some(&u16::from(b'\'')) {
+            base[at] = 0x2019;
+        }
+    }
     if base.is_empty() {
         base = "Sheet".encode_utf16().collect();
     }
@@ -43,17 +48,6 @@ fn unique_sheet_name(raw: &str, used: &mut Vec<String>) -> String {
     let name = lossy(&name);
     used.push(name.to_lowercase());
     name
-}
-
-/// exceljs's own refusals of a worksheet name, checked when the sheet is added.
-fn check_sheet_name(name: &str) -> Result<(), String> {
-    if name == "History" {
-        return Err("The name \"History\" is protected. Please use a different name.".into());
-    }
-    if name.starts_with('\'') || name.ends_with('\'') {
-        return Err(format!("The first or last character of worksheet name cannot be a single quotation mark: {name}"));
-    }
-    Ok(())
 }
 
 /// exceljs's `xmlEncode`: the five entities, and the control characters XML cannot hold (all of C0 but tab, line
@@ -283,12 +277,12 @@ fn workbook_xml(names: &[String], first_rid: usize) -> String {
 
 /// Build an .xlsx workbook from the export sections. Returns the file bytes, or exceljs's refusal of a sheet name.
 pub fn sections_to_xlsx(sections: &[TableSection], clock: &Clock) -> Result<Vec<u8>, String> {
-    let mut used = Vec::new();
+    // Excel's own sheet
+    let mut used = vec!["history".to_string()];
     let mut names = Vec::new();
     for (i, section) in sections.iter().enumerate() {
         let raw = section.title.clone().unwrap_or_else(|| if i == 0 { "Data".into() } else { format!("Sheet {}", i + 1) });
         let name = unique_sheet_name(&raw, &mut used);
-        check_sheet_name(&name)?;
         names.push(name);
     }
     let mut strings = SharedStrings::default();

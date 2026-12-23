@@ -92,17 +92,31 @@ pub struct ArrivedPage {
     pub what: PageFor,
 }
 
+/// Pages tried before a document counts as one that cannot be drawn.
+const MOST_TRIED: usize = 20;
+
 /// Open a PDF or a TIFF at its first page.
 pub fn open(bytes: Vec<u8>, name: String) -> Arrived {
     let source = Arc::new(SourceDocument { name: (!name.is_empty()).then_some(name), bytes });
     let kind = kind_of(&source);
-    first_page(source, PageFor::Opened).unwrap_or_else(|_| Arrived::Refused(format!("Could not open that {kind}.")))
+    first_page(source, PageFor::Opened).unwrap_or_else(|why| Arrived::Refused(format!("Could not open that {kind}. {why}").trim_end().to_string()))
 }
 
 fn first_page(source: Arc<SourceDocument>, what: PageFor) -> Result<Arrived, String> {
     let file = Arc::new(PagedFile::open(source)?);
-    let (raster, origin) = file.page(1)?;
-    Ok(Arrived::Page(Box::new(ArrivedPage { file, raster, origin, what })))
+    first_drawn(file, what)
+}
+
+/// The first page that can be drawn: one bad page must not keep the rest of a document shut.
+fn first_drawn(file: Arc<PagedFile>, what: PageFor) -> Result<Arrived, String> {
+    let mut why = None;
+    for page in 1..=file.count().min(MOST_TRIED) {
+        match file.page(page) {
+            Ok((raster, origin)) => return Ok(Arrived::Page(Box::new(ArrivedPage { file, raster, origin, what }))),
+            Err(e) => why = why.or(Some(e)),
+        }
+    }
+    Err(why.unwrap_or_else(|| "It has no pages.".into()))
 }
 
 /// The pages the bottom bar turns: there from opening a document until another figure or a project is put in hand.
@@ -115,12 +129,17 @@ impl Workspace {
     pub(crate) fn show_page(&mut self, p: ArrivedPage) {
         let ArrivedPage { file, raster, origin, what } = p;
         let page = origin.page;
+        let turned = matches!(what, PageFor::Turned);
         match what {
             PageFor::Opened => self.open_source(file.source.clone(), raster, origin),
             PageFor::Turned => self.open_page(raster, origin),
             PageFor::Another => self.another_figure(raster, origin),
         }
         self.documents.pager = Some(Pager { file, page });
+        if page > 1 && !turned {
+            let left_out = if page == 2 { "page 1".to_string() } else { format!("pages 1 to {}", page - 1) };
+            self.notice = Some(format!("Page {page} is shown: {left_out} could not be drawn."));
+        }
     }
 
     /// To another page of the open document. The figure in hand goes with the page it is on: asked first, when it
@@ -158,7 +177,7 @@ impl PlotTracerApp {
         self.send_out(ctx, move || {
             let kind = kind_of(&source);
             let page = match open {
-                Some(file) => file.page(1).map(|(raster, origin)| Arrived::Page(Box::new(ArrivedPage { file, raster, origin, what: PageFor::Another }))),
+                Some(file) => first_drawn(file, PageFor::Another),
                 None => first_page(source, PageFor::Another),
             };
             page.unwrap_or_else(|_| Arrived::Refused(format!("Could not reopen the source {kind}.")))

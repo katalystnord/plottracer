@@ -35,21 +35,22 @@ pub struct Coverage {
 /// every ink read against them (four series' inks read separately cost three times as long).
 #[derive(Clone, Debug)]
 pub struct Paper {
-    pub ch: [Vec<f64>; 3],
+    /// Whole numbers, as the figure has them: as f64 the channels and the paper took 48 bytes a pixel.
+    pub ch: [Vec<u8>; 3],
     pub lum: f64,
-    /// The paper, by the operation that removed the lines and its size.
-    pub bg: HashMap<String, [Vec<f64>; 3]>,
+    /// The paper, by the operation that removed the lines and its size. A closing only picks among the channel's values.
+    pub bg: HashMap<String, [Vec<u8>; 3]>,
 }
 
 pub fn paper_of(rgba: &[u8], w: usize, h: usize) -> Paper {
     let n = w * h;
-    let mut ch = [vec![0.0; n], vec![0.0; n], vec![0.0; n]];
+    let mut ch = [vec![0u8; n], vec![0u8; n], vec![0u8; n]];
     let mut lum = 0.0;
     for i in 0..n {
         for (k, c) in ch.iter_mut().enumerate() {
-            c[i] = rgba[i * 4 + k] as f64;
+            c[i] = rgba[i * 4 + k];
         }
-        lum += (ch[0][i] + ch[1][i] + ch[2][i]) / 3.0;
+        lum += (f64::from(ch[0][i]) + f64::from(ch[1][i]) + f64::from(ch[2][i])) / 3.0;
     }
     Paper { ch, lum: lum / n as f64, bg: HashMap::new() }
 }
@@ -64,8 +65,9 @@ pub fn ink_coverage(colour: Rgb, size: usize, paper: &mut Paper, w: usize, h: us
     let key = format!("{} {size}", if closing { "closing" } else { "opening" });
     if !paper.bg.contains_key(&key) {
         let bg = [0, 1, 2].map(|k| {
-            let p = Plane { data: paper.ch[k].clone(), width: w, height: h };
-            if closing { grey_closing(&p, size) } else { grey_opening(&p, size) }
+            let p = Plane { data: paper.ch[k].iter().map(|&v| f64::from(v)).collect(), width: w, height: h };
+            let out = if closing { grey_closing(&p, size) } else { grey_opening(&p, size) };
+            out.into_iter().map(|v| v as u8).collect()
         });
         paper.bg.insert(key.clone(), bg);
     }
@@ -75,9 +77,10 @@ pub fn ink_coverage(colour: Rgb, size: usize, paper: &mut Paper, w: usize, h: us
     let mut residual = vec![0.0; n];
     let mut contrast = vec![0.0; n];
     for i in 0..n {
-        let (v0, v1, v2) = (colour[0] - bg[0][i], colour[1] - bg[1][i], colour[2] - bg[2][i]);
+        let (ch, bg) = ([0, 1, 2].map(|k| f64::from(ch[k][i])), [0, 1, 2].map(|k| f64::from(bg[k][i])));
+        let (v0, v1, v2) = (colour[0] - bg[0], colour[1] - bg[1], colour[2] - bg[2]);
         let den = js::max(v0 * v0 + v1 * v1 + v2 * v2, 1.0);
-        let (r0, r1, r2) = (ch[0][i] - bg[0][i], ch[1][i] - bg[1][i], ch[2][i] - bg[2][i]);
+        let (r0, r1, r2) = (ch[0] - bg[0], ch[1] - bg[1], ch[2] - bg[2]);
         let a = (r0 * v0 + r1 * v1 + r2 * v2) / den;
         let (e0, e1, e2) = (r0 - a * v0, r1 - a * v1, r2 - a * v2);
         alpha[i] = js::min(1.5, js::max(0.0, a));

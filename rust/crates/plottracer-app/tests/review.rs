@@ -314,3 +314,23 @@ fn e5_a_fit_follows_its_points_and_one_that_cannot_says_why() {
     a.undo();
     assert_eq!(a.w().analysis.fit.as_ref().unwrap().n, 3.0, "the fit goes back with the point");
 }
+
+#[test]
+fn b8_names_on_offer_go_when_an_undo_takes_their_categories() {
+    use plottracer_app::calibration::{LabelTarget, NamesRead};
+    use plottracer_engine::ocr_words_to_ticks::TickReading;
+    let mut a = App::web("Bar");
+    a.calibrate_bars(4);
+    a.pull((130.0, 400.0), (170.0, 250.0));
+    let names = ["Flax", "Hemp", "Jute", "Sisal"].iter().enumerate().map(|(i, t)| TickReading { category_index: i, text: t.to_string(), confidence: 90.0 }).collect();
+    let band = plottracer_engine::image_edit::CropRect { x: 0.0, y: 0.0, width: 10.0, height: 10.0 };
+    a.0.state_mut().w.calib.name_offer = Some(NamesRead { target: LabelTarget::Category, band, names, degrees: 0.0, measured: 0.0, slider: 0.0, notice: None });
+    a.0.run_steps(3);
+    a.undo();
+    assert!(a.w().calib.name_offer.is_some(), "the bar went, the categories did not");
+    while a.w().calib.name_offer.is_some() {
+        assert!(a.w().can_undo(), "nothing withdrew them");
+        a.undo();
+    }
+    assert!(!a.calibrated());
+}

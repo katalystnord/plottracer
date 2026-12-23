@@ -223,6 +223,11 @@ impl Workspace {
     }
 
     fn restore(&mut self, d: Doc) {
+        let ticks = |w: &Workspace| {
+            let a = w.session.get_category_axis();
+            (a.get_axis_edges().map(|e| e.map(|p| (p.x, p.y))), a.get_convention(), a.get_categories().len(), a.get_tick_params().to_vec())
+        };
+        let ticks_were = ticks(self);
         if d.config_id != self.config_id {
             let mut next = crate::documents::new_session(&d.config_id);
             // a map measures up from the picture's foot
@@ -231,6 +236,10 @@ impl Workspace {
             self.config_id = d.config_id;
         }
         self.session.restore_state(&d.session);
+        // names on offer are each for a category by its number: on other categories they would name the wrong ones
+        if ticks(self) != ticks_were {
+            self.calib.name_offer = None;
+        }
         self.measures = d.measures;
         self.provenance = d.provenance;
         self.ruler.abandon();

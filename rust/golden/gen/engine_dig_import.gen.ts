@@ -262,6 +262,15 @@ test('golden: engine/digImport', () => {
   record(makeDig().replace(/\n/g, '\r\n'));
   record(makeDig().replace(/\n/g, '\r'));
 
+  // Very small units, an L and none; and close values beside a large one on a log axis.
+  for (const [ux, uy] of [[1e-13, 1e-15], [1e-9, 1], [1e12, 1e-12]] as const) {
+    const at = (sx: number, sy: number, gx: number, gy: number) => ({ sx, sy, gx: gx * ux, gy: gy * uy });
+    record(makeDig({ axisPoints: [at(100, 500, 0, 0), at(600, 500, 1, 0), at(100, 100, 0, 1)] }));
+    record(makeDig({ axisPoints: [at(150, 400, 0.1, 0.25), at(450, 300, 0.7, 0.5), at(300, 200, 0.4, 0.75)] }));
+    record(makeDig({ type: 'Polar', axisPoints: [at(300, 300, 0, 0), at(500, 300, 0, 2), at(300, 200, 90 / ux, 1)] }));
+  }
+  record(makeDig({ scaleX: 'Log', axisPoints: [{ sx: 100, sy: 500, gx: 1e-6, gy: 0 }, { sx: 150, sy: 500, gx: 1e-5, gy: 0 }, { sx: 850, sy: 100, gx: 1e9, gy: 1 }, { sx: 100, sy: 100, gx: 1e-6, gy: 1 }] }));
+
   // Points the file did not fully record.
   const rawDig = (axisXml: string, curveXml: string, coords = GOOD_COORDS) =>
     wrap(`<CoordSystem>${coords}<Curve CurveName="Axes"><CurvePoints>${axisXml}</CurvePoints></Curve><CurvesGraphs><Curve CurveName="Curve1"><CurvePoints>${curveXml}</CurvePoints></Curve></CurvesGraphs></CoordSystem>`);

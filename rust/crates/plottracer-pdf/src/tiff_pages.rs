@@ -9,7 +9,8 @@ use tiff::ColorType;
 
 pub struct TiffFile {
     bytes: Box<dyn AsRef<[u8]> + Send + Sync>,
-    pages: usize,
+    /// Where each page is described.
+    pages: Vec<u64>,
 }
 
 pub struct TiffPicture {
@@ -25,39 +26,36 @@ const MAX_BYTES: usize = 1 << 30;
 
 impl TiffFile {
     pub fn open(bytes: impl AsRef<[u8]> + Send + Sync + 'static) -> Result<TiffFile, String> {
-        let mut d = Decoder::new(Cursor::new(bytes.as_ref())).map_err(|e| e.to_string())?;
-        let mut pages = 1;
-        while d.more_images() && pages < MAX_PAGES && d.next_image().is_ok() {
-            pages += 1;
+        let pages = pages_of(bytes.as_ref());
+        if pages.is_empty() {
+            // the decoder's own word for what is wrong
+            return Err(Decoder::new(Cursor::new(bytes.as_ref())).err().map_or_else(|| "It has no pages.".into(), |e| e.to_string()));
         }
-        drop(d);
         Ok(TiffFile { bytes: Box::new(bytes), pages })
     }
 
     pub fn page_count(&self) -> usize {
-        self.pages
+        self.pages.len()
     }
 
     /// Page `n`, counted from 1.
     pub fn picture(&self, n: usize) -> Result<TiffPicture, String> {
-        let at = n.checked_sub(1).filter(|i| *i < self.pages).ok_or_else(|| format!("TIFF has no page {n}."))?;
+        let at = *n.checked_sub(1).and_then(|i| self.pages.get(i)).ok_or_else(|| format!("TIFF has no page {n}."))?;
         let said = |e: tiff::TiffError| e.to_string();
         let mut limits = Limits::default();
         limits.decoding_buffer_size = MAX_BYTES;
         limits.intermediate_buffer_size = MAX_BYTES;
         let file: &[u8] = (*self.bytes).as_ref();
-        let open = |bytes| -> Result<Decoder<Cursor<&[u8]>>, tiff::TiffError> {
-            let mut d = Decoder::new(Cursor::new(bytes))?.with_limits(limits.clone());
-            d.seek_to_image(at)?;
-            Ok(d)
-        };
-        let mut d = open(file).map_err(said)?;
+        fn open<'a>(bytes: &'a [u8], at: u64, limits: &Limits) -> Result<Decoder<Page<'a>>, tiff::TiffError> {
+            Ok(Decoder::new(Page::new(bytes, at))?.with_limits(limits.clone()))
+        }
+        let mut d = open(file, at, &limits).map_err(said)?;
         let whites_first = d.find_tag_unsigned::<u16>(Tag::PhotometricInterpretation).map_err(said)?.unwrap_or(0) == 0;
         // the decoder has no palettes: told that the picture is gray, it hands out the entries' numbers
         let gray_copy = (d.find_tag_unsigned::<u16>(Tag::PhotometricInterpretation).map_err(said)? == Some(PALETTE)).then(|| as_gray(file, &mut d)).flatten();
         let paletted = gray_copy.is_some();
         if let Some(copy) = &gray_copy {
-            d = open(copy).map_err(said)?;
+            d = open(copy, at, &limits).map_err(said)?;
         }
         let (w, h) = d.dimensions().map_err(said)?;
         let (width, height) = (w as usize, h as usize);
@@ -118,19 +116,83 @@ impl TiffFile {
 const PALETTE: u16 = 3;
 const FAX_3: u16 = 3;
 
+/// A number of the file's own, in its own byte order.
+fn number(file: &[u8], at: usize, len: usize) -> Option<usize> {
+    let b = file.get(at..at.checked_add(len)?)?;
+    let add = |n: usize, b: &u8| n << 8 | usize::from(*b);
+    Some(if file.starts_with(b"II") { b.iter().rev().fold(0, add) } else { b.iter().fold(0, add) })
+}
+
+/// A larger file's layout has other widths: the count's, an entry's and an offset's.
+fn widths(file: &[u8]) -> (usize, usize, usize) {
+    if number(file, 2, 2) == Some(43) { (8, 20, 8) } else { (2, 12, 4) }
+}
+
+/// Where each page is described. Followed here and not by the decoder, which reads each page on its way to the next
+/// and stops at the first that is damaged.
+fn pages_of(file: &[u8]) -> Vec<u64> {
+    let (mut pages, mut seen) = (Vec::new(), std::collections::HashSet::new());
+    if !(file.starts_with(b"II") || file.starts_with(b"MM")) || !matches!(number(file, 2, 2), Some(42 | 43)) {
+        return pages;
+    }
+    let (count, entry, offset) = widths(file);
+    let mut next = number(file, if offset == 8 { 8 } else { 4 }, offset);
+    while let Some(at) = next.filter(|at| *at != 0 && pages.len() < MAX_PAGES && seen.insert(*at)) {
+        let Some(entries) = number(file, at, count) else { break };
+        pages.push(at as u64);
+        next = entries.checked_mul(entry).and_then(|n| n.checked_add(at)?.checked_add(count)).and_then(|end| number(file, end, offset));
+    }
+    pages
+}
+
+/// The file as if one page were its first.
+struct Page<'a> {
+    file: Cursor<&'a [u8]>,
+    head: [u8; 16],
+    len: usize,
+}
+
+impl Page<'_> {
+    fn new(file: &[u8], at: u64) -> Page<'_> {
+        let mut head = [0; 16];
+        let len = file.len().min(16);
+        head[..len].copy_from_slice(&file[..len]);
+        let (from, width) = if widths(file).2 == 8 { (8, 8) } else { (4, 4) };
+        for i in 0..width {
+            let shift = 8 * if file.starts_with(b"II") { i } else { width - 1 - i };
+            head[from + i] = (at >> shift) as u8;
+        }
+        // in the smaller layout what follows the offset is the file's own already
+        Page { file: Cursor::new(file), head, len }
+    }
+}
+
+impl std::io::Read for Page<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let at = self.file.position() as usize;
+        let n = std::io::Read::read(&mut self.file, buf)?;
+        if at < self.len {
+            let k = n.min(self.len - at);
+            buf[..k].copy_from_slice(&self.head[at..at + k]);
+        }
+        Ok(n)
+    }
+}
+
+impl std::io::Seek for Page<'_> {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        std::io::Seek::seek(&mut self.file, to)
+    }
+}
+
 /// The file with this page's colors said to be gray.
-fn as_gray(file: &[u8], d: &mut Decoder<Cursor<&[u8]>>) -> Option<Vec<u8>> {
+fn as_gray(file: &[u8], d: &mut Decoder<Page<'_>>) -> Option<Vec<u8>> {
     let little = file.starts_with(b"II");
-    let number = |at: usize, len: usize| -> Option<usize> {
-        let b = file.get(at..at.checked_add(len)?)?;
-        let add = |n: usize, b: &u8| n << 8 | usize::from(*b);
-        Some(if little { b.iter().rev().fold(0, add) } else { b.iter().fold(0, add) })
-    };
-    let big = number(2, 2)? == 43;
-    let (count, entry, value) = if big { (8, 20, 12) } else { (2, 12, 8) };
+    let (count, entry, offset) = widths(file);
+    let value = 4 + offset;
     let at = usize::try_from(d.ifd_pointer()?.0).ok()?;
     let first = at + count;
-    let of = (0..number(at, count)?.min(4096)).map(|i| first + i * entry).find(|e| number(*e, 2) == Some(262))?;
+    let of = (0..number(file, at, count)?.min(4096)).map(|i| first + i * entry).find(|e| number(file, *e, 2) == Some(262))?;
     let mut copy = file.to_vec();
     let gray = if little { [1, 0] } else { [0, 1] };
     copy.get_mut(of + value..of + value + 2)?.copy_from_slice(&gray);
@@ -138,7 +200,7 @@ fn as_gray(file: &[u8], d: &mut Decoder<Cursor<&[u8]>>) -> Option<Vec<u8>> {
 }
 
 /// A page packed as a fax is sent (Group 3, each row by itself), which the decoder does not know.
-fn fax_rows(d: &mut Decoder<Cursor<&[u8]>>, file: &[u8], width: usize, height: usize, whites_first: bool) -> Result<Vec<u8>, String> {
+fn fax_rows(d: &mut Decoder<Page<'_>>, file: &[u8], width: usize, height: usize, whites_first: bool) -> Result<Vec<u8>, String> {
     let said = |e: tiff::TiffError| e.to_string();
     if d.find_tag_unsigned::<u32>(Tag::Unknown(T4_OPTIONS)).map_err(said)?.unwrap_or(0) & 1 != 0 {
         return Err("This kind of fax page cannot be read.".into());

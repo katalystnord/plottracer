@@ -160,6 +160,35 @@ fn a_tiff_of_several_pages_is_a_document_too() {
     assert!(h.state().w.image.as_ref().is_some_and(|i| i.width == 61) && h.query_by_label("Next PDF page").is_none());
 }
 
+/// F4 of the 2026-12-23 review: the first page alone decided whether a document opened.
+#[test]
+fn a_document_whose_first_page_is_broken_opens_at_the_next() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("paged");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut file = b"II*\0\x08\0\0\0".to_vec();
+    let pages = [(0u32, 40u32), (60, 40)];
+    for (i, (w, h)) in pages.into_iter().enumerate() {
+        let size = 2 + 12 * 9 + 4;
+        let data = file.len() as u32 + size;
+        file.extend(9u16.to_le_bytes());
+        for (tag, value) in [(256u16, w), (257, h), (258, 8), (259, 1), (262, 1), (273, data), (277, 1), (278, h), (279, w * h)] {
+            file.extend(tag.to_le_bytes());
+            file.extend(4u16.to_le_bytes());
+            file.extend(1u32.to_le_bytes());
+            file.extend(value.to_le_bytes());
+        }
+        file.extend(if i + 1 < pages.len() { data + w * h } else { 0 }.to_le_bytes());
+        file.extend(vec![200u8; (w * h) as usize]);
+    }
+    let at = dir.join("first-broken.tif");
+    std::fs::write(&at, file).unwrap();
+    let mut h = window();
+    open(&mut h, &at);
+    h.get_by_label("Page 2 / 2");
+    h.get_by_label("Page 2 is shown: page 1 could not be drawn.");
+    assert!(h.state().w.image.as_ref().is_some_and(|i| i.width == 60));
+}
+
 #[test]
 fn a_document_that_cannot_be_read_is_refused_in_words() {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("paged");
@@ -168,7 +197,8 @@ fn a_document_that_cannot_be_read_is_refused_in_words() {
         std::fs::write(dir.join(name), bytes).unwrap();
         let mut h = window();
         open(&mut h, &dir.join(name));
-        h.get_by_label(says);
+        // and why
+        h.get_by_label_contains(&format!("{says} "));
         assert!(h.state().w.image.is_none());
     }
 }

@@ -44,11 +44,36 @@ pub struct GraphEdge {
 
 const N8: [(isize, isize); 8] = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)];
 
+/// What is known of the set pixels only: a line covers a small share of a picture, and a list for every pixel took 24
+/// bytes of each.
+struct OnLine<T> {
+    /// Each pixel's place among the set ones, counted from 1.
+    place: std::rc::Rc<Vec<u32>>,
+    of: Vec<T>,
+}
+
+impl<T> std::ops::Index<usize> for OnLine<T> {
+    type Output = T;
+    fn index(&self, i: usize) -> &T {
+        &self.of[self.place[i] as usize - 1]
+    }
+}
+
+impl<T> std::ops::IndexMut<usize> for OnLine<T> {
+    fn index_mut(&mut self, i: usize) -> &mut T {
+        &mut self.of[self.place[i] as usize - 1]
+    }
+}
+
 /// Neighbors of every set pixel of `skel` (redundant diagonals dropped), and the set pixels in row-major order.
-fn pixel_adjacency(skel: &[u8], w: usize, h: usize) -> (Vec<Vec<usize>>, Vec<usize>) {
+fn pixel_adjacency(skel: &[u8], w: usize, h: usize) -> (OnLine<Vec<usize>>, Vec<usize>) {
     let on = |y: isize, x: isize| y >= 0 && x >= 0 && y < h as isize && x < w as isize && skel[y as usize * w + x as usize] == 1;
     let keys: Vec<usize> = (0..w * h).filter(|&i| skel[i] != 0).collect();
-    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); w * h];
+    let mut place = vec![0u32; w * h];
+    for (n, &i) in keys.iter().enumerate() {
+        place[i] = n as u32 + 1;
+    }
+    let mut adj = OnLine { place: std::rc::Rc::new(place), of: vec![Vec::new(); keys.len()] };
     for &i in &keys {
         let (x, y) = ((i % w) as isize, (i / w) as isize);
         for (dy, dx) in N8 {
@@ -69,7 +94,7 @@ pub fn skeleton_graph(skel: &[u8], w: usize, h: usize) -> (Vec<GraphNode>, Vec<G
     let (adj, keys) = pixel_adjacency(skel, w, h);
     let yx = |i: usize| -> Yx { [(i / w) as f64, (i % w) as f64] };
     let deg = |i: usize| adj[i].len();
-    let mut owner: Vec<Option<usize>> = vec![None; w * h];
+    let mut owner: OnLine<Option<usize>> = OnLine { place: adj.place.clone(), of: vec![None; keys.len()] };
     let mut owned: Vec<usize> = Vec::new();
     let mut nodes: Vec<GraphNode> = Vec::new();
     // junction pixels that touch form one node
@@ -142,7 +167,7 @@ pub fn skeleton_graph(skel: &[u8], w: usize, h: usize) -> (Vec<GraphNode>, Vec<G
         }
     }
     seen.extend(owned.iter().copied());
-    let mut visited = vec![false; w * h];
+    let mut visited = OnLine { place: adj.place.clone(), of: vec![false; keys.len()] };
     for &s in &keys {
         if visited[s] {
             continue;

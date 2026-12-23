@@ -1295,7 +1295,15 @@ fn zero() -> Option<CalValue> {
 /// pairs, which is exact because our axes build the map from the two pixel difference vectors. Four-sided documents
 /// mark the X pair themselves. `None` when the points cannot fix a system.
 fn build_xy_calibration(pts: &[DigAxisPoint], is_log_x: bool, is_log_y: bool) -> Option<(Calibration, Option<String>)> {
-    let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    // Two values are the same when they lie together on THIS axis: a limit in units took every value of a figure in
+    // femtomoles for one. On a log axis it is the decades between them that count.
+    let near_on = |log: bool, value: fn(&DigAxisPoint) -> f64| {
+        let at = move |v: f64| if log { jsmath::log10(v) } else { v };
+        let (lo, hi) = pts.iter().map(|p| at(value(p))).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (jsmath::min(lo, v), jsmath::max(hi, v)));
+        move |a: f64, b: f64| (at(a) - at(b)).abs() <= 1e-9 * (hi - lo)
+    };
+    let near_x = near_on(is_log_x, |p| p.graph.x);
+    let near_y = near_on(is_log_y, |p| p.graph.y);
     let mut x_pair: Option<[DigAxisPoint; 2]> = None;
     let mut y_pair: Option<Vec<DigAxisPoint>> = None;
     let x_only: Vec<DigAxisPoint> = pts.iter().filter(|p| p.is_x_only).copied().collect();
@@ -1305,7 +1313,7 @@ fn build_xy_calibration(pts: &[DigAxisPoint], is_log_x: bool, is_log_y: bool) ->
     } else if pts.len() >= 3 {
         'x: for i in 0..pts.len() {
             for j in i + 1..pts.len() {
-                if near(pts[i].graph.y, pts[j].graph.y) && !near(pts[i].graph.x, pts[j].graph.x) {
+                if near_y(pts[i].graph.y, pts[j].graph.y) && !near_x(pts[i].graph.x, pts[j].graph.x) {
                     x_pair = Some([pts[i], pts[j]]);
                     break 'x;
                 }
@@ -1313,7 +1321,7 @@ fn build_xy_calibration(pts: &[DigAxisPoint], is_log_x: bool, is_log_y: bool) ->
         }
         'y: for i in 0..pts.len() {
             for j in i + 1..pts.len() {
-                if near(pts[i].graph.x, pts[j].graph.x) && !near(pts[i].graph.y, pts[j].graph.y) {
+                if near_x(pts[i].graph.x, pts[j].graph.x) && !near_y(pts[i].graph.y, pts[j].graph.y) {
                     y_pair = Some(vec![pts[i], pts[j]]);
                     break 'y;
                 }
@@ -1342,7 +1350,9 @@ fn build_xy_calibration(pts: &[DigAxisPoint], is_log_x: bool, is_log_y: bool) ->
 /// 2x2 inverse, or `None` when singular.
 fn inv2(m: [f64; 4]) -> Option<[f64; 4]> {
     let det = m[0] * m[3] - m[1] * m[2];
-    if !det.is_finite() || det.abs() < 1e-12 {
+    // against the size of the rows: a map from pixels to very small units has a very small determinant and is sound
+    let size = m[0].hypot(m[1]) * m[2].hypot(m[3]);
+    if !det.is_finite() || det.abs().partial_cmp(&(1e-12 * size)) != Some(std::cmp::Ordering::Greater) {
         return None;
     }
     Some([m[3] / det, -m[1] / det, -m[2] / det, m[0] / det])
@@ -1376,7 +1386,7 @@ fn build_xy_from_affine(pts: &[DigAxisPoint], is_log_x: bool, is_log_y: bool) ->
     let span = |vals: [f64; 3]| -> (f64, f64) {
         let lo = jsmath::min(jsmath::min(vals[0], vals[1]), vals[2]);
         let hi = jsmath::max(jsmath::max(vals[0], vals[1]), vals[2]);
-        if hi - lo > 1e-12 { (lo, hi) } else { (lo, lo + 1.0) }
+        if hi > lo { (lo, hi) } else { (lo, lo + 1.0) }
     };
     let (x0, x1) = span(gx);
     let (y0, y1) = span(gy);
@@ -1399,9 +1409,10 @@ fn build_xy_from_affine(pts: &[DigAxisPoint], is_log_x: bool, is_log_y: bool) ->
 /// Our polar calibration: the origin (the point whose radius is zero, found in the file, not assumed first), then
 /// two points carrying the radial scale, theta in the graph X slot and radius in graph Y.
 fn build_polar_calibration(pts: &[DigAxisPoint]) -> Option<Calibration> {
-    let origin = pts.iter().position(|p| p.graph.y.abs() < 1e-12)?;
+    let none = 1e-12 * pts.iter().map(|p| p.graph.y.abs()).fold(f64::NEG_INFINITY, jsmath::max);
+    let origin = pts.iter().position(|p| p.graph.y.abs() <= none)?;
     let radial: Vec<&DigAxisPoint> =
-        pts.iter().enumerate().filter(|(i, p)| *i != origin && p.graph.y.abs() > 1e-12).map(|(_, p)| p).collect();
+        pts.iter().enumerate().filter(|(i, p)| *i != origin && p.graph.y.abs() > none).map(|(_, p)| p).collect();
     if radial.len() < 2 {
         return None;
     }

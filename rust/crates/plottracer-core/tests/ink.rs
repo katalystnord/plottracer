@@ -53,7 +53,7 @@ fn matches_the_typescript() {
         Some(match c.fn_name.as_str() {
             "paperOf" => {
                 let (_, p) = fig.unwrap();
-                json!({ "lum": enc(p.lum), "ch0": plane(&p.ch[0], 97) })
+                json!({ "lum": enc(p.lum), "ch0": plane(&p.ch[0].iter().map(|&v| f64::from(v)).collect::<Vec<_>>(), 97) })
             }
             "inkCoverage" => {
                 let (m, p) = fig.unwrap();

@@ -1135,7 +1135,7 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
 
     // NO PASSING: on a CONTOUR plot a bridge never crosses another line. Curves may cross, so for them a dash-gap
     // bridge is not held to it.
-    let mut owner_img = vec![-1i64; w * h];
+    let mut owner_img = vec![-1i32; w * h];
     for (ii, pc) in pcs.iter().enumerate() {
         if lens[ii] < Opts::LABEL_EXT {
             continue;
@@ -1147,7 +1147,7 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
         for p in &pc.pts {
             let (qx, qy) = (round_half_even(p[0]), round_half_even(p[1]));
             if qx >= 0.0 && qy >= 0.0 && qx < w as f64 && qy < h as f64 {
-                owner_img[qy as usize * w + qx as usize] = ii as i64;
+                owner_img[qy as usize * w + qx as usize] = ii as i32;
             }
         }
     }
