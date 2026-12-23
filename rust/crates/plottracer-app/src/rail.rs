@@ -240,7 +240,7 @@ impl PlotTracerApp {
                                 let b = ToolButton { icon, label, shortcut: tool.shortcut(), pressed: self.rail_pressed(tool), refused: self.rail_refusal(tool), foldout };
                                 let r = tool_button(ui, &mut self.icons, b);
                                 buttons.insert(tool, r.rect);
-                                crate::keys::tip(ui.ctx(), r.rect.min - vec2(4.0, 5.0), egui::Align2::LEFT_TOP, tool.shortcut());
+                                crate::keys::tip(ui.ctx(), r.rect.min - vec2(4.0, 5.0), egui::Align2::LEFT_TOP, tool.shortcut(), self.rail_refusal(tool).is_none());
                                 if r.clicked() {
                                     picked = Some(tool);
                                 }

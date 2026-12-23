@@ -60,7 +60,7 @@ pub fn tool_button(ui: &mut Ui, icons: &mut Icons, b: ToolButton) -> Response {
         (false, false) => (theme::BG_PANEL, theme::BORDER, theme::ICON),
     };
     // the whole button fades, a picked one too
-    let faint = |c: Color32| if enabled { c } else { c.gamma_multiply(0.4) };
+    let faint = |c: Color32| if enabled { c } else { c.gamma_multiply(REFUSED) };
     let (fill, edge, ink) = (faint(fill), faint(edge), faint(ink));
     let p = ui.painter();
     p.rect(rect, theme::RADIUS, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
@@ -89,6 +89,9 @@ pub fn ending_button(ui: &mut Ui, label: &str) -> Response {
 pub fn wide_button(ui: &mut Ui, enabled: bool, size: egui::Vec2, button: egui::Button) -> Response {
     ui.add_enabled_ui(enabled, |ui| ui.add_sized(size, button)).inner
 }
+
+/// How much of a control is left when it is greyed.
+pub const REFUSED: f32 = 0.4;
 
 /// The blue the web app's boxes are ticked in.
 const TICKED: Color32 = Color32::from_rgb(0x00, 0x75, 0xff);

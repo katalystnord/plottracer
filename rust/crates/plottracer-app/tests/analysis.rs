@@ -273,3 +273,20 @@ fn a_straightened_picture_carries_its_readings() {
     assert!((before[0] - after[0]).abs() < 1e-6 && (before[1] - after[1]).abs() < 1e-6, "{before:?} {after:?}");
     shot(&mut h, "image-straightened");
 }
+
+#[test]
+fn escape_closes_the_flyout_first_and_the_picked_point_after_it() {
+    let mut h = scatter();
+    place_points(&mut h, &[(200.0, 500.0), (400.0, 400.0), (600.0, 300.0)]);
+    let picked = h.state().w.active_point;
+    assert!(picked.is_some());
+    press(&mut h, "Curve Fit");
+    assert!(h.query_by_role_and_label(Role::Button, "Fit").is_some());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(h.query_by_role_and_label(Role::Button, "Fit").is_none());
+    assert_eq!(h.state().w.active_point, picked);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert_eq!(h.state().w.active_point, None);
+}

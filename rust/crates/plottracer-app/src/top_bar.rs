@@ -70,7 +70,7 @@ impl PlotTracerApp {
                 let mut open = false;
                 group(ui, |ui| {
                     let b = bar_button(ui, icons, Icon::Image, "Open Image", false, true, "Open an image or PDF to digitize - PNG, JPG, GIF, BMP, WEBP, SVG, PDF (or drag-and-drop / paste one)");
-                    bar_tip(ui.ctx(), b.rect, &shortcut("O", false));
+                    bar_tip(ui.ctx(), b.rect, &shortcut("O", false), true);
                     open = b.clicked();
                 });
                 if open {
@@ -95,13 +95,13 @@ impl PlotTracerApp {
             ui.spacing_mut().item_spacing.x = 1.0;
             let redo = ToolButton { icon: Icon::Redo, label: "Redo (Ctrl+Y or Ctrl+Shift+Z)", shortcut: "", pressed: false, refused: (!self.w.can_redo()).then_some("Nothing to redo"), foldout: false };
             let b = tool_button(ui, icons, redo);
-            bar_tip(ui.ctx(), b.rect, &redo_shortcut());
+            bar_tip(ui.ctx(), b.rect, &redo_shortcut(), self.w.can_redo());
             if b.clicked() {
                 self.w.redo();
             }
             let undo = ToolButton { icon: Icon::Undo, label: "Undo (Ctrl+Z)", shortcut: "", pressed: false, refused: (!self.w.can_undo()).then_some("Nothing to undo"), foldout: false };
             let b = tool_button(ui, icons, undo);
-            bar_tip(ui.ctx(), b.rect, &shortcut("Z", false));
+            bar_tip(ui.ctx(), b.rect, &shortcut("Z", false), self.w.can_undo());
             if b.clicked() {
                 self.w.undo();
             }
@@ -118,7 +118,7 @@ impl PlotTracerApp {
                 foldout: false,
             };
             let b = tool_button(ui, icons, marks);
-            bar_tip(ui.ctx(), b.rect, &shortcut("H", false));
+            bar_tip(ui.ctx(), b.rect, &shortcut("H", false), true);
             if b.clicked() {
                 self.w.marks_hidden = !hidden;
             }

@@ -12,7 +12,7 @@ pub fn top_bar_panel<R>(ui: &mut Ui, icons: &mut Icons, icon: Icon, label: &str,
     let tip = if shortcut.is_empty() { label.to_string() } else { format!("{label} ({shortcut})") };
     let r = bar_button(ui, icons, icon, "", true, true, &tip);
     if !shortcut.is_empty() {
-        crate::keys::bar_tip(ui.ctx(), r.rect, shortcut);
+        crate::keys::bar_tip(ui.ctx(), r.rect, shortcut, true);
     }
     under(&r, width, |ui| content(ui, icons))
 }

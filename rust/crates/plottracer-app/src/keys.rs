@@ -62,21 +62,23 @@ pub fn tips_shown(ctx: &Context) -> bool {
 }
 
 /// Put a control's shortcut on it while Alt has asked for them. `at`: the chip's corner; `align` says which corner.
-pub fn tip(ctx: &Context, at: Pos2, align: Align2, text: &str) {
+/// The chip of a greyed control is as faint as the control.
+pub fn tip(ctx: &Context, at: Pos2, align: Align2, text: &str, enabled: bool) {
     if text.is_empty() || !tips_shown(ctx) {
         return;
     }
     // over the cards the control may stand on, and under every menu
     let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("key-tip-chips")));
-    let g = p.layout_no_wrap(text.to_string(), theme::bold(9.0), Color32::WHITE);
+    let faint = |c: Color32| if enabled { c } else { c.gamma_multiply(crate::widgets::REFUSED) };
+    let g = p.layout_no_wrap(text.to_string(), theme::bold(9.0), faint(Color32::WHITE));
     let r = align.anchor_size(at, g.size() + vec2(8.0, 2.0));
-    p.rect(r, 3.0, theme::PRIMARY, Stroke::new(1.0, Color32::WHITE), StrokeKind::Outside);
-    p.galley(r.min + vec2(4.0, 1.0), g, Color32::WHITE);
+    p.rect(r, 3.0, faint(theme::PRIMARY), Stroke::new(1.0, faint(Color32::WHITE)), StrokeKind::Outside);
+    p.galley(r.min + vec2(4.0, 1.0), g, faint(Color32::WHITE));
 }
 
 /// The chip of a control in the top bar: over its right top corner.
-pub fn bar_tip(ctx: &Context, control: egui::Rect, text: &str) {
-    tip(ctx, pos2(control.right() + 5.0, control.top() - 4.0), Align2::RIGHT_TOP, text);
+pub fn bar_tip(ctx: &Context, control: egui::Rect, text: &str, enabled: bool) {
+    tip(ctx, pos2(control.right() + 5.0, control.top() - 4.0), Align2::RIGHT_TOP, text, enabled);
 }
 
 impl PlotTracerApp {
@@ -128,6 +130,10 @@ impl PlotTracerApp {
             // an open list, menu or button that has the keyboard takes Enter, Escape and the arrows itself
             let held = matches!(key, Key::Enter | Key::Escape | Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight);
             if held && egui::Popup::is_any_open(ctx) {
+                continue;
+            }
+            // an open flyout takes Escape: it closes, and what is picked on the figure stays picked
+            if key == Key::Escape && self.rail_state.flyout.take().is_some() {
                 continue;
             }
             if key == Key::Enter && ctx.memory(|mem| mem.focused().is_some()) {

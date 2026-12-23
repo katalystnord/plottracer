@@ -245,7 +245,7 @@ impl PlotTracerApp {
     pub(crate) fn export_group(&mut self, ui: &mut Ui) {
         let enabled = self.w.session.is_calibrated() || self.w.image.is_some();
         let r = bar_button(ui, &mut self.icons, Icon::Export, "Export", true, enabled, "Export the extracted data (CSV/TSV/JSON) or a PNG snapshot of the figure");
-        crate::keys::bar_tip(ui.ctx(), r.rect, &crate::keys::shortcut("S", true));
+        crate::keys::bar_tip(ui.ctx(), r.rect, &crate::keys::shortcut("S", true), enabled);
         if r.clicked() {
             self.export_menu.copied = None;
         }
@@ -307,13 +307,13 @@ impl PlotTracerApp {
     /// Open and Save Project, a pair in one group.
     pub(crate) fn project_group(&mut self, ui: &mut Ui) {
         let b = bar_button(ui, &mut self.icons, Icon::Open, "Open Project", false, true, "Open a saved project");
-        crate::keys::bar_tip(ui.ctx(), b.rect, &crate::keys::shortcut("O", true));
+        crate::keys::bar_tip(ui.ctx(), b.rect, &crate::keys::shortcut("O", true), true);
         if b.clicked() {
             self.w.ask_for(Wanted::PickProject);
         }
         let save = "Save the whole project - image, calibration and points - as a PlotTracer project file you can reopen later";
         let b = bar_button(ui, &mut self.icons, Icon::Save, "Save Project", false, true, save);
-        crate::keys::bar_tip(ui.ctx(), b.rect, &crate::keys::shortcut("S", false));
+        crate::keys::bar_tip(ui.ctx(), b.rect, &crate::keys::shortcut("S", false), true);
         if b.clicked() {
             self.w.ask_for(Wanted::SaveProject);
         }
