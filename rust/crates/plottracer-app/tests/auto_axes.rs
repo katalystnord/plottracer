@@ -9,7 +9,10 @@ use egui::Key;
 use egui_kittest::kittest::Queryable;
 use plottracer_app::auto_axes::{Answer, FigureReader, LabelBand, Wake};
 use plottracer_app::raster::Raster;
-use plottracer_engine::label_calibration::AxesFromLabels;
+use plottracer_core::algorithms::find_lines::ink::Box as IBox;
+use plottracer_core::model::banded_axis::TickConvention;
+use plottracer_engine::data_area::DataArea;
+use plottracer_engine::label_calibration::{AxesFromLabels, AxisFromLabels, AxisRead, LabelPair, Side};
 use plottracer_engine::ocr_words_to_ticks::TickReading;
 use plottracer_engine::tool_mode::ToolMode;
 use plottracer_models::reader::ModelDirs;
@@ -41,7 +44,7 @@ fn with_models(kind: &str, sample: &str) -> App {
 #[derive(Clone)]
 struct Fake {
     ready: Arc<AtomicBool>,
-    axes: Result<(), String>,
+    axes: Result<AxesFromLabels, String>,
     names: Arc<Mutex<Result<Vec<&'static str>, String>>>,
     asked: Arc<Mutex<Vec<LabelBand>>>,
 }
@@ -58,8 +61,8 @@ impl Fake {
 
 impl FigureReader for Fake {
     fn axes(&self, _: Arc<Raster>, _: Wake) -> Answer<AxesFromLabels> {
-        let (ready, why) = (self.ready.clone(), self.axes.clone().unwrap_err());
-        Box::new(move || ready.load(Ordering::Relaxed).then(|| Err(why.clone())))
+        let (ready, axes) = (self.ready.clone(), self.axes.clone());
+        Box::new(move || ready.load(Ordering::Relaxed).then(|| axes.clone()))
     }
 
     fn names(&self, _: Arc<Raster>, band: LabelBand, _: Wake) -> Answer<(Vec<TickReading>, f64)> {
@@ -234,6 +237,11 @@ fn names_are_checked_corrected_and_read_again_at_another_angle() {
     assert!(a.has("Nothing was read there. The names below are still the ones read at"));
     let last = fake.asked.lock().unwrap().last().unwrap().angle_radians;
     close(last.unwrap(), 0.0, 0.1);
+    let bar = a.0.get_by_role_and_label(Role::Slider, "Angle of the labels").rect();
+    a.press_at(egui::pos2(bar.left() + bar.width() * 0.75, bar.center().y), 1);
+    a.press("Read again");
+    let last = fake.asked.lock().unwrap().last().unwrap().angle_radians.unwrap();
+    assert!((0.3..1.3).contains(&last), "radians: {last}");
     a.shot("names-angle-refused");
     let at = a.0.get_by_role_and_label(Role::TextInput, "Name 3").rect().center();
     a.press_at(at, 1);
@@ -278,4 +286,76 @@ fn a_figure_drawn_in_a_pdf_is_read_from_its_own_text_without_any_model() {
     let got = a.reads(259.2 * 6.0, (216.0 - 190.08) * 6.0);
     close(got[0], 100.0, 0.2);
     close(got[1], 3500.0, 7.0);
+}
+
+/// An axis whose labels were read at these ticks.
+fn axis(axis: char, log: bool, ticks: &[(f64, f64, f64)]) -> AxisFromLabels {
+    let pair = |&(x, y, value): &(f64, f64, f64)| LabelPair { value, label: value.to_string(), label_box: IBox { x0: x - 9.0, y0: y - 9.0, x1: x + 9.0, y1: y + 9.0 }, tick: [x, y], vetted: None };
+    let side = if axis == 'x' { Side::Bottom } else { Side::Left };
+    AxisFromLabels { axis, outcome: Ok(AxisRead { log, side, second: None }), pairs: ticks.iter().map(pair).collect(), unused: vec![] }
+}
+
+fn no_axis(axis: char) -> AxisFromLabels {
+    AxisFromLabels { axis, outcome: Err("a test".into()), pairs: vec![], unused: vec![] }
+}
+
+#[test]
+fn a_bar_figure_s_scale_and_ticks_are_as_they_were_read() {
+    let mut fake = Fake::new();
+    let labels = [150.0, 300.0, 450.0].map(|x| IBox { x0: x - 20.0, y0: 668.0, x1: x + 20.0, y1: 682.0 });
+    fake.axes = Ok(AxesFromLabels {
+        x: no_axis('x'),
+        y: axis('y', true, &[(77.5, 600.0, 1.0), (77.5, 100.0, 1000.0)]),
+        points: None,
+        data_area: Some(DataArea { x: 77.5, y: 39.3, width: 807.5, height: 621.0 }),
+        tick_labels: Some(labels.to_vec()),
+    });
+    let mut a = App::over("Bar", "bar-tensile-strength");
+    fake.give(&mut a);
+    a.press(DETECT);
+    a.0.run_steps(4);
+    assert_eq!(a.w().session.get_options().get("isLog").map(String::as_str), Some("true"));
+    a.calibrate();
+    let ca = a.w().session.get_category_axis();
+    assert_eq!((ca.get_convention(), ca.get_category_count()), (TickConvention::Centered, 3));
+    close(a.reads(200.0, 350.0)[0], 1000f64.sqrt(), 0.01);
+}
+
+/// X read over a Y that was placed at the shared corner by hand: the corner is not Y's any more.
+#[test]
+fn axes_read_apart_give_up_the_shared_corner() {
+    let mut fake = Fake::new();
+    fake.axes = Ok(AxesFromLabels { x: axis('x', false, &[(200.0, 640.0, 5.0), (600.0, 640.0, 10.0)]), y: no_axis('y'), points: None, data_area: None, tick_labels: None });
+    let mut a = App::over("XY", "xy-stress-strain");
+    fake.give(&mut a);
+    a.mark((68.0, 39.0), (885.0, 637.0));
+    a.click(68.0, 637.0);
+    a.enter("0");
+    a.click(885.0, 637.0);
+    a.enter("15");
+    a.enter("0");
+    assert!(a.w().common_origin && a.w().session.get_placed_points().get("y1").is_some());
+    a.press(DETECT);
+    a.0.run_steps(4);
+    assert!(!a.w().common_origin);
+    close(a.w().session.get_placed_points().get("x1").unwrap().px, 200.0, 1e-9);
+    assert!(a.w().session.get_placed_points().get("y1").is_none(), "the corner was X's");
+}
+
+#[test]
+fn names_asked_for_on_another_figure_are_dropped() {
+    let fake = Fake::new();
+    fake.ready.store(false, Ordering::Relaxed);
+    *fake.names.lock().unwrap() = Ok(vec!["Flax", "Hemp", "Jute", "Kenaf", "Sisal", "Ramie"]);
+    let mut a = bars(&fake);
+    a.press("Read labels from the figure");
+    a.drag((100.0, 665.0), (870.0, 690.0));
+    assert!(a.0.state().auto_axes.reading());
+    let img = Raster::open(&driver::repo().join("samples/bar-stacked-cost.png")).unwrap();
+    a.0.state_mut().w.open_image(Arc::new(img), "another.png".into());
+    a.0.run_steps(2);
+    fake.ready.store(true, Ordering::Relaxed);
+    a.0.run_steps(4);
+    assert!(!a.0.state().auto_axes.reading());
+    assert!(a.w().calib.checking.is_none() && a.w().calib.name_offer.is_none() && a.w().calib.refusal.is_none());
 }

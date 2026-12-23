@@ -2407,3 +2407,291 @@ fn a_measurement_deleted_by_its_cross_is_that_one() {
     a.press_at(at, 1);
     assert_eq!(placed(&a), was[..1]);
 }
+
+#[test]
+fn a_figure_is_not_left_while_a_reading_of_it_is_under_way() {
+    use plottracer_app::extraction::RunKind;
+    let (mut a, _) = pair("wiring-busy");
+    a.0.state_mut().w.ask_run(RunKind::Trace);
+    a.0.state_mut().w.switch_to_figure(0);
+    assert_eq!(a.w().documents.figures.active, 1);
+    a.until("the trace", |a| !a.w().extraction.busy());
+}
+
+#[test]
+fn another_program_s_project_opened_over_work_is_clean() {
+    let d = folder("wiring-foreign");
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(repo().join("rust/golden/data/engine_import_registry.json")).unwrap()).unwrap();
+    let mut opened = 0;
+    for (i, c) in v["cases"].as_array().unwrap().iter().filter(|c| c["fn"] == "identify").enumerate() {
+        let Ok(bytes) = plottracer_engine::base64::base64_to_bytes(c["input"][0].as_str().unwrap()) else { continue };
+        let at = d.join(format!("{i}.bin"));
+        std::fs::write(&at, bytes).unwrap();
+        let mut a = two();
+        a.open_by("Open Project", &at);
+        if a.w().error.is_some() || a.w().documents.picker.is_some() {
+            continue;
+        }
+        assert!(!a.w().is_dirty(), "case {i}");
+        assert!(a.w().measures.list.is_empty() && a.greyed("Undo (Ctrl+Z)"));
+        opened += 1;
+        if opened > 2 {
+            break;
+        }
+    }
+    assert!(opened > 0);
+}
+
+#[test]
+fn the_key_s_marker_moves_the_picked_cell_and_no_other() {
+    let (mut a, _) = heatmap(false);
+    a.press("Read cells");
+    let was = a.w().heatmap.cells.iter().map(|c| ((c.col, c.row), c.value)).collect::<Vec<_>>();
+    let at = a.0.get_by_label_contains("Cell C4 R2:").rect().center();
+    a.press_at(at, 1);
+    let k = a.w().key_cursor().unwrap();
+    let here = |t: f64| (k.from.x + (k.to.x - k.from.x) * t, k.from.y + (k.to.y - k.from.y) * t);
+    a.drag(here(k.t), here(0.9));
+    for ((at, v), c) in was.iter().zip(&a.w().heatmap.cells) {
+        assert_eq!(c.value != *v, *at == (3, 1), "{at:?}");
+    }
+}
+
+#[test]
+fn a_key_told_to_be_logarithmic_reads_the_color_between_its_values_as_one() {
+    let (mut a, t) = heatmap(false);
+    let k = &t["calibration"]["anchors"];
+    // halfway between the two printed values, 100 and 200
+    let (v1, v2) = (px(&k["kv1"]), px(&k["kv2"]));
+    a.press("Measure");
+    a.press("Colour");
+    a.click((v1.0 + v2.0) / 2.0, (px(&k["k1"]).1 + px(&k["k2"]).1) / 2.0);
+    let read = |a: &App| a.w().measure_views()[0].note.clone().unwrap_or_default().trim_matches(['[', ']']).parse::<f64>().unwrap_or(f64::NAN);
+    close(read(&a), 150.0, 2.0);
+    a.press("Read cells");
+    a.press("Unfold calibration");
+    let log = a.0.query_all_by_role_and_label(Role::CheckBox, "Log").map(|n| n.rect().center()).max_by(|p, q| p.y.total_cmp(&q.y)).unwrap();
+    a.press_at(log, 1);
+    if !a.calibrated() {
+        a.calibrate();
+    }
+    close(read(&a), 141.4, 2.0);
+}
+
+#[test]
+fn a_change_of_type_lets_go_of_a_measurement_half_placed() {
+    let mut a = App::web("XY");
+    a.press("Measure");
+    a.press("Distance");
+    a.tap(500.0, 300.0);
+    a.pick_type("XY", "Bar");
+    if a.has("OK") {
+        a.press("OK");
+    }
+    assert_eq!(a.w().config_id, "bar");
+    assert!(a.w().ruler.pending.is_empty());
+}
+
+// ------------------------------------------------------------------ data extraction
+
+/// The stress-strain curve with its own axes.
+fn curve() -> App {
+    let mut a = App::web("XY");
+    let (tl, br) = (a.of(68.0, 39.0), a.of(885.0, 637.0));
+    a.mark_area(tl, br);
+    a.tap(tl.0, br.1);
+    a.say("0");
+    a.tap(br.0, br.1);
+    a.say("15");
+    a.say("0");
+    a.tap(tl.0, tl.1);
+    a.say("60");
+    a.calibrate();
+    a
+}
+
+/// A pixel in the middle of the curve's stroke at this column.
+fn on_ink(a: &App, x: usize) -> (f64, f64) {
+    let i = a.w().image.clone().unwrap();
+    let dark = |y: &usize| { let at = (y * i.width + x) * 4; i.rgba[at] < 60 && i.rgba[at + 2] > 90 };
+    let y = (100..600).find(dark).unwrap();
+    (x as f64, y as f64 + 1.0)
+}
+
+#[test]
+fn every_reading_off_the_picture_is_one_step() {
+    let mut a = curve();
+    let p = on_ink(&a, 450);
+    one_step(&mut a, "a region filled", |a| {
+        a.tool("Fill a region");
+        a.set("Colour distance threshold", "60");
+        a.click(p.0, p.1);
+    });
+    let mut a = curve();
+    a.tool("Colour trace");
+    one_step(&mut a, "a color picked for an empty series", |a| {
+        a.press("Pick from image");
+        a.click(p.0, p.1);
+    });
+    one_step(&mut a, "the series' color picked off the figure", |a| {
+        a.press("Series color");
+        a.press("Take this series\u{2019} color from the image");
+        a.click(300.0, 300.0);
+    });
+}
+
+#[test]
+fn a_line_split_is_one_step() {
+    let mut a = apart();
+    a.pick_series(1);
+    a.tap(600.0, 330.0);
+    a.pick_series(0);
+    a.tool("Split a line");
+    one_step(&mut a, "a line split", |a| a.tap(550.0, 320.0));
+    assert_eq!(counts(&a), [3, 3, 2]);
+}
+
+#[test]
+fn the_levels_between_are_filled_in_and_filled_in_again_when_one_is_corrected() {
+    let mut a = App::web("Contour");
+    a.calibrate_standard();
+    for (k, y) in [120.0, 160.0, 200.0, 240.0].into_iter().enumerate() {
+        if k > 0 {
+            a.press("+ Add");
+            a.points_tool();
+        }
+        // as close together as the points of a line found
+        let points: Vec<(f64, f64)> = (0..150).map(|i| (110.0 + 4.0 * i as f64, y)).collect();
+        let w = &mut a.0.state_mut().w;
+        w.session.add_segment_fill_points(&points);
+        w.commit();
+    }
+    let levels = |a: &App| (0..4).map(|i| a.w().session.get_contour_level(i).map(|l| l.value)).collect::<Vec<_>>();
+    a.pick_series(0);
+    a.type_in("Level", "1");
+    a.pick_series(1);
+    a.type_in("Level", "2");
+    a.pick_series(3);
+    a.type_in("Level", "4");
+    a.tool("Find lines");
+    one_step(&mut a, "the level between", |a| a.press("Fill in the other levels"));
+    assert_eq!(levels(&a), [Some(1.0), Some(2.0), Some(3.0), Some(4.0)]);
+    // what was filled in is no reading: it follows when a level is corrected
+    a.pick_series(1);
+    a.type_in("Level", "3");
+    a.pick_series(3);
+    a.type_in("Level", "7");
+    a.tool("Find lines");
+    a.press("Fill in the other levels");
+    assert_eq!(levels(&a), [Some(1.0), Some(3.0), Some(5.0), Some(7.0)]);
+}
+
+#[test]
+fn scattered_points_are_read_one_for_each_marker_where_a_curve_is_the_rule() {
+    let mut a = App::web_over("Polar", &repo().join("samples/scatter-crosslink-modulus.png"));
+    let (tl, br) = (a.of(78.0, 40.0), a.of(875.0, 636.0));
+    a.mark_area(tl, br);
+    a.tap(tl.0, br.1);
+    a.tap(tl.0 + 300.0, br.1);
+    a.say_all(&["10", "0"]);
+    a.tap(tl.0 + 600.0, br.1);
+    a.say("20");
+    a.calibrate();
+    a.tool("Colour trace");
+    a.choose("Shape", "Scattered points");
+    a.trace("#1f4e79", "60");
+    assert!((24..=28).contains(&a.points().len()), "{}", a.points().len());
+}
+
+#[test]
+fn bars_held_back_and_added_are_one_step() {
+    let t = truth("bar-grouped-viability");
+    let mut a = App::over("Bar", "bar-grouped-viability");
+    let k = &t["calibration"]["anchors"];
+    let far = a.w().image.as_ref().unwrap().width as f64 - 15.0;
+    a.mark((px(&k["p1"]).0, px(&k["p2"]).1), (far, px(&k["p1"]).1));
+    a.walk_anchors(&t);
+    a.calibrate();
+    a.trace("#1f4e79", "60");
+    assert_eq!((a.w().extraction.said.held_back.len(), a.w().session.get_tuple_rows(None).len()), (1, 4));
+    one_step(&mut a, "the bar held back", |a| a.press("Add it anyway"));
+    assert_eq!(a.w().session.get_tuple_rows(None).len(), 5);
+}
+
+#[test]
+fn the_picture_beside_a_picked_color_is_of_the_place_it_was_picked() {
+    let mut a = curve();
+    let p = on_ink(&a, 700);
+    a.tool("Colour trace");
+    a.press("Pick from image");
+    a.click(p.0, p.1);
+    let c = a.w().color_crop().unwrap();
+    let m = (c.height / 2 * c.width + c.width / 2) * 4;
+    let hex: String = c.rgba[m..m + 3].iter().map(|v| format!("{v:02x}")).collect();
+    assert_eq!(a.w().extraction.inputs.color.to_lowercase(), format!("#{hex}"));
+    assert!(c.rgba[m] < 60);
+}
+
+#[test]
+fn what_a_tool_had_to_say_goes_when_another_tool_is_taken() {
+    let mut a = curve();
+    a.tool("Fill a region");
+    a.set("Colour distance threshold", "1");
+    a.click(5.0, 5.0);
+    assert!(a.w().extraction.fill_error.is_some());
+    a.tool("Colour trace");
+    a.type_in("Colour", "#00ff00");
+    a.set("Tolerance", "5");
+    a.press("Trace");
+    a.until("the trace", |a| !a.w().extraction.busy());
+    assert!(a.w().extraction.said.info.is_some());
+    a.press("Pan");
+    assert_eq!(a.w().extraction.said.info, None);
+}
+
+#[test]
+fn a_boundary_can_be_taken_away_while_three_are_left_and_the_last_two_can_not() {
+    let (mut a, _) = heatmap(false);
+    let left = |a: &App| a.w().shown_grid().unwrap().x_dividers.len();
+    while left(&a) > 2 {
+        let n = left(&a);
+        a.0.state_mut().w.heatmap.boundary = Some("hmx:1".into());
+        a.0.run_steps(2);
+        assert!(!a.greyed("Remove"), "{n} left");
+        a.press("Remove");
+        assert_eq!(left(&a), n - 1);
+    }
+    a.0.state_mut().w.heatmap.boundary = Some("hmx:1".into());
+    a.0.run_steps(2);
+    assert!(a.greyed("Remove"));
+}
+
+#[test]
+fn a_key_does_not_open_what_the_rail_has_greyed() {
+    let mut a = App::web("Box Plot");
+    a.calibrate_bars(4);
+    for y in [450.0, 400.0, 350.0, 300.0, 250.0] {
+        a.tap(150.0, y);
+    }
+    let was = a.w().mode;
+    assert!(a.w().session.get_dataset_infos()[0].point_count > 0);
+    a.key(Key::Num6);
+    assert_eq!(a.w().mode, was, "a box has no error bars");
+}
+
+#[test]
+fn a_grid_laid_over_a_logarithmic_key_is_not_said_to_have_moved() {
+    let (mut a, _) = heatmap(false);
+    a.press("Read cells");
+    a.press("Unfold calibration");
+    let log = a.0.query_all_by_role_and_label(Role::CheckBox, "Log").map(|n| n.rect().center()).max_by(|p, q| p.y.total_cmp(&q.y)).unwrap();
+    a.press_at(log, 1);
+    a.calibrate();
+    assert_eq!(a.w().session.get_options().get("isLogValue").map(String::as_str), Some("true"));
+    if !a.has("Overlay even grid") {
+        a.press("Unfold calibration");
+    }
+    a.shot("wiring-log-key");
+    a.press("Overlay even grid");
+    assert_eq!(a.w().heatmap_axis_moved(), None);
+}

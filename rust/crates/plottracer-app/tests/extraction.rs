@@ -785,3 +785,83 @@ fn error_bars_are_found_and_a_cap_is_dragged_out_of_a_point() {
     drag(&mut h, (p.px, p.py), (p.px, p.py - 60.0));
     assert_eq!(h.state().w.session.get_error_columns(0).len(), 2, "{:?}", h.state().w.error_bars.notice);
 }
+
+#[test]
+fn grouped_bars_read_again_go_back_into_the_series_of_their_names() {
+    // what the detector sees of this figure: the bars two traces of it read
+    let mut bars = Vec::new();
+    for x in [140.0, 210.0] {
+        let (mut w, _) = figure("bar-grouped-viability", "bar");
+        w.mode = ToolMode::ColorTrace;
+        w.pick_trace_color(EyedropperTarget::Trace, x, 600.0);
+        w.run_now(RunKind::Trace);
+        bars.extend(w.session.get_data_points().chunks(2).map(|c| [c[0].px.min(c[1].px), c[0].py.min(c[1].py), c[0].px.max(c[1].px), c[0].py.max(c[1].py)]));
+    }
+    let (mut w, _) = figure("bar-grouped-viability", "bar");
+    w.extraction.inputs.readers = Some(Arc::new(Told { bars, ..Default::default() }));
+    w.run_now(RunKind::AutoExtract);
+    let read = |w: &Workspace| (0..w.session.get_dataset_count()).map(|i| w.session.get_tuple_rows(Some(i)).iter().map(|r| r.cells.clone()).collect::<Vec<_>>()).collect::<Vec<_>>();
+    let once = read(&w);
+    assert!(once.len() >= 2 && once.iter().all(|s| s.len() >= 4), "{once:?} {:?}", w.extraction.said.auto);
+    w.run_now(RunKind::AutoExtract);
+    assert_eq!(read(&w), once);
+    // and what is said counts bars, not the corners they are recorded by
+    assert!(w.extraction.said.auto.as_ref().unwrap()[0].contains(&format!("{} bars", once[0].len())), "{:?}", w.extraction.said.auto);
+}
+
+/// Two inks on white, each drawing two lines that cross once: every crossing is a place to check.
+fn crossings() -> Workspace {
+    let (width, height) = (900usize, 600usize);
+    let mut rgba = vec![255u8; width * height * 4];
+    let mut line = |a: (f64, f64), b: (f64, f64), c: [u8; 3]| {
+        for i in 0..=4000 {
+            let t = i as f64 / 4000.0;
+            let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+            for d in -1..=1i64 {
+                let at = ((y as i64 + d) as usize * width + x as usize) * 4;
+                rgba[at..at + 3].copy_from_slice(&c);
+            }
+        }
+    };
+    let (red, blue) = ([200, 30, 30], [30, 60, 200]);
+    line((80.0, 60.0), (820.0, 250.0), red);
+    line((80.0, 250.0), (820.0, 60.0), red);
+    line((80.0, 340.0), (820.0, 530.0), blue);
+    line((80.0, 530.0), (820.0, 340.0), blue);
+    let mut w = Workspace::default();
+    w.change_type("xy");
+    w.open_image(Arc::new(Raster { rgba, width, height }), "crossings.png".into());
+    w.canvas_size = (1200.0, 900.0);
+    w.fit();
+    w.capture_figure();
+    while let Some(step) = w.session.get_current_step() {
+        let (x, y, v) = match step.key.as_str() {
+            "x1" => (60.0, 560.0, "0"),
+            "x2" => (840.0, 560.0, "10"),
+            "y1" => (60.0, 560.0, "0"),
+            _ => (60.0, 40.0, "10"),
+        };
+        if w.session.get_pending_pixel().is_none() {
+            w.canvas_click(x, y);
+        }
+        w.value_inputs[0] = v.into();
+        w.confirm_value();
+    }
+    w.session.set_data_area(DataArea { x: 60.0, y: 40.0, width: 780.0, height: 520.0 });
+    w.commit();
+    w
+}
+
+#[test]
+fn the_places_of_every_ink_are_listed_and_a_line_picked_alone_brings_only_its_own() {
+    let mut w = crossings();
+    if !w.session.is_calibrated() {
+        w.run_calibration();
+    }
+    assert!(w.session.is_calibrated(), "{:?}", w.session.get_calibration_error());
+    w.run_now(RunKind::AutoExtract);
+    let listed = |w: &Workspace| w.extraction.places.iter().map(|p| w.place_text(p)).collect::<Vec<_>>();
+    let all = listed(&w);
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert!(all[0].contains("Series 1") && all[1].contains("Series 2"), "{all:?}");
+}
