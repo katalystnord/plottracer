@@ -39,6 +39,10 @@ test('golden: engine/tableFormats', () => {
     [{ title: '\u00c9t\u00e9 data', header: ['k'], rows: [[-0], [5e-324], [1.7976931348623157e308], [123456789012345680000]] }],
     [{ title: 'Ab\u0130c', header: ['q"uote', "s'ingle"], rows: [['say "hi"', "it's"], ['back\\slash', 'r\r\nn']] }],
   ];
+  // names that are one variable, and names a language keeps for itself
+  const titled = (...titles: string[]): TableSection[] => titles.map((title, i) => ({ title, header: ['x'], rows: [[i]] }));
+  fixed.push(titled('Dose +', 'Dose -', 'dose'), titled('Dose', 'Dose 2', 'Dose', 'Dose'), titled('', '', 'data', 'data2', '1st'));
+  for (const word of ['For', 'IF', 'lambda', 'Function', 'class', 'end', 'next', 'NaN', 'pi', 'spmd', 'None', 'in']) fixed.push(titled(word, word, `${word} data`));
   for (const s of fixed) run(s);
 
   const r = rng(7);
@@ -46,7 +50,7 @@ test('golden: engine/tableFormats', () => {
     '=SUM(A1)', '+1', '-2', '@x', '\tx', 'v1.2', ';', '\t', 'NA', 'TRUE', 'if', '.5', '`', 'caf\u00e9', '  sp  ', 'a\r\n\r\nb'];
   const nums = [0, -0, 1, -1, 0.5, 1.25, -3.75, 1e21, 1e-7, 123.456, NaN, Infinity, -Infinity, 5e-324, 2 ** 53, 1 / 3];
   const cell = (): Cell => (r() < 0.5 ? texts[Math.floor(r() * texts.length)]! : nums[Math.floor(r() * nums.length)]!);
-  const titles = [undefined, '', 'Data', 'Curve fit', 'Measurements: A', '1st', '_x_', 'a\nb', '=x', '\u00c9', 'Fit (A) #2'];
+  const titles = [undefined, '', 'Data', 'Curve fit', 'Measurements: A', '1st', '_x_', 'a\nb', '=x', '\u00c9', 'Fit (A) #2', 'fit a 2', 'data', 'for'];
   for (let k = 0; k < 120; k++) {
     const sections: TableSection[] = [];
     const ns = 1 + Math.floor(r() * 3);

@@ -43,6 +43,13 @@ test('golden: algorithms/curve_fit', () => {
     pointSets.push(Array.from({ length: n }, () => ({ x: (r() - 0.5) * scale, y: r() < 0.2 ? 3 : (r() - 0.5) * 50 })));
   }
   pointSets.push([{ x: NaN, y: 1 }, { x: 1, y: 2 }, { x: 2, y: 3 }], [{ x: Infinity, y: 1 }, { x: 1, y: 2 }]);
+  // x in any unit: micrometers told in meters, years, and what no number holds
+  for (const [from, step] of [[0, 1e-6], [1980, 5], [1e-60, 1e-60], [1e118, 1e117], [1e18, 1e10], [-1e9, 3], [5e-324, 5e-324], [-1.7e308, 3e307], [0, 1e-160]] as const)
+    pointSets.push(Array.from({ length: 11 }, (_, i) => ({ x: from + i * step, y: 2 + Math.sin(i) * 3 })));
+  for (let i = 0; i < 60; i++) {
+    const scale = 10 ** Math.floor(r() * 60 - 30), at = (r() - 0.5) * scale * 10 ** Math.floor(r() * 6);
+    pointSets.push(Array.from({ length: 3 + Math.floor(r() * 12) }, () => ({ x: at + r() * scale, y: (r() - 0.5) * 50 })));
+  }
   for (const pts of pointSets) {
     for (const degree of [0, 1, 2, 3, 5, 9]) {
       g.add('fitPolynomial', [pts, degree], () => fitPolynomial(pts, degree));

@@ -126,6 +126,7 @@ fn tuple_rows(v: &Value) -> Vec<TupleRow> {
             position: onum(&r["position"]),
             position_frame: PositionFrame::from_str(r["positionFrame"].as_str().unwrap()).unwrap(),
             position_span: (!r["positionSpan"].is_null()).then(|| (num(&r["positionSpan"][0]), num(&r["positionSpan"][1]))),
+            position_half_step: r.get("positionHalfStep").and_then(onum),
         })
         .collect()
 }

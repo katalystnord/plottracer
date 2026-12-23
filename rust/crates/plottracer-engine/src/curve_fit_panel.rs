@@ -313,3 +313,23 @@ pub fn sample_curve_fit_line(curve_fit: &CurveFitState, samples: usize) -> Vec<P
 
 /// The default sample count of `sample_curve_fit_line`.
 pub const DEFAULT_CURVE_SAMPLES: usize = 100;
+
+/// Fit again with the settings the stored fit was made with, on the points as they now are: a fit is a statement about
+/// the series, and one left over from before a point moved is a wrong one, in the card and in every file. `None`: the
+/// series has its fit, or never had one. Otherwise why it no longer has one.
+pub fn refresh_curve_fit(dataset: &mut Dataset, axes: &AnyAxes) -> Option<String> {
+    let was = get_curve_fit_state(dataset)?;
+    let options = RunCurveFitOptions { model: was.model.clone(), degree: was.degree as usize, restrict: was.restrict, x_min: was.x_min, x_max: was.x_max };
+    match run_curve_fit(dataset, axes, &options) {
+        Err(why) => {
+            set_curve_fit_state(dataset, None);
+            Some(why)
+        }
+        Ok(now) => {
+            if now.n != was.n || now.coefficients != was.coefficients {
+                set_curve_fit_state(dataset, Some(&now));
+            }
+            None
+        }
+    }
+}

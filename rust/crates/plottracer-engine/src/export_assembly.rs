@@ -9,6 +9,7 @@
 
 use crate::contour_level::ContourLevel;
 use crate::csv_export::{
+    measurements_json,
     all_series_section, build_heatmap_json, build_histogram_json, build_series_json, build_tuple_series_json,
     curve_fit_summary_section, fitted_curve_section, flat_data_section, geometry_summary_section, geometry_table_section,
     heatmap_cells_section, heatmap_key_section, heatmap_matrix_axes_section, heatmap_matrix_section, histogram_section,
@@ -121,6 +122,17 @@ fn geometry_for(session: &dyn ExportSession, axes: &AnyAxes, config_id: &str, in
     run_geometry(ds, axes, gs.closed).ok()
 }
 
+/// Whether a file of this scope holds everything that was recorded, so that writing it counts as saving the work. One
+/// series of several is not the work, nor is one figure of several: marked saved, closing would lose the rest unasked.
+pub fn export_holds_all_work(session: &dyn ExportSession, scope: ExportScope, figures: usize) -> bool {
+    if figures > 1 {
+        return false;
+    }
+    let others = session.datasets().iter().enumerate().any(|(i, d)| i != session.active_dataset_index() && d.get_count() > 0);
+    // a histogram's file holds the active series whatever the scope says
+    !others || (scope == ExportScope::All && session.export_shape() != ExportShape::Bins)
+}
+
 /// The JSON export: pixel-free series objects, each carrying whatever derived blocks it owns.
 pub fn build_export_json(input: &ExportAssemblyInput) -> String {
     let session = input.session;
@@ -172,6 +184,9 @@ pub fn build_export_json(input: &ExportAssemblyInput) -> String {
             let mut doc = Json::obj();
             doc.set("type", Json::Str("contour".into()));
             doc.set("rows", Json::Arr(rows));
+            if !input.measures.is_empty() {
+                doc.set("measurements", measurements_json(input.measures));
+            }
             stringify_pretty(&doc)
         }
         ExportShape::Heatmap => build_heatmap_json(

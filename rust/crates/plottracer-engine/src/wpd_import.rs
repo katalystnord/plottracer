@@ -17,7 +17,7 @@ use plottracer_core::model::dataset::Dataset;
 use plottracer_core::model::date_conversion::Clock;
 use plottracer_core::model::plot_data::{AxesId, DeserializeResult, PlotData};
 use plottracer_core::model::plot_data_axes::{axes_type_name, PlotAxes, DESERIALIZED_AXES_TYPES};
-use plottracer_core::model::plot_data_format::js_string;
+use plottracer_core::model::plot_data_format::{js_string, js_to_number};
 use serde_json::Value;
 
 /// One figure (axes) of a project.
@@ -27,6 +27,8 @@ pub struct WpdFigure {
     pub index: usize,
     /// Position among the axes the reader built, or `None` for one it did not build.
     pub loaded_index: Option<usize>,
+    /// Which of the archive's pictures it sits on, counted from 0.
+    pub file: f64,
     pub name: String,
     pub axes_type: String,
     /// The graph type it opens as, or `None` when it cannot be opened (then `unsupported_reason` says why).
@@ -221,6 +223,7 @@ pub fn list_wpd_figures(wpd: &Value, clock: &Clock) -> Result<(PlotData, Vec<Wpd
             WpdFigure {
                 index,
                 loaded_index,
+                file: Some(js_to_number(member(entry, "file"))).filter(|f| f.is_finite() && f.fract() == 0.0).unwrap_or(0.0),
                 name,
                 axes_type: serialized_type,
                 config_id,
@@ -276,37 +279,28 @@ pub fn import_wpd_figure(pd: &PlotData, figures: &[WpdFigure], index: f64) -> Re
 pub struct ListedWpdProject {
     pub figures: Vec<WpdFigure>,
     pub plot_data: PlotData,
-    pub image_data_url: Option<String>,
-    pub notes: Vec<String>,
+    /// The archive's pictures, in its order: a figure is on the one its `file` numbers.
+    images: Vec<WpdImage>,
 }
 
 impl ListedWpdProject {
     pub fn open(&self, index: f64) -> Result<ImportedFigureLike, String> {
         let f = import_wpd_figure(&self.plot_data, &self.figures, index)?;
-        Ok(ImportedFigureLike {
-            config_id: f.config_id,
-            axes: f.axes,
-            datasets: f.datasets,
-            image_data_url: self.image_data_url.clone(),
-            notes: self.notes.clone(),
-        })
+        let file = self.figures.iter().find(|g| g.index as f64 == index).map_or(0.0, |g| g.file);
+        let img = (file >= 0.0).then(|| self.images.get(file as usize)).flatten();
+        let (image_data_url, notes) = match img {
+            Some(i) if i.mime != "application/pdf" => (Some(format!("data:{};base64,{}", i.mime, bytes_to_base64(&i.bytes))), Vec::new()),
+            Some(_) => (None, vec![IMAGE_IS_A_PDF_NOTE.to_string()]),
+            None => (None, vec![IMAGE_UNREADABLE_NOTE.to_string()]),
+        };
+        Ok(ImportedFigureLike { config_id: f.config_id, axes: f.axes, datasets: f.datasets, image_data_url, notes })
     }
 }
 
-/// Reads a project archive and lists its figures. The first image becomes every figure's image; a PDF cannot be
-/// shown as one, so it (or no image at all) opens without one and a note says why.
+/// Reads a project archive and lists its figures, each on its own picture. A PDF cannot be shown as one, so a figure on
+/// it (or on no image at all) opens without one and a note says why.
 pub fn list_wpd_project(bytes: &[u8], clock: &Clock) -> Result<ListedWpdProject, String> {
     let archive = read_wpd_archive(bytes)?;
     let (plot_data, figures) = list_wpd_figures(&archive.wpd_json, clock)?;
-    let img = archive.images.first();
-    let image_data_url =
-        img.filter(|i| i.mime != "application/pdf").map(|i| format!("data:{};base64,{}", i.mime, bytes_to_base64(&i.bytes)));
-    let notes = if image_data_url.is_some() {
-        Vec::new()
-    } else if img.is_some_and(|i| i.mime == "application/pdf") {
-        vec![IMAGE_IS_A_PDF_NOTE.to_string()]
-    } else {
-        vec![IMAGE_UNREADABLE_NOTE.to_string()]
-    };
-    Ok(ListedWpdProject { figures, plot_data, image_data_url, notes })
+    Ok(ListedWpdProject { figures, plot_data, images: archive.images })
 }

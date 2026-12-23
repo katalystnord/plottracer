@@ -1,5 +1,5 @@
 import { test } from 'vitest';
-import { buildExportJson, buildExportSections, errorColumnsFor, errorColumnsByTuple, contourSection, type ExportAssemblyInput } from '../../../engine/exportAssembly';
+import { buildExportJson, buildExportSections, errorColumnsFor, errorColumnsByTuple, contourSection, exportHoldsAllWork, type ExportAssemblyInput } from '../../../engine/exportAssembly';
 import type { CalibrationSession, CalibratedAxes } from '../../../engine/calibrationSession';
 import type { Cell, TableSection } from '../../../engine/tableFormats';
 import { runCurveFit, setCurveFitState } from '../../../engine/curveFitPanel';
@@ -76,7 +76,8 @@ function randomSession(r: () => number) {
       interval: null,
       position: r() < 0.5 ? 1 + t : null,
       positionFrame: pick(r, ['declared', 'measured', 'in-series', 'index']),
-      positionSpan: r() < 0.3 ? [t + 0.6, t + 1.4] : null,
+      positionSpan: r() < 0.3 ? [t + 0.6123, t + 1.4456] : null,
+      ...(r() < 0.8 ? { positionHalfStep: r() < 0.1 ? null : 0.004 } : {}),
     }));
   const slots = per(() => pick(r, slotSets));
   const activeSlots = pick(r, slotSets);
@@ -196,6 +197,7 @@ test('golden: engine/export_assembly', () => {
       ...(key ? { heatmapKey: key } : {}),
     });
     g.add('buildExport', [spec, opts], () => ({ sections: buildExportSections(input()).map(tagSection), json: buildExportJson(input()) }));
+    for (const figures of [1, 2]) g.add('exportHoldsAllWork', [spec, scope, figures], () => exportHoldsAllWork(fakeSession(spec), scope, figures));
     if (i % 3 === 0) {
       const idx = Math.floor(r() * spec.infos.length);
       g.add('errorColumnsFor', [spec, idx, precision], () => errorColumnsFor(fakeSession(spec), idx, precision).error ?? null);

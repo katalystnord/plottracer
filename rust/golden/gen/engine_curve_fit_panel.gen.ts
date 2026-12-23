@@ -1,6 +1,6 @@
 import { test } from 'vitest';
 import {
-  runCurveFit, evaluateCurveFit, formatCurveFitEquation, curveFitStats, curveFitReport, getCurveFitState,
+  runCurveFit, evaluateCurveFit, formatCurveFitEquation, curveFitStats, curveFitReport, getCurveFitState, refreshCurveFit,
   setCurveFitState, sampleCurveFitLine, CURVE_FIT_NO_R2, CURVE_FIT_NOT_CONVERGED, type CurveFitState,
   type RunCurveFitOptions,
 } from '../../../engine/curveFitPanel';
@@ -206,5 +206,24 @@ test('golden: engine/curve_fit_panel', () => {
       return back === null ? null : { report: curveFitReport(back), samples: sampleCurveFitLine(back, 4) };
     });
   }
+  // fitted again after the points changed: moved, added, taken away down to too few
+  specs.forEach((spec) => {
+    for (let k = 0; k < 3; k++) {
+      const restrict = r() < 0.3;
+      const model = MODELS[Math.floor(r() * MODELS.length)];
+      const o: RunCurveFitOptions = { degree: 1 + Math.floor(r() * 3), restrict, ...(restrict ? { xMin: -5, xMax: 5 + r() * 60 } : {}), ...(model === undefined ? {} : { model: model as never }) };
+      const edit = { move: r() < 0.6 ? [Math.floor(r() * 4), r() * 400, r() * 300] : null, add: r() < 0.4 ? [r() * 400, r() * 300] : null, keep: r() < 0.3 ? Math.floor(r() * 3) : null };
+      g.add('refreshCurveFit', [spec, o, edit], () => {
+        const { ds, axes } = build(spec);
+        const first = runCurveFit(ds, axes, o);
+        if ('curveFit' in first) setCurveFitState(ds, first.curveFit);
+        if (edit.move) ds.setPixelAt(edit.move[0]!, edit.move[1]!, edit.move[2]!);
+        if (edit.add) ds.addPixel(edit.add[0]!, edit.add[1]!);
+        if (edit.keep !== null && !ds.hasSlots()) while (ds.getCount() > edit.keep) ds.removePixelAtIndex(ds.getCount() - 1);
+        const why = refreshCurveFit(ds, axes);
+        return { why, meta: JSON.stringify(ds.getMetadata()) };
+      });
+    }
+  });
   g.write();
 });

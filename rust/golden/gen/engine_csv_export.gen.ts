@@ -135,6 +135,7 @@ function tupleRows(r: () => number, nslots: number): TupleRow[] {
     position: withPosition && r() < 0.8 ? 1 + Math.floor(r() * 5) + (r() < 0.2 ? r() : 0) : null,
     positionFrame: pick(r, FRAMES),
     positionSpan: withSpan && r() < 0.8 ? ([num(r), num(r)] as const) : null,
+    ...(r() < 0.8 ? { positionHalfStep: r() < 0.1 ? null : pick(r, [0.5, 0.004, 0.02]) } : {}),
   }));
 }
 

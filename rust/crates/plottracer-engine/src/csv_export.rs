@@ -368,6 +368,17 @@ pub struct TupleRow {
     pub position_frame: PositionFrame,
     /// The measured extent along the category axis.
     pub position_span: Option<(f64, f64)>,
+    /// Half a pixel along the category axis, in the same frame: that axis's own resolution.
+    pub position_half_step: Option<f64>,
+}
+
+/// One end of a tuple's extent along the category axis, told to what THAT axis resolves: the value axis's resolution
+/// says nothing about it, and made a bar from 1.6 to 2.4 run from 2 to 2 on a chart of values up to 1000.
+fn extent_value(row: &TupleRow, v: f64, rounder: &ValueRounder) -> f64 {
+    match rounder {
+        ValueRounder::Full => v,
+        ValueRounder::Auto(_) => round_to_resolution(v, row.position_half_step.unwrap_or(f64::NAN)),
+    }
 }
 
 /// One tuple's member values. Sorted smallest first when the slots are an interval (and only for a complete pair:
@@ -448,7 +459,7 @@ pub fn tuple_data_section(point_group_names: &[String], tuple_rows: &[TupleRow],
             out.push(text(&row.label));
             if has_span {
                 match row.position_span {
-                    Some((a, b)) => out.extend([Cell::Num(rounder.at(&[a], 0)), Cell::Num(rounder.at(&[b], 0))]),
+                    Some((a, b)) => out.extend([Cell::Num(extent_value(row, a, rounder)), Cell::Num(extent_value(row, b, rounder))]),
                     None => out.extend([blank(), blank()]),
                 }
             }
@@ -1215,8 +1226,8 @@ pub fn build_tuple_series_json(
                     }
                     entry.set("category", Json::Str(row.label.clone()));
                     if let Some((a, b)) = row.position_span {
-                        entry.set("positionMin", Json::Num(a));
-                        entry.set("positionMax", Json::Num(b));
+                        entry.set("positionMin", Json::Num(extent_value(row, a, rounder)));
+                        entry.set("positionMax", Json::Num(extent_value(row, b, rounder)));
                     }
                     if uses_columns {
                         for (ci, label) in columns.unwrap().iter().enumerate() {

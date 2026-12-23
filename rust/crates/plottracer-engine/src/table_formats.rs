@@ -234,6 +234,13 @@ fn section_to_latex(section: &TableSection) -> String {
 
 // MATLAB / Python
 
+/// The words Python, R and MATLAB keep for themselves, as a lower-cased title can spell them.
+const RESERVED: [&str; 45] = [
+    "and", "as", "assert", "async", "await", "break", "case", "catch", "class", "classdef", "continue", "def", "del", "elif", "else",
+    "elseif", "end", "except", "finally", "for", "from", "function", "global", "if", "import", "in", "is", "lambda", "next", "nonlocal",
+    "not", "or", "otherwise", "parfor", "pass", "persistent", "raise", "repeat", "return", "spmd", "switch", "try", "while", "with", "yield",
+];
+
 /// A safe MATLAB or Python identifier from a section title, or `fallback`.
 fn var_name(title: Option<&str>, fallback: &str) -> String {
     let Some(title) = title else { return fallback.into() };
@@ -250,6 +257,9 @@ fn var_name(title: Option<&str>, fallback: &str) -> String {
         }
     }
     let id = id.trim_matches('_');
+    if RESERVED.contains(&id) {
+        return format!("{id}_data");
+    }
     if id.starts_with(|c: char| c.is_ascii_lowercase()) { id.to_string() } else { fallback.into() }
 }
 
@@ -262,12 +272,28 @@ fn matlab_scalar(c: &Cell) -> String {
     }
 }
 
-fn default_name(index: usize) -> String {
-    if index == 0 { "data".into() } else { format!("data{}", index + 1) }
+/// One variable per section, each its own: `Dose +` and `Dose -` are both `dose`, and the second assignment would write
+/// over the first. A name taken straight from a title is kept before a numbered one is made up.
+fn var_names(sections: &[TableSection]) -> Vec<String> {
+    let wanted: Vec<String> = sections
+        .iter()
+        .enumerate()
+        .map(|(i, s)| var_name(s.title(), &if i == 0 { "data".into() } else { format!("data{}", i + 1) }))
+        .collect();
+    let mut given: Vec<String> = Vec::with_capacity(wanted.len());
+    for name in &wanted {
+        let mut own = name.clone();
+        let mut n = 2;
+        while given.contains(&own) || (own != *name && wanted.contains(&own)) {
+            own = format!("{name}_{n}");
+            n += 1;
+        }
+        given.push(own);
+    }
+    given
 }
 
-fn section_to_matlab(section: &TableSection, index: usize) -> String {
-    let name = var_name(section.title(), &default_name(index));
+fn section_to_matlab(section: &TableSection, name: &str) -> String {
     let all_numeric = section.rows.iter().all(|r| r.iter().all(|c| c.is_empty_text() || c.is_numeric()));
     let mut lines = Vec::new();
     if let Some(t) = section.title() {
@@ -311,8 +337,7 @@ fn python_scalar(c: &Cell) -> String {
     }
 }
 
-fn section_to_python(section: &TableSection, index: usize) -> String {
-    let name = var_name(section.title(), &default_name(index));
+fn section_to_python(section: &TableSection, name: &str) -> String {
     let mut lines = Vec::new();
     if let Some(t) = section.title() {
         lines.push(format!("# {}", collapse_newlines(t, " ")));
@@ -383,8 +408,7 @@ fn r_scalar(c: Option<&Cell>) -> String {
     }
 }
 
-fn section_to_r(section: &TableSection, index: usize) -> String {
-    let name = var_name(section.title(), &default_name(index));
+fn section_to_r(section: &TableSection, name: &str) -> String {
     let names: Vec<String> = section.header.iter().enumerate().map(|(j, h)| r_column_name(h, j)).collect();
     let mut lines = Vec::new();
     if let Some(t) = section.title() {
@@ -418,9 +442,9 @@ pub fn render_table(sections: &[TableSection], format: TableFormat, opts: Render
         TableFormat::Csv => sections.iter().map(|s| section_to_delimited(s, if comma { ";" } else { "," }, comma)).collect(),
         TableFormat::Tsv => sections.iter().map(|s| section_to_delimited(s, "\t", comma)).collect(),
         TableFormat::Latex => sections.iter().map(section_to_latex).collect(),
-        TableFormat::Matlab => sections.iter().enumerate().map(|(i, s)| section_to_matlab(s, i)).collect(),
-        TableFormat::Python => sections.iter().enumerate().map(|(i, s)| section_to_python(s, i)).collect(),
-        TableFormat::R => sections.iter().enumerate().map(|(i, s)| section_to_r(s, i)).collect(),
+        TableFormat::Matlab => sections.iter().zip(var_names(sections)).map(|(s, name)| section_to_matlab(s, &name)).collect(),
+        TableFormat::Python => sections.iter().zip(var_names(sections)).map(|(s, name)| section_to_python(s, &name)).collect(),
+        TableFormat::R => sections.iter().zip(var_names(sections)).map(|(s, name)| section_to_r(s, &name)).collect(),
     };
     parts.join("\n\n")
 }

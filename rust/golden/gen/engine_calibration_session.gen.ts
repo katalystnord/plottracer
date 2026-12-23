@@ -72,7 +72,7 @@ const SUPPORTED = new Set<string>([
   'ringClosingPixel', 'getSpokeIndexOfPoint', 'previewSpiderCapture', 'removeLastPoint', 'removeDataPointAt',
   'removeDataPoints', 'activeHasErrorSeries', 'removeTuple', 'canSortByNearestNeighbour', 'sortByNearestNeighbour',
   'errorCapDragLine', 'updateDataPointPixel', 'setDataPointValue', 'getSuppliedDimsFor', 'setStackedHeight',
-  'clearPoints',
+  'clearPoints', 'nudgeSelection',
   // loading, image edits
   'loadCalibrated', 'transformAllPixels',
   // error capture and the error record
@@ -754,7 +754,9 @@ function captureOp(
   else if (x < 0.64) run(['addAnchorPoint', pix(), pix()]);
   else if (x < 0.65) run(['addSegmentFillPoints', Array.from({ length: Math.floor(r() * 5) }, () => ({ x: pix(), y: pix() }))]);
   else if (x < 0.66) run(['sortByNearestNeighbour']);
-  else if (x < 0.71) run(['updateDataPointPixel', anyIndex(), pix(), pix()]);
+  else if (x < 0.69) run(['updateDataPointPixel', anyIndex(), pix(), pix()]);
+  else if (x < 0.71)
+    run(['nudgeSelection', Array.from({ length: Math.floor(r() * 5) }, () => ({ index: Math.floor(r() * 3), point: anyIndex() })), pick([1, -10, 0]), pick([0, 1, 10])]);
   else if (x < 0.75) run(['setDataPointValue', anyIndex(), Math.floor(r() * 3) - (r() < 0.1 ? 1 : 0), pick([0, 1, 5, 12.5, -3, 100, NaN])]);
   else if (x < 0.77) run(['setStackedHeight', Math.floor(r() * 2), Math.floor(r() * (tuples + 1)), pick([1, 5, -2, 10])]);
   else if (x < 0.8) run(['setNextSectorExploded', r() < 0.8]);

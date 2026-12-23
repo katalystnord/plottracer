@@ -414,6 +414,11 @@ impl Run {
                 }),
                 Err(_) => Value::Null,
             },
+            "nudgeSelection" => {
+                let picked: Vec<(usize, i64)> = arg(0).as_array().unwrap().iter().map(|p| (p["index"].as_u64().unwrap() as usize, num(&p["point"]) as i64)).collect();
+                se.nudge_selection(&picked, n(1), n(2));
+                undef()
+            }
             "updateDataPointPixel" => {
                 se.update_data_point_pixel(i(0), n(1), n(2));
                 undef()
@@ -540,6 +545,7 @@ impl Run {
                             "tupleIndex": r.tuple_index, "label": r.label, "points": views_json(&r.points), "position": r.position,
                             "positionFrame": r.position_frame,
                             "positionSpan": r.position_span.map_or(Value::Null, |(a, b)| json!([enc(a), enc(b)])),
+                            "positionHalfStep": r.position_half_step.map_or(Value::Null, enc),
                             "cells": opt_nums(&r.cells), "derived": r.derived.map_or(Value::Null, enc),
                             "interval": r.interval.map_or(Value::Null, |(a, b)| json!({"min": enc(a), "max": enc(b)})),
                         })

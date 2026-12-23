@@ -1074,6 +1074,10 @@ impl CalibrationSession {
             self.calibration_error = problem;
             return false;
         }
+        // opened and left as it was: no change, and the calibration stands
+        if filled.iter().enumerate().all(|(i, v)| point.values.get(i) == Some(v)) {
+            return false;
+        }
         self.placed.get_mut(key).expect("present").values = filled;
         self.lose_calibration();
         true
@@ -2744,6 +2748,17 @@ impl CalibrationSession {
         }
     }
 
+    /// Moves every point of a selection that spans several series, as Delete takes them all. The active series stays.
+    pub fn nudge_selection(&mut self, selection: &[(usize, i64)], dx: f64, dy: f64) {
+        let active = self.active_dataset_index;
+        for &(index, point) in selection {
+            let Some((x, y)) = self.datasets.get(index).and_then(|d| d.get_pixel(point)).map(|p| (p.x, p.y)) else { continue };
+            self.active_dataset_index = index;
+            self.update_data_point_pixel(point, x + dx, y + dy);
+        }
+        self.active_dataset_index = active;
+    }
+
     /// Edits one coordinate of a point by moving it THROUGH THE MODEL (the datum moves; the number is not
     /// overwritten), and records that the coordinate was supplied.
     pub fn set_data_point_value(&mut self, index: i64, dim: i64, value: f64) -> bool {
@@ -2903,7 +2918,7 @@ impl CalibrationSession {
             if i == di {
                 continue;
             }
-            let Some(other) = self.stacked_top_of(tuple_index, i) else { continue };
+            let Some(other) = self.stack_mate_of(tuple_index, di, i).and_then(|t| self.stacked_top_of(t, i)) else { continue };
             if js::sign(other - baseline) != side || (other - baseline).abs() >= (mine - baseline).abs() {
                 continue;
             }
@@ -2913,6 +2928,15 @@ impl CalibrationSession {
             found = true;
         }
         if found { base } else { own_near.unwrap_or(baseline) }
+    }
+
+    /// The tuple of series `other` that stands in the same CATEGORY as this one, or None where that series drew nothing
+    /// there. Never the same row number: a series missing a segment, or captured in another order, is one row off from
+    /// there on, and took its base from the category next door.
+    fn stack_mate_of(&self, tuple_index: i64, di: usize, other: usize) -> Option<i64> {
+        let theirs = self.datasets.get(other)?;
+        let category = self.category_index_of_tuple(self.datasets.get(di)?, tuple_index)?;
+        (0..theirs.get_all_tuples().len() as i64).find(|&t| self.category_index_of_tuple(theirs, t) == Some(category))
     }
 
     /// Sets a stacked segment's HEIGHT by moving its far corner; the segments above it ride along.
@@ -2974,8 +2998,9 @@ impl CalibrationSession {
             if i == di {
                 continue;
             }
-            let Some(t) = tuple_at(&self.datasets[i], tuple_index).cloned() else { continue };
-            let Some(other_top) = self.stacked_top_of(tuple_index, i) else { continue };
+            let Some(mate) = self.stack_mate_of(tuple_index, di, i) else { continue };
+            let Some(t) = tuple_at(&self.datasets[i], mate).cloned() else { continue };
+            let Some(other_top) = self.stacked_top_of(mate, i) else { continue };
             if side(other_top) != my_side || (other_top - baseline).abs() <= my_dist {
                 continue;
             }
@@ -3181,16 +3206,79 @@ impl CalibrationSession {
         if let Some(a) = self.data_area {
             self.data_area = Some(crate::data_area::mapped_rect(&a, &map));
         }
+        self.pending_apex = self.pending_apex.map(|(x, y)| map(x, y));
         for d in self.datasets.iter_mut() {
             let pts: Vec<(f64, f64)> = d.get_all_pixels().iter().map(|p| (p.x, p.y)).collect();
             for (i, (x, y)) in pts.into_iter().enumerate() {
                 let (mx, my) = map(x, y);
                 d.set_pixel_at(i as i64, mx, my);
+                // the tip an exploded slice is measured about is a place on the figure too
+                let at = |k: &str| meta_of(d, i as i64, k).map_or(f64::NAN, js_number_of);
+                let (ax, ay) = (at("apexX"), at("apexY"));
+                if ax.is_finite() && ay.is_finite() {
+                    let tip = map(ax, ay);
+                    let mut m = meta_map(d, i as i64);
+                    m.insert("apexX".into(), json!(tip.0));
+                    m.insert("apexY".into(), json!(tip.1));
+                    d.set_metadata_at(i as i64, plottracer_core::model::dataset::PixelMetadata::Map(m));
+                }
             }
+        }
+        if crate::image_edit::is_mirrored(&map) {
+            self.turn_the_other_way();
         }
         if self.axes.is_some() {
             self.run_calibration();
         }
+    }
+
+    /// The picture was mirrored, so what ran clockwise runs anticlockwise. A slice runs from its start to its end, so its
+    /// two edges change places (the POSITIONS do: the name and the tip stay on the first slot's pixel); a chart whose
+    /// direction was chosen gets the other one.
+    fn turn_the_other_way(&mut self) {
+        let kind = self.config.axes_kind.as_str();
+        if kind == "pie" {
+            for d in self.datasets.iter_mut() {
+                let mut whole: Vec<(i64, i64)> = Vec::new();
+                let mut open: Option<i64> = None;
+                for t in d.get_all_tuples().iter().flatten() {
+                    let Some(start) = slot_of(t, 0) else { continue };
+                    match slot_of(t, 1) {
+                        None => open = Some(start),
+                        Some(end) => whole.push((start, end)),
+                    }
+                }
+                let at = |d: &Dataset, i: i64| d.get_pixel(i).map(|p| (p.x, p.y));
+                // the slice in hand began where the last one ended; the ring is now open at the chain's other end
+                if let Some(open) = open {
+                    let mut from = open;
+                    for _ in 0..whole.len() {
+                        let here = at(d, from);
+                        let Some(&(start, _)) = whole.iter().find(|&&(_, end)| at(d, end) == here) else { break };
+                        from = start;
+                    }
+                    if let Some((x, y)) = at(d, from) {
+                        d.set_pixel_at(open, x, y);
+                    }
+                }
+                for (start, end) in whole {
+                    if let (Some(s), Some(e)) = (at(d, start), at(d, end)) {
+                        d.set_pixel_at(start, e.0, e.1);
+                        d.set_pixel_at(end, s.0, s.1);
+                    }
+                }
+            }
+        }
+        if self.placed.0.is_empty() {
+            return;
+        }
+        let is = |k: &str, v: &str| self.option_values.get(k).map(String::as_str) == Some(v);
+        let (key, value) = match kind {
+            "polar" => ("isClockwise", if is("isClockwise", "true") { "false" } else { "true" }),
+            "ccr" => ("rotationDirection", if is("rotationDirection", "clockwise") { "anticlockwise" } else { "clockwise" }),
+            _ => return,
+        };
+        self.option_values.insert(key.into(), value.into());
     }
 }
 
@@ -4024,6 +4112,8 @@ pub struct TupleRow {
     pub position_frame: &'static str,
     /// A box-captured tuple's extent across the bands, 1-based.
     pub position_span: Option<(f64, f64)>,
+    /// Half a pixel along the category axis, in the same frame: what its extent can be told to.
+    pub position_half_step: Option<f64>,
     pub cells: Vec<Option<f64>>,
     pub derived: Option<f64>,
     pub interval: Option<(f64, f64)>,
@@ -4129,6 +4219,15 @@ impl CalibrationSession {
         Some((plottracer_core::algorithms::find_lines::geom::js::min_of(coords.iter().copied()) + 1.0, plottracer_core::algorithms::find_lines::geom::js::max_of(coords.iter().copied()) + 1.0))
     }
 
+    /// Half a pixel, in the band frame a tuple's position is told in, at its first point.
+    fn category_half_step(&self, d: &Dataset, t: &[Option<i64>]) -> Option<f64> {
+        let p = d.get_pixel(t.iter().flatten().next().copied()?)?;
+        let at = |x: f64, y: f64| self.category_axis.band_coordinate_at(CategoryAxisPoint { x, y });
+        let here = at(p.x, p.y)?;
+        let (dx, dy) = (at(p.x + 1.0, p.y)?, at(p.x, p.y + 1.0)?);
+        Some(0.5 * plottracer_core::model::math_functions::js::hypot(dx - here, dy - here))
+    }
+
     fn stack_base_opt(&self, tuple_index: usize, di: usize) -> Option<f64> {
         (self.config.id == "stacked").then(|| self.stack_base_for(tuple_index as i64, di))
     }
@@ -4164,6 +4263,7 @@ impl CalibrationSession {
                     position: self.category_position_of_tuple(d, ti as i64),
                     position_frame: "declared",
                     position_span: self.tuple_position_span(d, t),
+                    position_half_step: self.category_half_step(d, t),
                     cells,
                     derived,
                     interval,
@@ -5164,7 +5264,9 @@ impl CalibrationSession {
             }
         });
         for (start, end) in sorted {
-            self.set_slot_cursor(None, 0);
+            // not through set_slot_cursor: it refuses a histogram, whose half-placed bin then took the first corner found
+            let ai = self.active_dataset_index;
+            self.cursors[ai] = SlotCursor::FRESH;
             let _ = self.add_data_point(start.0, start.1);
             let _ = self.add_data_point(end.0, if is_bin { start.1 } else { end.1 });
         }
@@ -5398,6 +5500,7 @@ impl crate::export_assembly::ExportSession for CalibrationSession {
                 position: r.position.map(|p| p as f64),
                 position_frame: crate::csv_export::PositionFrame::Declared,
                 position_span: r.position_span,
+                position_half_step: r.position_half_step,
             })
             .collect()
     }

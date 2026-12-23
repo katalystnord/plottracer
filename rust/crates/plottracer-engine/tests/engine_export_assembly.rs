@@ -93,6 +93,7 @@ fn tuple_rows(v: &Value) -> Vec<TupleRow> {
         position: onum(&r["position"]),
         position_frame: PositionFrame::from_str(r["positionFrame"].as_str().unwrap()).unwrap(),
         position_span: (!r["positionSpan"].is_null()).then(|| (num(&r["positionSpan"][0]), num(&r["positionSpan"][1]))),
+        position_half_step: r.get("positionHalfStep").and_then(onum),
     })
 }
 
@@ -270,6 +271,7 @@ fn matches_the_typescript() {
                     "json": build_export_json(&input),
                 })
             }
+            "exportHoldsAllWork" => json!(export_holds_all_work(&session, scope(&i[1]), i[2].as_u64().unwrap() as usize)),
             "errorColumnsFor" => error_json(error_columns_for(&session, i[1].as_u64().unwrap() as usize, precision(&i[2]))),
             "errorColumnsByTuple" => error_json(error_columns_by_tuple(&session, i[1].as_u64().unwrap() as usize, precision(&i[2]))),
             "contourSection" => tag_section(&contour_section(&session, scope(&i[1]), precision(&i[2]))),

@@ -19,6 +19,7 @@ fn figures_json(figures: &[WpdFigure]) -> Value {
         .map(|f| json!({
             "index": f.index,
             "loadedIndex": f.loaded_index,
+            "file": enc(f.file),
             "name": f.name,
             "axesType": f.axes_type,
             "configId": f.config_id,

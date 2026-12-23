@@ -2,6 +2,7 @@
 //! uses, a clean-room reimplementation), plus the JavaScript number formatting its text output needs.
 
 pub use super::error_capture::Point2D;
+use super::find_lines::geom::js;
 
 pub const CURVE_FIT_MAX_DEGREE: usize = 9;
 
@@ -56,10 +57,53 @@ pub fn solve_linear_system(a: &[Vec<f64>], b: &[f64]) -> Result<Vec<f64>, String
     Ok(x)
 }
 
-/// Coefficients `[a0, a1, ..., a_degree]` of y = a0 + a1 x + ... A large x at a high degree overflows the normal
-/// equations (x to the power 2 * degree) long before anything else complains; that refusal names the two things the
-/// user can change, the degree and the x scale, rather than the point count.
+fn too_large(degree: usize) -> String {
+    format!(
+        "These x values are too large for a degree {degree} fit: raising them to the power {} overflows to infinity, so no coefficients can be computed. Use a lower degree, or rescale the x values closer to zero.",
+        2 * degree
+    )
+}
+
+/// Coefficients `[a0, a1, ..., a_degree]` of y = a0 + a1 x + ...
+///
+/// Solved in u = (x - middle) / half the span, which runs from -1 to 1 whatever x is measured in, and written back in
+/// x. In x itself, micrometers told in meters made every pivot smaller than the solver's limit and were refused as too
+/// few points, and the years 1980 to 2020 lost most of the digits of a cubic.
 pub fn fit_polynomial(points: &[Point2D], degree: usize) -> Result<Vec<f64>, String> {
+    let (from, to) = (js::min_of(points.iter().map(|p| p.x)), js::max_of(points.iter().map(|p| p.x)));
+    let (middle, half) = (from + (to - from) / 2.0, (to - from) / 2.0);
+    if !middle.is_finite() || !(half > 0.0) {
+        return fit_in_place(points, degree);
+    }
+    let scaled: Vec<Point2D> = points.iter().map(|p| Point2D { x: (p.x - middle) / half, y: p.y }).collect();
+    let in_u = fit_in_place(&scaled, degree)?;
+    // Horner's scheme over polynomials: r = r * u + c, with u = (x - middle) / half
+    let mut r: Vec<f64> = Vec::new();
+    for k in (0..=degree).rev() {
+        let mut next = vec![0.0; (r.len() + 1).min(degree + 1)];
+        for (i, &c) in r.iter().enumerate() {
+            next[i] -= (c * middle) / half;
+            next[i + 1] += c / half;
+        }
+        next[0] += in_u[k];
+        r = next;
+    }
+    // Written back in x, a coefficient can leave what a number holds although the fit itself was solved. Past the top
+    // it is infinite; past the bottom it is 0, a flat line drawn as if it were the answer.
+    if !r.iter().all(|v| v.is_finite()) || (in_u[degree] != 0.0 && r[degree].abs() < f64::MIN_POSITIVE) {
+        return Err(if half > 1.0 {
+            too_large(degree)
+        } else {
+            format!("These x values are too small for a degree {degree} fit: its coefficients overflow to infinity. Use a lower degree, or rescale the x values.")
+        });
+    }
+    Ok(r)
+}
+
+/// The fit in x as it is given. A large x at a high degree overflows the normal equations (x to the power 2 * degree)
+/// long before anything else complains; that refusal names the two things the user can change, the degree and the x
+/// scale, rather than the point count.
+fn fit_in_place(points: &[Point2D], degree: usize) -> Result<Vec<f64>, String> {
     let n = degree + 1;
     let mut xtx = vec![vec![0.0f64; n]; n];
     let mut xty = vec![0.0f64; n];
@@ -77,10 +121,7 @@ pub fn fit_polynomial(points: &[Point2D], degree: usize) -> Result<Vec<f64>, Str
         }
     }
     if !xtx.iter().all(|row| row.iter().all(|v| v.is_finite())) || !xty.iter().all(|v| v.is_finite()) {
-        return Err(format!(
-            "These x values are too large for a degree {degree} fit: raising them to the power {} overflows to infinity, so no coefficients can be computed. Use a lower degree, or rescale the x values closer to zero.",
-            2 * degree
-        ));
+        return Err(too_large(degree));
     }
     solve_linear_system(&xtx, &xty)
 }

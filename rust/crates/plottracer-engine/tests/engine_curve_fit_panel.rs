@@ -124,6 +124,26 @@ fn matches_the_typescript() {
                     Err(e) => json!({ "error": e }),
                 }
             }
+            "refreshCurveFit" => {
+                let (mut ds, axes) = build(&i[0]);
+                if let Ok(first) = run_curve_fit(&ds, &axes, &options(&i[1])) {
+                    set_curve_fit_state(&mut ds, Some(&first));
+                }
+                let e = &i[2];
+                if let Some(m) = e["move"].as_array() {
+                    ds.set_pixel_at(num(&m[0]) as i64, num(&m[1]), num(&m[2]));
+                }
+                if let Some(a) = e["add"].as_array() {
+                    ds.add_pixel(num(&a[0]), num(&a[1]), Default::default());
+                }
+                if let Some(keep) = e["keep"].as_u64().filter(|_| !ds.has_slots()) {
+                    while ds.get_count() as u64 > keep {
+                        ds.remove_pixel_at_index(ds.get_count() as i64 - 1);
+                    }
+                }
+                let why = refresh_curve_fit(&mut ds, &axes);
+                json!({ "why": why, "meta": js_json(ds.get_metadata()) })
+            }
             "formatCurveFitEquation" => json!(format_curve_fit_equation(&state(&i[0]))),
             "curveFitStats" => json!(curve_fit_stats(&state(&i[0]))),
             "curveFitReport" => json!(curve_fit_report(&state(&i[0]))),

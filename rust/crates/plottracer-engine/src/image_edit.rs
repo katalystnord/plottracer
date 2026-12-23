@@ -202,6 +202,12 @@ fn rotated_size_f(w: f64, h: f64, deg: f64) -> (f64, f64) {
     )
 }
 
+/// Whether a map of the picture mirrors it: a flip does, a turn, a crop and a scale do not.
+pub fn is_mirrored(map: impl Fn(f64, f64) -> (f64, f64)) -> bool {
+    let (o, i, j) = (map(0.0, 0.0), map(1.0, 0.0), map(0.0, 1.0));
+    (i.0 - o.0) * (j.1 - o.1) - (i.1 - o.1) * (j.0 - o.0) < 0.0
+}
+
 /// Old-image point to new-image point for one recorded edit. The only place this arithmetic lives: every op's
 /// point map is this function, and so is the placement of anything read from a PDF's drawing
 /// (`drawing_placement`), so the record can never describe a different edit from the one that ran.
