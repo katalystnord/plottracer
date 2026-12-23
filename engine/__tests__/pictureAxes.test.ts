@@ -270,17 +270,14 @@ describe('A) the corners of the data area, B) each axis\'s value range at them',
 
   it('the points go on the corners: X1 = Y1 at the origin, X2 at the X axis\'s end, Y2 at the Y axis\'s top, each with the value its scale gives there', () => {
     const r = atCorners(read, { x0: 80, y0: 60, x1: 420, y1: 300 });
-    expect(r.points).toEqual([
-      { px: 80, py: 300, x: -0.8, y: 0 },
-      { px: 420, py: 300, x: 12.8, y: 0 },
-      { px: 80, py: 300, x: -0.8, y: 0 },
-      { px: 80, py: 60, x: -0.8, y: 48 },
-    ]);
+    const want = [[80, 300, -0.8, 0], [420, 300, 12.8, 0], [80, 300, -0.8, 0], [80, 60, -0.8, 48]];
+    expect(r.points).toHaveLength(want.length);
+    r.points!.forEach((p, i) => [p.px, p.py, p.x, p.y].forEach((v, k) => expect(v).toBeCloseTo(want[i]![k]!, 10)));
   });
 
-  it('a corner value is rounded to a tenth of the label step', () => {
+  it('a corner value is kept as its scale gives it, not rounded', () => {
     const r = atCorners(read, { x0: 80, y0: 60, x1: 423, y1: 300 });
-    expect(r.points![1]!.x).toBe(13); // 12.92, to the nearest tenth of the step (2): 0.2
+    expect(r.points![1]!.x).toBeCloseTo(12.92, 10);
   });
 
   it('a log axis takes its range on the log scale', () => {

@@ -8,9 +8,9 @@ use crate::extraction_card::pick_button;
 use crate::overlays::{BoxDrag, Gesture, GestureKind};
 use crate::rail::RailTool;
 use crate::theme;
-use crate::widgets::wide_button;
+use crate::widgets::auto_button;
 use crate::workspace::Workspace;
-use egui::{vec2, Button, Margin, RichText};
+use egui::{vec2, Margin, RichText};
 use plottracer_core::model::plot_data_format::NotDataRegion;
 use plottracer_engine::data_area::DataArea;
 use plottracer_engine::image_edit::{clamp_crop_rect, CropRect};
@@ -75,8 +75,7 @@ impl PlotTracerApp {
             let wide = ui.available_width();
             let detecting = self.w.extraction.run.as_ref().is_some_and(|r| r.kind == RunKind::DetectLegend);
             let label = if detecting { "Detecting\u{2026}" } else { "Auto detect legend" };
-            let detect = Button::new(RichText::new(label).size(theme::SMALL)).corner_radius(theme::RADIUS);
-            if wide_button(ui, !self.w.extraction.busy(), vec2(wide, 24.0), detect).clicked() {
+            if auto_button(ui, !self.w.extraction.busy(), vec2(wide, 24.0), RichText::new(label).size(theme::SMALL)).clicked() {
                 self.w.legend_drag = None;
                 self.w.ask_run(RunKind::DetectLegend);
             }

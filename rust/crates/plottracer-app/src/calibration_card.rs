@@ -4,7 +4,7 @@
 use crate::app::PlotTracerApp;
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{checkbox, chip, name, radio, wide_button};
+use crate::widgets::{auto_button, checkbox, chip, name, radio};
 use crate::workspace::Confirm;
 use egui::{vec2, Color32, Id, Key, Rect, Response, RichText, TextEdit, Ui};
 use plottracer_engine::axes_type_configs::{common_origin_pairs, option_bool, AxesOption, AxesOptionKind, CalibStepInfo};
@@ -293,8 +293,7 @@ impl PlotTracerApp {
         let applies = self.w.auto_axes_apply();
         let busy = self.auto_axes.busy();
         let words = if busy { "Detecting the axes\u{2026}" } else { "Automatic axis detection" };
-        let b = egui::Button::new(small(words));
-        let r = wide_button(ui, applies && !busy, vec2(width.max(160.0), 20.0), b);
+        let r = auto_button(ui, applies && !busy, vec2(width.max(160.0), 20.0), small(words));
         let r = if applies { r } else { r.on_disabled_hover_text(AUTO_AXES_GREYED) };
         if r.clicked() {
             let ctx = ui.ctx().clone();

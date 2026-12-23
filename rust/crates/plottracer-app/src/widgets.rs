@@ -90,6 +90,11 @@ pub fn wide_button(ui: &mut Ui, enabled: bool, size: egui::Vec2, button: egui::B
     ui.add_enabled_ui(enabled, |ui| ui.add_sized(size, button)).inner
 }
 
+/// A button that has the app read the figure by itself, at the top of a card: the same look on every card.
+pub fn auto_button(ui: &mut Ui, enabled: bool, size: egui::Vec2, label: egui::RichText) -> Response {
+    wide_button(ui, enabled, size, egui::Button::new(label).wrap_mode(egui::TextWrapMode::Extend))
+}
+
 /// A button of the app's own look: white with the light edge, among the browser's gray ones.
 pub fn quiet(button: egui::Button<'_>) -> egui::Button<'_> {
     button.fill(theme::BG_PRIMARY).stroke(theme::line(theme::BORDER)).corner_radius(theme::RADIUS)

@@ -7,9 +7,9 @@ use crate::overlays::{Gesture, GestureKind, Px};
 use crate::places::{append_places, LinePlace, ListedBy, PlaceSort};
 use crate::rail::RailTool;
 use crate::theme;
-use crate::widgets::{name, warning_line, wide_button};
+use crate::widgets::{auto_button, name, warning_line};
 use crate::workspace::Workspace;
-use egui::{text::LayoutJob, vec2, Button, Label, Popup, RichText, Sense, TextEdit, TextFormat, Ui};
+use egui::{text::LayoutJob, vec2, Label, Popup, RichText, Sense, TextEdit, TextFormat, Ui};
 use plottracer_core::algorithms::error_bar_find::{AbsentWhy, RasterImage};
 use plottracer_core::model::math_functions::js;
 use plottracer_engine::calibration_session::{AbsentEnd, SeriesErrorFind};
@@ -195,7 +195,7 @@ impl PlotTracerApp {
             None
         };
         let size = vec2(ui.available_width(), 22.0);
-        let find = wide_button(ui, greyed.is_none(), size, Button::new(RichText::new("Find error bars").size(12.0)));
+        let find = auto_button(ui, greyed.is_none(), size, RichText::new("Find error bars").size(12.0));
         let find = match greyed {
             Some(why) => find.on_disabled_hover_text(why),
             None => find,

@@ -108,7 +108,7 @@ rust/packaging/build-deb.sh                     # rust/dist/plottracer-rust_<ver
   is on winit 0.31.
 - **Checked against today's app:** the pictures side by side (`rust/target/compare/pairs`, not in git) and today's
   window tests case by case (`crates/plottracer-app/tests/WEB_CASES.md`).
-- **State on 2026-12-23, with the fixes of 2.9.3 to 2.9.5 and the whole review list but E10:** 898 Rust tests pass (2
+- **State on 2026-12-23, with the fixes of 2.9.3 to 2.9.5 and the whole review list:** 898 Rust tests pass (2
   ignored), 941 bridge tests pass.
 - **Can the app's tests fail?** 537 deliberate mistakes in `src` were tried; 34 go unnoticed, 28 of them harmless by
   reading. Open: a legend swatch held back from bars read off a PDF's drawing, series order when Auto-extract runs

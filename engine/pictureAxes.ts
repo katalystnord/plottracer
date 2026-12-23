@@ -381,39 +381,24 @@ function scaleOf(a: AxesFromLabels['x'] & { ok: true }): ((at: number) => number
   };
 }
 
-/** A value at a corner, rounded: on a linear axis to a tenth of the label step, on a log axis to three
- * significant figures. It is a translation of a position onto the scale, not a printed number. */
-function rounded(a: AxesFromLabels['x'] & { ok: true }, v: number): number {
-  if (a.log) return Number(v.toPrecision(3));
-  const vals = [...new Set(a.pairs.map((p) => p.value))].sort((p, q) => p - q);
-  const steps = vals.slice(1).map((v2, i) => v2 - vals[i]!).sort((p, q) => p - q);
-  const step = steps.length ? steps[Math.floor(steps.length / 2)]! : 0;
-  if (!(step > 0)) return v;
-  const unit = step / 10;
-  const decimals = Math.max(0, -Math.floor(Math.log10(unit) + 1e-9));
-  return Number((Math.round(v / unit) * unit).toFixed(decimals));
-}
-
 /**
  * ⚑⚑ A) THE CORNERS OF THE DATA AREA, B) EACH AXIS'S VALUE RANGE AT THEM (David, 2026-10-19: "Marking the
  * corners of the data area, 3 points is all that is normally required. Then ascribing each axis a value range
  * or category range ... ascribing an axis values is not physically connected to being alongside the markers
  * for the data area"). The labels give each axis its scale; the calibration points go on the corners - X1 =
  * Y1 at the origin, X2 at the X axis's end, Y2 at the Y axis's top - each carrying the value its scale gives
- * there, exactly as the heatmap's shared corners do. `corners` is the data area in pixels: x0 the Y axis, y1
+ * there, unrounded, exactly as the heatmap's shared corners do. `corners` is the data area in pixels: x0 the Y axis, y1
  * the X axis, x1 the X axis's end, y0 the Y axis's top.
  */
 export function atCorners(read: AxesFromLabels, corners: Box): AxesFromLabels {
   if (!read.x.ok || !read.y.ok) return { ...read, points: null };
   const sx = scaleOf(read.x), sy = scaleOf(read.y);
   if (!sx || !sy) return { ...read, points: null };
-  const xv = (px: number) => rounded(read.x as AxesFromLabels['x'] & { ok: true }, sx(px));
-  const yv = (py: number) => rounded(read.y as AxesFromLabels['y'] & { ok: true }, sy(py));
   const { x0, y0, x1, y1 } = corners;
-  const origin = { px: x0, py: y1, x: xv(x0), y: yv(y1) };
+  const origin = { px: x0, py: y1, x: sx(x0), y: sy(y1) };
   return {
     ...read,
-    points: [origin, { px: x1, py: y1, x: xv(x1), y: yv(y1) }, { ...origin }, { px: x0, py: y0, x: xv(x0), y: yv(y0) }],
+    points: [origin, { px: x1, py: y1, x: sx(x1), y: sy(y1) }, { ...origin }, { px: x0, py: y0, x: sx(x0), y: sy(y0) }],
   };
 }
 

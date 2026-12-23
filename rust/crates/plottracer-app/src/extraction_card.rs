@@ -9,7 +9,7 @@ use crate::overlays::{Gesture, GestureKind, LineMark, Mark, Overlay};
 use crate::rail::RailTool;
 use crate::series_panel::field;
 use crate::theme;
-use crate::widgets::{name, warning_line, wide_button};
+use crate::widgets::{auto_button, name, warning_line, wide_button};
 use crate::workspace::Workspace;
 use egui::{vec2, Button, Color32, DragValue, Id, Margin, RichText, Sense, Stroke, StrokeKind, TextEdit, TextureHandle, TextureOptions, Ui};
 use plottracer_core::algorithms::color_filter::{color_filter, mask_to_rgba, ColorFilterMode};
@@ -195,9 +195,12 @@ impl PlotTracerApp {
         let label = if reading { "Reading the series\u{2026}" } else { "Auto-extract all series" };
         ui.scope(|ui| {
             ui.spacing_mut().button_padding.x = 2.0;
-            if greyed.is_none() && self.w.extraction.busy() {
-                ui.add_enabled(false, Button::new(RichText::new(label).size(theme::SMALL)).min_size(vec2(half, 24.0)));
-            } else if pick_button(ui, half, label, false, greyed).clicked() {
+            let r = auto_button(ui, greyed.is_none() && !self.w.extraction.busy(), vec2(half, 24.0), RichText::new(label).size(theme::SMALL));
+            let r = match greyed {
+                Some(why) => r.on_disabled_hover_text(why),
+                None => r,
+            };
+            if r.clicked() {
                 self.w.ask_run(RunKind::AutoExtract);
             }
         });

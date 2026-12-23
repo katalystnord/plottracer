@@ -21,7 +21,7 @@ use plottracer_core::algorithms::find_lines::from_drawing::{PlacedDrawing, Place
 use plottracer_core::algorithms::find_lines::geom::js;
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
 use plottracer_core::algorithms::grid_detect::{detect_dividers, DetectDividersOptions, ScanAxis};
-use plottracer_core::model::math_functions::js::{string_to_number, trim};
+use plottracer_core::model::math_functions::js::trim;
 
 /// One box a detector found, in the figure's pixels. Classes are the training set's: x_tick, y_tick, x_tick_label,
 /// y_tick_label, plot_area, legend_*, ...
@@ -507,33 +507,9 @@ fn scale_of(a: &AxisFromLabels) -> Option<impl Fn(f64) -> f64> {
     })
 }
 
-/// A value at a corner, rounded: on a linear axis to a tenth of the label step, on a log axis to three significant
-/// figures. It is a translation of a position onto the scale, not a printed number.
-fn rounded(a: &AxisFromLabels, v: f64) -> f64 {
-    if is_log(a) {
-        return js::round_to_precision(v, 3);
-    }
-    let mut vals: Vec<f64> = Vec::new();
-    for p in &a.pairs {
-        if !vals.iter().any(|&u| u == p.value || (u.is_nan() && p.value.is_nan())) {
-            vals.push(p.value);
-        }
-    }
-    js::sort_by(&mut vals, |p, q| p - q);
-    let mut steps: Vec<f64> = vals.windows(2).map(|w| w[1] - w[0]).collect();
-    js::sort_by(&mut steps, |p, q| p - q);
-    let step = if steps.is_empty() { 0.0 } else { steps[steps.len() / 2] };
-    if !(step > 0.0) {
-        return v;
-    }
-    let unit = step / 10.0;
-    let decimals = js::max(0.0, -(js::log10(unit) + 1e-9).floor());
-    string_to_number(&js::to_fixed(js::round(v / unit) * unit, decimals as usize))
-}
-
 /// A) THE CORNERS OF THE DATA AREA, B) EACH AXIS'S VALUE RANGE AT THEM: the labels give each axis its scale; the
 /// calibration points go on the corners (X1 = Y1 at the origin, X2 at the X axis's end, Y2 at the Y axis's top),
-/// each carrying the value its scale gives there. `corners`: x0 the Y axis, y1 the X axis, x1 the X axis's end, y0
+/// each carrying the value its scale gives there, unrounded. `corners`: x0 the Y axis, y1 the X axis, x1 the X axis's end, y0
 /// the Y axis's top.
 pub fn at_corners(read: &AxesFromLabels, corners: &IBox) -> AxesFromLabels {
     let none = || AxesFromLabels { points: None, ..read.clone() };
@@ -541,12 +517,10 @@ pub fn at_corners(read: &AxesFromLabels, corners: &IBox) -> AxesFromLabels {
         return none();
     }
     let (Some(sx), Some(sy)) = (scale_of(&read.x), scale_of(&read.y)) else { return none() };
-    let xv = |px: f64| rounded(&read.x, sx(px));
-    let yv = |py: f64| rounded(&read.y, sy(py));
     let IBox { x0, y0, x1, y1 } = *corners;
-    let origin = CalPoint { px: x0, py: y1, x: xv(x0), y: yv(y1) };
+    let origin = CalPoint { px: x0, py: y1, x: sx(x0), y: sy(y1) };
     AxesFromLabels {
-        points: Some(vec![origin, CalPoint { px: x1, py: y1, x: xv(x1), y: yv(y1) }, origin, CalPoint { px: x0, py: y0, x: xv(x0), y: yv(y0) }]),
+        points: Some(vec![origin, CalPoint { px: x1, py: y1, x: sx(x1), y: sy(y1) }, origin, CalPoint { px: x0, py: y0, x: sx(x0), y: sy(y0) }]),
         ..read.clone()
     }
 }
