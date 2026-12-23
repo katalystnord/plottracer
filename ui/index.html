@@ -11,6 +11,13 @@
          sync by hand: a plain <style> tag here can't import a TS module. */
       html, body, #root { height: 100%; margin: 0; }
       body { font-family: system-ui, sans-serif; background: #ffffff; color: #333333; }
+      /* A button that has the app read the figure by itself: a light teal tint, the same on every card (David,
+         2026-12-23). Solid teal stays the card's main button. The tint is theme.ts's selectedRow, the edge its
+         primary.main. */
+      .auto-button { background: #dff0f2; border: 1px solid #167782; border-radius: 6px; padding: 2px 6px; color: #333333; }
+      .auto-button:hover:enabled { background: #cbe6e9; }
+      .auto-button:active:enabled { background: #b7dce0; }
+      .auto-button:disabled { opacity: 0.45; }
     </style>
   </head>
   <body>

@@ -9190,6 +9190,25 @@ describe('Workspace: error capture (checkpoint 79)', () => {
     return (await cell.count()) === 0 ? '' : ((await cell.textContent()) ?? '');
   }
 
+  it('the automatic buttons share one light teal tint, which no other button on their cards has', async () => {
+    const fill = (id: string) => page.getByTestId(id).evaluate((el) => getComputedStyle(el).backgroundColor);
+    const TINT = 'rgb(223, 240, 242)';
+    await resetWorkspace('xy');
+    await page.mouse.move(5, 5);
+    expect(await fill('auto-axis-detect')).toBe(TINT);
+    expect(await fill('reset-calibration')).not.toBe(TINT);
+    await calibrateXYStandard();
+    await clickAt(400, 200);
+    await page.getByTestId('mode-legend').click();
+    expect(await fill('legend-auto-detect')).toBe(TINT);
+    expect(await fill('legend-mark')).not.toBe(TINT);
+    await page.getByTestId('mode-data-extraction').click();
+    expect(await fill('auto-extract-all')).toBe(TINT);
+    expect(await fill('add-series')).not.toBe(TINT);
+    await page.getByTestId('mode-error-bars').click();
+    expect(await fill('error-bars-find')).toBe(TINT);
+  }, 60000);
+
   it('Find error bars is on the card once a point exists, and says what it found and what it did not', async () => {
     // v2.9, proposed 2026-12-19, not yet agreed with David. The button is offered under the drag's own
     // preconditions (calibrated, a point on the series), so it is never a control that cannot work; pressing it says

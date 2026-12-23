@@ -148,7 +148,7 @@ export function HeatmapCard({
           </span>
         )}
         <StageRow name="Grid" testId="heatmap-grid-row">
-          <button type="button" data-testid="heatmap-detect" onClick={onDetect} disabled={!canRead}>
+          <button type="button" className="auto-button" data-testid="heatmap-detect" onClick={onDetect} disabled={!canRead}>
             Detect grid
           </button>
           {/* ⚑⚑ ASKED FOR, NEVER ASSERTED. An even lattice used to appear the

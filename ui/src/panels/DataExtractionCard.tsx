@@ -290,10 +290,10 @@ export function DataExtractionCard(props: DataExtractionCardProps) {
         <span title={autoExtract.applies ? undefined : (byHandReason ?? AUTO_EXTRACT_ALL_GREYED)} style={{ pointerEvents: 'auto', display: 'flex' }}>
           <button
             type="button"
-            data-testid="auto-extract-all"
+            className="auto-button" data-testid="auto-extract-all"
             onClick={autoExtract.onRun}
             disabled={!autoExtract.applies || autoExtract.busy}
-            style={{ flex: 1, fontSize: theme.font.size.small, padding: '4px 2px', opacity: autoExtract.applies ? 1 : 0.45 }}
+            style={{ flex: 1, fontSize: theme.font.size.small, padding: '4px 2px' }}
           >
             {autoExtract.busy ? 'Reading the series…' : 'Auto-extract all series'}
           </button>
@@ -451,7 +451,7 @@ export function DataExtractionCard(props: DataExtractionCardProps) {
                 Set the levels you can see (type them, or use what a label reads), then fill in the rest - in equal steps between the lines you set.
               </span>
               {findLines.onReadKey && (
-                <button type="button" data-testid="find-lines-read-key" onClick={findLines.onReadKey} style={{ alignSelf: 'flex-start' }} title="Give every line the level its colour has on the figure's colour key">
+                <button type="button" className="auto-button" data-testid="find-lines-read-key" onClick={findLines.onReadKey} style={{ alignSelf: 'flex-start' }} title="Give every line the level its colour has on the figure's colour key">
                   Read levels from the colour key
                 </button>
               )}

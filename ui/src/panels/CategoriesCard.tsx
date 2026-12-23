@@ -139,7 +139,7 @@ export function CategoriesCard({
         {onDetectTicks && declared !== null && (
           <button
             type="button"
-            data-testid="detect-ticks"
+            className="auto-button" data-testid="detect-ticks"
             onClick={onDetectTicks}
             style={{ fontSize: 12 }}
             title="Look just outside the axis for the tick marks the figure draws, and move the ticks onto them"
