@@ -1,5 +1,5 @@
-//! What a mistake in the window's wiring once got past every other test: each of these was written because one did, and
-//! was seen failing with it.
+//! What a mistake in the window's wiring got past the walks: these were written because one did, and all but a few (a
+//! map saved and calibrated again, where a second guard hides the mistake) were seen failing with it.
 mod driver;
 mod web;
 use driver::*;
@@ -2672,6 +2672,8 @@ fn a_boundary_can_be_taken_away_while_three_are_left_and_the_last_two_can_not() 
         a.0.state_mut().w.heatmap.boundary = Some("hmx:1".into());
         a.0.run_steps(2);
         assert!(!a.greyed("Remove"), "{n} left");
+        let marked: Vec<_> = a.w().grid_handles().0.into_iter().filter(|g| g.selected == Some(true)).filter_map(|g| g.marker_id).collect();
+        assert_eq!(marked, ["hmx:1"], "the one picked is the one marked on the figure");
         a.press("Remove");
         assert_eq!(left(&a), n - 1);
     }
@@ -2723,15 +2725,21 @@ fn a_map_saved_and_opened_calibrates_again_as_it_did() {
     a.calibrate();
     a.points_tool();
     a.tap(200.0, 180.0);
-    let was = a.row(0);
     let at = d.join("map.plottracer");
     a.save_to(&at);
-    let mut a = App::web("XY");
-    a.open_by("Open Project", &at);
-    a.press("Unfold calibration");
-    a.0.state_mut().w.run_calibration();
-    a.0.run_steps(3);
-    for (got, want) in a.row(0).into_iter().zip(was) {
+    // the same end moved as far, in the window it was made in and in one that opened it
+    let again = |a: &mut App| {
+        a.press("Calibrate");
+        let p = a.w().session.get_placed_points().get("p2").map(|p| (p.px, p.py)).unwrap();
+        a.drag(p, (p.0 + 40.0, p.1));
+        a.assert_says("Not calibrated");
+        a.calibrate();
+        a.row(0)
+    };
+    let want = again(&mut a);
+    let mut b = App::web("XY");
+    b.open_by("Open Project", &at);
+    for (got, want) in again(&mut b).into_iter().zip(want) {
         close(got, want, 1e-6);
     }
 }
@@ -2900,6 +2908,7 @@ fn a_setting_for_the_contour_labels_reaches_the_tool_that_reads_them() {
 #[test]
 fn a_place_gone_to_stays_in_view_when_the_window_is_resized() {
     let mut a = two();
+    a.0.state_mut().w.fit();
     a.0.state_mut().w.center_on(100.0, 100.0, 3.0);
     a.0.run_steps(2);
     let was = a.w().view;
@@ -2941,6 +2950,13 @@ fn the_challenge_asks_before_it_takes_unsaved_work_and_its_rounds_have_nothing_t
     a.press("OK");
     a.press("Start the challenge");
     assert!(a.greyed("Undo (Ctrl+Z)"));
+    // a round starts calibrated: its first point taken back leaves it so
+    let i = a.w().image.clone().unwrap();
+    a.click(i.width as f64 * 0.4, i.height as f64 * 0.4);
+    if !a.greyed("Undo (Ctrl+Z)") {
+        a.undo();
+    }
+    assert!(a.calibrated() && a.w().session.get_dataset_infos().iter().all(|d| d.point_count == 0));
 }
 
 /// Bars are drawn in any order: which is which is told by where they stand.
@@ -2985,5 +3001,41 @@ fn a_round_of_bars_drawn_from_the_right_is_scored_as_one_drawn_from_the_left() {
 #[test]
 fn a_type_whose_corner_is_always_shared_offers_no_box_for_it() {
     assert!(App::web("XY").has(SHARED));
-    assert!(!App::web("Heatmap").has(SHARED));
+    App::web("XY").assert_says("the same point");
+    App::web("Heatmap").assert_silent("the same point");
+}
+
+#[test]
+fn a_length_and_an_area_are_kept_without_a_name_nobody_gave() {
+    let mut a = App::web("XY");
+    a.press("Measure");
+    a.press("Area");
+    for (x, y) in [(300.0, 300.0), (400.0, 300.0), (400.0, 380.0)] {
+        a.tap(x, y);
+    }
+    a.key(Key::Enter);
+    assert_eq!(a.w().measures.list.iter().map(|m| m.label.as_str()).collect::<Vec<_>>(), [""]);
+}
+
+#[test]
+fn a_damaged_project_of_several_figures_says_so_as_one_of_a_single_figure_does() {
+    let (_, at) = pair("wiring-damaged");
+    let mut bytes = std::fs::read(&at).unwrap();
+    // the checksum of the project's own text, in both places the archive keeps it
+    let mut changed = 0;
+    for (sign, sum, name) in [(&b"PK\x03\x04"[..], 14, 30), (&b"PK\x01\x02"[..], 16, 46)] {
+        for i in 0..bytes.len() - 60 {
+            if bytes[i..].starts_with(sign) && bytes[i + name..].starts_with(b"project.json") {
+                bytes[i + sum] ^= 0xff;
+                changed += 1;
+            }
+        }
+    }
+    assert_eq!(changed, 2);
+    std::fs::write(&at, bytes).unwrap();
+    let mut a = App::web_empty();
+    a.reopen(&at);
+    assert_eq!(a.points().len(), 2, "what can be read is there");
+    let said = a.w().notice.clone().unwrap_or_default();
+    assert!(said.contains("This project file is damaged"), "{said:?}");
 }
