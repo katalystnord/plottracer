@@ -437,6 +437,9 @@ export function stripFromCorners(
  * outside the window. */
 const STRIP_INSET_FRACTION = 0.6;
 
+/** Pixels read across a key; of a thicker one, evenly spaced ones. */
+const MOST_ACROSS = 256;
+
 export function sampleColorBar(
   src: Uint8ClampedArray | Uint8Array,
   width: number,
@@ -461,7 +464,12 @@ export function sampleColorBar(
   // Unit vector across the strip, for the thickness window.
   const px = -dy / length;
   const py = dx / length;
-  const half = (thickness - 1) / 2;
+  // Past this many pixels across, both ends are off the image wherever the strip lies.
+  const widest = 2 * (width + height);
+  const across = thickness > widest ? widest + (thickness % 2 === 1 ? 1 : 0) : thickness;
+  const half = (across - 1) / 2;
+  // The settled color is compared with every other pixel across, so a box drawn over a whole figure took minutes.
+  const every = Math.max(1, Math.ceil(across / MOST_ACROSS));
 
   const steps = Math.round(length);
   const samples: ColorBarSample[] = [];
@@ -472,7 +480,7 @@ export function sampleColorBar(
     const cx = from.x + dx * t;
     const cy = from.y + dy * t;
     window.length = 0;
-    for (let k = 0; k < thickness; k++) {
+    for (let k = 0; k < across; k += every) {
       const off = k - half;
       const x = Math.round(cx + px * off);
       const y = Math.round(cy + py * off);
