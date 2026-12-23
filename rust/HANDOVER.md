@@ -31,6 +31,12 @@ work on beast. Beast's copy of `rust-core` stops here: brick's is the one that m
   `PLOTTRACER_RUST=1` at build time). On that build the full e2e suite passed 648 of 648.
 - Credits for code copied or ported are in `rust/NOTICE` (fdlibm, fast-xml-parser and its packages, exceljs).
 
+## Where the branch lives
+
+Temporarily in a private repository of its own on the forge (David, 2026-12-23): `katalystnord/plottracer-rust`, branch
+`rust-core`, the remote `forge` here. Push there after every commit: `git push forge rust-core`. `origin` is the public
+GitHub repository and takes `master` only, until David says otherwise.
+
 ## Toolchain on brick
 
 - `~/.local/share/plottracer-rust`: rustc 1.93.1 with `wasm32-unknown-unknown` and wasm-bindgen-cli 0.2.130,
