@@ -1,6 +1,9 @@
 //! Driving the window in a test, clicking only what is on screen.
 #![allow(dead_code)]
 
+#[path = "../driver/mod.rs"]
+mod driver;
+
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
@@ -15,7 +18,7 @@ pub fn repo() -> PathBuf {
 }
 
 pub fn open<'a>() -> App<'a> {
-    let mut h = Harness::builder().with_size(egui::vec2(1440.0, 940.0)).build_eframe(|cc| PlotTracerApp::new(cc));
+    let mut h = Harness::builder().with_size(egui::vec2(1440.0, 940.0)).wgpu_setup(driver::gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
     h.run_steps(3);
     h
 }

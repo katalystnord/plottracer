@@ -38,12 +38,27 @@ fn truth(name: &str) -> Value {
 /// Walk the calibration with the truth file's own anchors, on a captured figure.
 fn calibrate(w: &mut Workspace, name: &str, config: &str) -> Value {
     let t = truth(name);
+    walk(w, &t);
+    assert!(w.session.is_calibrated(), "{name}: {:?}", w.session.get_calibration_error());
+    let anchors = &t["calibration"]["anchors"];
+    let n = |v: &Value| v.as_f64().unwrap();
+    if ["xy", "contour", "histogram"].contains(&config) {
+        let at = |k: &str| (n(&anchors[k]["px"]), n(&anchors[k]["py"]));
+        let ((x0, y0), (x1, _), (_, y1)) = (at("x1"), at("x2"), at("y2"));
+        w.session.set_data_area(DataArea { x: x0, y: y1, width: x1 - x0, height: y0 - y1 });
+    }
+    w.commit();
+    t
+}
+
+/// The anchors of a truth file, placed in the order asked for.
+fn walk(w: &mut Workspace, t: &Value) {
     let anchors = &t["calibration"]["anchors"];
     let n = |v: &Value| v.as_f64().unwrap();
     for _ in 0..40 {
         let Some(step) = w.session.get_current_step() else { break };
         let a = &anchors[step.key.as_str()];
-        assert!(a.is_object(), "{name}: no anchor for the step {}", step.key);
+        assert!(a.is_object(), "no anchor for the step {}", step.key);
         if w.session.get_pending_pixel().is_none() {
             w.canvas_click(n(&a["px"]), n(&a["py"]));
         }
@@ -57,14 +72,6 @@ fn calibrate(w: &mut Workspace, name: &str, config: &str) -> Value {
         w.confirm_value();
     }
     w.run_calibration();
-    assert!(w.session.is_calibrated(), "{name}: {:?}", w.session.get_calibration_error());
-    if ["xy", "contour", "histogram"].contains(&config) {
-        let at = |k: &str| (n(&anchors[k]["px"]), n(&anchors[k]["py"]));
-        let ((x0, y0), (x1, _), (_, y1)) = (at("x1"), at("x2"), at("y2"));
-        w.session.set_data_area(DataArea { x: x0, y: y1, width: x1 - x0, height: y0 - y1 });
-    }
-    w.commit();
-    t
 }
 
 fn figure(name: &str, config: &str) -> (Workspace, Value) {
@@ -803,14 +810,19 @@ fn grouped_bars_read_again_go_back_into_the_series_of_their_names() {
     let read = |w: &Workspace| (0..w.session.get_dataset_count()).map(|i| w.session.get_tuple_rows(Some(i)).iter().map(|r| r.cells.clone()).collect::<Vec<_>>()).collect::<Vec<_>>();
     let once = read(&w);
     assert!(once.len() >= 2 && once.iter().all(|s| s.len() >= 4), "{once:?} {:?}", w.extraction.said.auto);
+    // the first emptied and the second in hand: each is read into its own all the same
+    w.session.set_active_dataset(0);
+    w.session.clear_points();
+    w.session.set_active_dataset(1);
+    w.commit();
     w.run_now(RunKind::AutoExtract);
     assert_eq!(read(&w), once);
     // and what is said counts bars, not the corners they are recorded by
     assert!(w.extraction.said.auto.as_ref().unwrap()[0].contains(&format!("{} bars", once[0].len())), "{:?}", w.extraction.said.auto);
 }
 
-/// Two inks on white, each drawing two lines that cross once: every crossing is a place to check.
-fn crossings() -> Workspace {
+/// Red and a second ink on white, each drawing two lines that cross once: every crossing is a place to check.
+fn crossings(second: [u8; 3]) -> Workspace {
     let (width, height) = (900usize, 600usize);
     let mut rgba = vec![255u8; width * height * 4];
     let mut line = |a: (f64, f64), b: (f64, f64), c: [u8; 3]| {
@@ -823,7 +835,7 @@ fn crossings() -> Workspace {
             }
         }
     };
-    let (red, blue) = ([200, 30, 30], [30, 60, 200]);
+    let (red, blue) = ([200, 30, 30], second);
     line((80.0, 60.0), (820.0, 250.0), red);
     line((80.0, 250.0), (820.0, 60.0), red);
     line((80.0, 340.0), (820.0, 530.0), blue);
@@ -854,7 +866,7 @@ fn crossings() -> Workspace {
 
 #[test]
 fn the_places_of_every_ink_are_listed_and_a_line_picked_alone_brings_only_its_own() {
-    let mut w = crossings();
+    let mut w = crossings([30, 60, 200]);
     if !w.session.is_calibrated() {
         w.run_calibration();
     }
@@ -864,4 +876,58 @@ fn the_places_of_every_ink_are_listed_and_a_line_picked_alone_brings_only_its_ow
     let all = listed(&w);
     assert_eq!(all.len(), 2, "{all:?}");
     assert!(all[0].contains("Series 1") && all[1].contains("Series 2"), "{all:?}");
+    // read again, every line is back under its name
+    let named = |w: &Workspace| {
+        let mut n = names_and_counts(w);
+        n.sort();
+        n
+    };
+    let once = named(&w);
+    assert_eq!(once.len(), 4);
+    w.run_now(RunKind::AutoExtract);
+    assert_eq!((named(&w), listed(&w)), (once, all));
+    // all four lines in one ink, and one of them picked: the other pair's crossing is not its own
+    let mut w = crossings([200, 30, 30]);
+    if !w.session.is_calibrated() {
+        w.run_calibration();
+    }
+    w.mode = ToolMode::FindLines;
+    w.pick_trace_color(EyedropperTarget::FindOne, 200.0, 90.0 + 0.8);
+    w.run_now(RunKind::FindOne([200.0, 90.8]));
+    assert!(w.extraction.said.summary.as_deref().unwrap().starts_with("Found the line you clicked"), "{:?}", w.extraction.said.summary);
+    assert_eq!(listed(&w).len(), 1, "{:?}", listed(&w));
+}
+
+#[test]
+fn a_category_with_no_bar_is_named_whichever_way_the_categories_were_counted() {
+    for turned in [false, true] {
+        let mut w = Workspace::default();
+        w.change_type("bar");
+        w.open_image(Arc::new(Raster::open(&repo().join("samples/bar-grouped-missing-assay.png")).unwrap()), "missing.png".into());
+        w.canvas_size = (1200.0, 900.0);
+        w.fit();
+        w.capture_figure();
+        let mut t = truth("bar-grouped-missing-assay");
+        let k = &mut t["calibration"]["anchors"];
+        if turned {
+            for f in ["px", "py"] {
+                let (a, b) = (k["c1"][f].clone(), k["c2"][f].clone());
+                (k["c1"][f], k["c2"][f]) = (b, a);
+            }
+        }
+        walk(&mut w, &t);
+        w.commit();
+        assert!(w.session.is_calibrated());
+        let names = ["Buffer", "Glucose", "Lactose", "Sucrose", "Maltose"];
+        for (i, n) in names.iter().enumerate() {
+            w.session.rename_category(if turned { 4 - i } else { i } as f64, n);
+        }
+        // the first series has no bar at Lactose, and Glucose's is masked
+        w.mask_area(DataArea { x: 250.0, y: 39.0, width: 145.0, height: 640.0 });
+        w.mode = ToolMode::ColorTrace;
+        w.pick_trace_color(EyedropperTarget::Trace, 145.0, 640.0);
+        w.run_now(RunKind::Trace);
+        let said = w.extraction.said.info.clone().unwrap();
+        assert!(said.contains("no bar found for 2 categories: ") && said.contains("Glucose") && said.contains("Lactose"), "{turned} {said}");
+    }
 }

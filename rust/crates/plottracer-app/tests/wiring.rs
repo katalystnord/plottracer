@@ -1166,6 +1166,13 @@ fn levels_are_read_off_the_color_key_at_calibrate_and_a_typed_one_stays() {
     a.tick(Role::CheckBox, "Log level");
     a.calibrate();
     close(level(&a, 0).unwrap(), (14.0f64 * 34.0).sqrt(), 0.1);
+    // and off the key again by the card's own button, which is a step
+    a.pick_series(0);
+    a.type_in("Level", "");
+    assert_eq!(level(&a, 0), None);
+    a.tool("Find lines");
+    one_step(&mut a, "levels read off the key", |a| a.press("Read levels from the colour key"));
+    close(level(&a, 0).unwrap(), (14.0f64 * 34.0).sqrt(), 0.1);
 }
 
 #[test]
@@ -2694,4 +2701,114 @@ fn a_grid_laid_over_a_logarithmic_key_is_not_said_to_have_moved() {
     a.shot("wiring-log-key");
     a.press("Overlay even grid");
     assert_eq!(a.w().heatmap_axis_moved(), None);
+}
+
+/// A map's length is measured from the picture's own height when the origin is at the bottom: a figure that was saved
+/// has to know it again, or its next calibration turns every y.
+#[test]
+fn a_map_saved_and_opened_calibrates_again_as_it_did() {
+    let d = folder("wiring-map-again");
+    let mut a = App::web("Map");
+    a.mark_area((90.0, 150.0), (420.0, 450.0));
+    a.tap(100.0, 300.0);
+    a.tap(400.0, 300.0);
+    a.say("30");
+    a.calibrate();
+    a.points_tool();
+    a.tap(200.0, 180.0);
+    let was = a.row(0);
+    let at = d.join("map.plottracer");
+    a.save_to(&at);
+    let mut a = App::web("XY");
+    a.open_by("Open Project", &at);
+    a.press("Unfold calibration");
+    a.0.state_mut().w.run_calibration();
+    a.0.run_steps(3);
+    for (got, want) in a.row(0).into_iter().zip(was) {
+        close(got, want, 1e-6);
+    }
+}
+
+#[test]
+fn a_series_is_picked_from_the_card_s_own_list() {
+    let mut a = apart();
+    a.pick_series(0);
+    a.tool("Find lines");
+    a.press("Pick another series");
+    let at = a.0.query_all_by_role_and_label(Role::Button, "Series 2").map(|n| n.rect().center()).max_by(|p, q| p.x.total_cmp(&q.x));
+    a.press_at(at.unwrap(), 1);
+    assert_eq!(a.w().session.get_active_dataset_index(), 1);
+}
+
+#[test]
+fn what_a_reading_of_the_last_figure_found_is_not_said_of_the_next() {
+    use plottracer_app::extraction::RunKind;
+    let mut a = two();
+    let img = plottracer_app::raster::Raster::open(&repo().join("samples/polar-diffusion-rate.png")).unwrap();
+    let w = &mut a.0.state_mut().w;
+    w.extraction.inputs.color = "#00ff00".into();
+    w.ask_run(RunKind::Trace);
+    w.follow_run(|| {});
+    assert!(w.extraction.busy());
+    w.open_image(std::sync::Arc::new(img), "another.png".into());
+    a.until("the trace", |a| !a.w().extraction.busy());
+    assert_eq!(a.w().extraction.said.info, None);
+}
+
+#[test]
+fn what_is_left_out_of_an_export_names_the_document_a_figure_came_from() {
+    let (a, _) = pair("wiring-left-out");
+    assert_eq!(a.w().export_content().has_source_document, a.w().documents.source.is_some());
+    let a = App::opened("XY", &repo().join("engine/__tests__/fixtures/vector/labels-linear.pdf"));
+    assert!(a.w().export_content().has_source_document);
+}
+
+#[test]
+fn a_cell_picked_in_a_column_taken_back_is_picked_no_more() {
+    let (mut a, _) = heatmap(false);
+    a.press("Read cells");
+    a.press("Unfold calibration");
+    a.press("+ Column boundary");
+    a.press("Fold calibration");
+    let at = a.0.get_by_label_contains("Cell C6 R1:").rect().center();
+    a.press_at(at, 1);
+    assert_eq!(a.w().heatmap.picked, ["5,0"]);
+    a.undo();
+    assert!(a.w().heatmap.picked.is_empty(), "there are five columns");
+}
+
+#[test]
+fn a_name_opened_and_left_as_it_was_is_no_step() {
+    let (mut a, _) = heatmap(true);
+    a.press("Read cells");
+    a.double("Row 3 name");
+    a.enter("mid");
+    a.double("Row 3 name");
+    a.enter("mid");
+    a.undo();
+    assert!(a.w().heatmap.cells.iter().all(|c| c.y_label != "mid"));
+}
+
+#[test]
+fn geometry_that_can_not_be_computed_is_said_of_the_series_in_hand() {
+    let mut a = apart();
+    a.pick_series(1);
+    a.press("Geometry");
+    a.press("Compute");
+    a.pick_series(1);
+    a.points_tool();
+    for x in [550.0, 500.0] {
+        a.tap(x, if x > 510.0 { 320.0 } else { 310.0 });
+        a.key(Key::Delete);
+    }
+    assert_eq!(a.points().len(), 1);
+    assert!(a.w().geometry_stale().expect("it is said").starts_with("Series 2"));
+}
+
+#[test]
+fn the_rows_found_are_held_against_the_rows_said() {
+    let (mut a, _) = heatmap(true);
+    a.press("Detect grid");
+    let said = a.w().heatmap.note.as_ref().unwrap().0.clone();
+    assert!(said.contains("5 columns, matching the 4") && said.contains("4 rows, matching the 3"), "{said}");
 }
