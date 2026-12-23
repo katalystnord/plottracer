@@ -6,4 +6,5 @@
 //! write `rust/golden/data/*.json`; `tests/*.rs` replay them here (see `rust/README.md`).
 
 pub mod algorithms;
+pub mod given_up;
 pub mod model;

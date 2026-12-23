@@ -82,6 +82,7 @@ fn running_extreme(src: &[f64], w: usize, h: usize, size: usize, axis: u8, max: 
     let lo = (size / 2) as isize;
     let (n, lines) = if axis == 1 { (w, h) } else { (h, w) };
     for l in 0..lines {
+        crate::given_up::check();
         for i in 0..n {
             let mut best = if max { f64::NEG_INFINITY } else { f64::INFINITY };
             for d in -lo..size as isize - lo {
@@ -241,6 +242,7 @@ pub fn skeletonize(mask: &[u8], w: usize, h: usize) -> Vec<u8> {
     let mut del: Vec<usize> = Vec::new();
     while changed {
         changed = false;
+        crate::given_up::check();
         for step in 0..2 {
             del.clear();
             for y in 0..h as isize {

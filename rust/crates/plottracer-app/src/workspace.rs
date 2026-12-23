@@ -21,12 +21,36 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct Doc {
     pub config_id: String,
-    pub session: SessionSnapshot,
+    session: SessionSnapshot,
+    /// The snapshot's data, as text in one block: as values, every key of every point was a block of its own.
+    data: Arc<[u8]>,
     pub image: Option<Arc<Raster>>,
     pub measures: Measures,
     pub provenance: Provenance,
     /// Its own number: tells whether the document is still in the state somebody left it in.
     pub stamp: u64,
+}
+
+/// What the undo steps of one figure may take together, and the steps that are kept whatever they take.
+const MOST_KEPT: usize = if cfg!(target_arch = "wasm32") { 256 << 20 } else { 1 << 30 };
+const LEAST_STEPS: usize = 10;
+
+impl Doc {
+    fn new(config_id: &str, mut session: SessionSnapshot, image: Option<Arc<Raster>>, measures: Measures, provenance: Provenance) -> Doc {
+        let data = serde_json::to_vec(&session.plot_data.take()).unwrap_or_default().into();
+        Doc { config_id: config_id.into(), session, data, image, measures, provenance, stamp: next_stamp() }
+    }
+
+    fn snapshot(&self) -> SessionSnapshot {
+        SessionSnapshot { plot_data: serde_json::from_slice(&self.data).unwrap_or_default(), ..self.session.clone() }
+    }
+
+    /// The bytes that going back to this from `next` needs.
+    fn size(&self, next: &Doc) -> usize {
+        let shared = matches!((&self.image, &next.image), (Some(a), Some(b)) if Arc::ptr_eq(a, b));
+        let picture = self.image.as_ref().filter(|_| !shared).map_or(0, |i| i.rgba.len());
+        picture + if Arc::ptr_eq(&self.data, &next.data) { 0 } else { self.data.len() }
+    }
 }
 
 fn next_stamp() -> u64 {
@@ -126,7 +150,7 @@ pub struct Workspace {
 impl Default for Workspace {
     fn default() -> Self {
         let session = crate::documents::new_session("xy");
-        let doc = Doc { config_id: "xy".into(), session: session.capture_state(), image: None, measures: Measures::default(), provenance: Provenance::default(), stamp: next_stamp() };
+        let doc = Doc::new("xy", session.capture_state(), None, Measures::default(), Provenance::default());
         Workspace {
             session: Tracked::new(session),
             config_id: "xy".into(),
@@ -178,14 +202,20 @@ impl Default for Workspace {
 
 impl Workspace {
     pub(crate) fn doc(&self) -> Doc {
-        Doc { config_id: self.config_id.clone(), session: self.session.capture_state(), image: self.image.clone(), measures: self.measures.clone(), provenance: self.provenance.clone(), stamp: next_stamp() }
+        Doc::new(&self.config_id, self.session.capture_state(), self.image.clone(), self.measures.clone(), self.provenance.clone())
     }
 
     /// Record the document as it now stands: one undoable step.
     pub fn commit(&mut self) {
         self.refresh_fits();
-        let doc = self.doc();
+        let mut doc = self.doc();
+        // a step that left the data alone shares it with the one before
+        let before = self.history.present();
+        if before.data == doc.data {
+            doc.data = before.data.clone();
+        }
         self.history.commit(doc);
+        self.history.keep_within(MOST_KEPT, LEAST_STEPS, Doc::size);
         self.mark_unsaved();
     }
 
@@ -228,6 +258,7 @@ impl Workspace {
             (a.get_axis_edges().map(|e| e.map(|p| (p.x, p.y))), a.get_convention(), a.get_categories().len(), a.get_tick_params().to_vec())
         };
         let ticks_were = ticks(self);
+        let snapshot = d.snapshot();
         if d.config_id != self.config_id {
             let mut next = crate::documents::new_session(&d.config_id);
             // a map measures up from the picture's foot
@@ -235,7 +266,7 @@ impl Workspace {
             self.session.replace(next);
             self.config_id = d.config_id;
         }
-        self.session.restore_state(&d.session);
+        self.session.restore_state(&snapshot);
         // names on offer are each for a category by its number: on other categories they would name the wrong ones
         if ticks(self) != ticks_were {
             self.calib.name_offer = None;

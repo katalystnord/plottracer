@@ -212,6 +212,7 @@ fn join_chains(chains: Vec<Vec<usize>>, dots: &[Dot]) -> Vec<Vec<usize>> {
     loop {
         let mut best: Option<(usize, u8, usize, u8, f64)> = None;
         for i in 0..list.len() {
+            crate::given_up::check();
             for j in i + 1..list.len() {
                 let (pi, pj) = (pitch(&list[i]), pitch(&list[j]));
                 if js::max(pi, pj) / js::min(pi, pj) > 1.3 {

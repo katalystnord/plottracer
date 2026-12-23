@@ -169,7 +169,7 @@ test('golden: algorithms/color_bar', () => {
   for (const f of fixtures) {
     const img = readPng(path.join(ROOT, f.path));
     g.add('png', { path: f.path }, () => ({ width: img.width, height: img.height, hash: fnv(img.data) }));
-    for (const thickness of f.path.includes('jpeg') || f.path.includes('weld') ? [f.thickness, 1] : [f.thickness]) {
+    for (const thickness of f.path.includes('jpeg') || f.path.includes('weld') ? [f.thickness, 1, 700, 5000] : [f.thickness]) {
       const res = sampleColorBar(img.data, img.width, img.height, f.from, f.to, { thickness });
       const qs: RGB[] = [];
       const at = (p: Point2D): RGB => { const o = (Math.round(p.y) * img.width + Math.round(p.x)) * 4; return [img.data[o]!, img.data[o + 1]!, img.data[o + 2]!]; };

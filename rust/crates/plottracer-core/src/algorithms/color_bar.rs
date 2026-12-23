@@ -233,6 +233,9 @@ pub fn strip_from_corners(a: Point2D, b: Point2D) -> Option<(Point2D, Point2D, f
     })
 }
 
+/// Pixels read across a key; of a thicker one, evenly spaced ones.
+const MOST_ACROSS: f64 = 256.0;
+
 /// Read the key: walk from `from` to `to`, one sample per pixel step, combining `thickness` pixels across the
 /// strip (default 1) by MEDOID, so a border or label clipping the window is outvoted rather than averaged in.
 ///
@@ -264,6 +267,8 @@ pub fn sample_color_bar(
     let widest = 2.0 * (wf + hf);
     let across = if thickness > widest { widest + if thickness % 2.0 == 1.0 { 1.0 } else { 0.0 } } else { thickness };
     let half = (across - 1.0) / 2.0;
+    // The settled color is compared with every other pixel across, so a box drawn over a whole figure took minutes.
+    let every = js_max(1.0, (across / MOST_ACROSS).ceil());
     let steps = js_round(length) as usize;
     let mut samples = Vec::new();
     let mut window: Vec<Rgb> = Vec::new();
@@ -274,7 +279,7 @@ pub fn sample_color_bar(
         let mut k = 0.0;
         while k < across {
             let off = k - half;
-            k += 1.0;
+            k += every;
             let x = js_round(cx + px * off);
             let y = js_round(cy + py * off);
             if x < 0.0 || y < 0.0 || x >= wf || y >= hf {

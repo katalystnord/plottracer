@@ -471,6 +471,7 @@ pub fn find_lines_from_drawing(d: &PlacedDrawing, colour: Rgb, bx: Box, masks: &
     let within = rule::OVERLAP * k;
     let lies = |a: &[Pt], b: &[Pt]| a.iter().filter(|&&p| nearest_on(p, b) <= within).count() as f64 / a.len() as f64;
     for i in 0..lines.len() {
+        crate::given_up::check();
         for j in i + 1..lines.len() {
             let (a, b) = (&lines[i].points, &lines[j].points);
             let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };

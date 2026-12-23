@@ -1070,6 +1070,7 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
     let mut cand: Vec<Cand> = Vec::new();
     let lens: Vec<f64> = pcs.iter().map(|p| p.length()).collect();
     for ai in 0..free.len() {
+        crate::given_up::check();
         let (i, k) = free[ai];
         let (pe, te) = (pcs[i].end(k), pcs[i].tan(k, 1.0));
         for bi in ai + 1..free.len() {

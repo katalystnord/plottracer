@@ -660,6 +660,7 @@ pub fn hermite_default(p0: Pt, t0: Pt, p1: Pt, t1: Pt) -> Vec<Pt> {
 
 /// Nearest distance from each point of `a` to the point set `b` (small sets).
 pub fn nearest_distances(a: &[Pt], b: &[Pt]) -> Vec<f64> {
+    crate::given_up::check();
     a.iter()
         .map(|p| {
             let mut best = f64::INFINITY;

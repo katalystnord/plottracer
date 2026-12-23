@@ -59,6 +59,21 @@ impl<T: Clone> History<T> {
         !self.future.is_empty()
     }
 
+    /// Forget the oldest steps while what is kept takes more than `most`, but never the last `least`. `size` is a
+    /// state's own, given the one after it: what they share is counted once.
+    pub fn keep_within(&mut self, most: usize, least: usize, size: impl Fn(&T, &T) -> usize) {
+        let mut total = 0usize;
+        let mut kept = 0;
+        for i in (0..self.past.len()).rev() {
+            total = total.saturating_add(size(&self.past[i], self.past.get(i + 1).unwrap_or(&self.present)));
+            if kept >= least && total > most {
+                self.past.drain(..=i);
+                break;
+            }
+            kept += 1;
+        }
+    }
+
     /// The current committed state, without moving the stacks.
     pub fn present(&self) -> &T {
         &self.present
@@ -69,5 +84,24 @@ impl<T: Clone> History<T> {
         self.past.clear();
         self.present = initial;
         self.future.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn large_steps_are_forgotten_oldest_first_but_never_the_last_few() {
+        let mut h = History::new(0usize);
+        for i in 1..=30 {
+            h.commit(i);
+            h.keep_within(100, 3, |_, _| 10);
+        }
+        assert_eq!(h.past, (20..30).collect::<Vec<_>>());
+        h.keep_within(0, 3, |_, _| 10);
+        assert_eq!(h.past, [27, 28, 29]);
+        h.keep_within(100, 3, |_, _| 10);
+        assert_eq!((h.past.len(), *h.present()), (3, 30));
     }
 }

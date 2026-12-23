@@ -132,6 +132,7 @@ impl<T> Pending<T> {
             if let Some(a) = self.poll() {
                 return a;
             }
+            plottracer_core::given_up::check();
             std::thread::sleep(Duration::from_millis(2));
         }
     }

@@ -34,6 +34,7 @@ use plottracer_engine::segment_fill_run::{run_segment_fill, Region};
 use plottracer_engine::spider_trace_run::spider_box_region;
 use plottracer_engine::tool_mode::{data_extraction_tools_for, find_lines_kind, ToolMode, AUTO_EXTRACT_MODES, DATA_EXTRACTION_MODES};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use web_time::Instant;
@@ -145,6 +146,14 @@ pub struct Running {
     /// The document it was started on.
     session: u64,
     image: u64,
+    /// Raised when nobody waits for it any more.
+    given_up: Arc<AtomicBool>,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.given_up.store(true, Ordering::Relaxed);
+    }
 }
 
 /// How long a run may be silent before it is given up.
@@ -252,7 +261,13 @@ impl Workspace {
             };
             let copy = (self.config_id.clone(), self.session.capture_state(), self.image.clone(), self.extraction.inputs.clone(), self.extraction.said.clone(), self.extraction.places.clone());
             let job = kind.clone();
+            let given_up = Arc::new(AtomicBool::new(false));
+            let flag = given_up.clone();
             let started = crate::background::start("extraction", move || {
+                // in a browser the run has the page's own thread, which nothing may end
+                if cfg!(not(target_arch = "wasm32")) {
+                    plottracer_core::given_up::watch(flag);
+                }
                 let (config_id, snapshot, image, inputs, said, places) = copy;
                 let mut w = Workspace::working_copy(&config_id, &snapshot, image);
                 w.extraction.inputs = inputs;
@@ -266,7 +281,7 @@ impl Workspace {
                 (line.wake)();
             });
             match started {
-                Ok(_) => self.extraction.run = Some(Running { kind, busy, share: None, news: rx, heard: Instant::now(), session, image: self.image_revision }),
+                Ok(_) => self.extraction.run = Some(Running { kind, busy, share: None, news: rx, heard: Instant::now(), session, image: self.image_revision, given_up }),
                 Err(e) => self.refuse_run(&kind, format!("The reading could not be started: {e}")),
             }
             return;
