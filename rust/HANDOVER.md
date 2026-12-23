@@ -7,9 +7,9 @@ work on beast. Beast's copy of `rust-core` stops here: brick's is the one that m
 
 - **Checkout:** `brick:~/code/plottracer`, the only PlotTracer checkout on brick. Everything old there is gone
   (old branches, stash, build output, old memory notes): beast's line is the main line.
-- **Branches:** `rust-core` (this work) and `master` (tracks GitHub). `rust-core` has a remote, `beast`, which
-  it was fetched from; nothing of `rust-core` has been pushed to GitHub or the forge. **Pushing it, or merging
-  it into master, needs David's go.**
+- **Branches:** `rust-core` (this work) and `master` (tracks GitHub). `rust-core` is pushed to
+  the forge (see "Where the branch lives"), not to GitHub. **Pushing it there, or merging it into master, needs David's
+  go.**
 - **`rust-core` = stage 1 plus master at v2.9.1** (merge 1a5a26e), so it starts from today's app.
 - **Memory:** brick's Claude memory for this project (`~/.claude/projects/-home-david-code-plottracer/memory`) is
   a copy of beast's. Start with `rust-port-state.md`, `v2-9-state.md` and `house-rust-gui-egui.md`.
