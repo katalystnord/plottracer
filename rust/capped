@@ -8,6 +8,9 @@
 # CAPPED_MAX sets the limit (default 9G). Build output and scratch copies belong on the disk, never in /tmp: that is
 # memory.
 set -euo pipefail
+# called by something that runs in one already: it has the limit and the lock, and would wait for itself
+if [ -n "${CAPPED_HELD:-}" ]; then exec "$@"; fi
+export CAPPED_HELD=1
 exec 9>"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/plottracer-capped.lock"
 flock 9
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-6} CARGO_INCREMENTAL=${CARGO_INCREMENTAL:-1}
