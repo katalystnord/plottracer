@@ -19,3 +19,7 @@ opt-level = 2
 # egui's Wayland clipboard, changed to report files dropped on the window too: vendor/smithay-clipboard/CHANGES
 [patch.crates-io]
 smithay-clipboard = { path = "vendor/smithay-clipboard" }
+
+# file and line in a panic's trace, without the full debug data: every test program is hundreds of MB smaller
+[profile.dev]
+debug = "line-tables-only"

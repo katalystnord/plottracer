@@ -83,16 +83,46 @@ Each fix: golden data regenerated, the Rust replay seen failing, the fix ported,
    - Run one test file at a time under a memory cap (`systemd-run --user --scope -p MemoryMax=5G`), a few at once.
    - **Still true of both builds:** the app has no React error boundary, so an Error thrown while the screen is being
      DRAWN (not in a click handler) still empties the window. What it should show instead is a design question.
-2. **The egui app (stage 2).** David's house GUI is egui (pagelifter uses eframe 0.38; on brick a test window
-   built and drew on Xvfb with `eframe::run_ui_native`, the 0.38 entry point; `run_simple_native` is gone). Design goes **card by
-   card with David**, one labeled suggestion at a time; never write a proposal as his decision
-   (`feedback-design-dont-invent.md`). Reuse the engine's own modules for what the screen shows: tool mode,
-   guidance tips, canvas overlays and capture progress are already plain data out of the session.
+2. **The egui app (stage 2). BUILT overnight 2026-12-22/23, not yet tried by David.** On his word the night before
+   ("burn through as many tokens as you can") it copies today's screen, nothing designed anew. See the next section.
 3. **A web version from the same code.** eframe 0.38 has `eframe::WebRunner` for wasm32 (checked in its
    source). Open checks before planning it: whether the `ort` crate runs in wasm (not checked), and the size of
    the page with the models. Hosting: Cloudflare Pages caps a file at 25 MiB and GitHub Pages at 100 MiB, and
    `detector.onnx` is 105 MiB, ChartDete's backbone 41 MiB; Cloudflare's route for big files is R2, and its
    `_headers` file can set the cross-origin isolation headers threaded wasm needs.
+
+## The app (stage 2)
+
+`crates/plottracer-app` (egui 0.38), `crates/plottracer-models` (the ONNX models through `ort`) and
+`crates/plottracer-pdf` (PDF through `hayro`, pure Rust, and TIFF). How to work on it: `crates/plottracer-app/BRIEF.md`.
+
+```sh
+rust/capped cargo test -p plottracer-app        # every heavy command goes through rust/capped (one at a time, own limit)
+rust/packaging/build-deb.sh                     # rust/dist/plottracer-rust_<version>_amd64.deb
+```
+
+- **The package is a preview** of its own name, installed beside today's PlotTracer, with its own settings folder
+  (`~/.config/plottracer-rust`). It needs the C library of the system it was built on or newer (brick: 2.43).
+- **`rust/vendor/smithay-clipboard`** is a changed copy: winit 0.30 has no file drop on Wayland. Remove it once egui
+  is on winit 0.31.
+- **Checked against today's app:** the pictures side by side (`rust/target/compare/pairs`, not in git) and today's
+  window tests case by case (`crates/plottracer-app/tests/WEB_CASES.md`).
+- **Off or missing:** the models on the GPU (the rule is ported, never run), three TIFF forms, PDF annotation
+  appearances, right-to-left text order. Never run on Windows or macOS.
+
+### Faults found in today's app on the way (2.9.2, not fixed there)
+
+Reproduced in the running app:
+- **Data loss:** points on a figure from a PDF, "+ Extract another graph", then another image or closing the window:
+  no question, both figures gone. The first figure is stashed and the document marked clean.
+- **A heatmap's Cells matrix prints upside down** when row 1 is the top row: `HeatmapCellsTable.tsx` does not hand
+  `orderReversed` to its two views.
+
+By reading only: a figure removed or renamed is not unsaved work; exports can carry the previous image's name after
+opening a project or PDF; a foreign project without a readable image keeps the old picture; a stale heatmap value
+error survives a good key drag; deleting a closed line's last point throws; the color picker takes a data dot instead
+of its color; a recorder with straight time lines refuses three points exactly in line; the agents' `open_figure` says
+"Opened" for a file it could not read.
 
 ## Open with David (not decided)
 
