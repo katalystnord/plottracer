@@ -43,7 +43,9 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 **Before the release**
 - [ ] The accuracy benchmark run on the Rust app, against the numbers on the accuracy page
 - [ ] The manual and the website brought up to date
-- [ ] The license for 3.0: open, David's to decide. AGPL-3.0 until he does
+- [ ] The license for 3.0: David leans strongly toward GPL-3.0, to come with the Rust release. AGPL-3.0 until he decides
+- [x] The Rust code compared with WebPlotDigitizer's: ours (`docs/cleanroom/review-2026-12-23.md`)
+- [ ] The names left over from it replaced: 122 functions in the model layer, the chart recorder's variables (*suggested*)
 - [ ] What outside contributors agree to, before the first contribution is accepted (*suggested*)
 
 ## Next: more read automatically
