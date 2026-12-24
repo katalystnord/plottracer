@@ -107,6 +107,10 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 - [x] A legend whose samples hold two colors, black lines with a marker of its own color each or black markers on
       colored lines, is told apart by the color that differs (2026-12-24). Of 312 line figures it changed three, the
       right ones: lines read under their own name there 0 to 4 of 13
+- [x] Where series in one ink are told apart by their markers, stretches of bare line and dashes are no longer read as
+      markers (2026-12-24). On the published line figures read that way, points on no true marker went from 312 of 584
+      to 189 of 454, and true points under their own name from 184 to 209. On 58 scatter plots 205 points went, 4 true
+      markers among them. Unlike today's app, which still reads them
 - [ ] Lines in one ink given their own names by the *markers* on them: 27% is still the weakest number of all, and
       most of the figures where no line gets its name tell them apart by marker shape, not by dashes. Tried
       2026-12-24: comparing a line's markers with the legend's has little to work on yet, as such lines are read in

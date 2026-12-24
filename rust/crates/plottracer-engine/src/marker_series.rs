@@ -6,6 +6,9 @@
 //! own commonest marker in the plot, as a legend may draw its markers at another size. A marker nearly as like a
 //! second entry's legend marker as its own still goes to its own, and the plan counts such doubt: measured on real
 //! figures, a marker of a kind no entry names cannot be told from a named one, but doubt can.
+//!
+//! Unlike today's app, a point is given only where something about the size of a marker is drawn: markers joined by
+//! their lines come apart as one shape, and stretches of bare line and dashes were read as markers too.
 
 use plottracer_core::algorithms::blob_detect::{detect_blobs, marker_centres, Blob, BlobDetectOptions, MarkerCentresOptions};
 use plottracer_core::algorithms::color_filter::{FilterRegion, Rgb};
@@ -74,12 +77,14 @@ pub struct MarkerSeriesInput<'a> {
 const DOUBT: f64 = 0.5;
 /// With templates from the legend, a blob is taken apart when its markers explain this much of its ink.
 const EXPLAINED: f64 = 0.8;
+/// A place holds a marker when what is drawn there is this much of the marker: a stretch of line is less.
+const MARKER_AREA: f64 = 0.7;
 /// Up to this many times the largest template, a blob no template covers is still markers.
 const FEW_MARKERS: f64 = 4.0;
 
-/// The legend marker in a sample's box: the largest 8-connected piece of ink there, walked as the TypeScript walks
+/// The legend marker's pixels in a sample's box: the largest 8-connected piece of ink there, walked as the TypeScript walks
 /// it (the pixel order feeds the shape's sums).
-fn sample_marker(mask: &[u8], w: usize, h: usize, b: &SampleBox) -> Option<MarkerShape> {
+fn sample_marker(mask: &[u8], w: usize, h: usize, b: &SampleBox) -> Vec<i64> {
     let (wi, hi) = (w as i64, h as i64);
     let x0 = js::max(0.0, b.x0.floor()) as i64;
     let y0 = js::max(0.0, b.y0.floor()) as i64;
@@ -114,7 +119,43 @@ fn sample_marker(mask: &[u8], w: usize, h: usize, b: &SampleBox) -> Option<Marke
             }
         }
     }
-    marker_shape(&best, wi)
+    best
+}
+
+/// A marker as it is drawn: its ink, that with the paper it shuts in, and half its width and height.
+struct Drawn {
+    ink: f64,
+    area: f64,
+    rx: f64,
+    ry: f64,
+}
+
+/// The ink within this reach of a place, and that ink with the paper it shuts in: an open marker covers as much as a
+/// filled one.
+fn enclosed(mask: &[u8], w: i64, h: i64, x: f64, y: f64, rx: f64, ry: f64) -> (f64, f64) {
+    let (cx, cy, rx, ry) = (x.round() as i64, y.round() as i64, rx.ceil() as i64, ry.ceil() as i64);
+    // a ring wider, for the paper round it to be one
+    let (nx, ny) = (2 * rx + 3, 2 * ry + 3);
+    let ink = |i: i64| {
+        let (px, py) = (cx - rx - 1 + i % nx, cy - ry - 1 + i / nx);
+        px >= 0 && py >= 0 && px < w && py < h && mask[(py * w + px) as usize] != 0
+    };
+    let on_ring = |i: i64| i % nx == 0 || i % nx == nx - 1 || i / nx == 0 || i / nx == ny - 1;
+    let mut outside = vec![false; (nx * ny) as usize];
+    let mut next: Vec<i64> = (0..nx * ny).filter(|&i| on_ring(i) && !ink(i)).collect();
+    next.iter().for_each(|&i| outside[i as usize] = true);
+    while let Some(i) = next.pop() {
+        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let (a, b) = (i % nx + dx, i / nx + dy);
+            let k = b * nx + a;
+            if a >= 0 && b >= 0 && a < nx && b < ny && !outside[k as usize] && !ink(k) {
+                outside[k as usize] = true;
+                next.push(k);
+            }
+        }
+    }
+    let within = || (0..nx * ny).filter(|&i| !on_ring(i));
+    (within().filter(|&i| ink(i)).count() as f64, within().filter(|&i| !outside[i as usize]).count() as f64)
 }
 
 /// A detected blob seen as `marker_fit` reads one.
@@ -164,8 +205,8 @@ pub fn read_marker_series(input: &MarkerSeriesInput) -> MarkerSeriesPlan {
         m
     };
     let legend_mask = mask_of(input.legend_data, 0, 0, wi - 1, hi - 1);
-    let shapes: Vec<Option<MarkerShape>> =
-        input.samples.iter().map(|b| b.as_ref().and_then(|b| sample_marker(&legend_mask, w, h, b))).collect();
+    let pieces: Vec<Vec<i64>> = input.samples.iter().map(|b| b.as_ref().map(|b| sample_marker(&legend_mask, w, h, b)).unwrap_or_default()).collect();
+    let shapes: Vec<Option<MarkerShape>> = pieces.iter().map(|p| marker_shape(p, wi)).collect();
     let unmeasured: Vec<usize> = (0..shapes.len()).filter(|&e| shapes[e].is_none()).collect();
     let mut same_marker_as: Vec<(usize, usize)> = Vec::new();
     let mut distinct: Vec<Option<MarkerShape>> = Vec::with_capacity(shapes.len());
@@ -219,6 +260,7 @@ pub fn read_marker_series(input: &MarkerSeriesInput) -> MarkerSeriesPlan {
     // shaped like one marker (an open one too: the legend's marker keeps text out, so the fill is not asked)
     let mut templates: Vec<Option<MarkerTemplate>> = vec![None; distinct.len()];
     let mut template_area: Vec<f64> = vec![0.0; distinct.len()];
+    let mut own_marker: Vec<Option<usize>> = vec![None; distinct.len()];
     for e in 0..distinct.len() {
         let views: Vec<BlobView> = blobs
             .iter()
@@ -230,6 +272,7 @@ pub fn read_marker_series(input: &MarkerSeriesInput) -> MarkerSeriesPlan {
         let tb = &blobs[t.index];
         templates[e] = Some(template_of(&members(tb), wi));
         template_area[e] = tb.area;
+        own_marker[e] = Some(t.index);
     }
     let used: Vec<usize> = (0..templates.len()).filter(|&e| templates[e].is_some()).collect();
     let max_template_area = template_area.iter().fold(0.0, |m, &a| js::max(m, a));
@@ -269,6 +312,8 @@ pub fn read_marker_series(input: &MarkerSeriesInput) -> MarkerSeriesPlan {
         at: Point2D,
     }
     let mut doubts: Vec<Doubt> = Vec::new();
+    // the shapes standing alone, with half their width and height
+    let mut alone: Vec<Vec<(Point2D, f64, f64)>> = vec![Vec::new(); n_entries];
     for (i, b) in blobs.iter().enumerate() {
         let n = &near[i];
         if n.e < 0 {
@@ -289,6 +334,7 @@ pub fn read_marker_series(input: &MarkerSeriesInput) -> MarkerSeriesPlan {
         if templates[ne].is_none() || b.area <= ONE_MARKER * template_area[ne] {
             for p in marker_centres(b, w, mc_opts) {
                 per_entry[ne].push(p);
+                alone[ne].push((p, (b.bbox.max_x - b.bbox.min_x) / 2.0, (b.bbox.max_y - b.bbox.min_y) / 2.0));
                 if n.ratio > DOUBT {
                     doubts.push(Doubt { entry: ne, like: n.second, ratio: n.ratio, at: p });
                 }
@@ -308,9 +354,44 @@ pub fn read_marker_series(input: &MarkerSeriesInput) -> MarkerSeriesPlan {
             }
         }
     }
-    for pts in per_entry.iter_mut() {
+    // markers joined by lines come apart as one shape, and what is left over of it, a stretch of line, is given to
+    // markers too: a marker stands only where one is drawn, open or filled
+    let drawn_as: Vec<Vec<Drawn>> = (0..n_entries)
+        .map(|e| {
+            let measured = |m: &[u8], pix: &[i64]| {
+                let span = |of: fn(i64, i64) -> i64| pix.iter().map(|&i| of(i, wi)).fold((i64::MAX, i64::MIN), |(a, b), v| (a.min(v), b.max(v)));
+                let ((x0, x1), (y0, y1)) = (span(|i, w| i % w), span(|i, w| i / w));
+                let (rx, ry) = ((x1 - x0) as f64 / 2.0, (y1 - y0) as f64 / 2.0);
+                let (ink, area) = enclosed(m, wi, hi, (x0 + x1) as f64 / 2.0, (y0 + y1) as f64 / 2.0, rx, ry);
+                Drawn { ink, area, rx, ry }
+            };
+            let legend = shapes[e].as_ref().map(|_| measured(&legend_mask, &pieces[e]));
+            // and the plot's own, as a legend may draw its markers at another size
+            let own = own_marker[e].map(|k| measured(&mask, &members(&blobs[k])));
+            legend.into_iter().chain(own).collect()
+        })
+        .collect();
+    // by its ink, or by what that shuts in: a marker partly under another has the ink and no whole outline
+    let as_drawn = |e: usize, p: &Point2D| {
+        drawn_as[e].is_empty()
+            || drawn_as[e].iter().any(|d| {
+                let there = enclosed(&mask, wi, hi, p.x, p.y, d.rx, d.ry);
+                there.0 >= MARKER_AREA * d.ink || there.1 >= MARKER_AREA * d.area
+            })
+    };
+    // a shape standing alone may be a marker no entry names: it stands when it is about as wide and tall as any
+    // entry's marker, or covers as much; a dash or a dot does neither
+    let stands = |e: usize, p: &Point2D| match alone[e].iter().find(|a| a.0 == *p) {
+        Some(&(_, ax, ay)) => (0..n_entries).filter(|&k| !drawn_as[k].is_empty()).any(|k| {
+            drawn_as[k].iter().any(|d| ax + 0.5 >= MARKER_AREA * (d.rx + 0.5) && ay + 0.5 >= MARKER_AREA * (d.ry + 0.5)) || as_drawn(k, p)
+        }),
+        None => as_drawn(e, p),
+    };
+    for (e, pts) in per_entry.iter_mut().enumerate() {
+        pts.retain(|p| stands(e, p));
         js::sort_by(pts, by_x_then_y);
     }
+    doubts.retain(|d| stands(d.entry, &d.at));
 
     let mut doubtful: Vec<Doubtful> = Vec::new();
     for e in 0..per_entry.len() {
