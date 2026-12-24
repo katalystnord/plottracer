@@ -138,19 +138,24 @@ pub fn join_across_hatch(blobs: &[Blob], category_axis: CategoryAxis, dividers: 
         });
     };
 
-    // Diagonal: everything reachable from a seed by substantially overlapping boxes.
+    // Diagonal: everything reachable from a seed by substantially overlapping boxes. The same set whichever of its
+    // members is the seed, so each is looked at once: a white bar's color is the page and the inside of every letter,
+    // and starting a refused set over from each of its thousands took minutes.
+    let mut seen = vec![false; blobs.len()];
     for i in 0..blobs.len() {
-        if taken[i] {
+        if seen[i] {
             continue;
         }
+        seen[i] = true;
         let mut cluster = vec![i];
         let mut queue = vec![i];
         while let Some(c) = queue.pop() {
             let cur = &blobs[c];
             for (k, b) in blobs.iter().enumerate() {
-                if taken[k] || cluster.contains(&k) || !overlaps_substantially(cur, b) {
+                if seen[k] || !overlaps_substantially(cur, b) {
                     continue;
                 }
+                seen[k] = true;
                 cluster.push(k);
                 queue.push(k);
             }

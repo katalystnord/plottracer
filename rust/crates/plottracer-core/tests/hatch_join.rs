@@ -83,3 +83,22 @@ fn matches_the_typescript() {
         })
     });
 }
+
+/// What a white bar's color matches: the page, and the inside of every letter on it. Started over from each scrap,
+/// this took minutes.
+#[test]
+fn a_mask_of_thousands_of_scraps_is_looked_through_once() {
+    let square = |x: f64, y: f64, side: f64| Blob {
+        centroid: Point2D { x: x + side / 2.0, y: y + side / 2.0 },
+        area: side * side,
+        diameter: side,
+        bbox: BlobBox { min_x: x, min_y: y, max_x: x + side, max_y: y + side },
+        members: None,
+    };
+    let mut blobs = vec![square(0.0, 0.0, 4000.0)];
+    blobs.extend((0..6000).map(|i| square(f64::from(i % 100) * 40.0, f64::from(i / 100) * 40.0, 3.0)));
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tx.send(join_across_hatch(&blobs, CategoryAxis::X, Some(&[0.0, 2000.0, 4000.0]))));
+    let got = rx.recv_timeout(std::time::Duration::from_secs(15)).expect("still at it after 15 s");
+    assert_eq!((got.joined, got.blobs.len()), (0, 6001));
+}
