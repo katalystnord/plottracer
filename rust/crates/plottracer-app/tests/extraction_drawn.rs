@@ -111,12 +111,19 @@ fn find_lines_reads_the_drawing_and_says_so() {
 }
 
 #[test]
-fn a_drawn_line_with_markers_on_it_is_listed_with_the_reader_that_takes_them() {
+fn a_drawn_line_with_markers_on_it_is_listed_and_can_be_kept_as_them() {
     let (mut w, t) = drawn("lines-smoothed");
     pick(&mut w, img(&line(&t, 0)[25]));
     let said = find(&mut w);
     assert!(said.starts_with("Read from the figure\u{2019}s drawing: 1 line found") && said.contains("1 place to check"), "{said}");
-    assert_eq!(places(&w), "Series 1 has 101 corners and 6 markers on it: the markers may be the data. To take them as their own series, use Colour trace with Scattered points on their colour.");
+    assert_eq!(places(&w), "Series 1 has 6 markers drawn on it, which often are the measured data.");
+    // as the drawing says them, to the pixel fraction
+    let (id, at) = (w.extraction.places[0].id, w.extraction.places[0].markers.clone());
+    w.keep_only_markers(id);
+    let kept: Vec<[f64; 2]> = w.session.get_line_points(0).unwrap().iter().map(|p| [p.x, p.y]).collect();
+    assert_eq!(kept, at);
+    w.undo();
+    assert_eq!(w.session.get_line_points(0).unwrap().len(), 101);
 }
 
 #[test]

@@ -265,8 +265,18 @@ fn auto_extract_reads_four_colors_by_their_legend_in_one_undo_step() {
         assert_eq!(w.session.all_series()[i].name, format!("Blend {n}"));
         assert!(worst(&w, t["series"][i]["points"].as_array().unwrap(), 3600.0) < 0.01);
     }
-    // the website's own figure: nothing to check on it
-    assert!(w.extraction.places.is_empty(), "{:?}", w.extraction.places.iter().map(|p| w.place_text(p)).collect::<Vec<_>>());
+    // the website's own figure: nothing to check on it but its markers, which are the points it was drawn from
+    let texts = w.extraction.places.iter().map(|p| w.place_text(p)).collect::<Vec<_>>();
+    assert!(texts.len() == 4 && w.extraction.places.iter().all(|p| p.markers.len() == 9), "{texts:?}");
+    for (p, s) in w.extraction.places.iter().zip(t["series"].as_array().unwrap()) {
+        let drawn = s["points"].as_array().unwrap();
+        assert_eq!(drawn.len(), 9);
+        for d in drawn {
+            let (x, y) = (d["x"].as_f64().unwrap(), d["y"].as_f64().unwrap());
+            let on = |m: &[f64; 2]| w.session.get_axes().map(|a| a.pixel_to_data(m[0], m[1])).is_some_and(|v| (v[0] - x).abs() < 0.005 * 110.0 && (v[1] - y).abs() < 0.005 * 3600.0);
+            assert!(p.markers.iter().any(on), "{} at {x}", s["name"]);
+        }
+    }
     let once = names_and_counts(&w);
     w.run_now(RunKind::AutoExtract);
     assert_eq!(names_and_counts(&w), once, "read again, each goes back into the series of its name");
@@ -998,4 +1008,59 @@ fn a_side_no_point_has_is_said_once_and_a_single_gap_is_listed() {
     let (found, places) = run(Some(2));
     assert_eq!(found, [("Series 1: 13 error bar ends found; 1 could not be detected, listed in Places to check.".to_string(), true)]);
     assert!(places.len() == 1 && places[0].contains("the upper error bar here could not be detected"), "{places:?}");
+}
+
+/// Lines drawn through markers: the list says so, and one press makes the markers the points.
+#[test]
+fn the_markers_on_a_line_are_offered_and_kept_as_its_points() {
+    let base = repo().join("algorithms/__tests__/fixtures/markers/line-mpl-solid-filled4");
+    let t: Value = serde_json::from_str(&std::fs::read_to_string(base.with_extension("json")).unwrap()).unwrap();
+    let n = |v: &Value| v.as_f64().unwrap();
+    let mut h = Harness::builder().with_size(egui::vec2(1440.0, 940.0)).wgpu_setup(driver::gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
+    h.run_steps(3);
+    {
+        let w = &mut h.state_mut().w;
+        w.change_type("xy");
+        w.open_image(Arc::new(Raster::open(&base.with_extension("png")).unwrap()), "markers.png".into());
+        w.canvas_size = (1000.0, 800.0);
+        w.fit();
+        w.capture_figure();
+        let b: Vec<f64> = t["box"].as_array().unwrap().iter().map(n).collect();
+        for (x, y, v) in [(b[0], b[3], "0"), (b[2], b[3], "10"), (b[0], b[3], "0"), (b[0], b[1], "10")] {
+            if w.session.get_pending_pixel().is_none() {
+                w.canvas_click(x, y);
+            }
+            w.value_inputs[0] = v.into();
+            w.confirm_value();
+        }
+        w.run_calibration();
+        assert!(w.session.is_calibrated(), "{:?}", w.session.get_current_step().map(|s| s.key));
+        w.session.set_data_area(DataArea { x: b[0], y: b[1], width: b[2] - b[0], height: b[3] - b[1] });
+        let l: Vec<f64> = t["legend"].as_array().unwrap().iter().map(n).collect();
+        w.set_mode(ToolMode::Legend);
+        w.mark_legend(DataArea { x: l[0], y: l[1], width: l[2] - l[0], height: l[3] - l[1] });
+        w.commit();
+        w.type_color("#000000".into());
+        w.fit_pending = true;
+    }
+    h.run_steps(4);
+    press(&mut h, "Data extraction");
+    press(&mut h, "Find lines");
+    press_last(&mut h, "Find lines");
+    wait(&mut h);
+    shot(&mut h, "markers-offered");
+    let w = &h.state().w;
+    let offered: Vec<(usize, String)> = w.extraction.places.iter().filter(|p| !p.markers.is_empty()).map(|p| (p.markers.len(), w.place_text(p))).collect();
+    assert_eq!(offered.len(), 4, "{offered:?}");
+    assert!(offered.iter().all(|(n, t)| (*n == 11 || *n == 9) && t.ends_with(&format!(" has {n} markers drawn on it, which often are the measured data."))), "{offered:?}");
+    let dense = names_and_counts(w);
+    h.query_all_by_role_and_label(Role::Button, "Keep only the markers").next().unwrap().click();
+    h.run_steps(4);
+    shot(&mut h, "markers-kept");
+    let w = &mut h.state_mut().w;
+    assert_eq!(w.extraction.places.iter().filter(|p| !p.markers.is_empty()).count(), 3);
+    let kept: Vec<(String, usize)> = names_and_counts(w).into_iter().filter(|c| !dense.contains(c)).collect();
+    assert!(kept.len() == 1 && (kept[0].1 == 11 || kept[0].1 == 9), "{kept:?} {dense:?}");
+    w.undo();
+    assert_eq!(names_and_counts(w), dense, "one step back is the line as it was");
 }

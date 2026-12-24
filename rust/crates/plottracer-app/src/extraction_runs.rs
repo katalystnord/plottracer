@@ -18,6 +18,7 @@ use plottracer_core::algorithms::find_lines::ink::{Box, Rgb};
 use plottracer_core::algorithms::find_lines::labels::{label_slots, read_slots, slot_crop, LabelSlot, RawRead};
 use plottracer_core::algorithms::find_lines::lines::{find_lines, FindLinesOptions, Place, PlaceKind, PointRole};
 use plottracer_core::algorithms::grid_removal::hex_to_rgb;
+use plottracer_core::algorithms::line_markers::{in_order, line_under, markers_on_lines, LinePicture};
 use plottracer_core::algorithms::line_style::{ink_test, paper_colour, style_along, style_of_sample, SampleBox as StyleBox};
 use plottracer_core::algorithms::rule_join::SeveringRule;
 use plottracer_core::algorithms::segment_fill::Point2D;
@@ -410,7 +411,7 @@ impl Workspace {
         let created = self.session.add_found_lines(&lines);
         let from_key = self.read_levels_from_key();
         let ids = |w: &Workspace, k: usize| -> Vec<f64> { created.get(k).and_then(|&i| w.session.found_line_id(i as i64)).into_iter().collect() };
-        let mut places: Vec<LinePlace> = res.places.iter().map(|p| said_place(p, p.lines.iter().flat_map(|&k| ids(self, k)).collect())).collect();
+        let mut places: Vec<LinePlace> = res.places.iter().filter(|p| p.kind != PlaceKind::Markers).map(|p| said_place(p, p.lines.iter().flat_map(|&k| ids(self, k)).collect())).collect();
         let (mut read, mut not_read) = (0, 0);
         for k in 0..res.lines.len() {
             let mine: Vec<(&LabelSlot, _)> = slots.iter().zip(&reads).filter(|(sl, _)| sl.line == k).collect();
@@ -444,6 +445,9 @@ impl Workspace {
             let what = if lr.text.is_empty() { "could not be read".to_string() } else { format!("read as \u{201c}{}\u{201d}", lr.text) };
             let why = lr.refused.filter(|r| !r.is_empty()).map_or(String::new(), |r| format!(" - {r}"));
             places.push(LinePlace::about(PlaceSort::Label, lr.at, ids(self, k), move |names| format!("{}: the label {what} was not used{why}. Type its level.", or(names, "A line"))));
+        }
+        if !contours {
+            places.extend(self.markers_seen(target, &created));
         }
         let gaps: usize = res.lines.iter().map(|l| l.gaps.len()).sum();
         let found = FoundLines { lines: res.lines.len(), gaps, places: places.len(), created, removed };
@@ -479,6 +483,35 @@ impl Workspace {
             n => format!(". {n} place{} to check, listed on the right. Undo removes the whole result.", s(n)),
         };
         Ok((t, found))
+    }
+
+    /// The lines of one ink that are drawn through markers, a place for each: the markers may be the data.
+    fn markers_seen(&self, ink: Rgb, series: &[usize]) -> Vec<LinePlace> {
+        let Some(img) = self.reading_image() else { return Vec::new() };
+        let series: Vec<(usize, f64)> = series.iter().filter_map(|&i| Some((i, self.session.found_line_id(i as i64)?))).collect();
+        let lines: Vec<Vec<[f64; 2]>> = series.iter().map(|&(i, _)| self.session.get_line_points(i as i64).unwrap_or_default().iter().map(|p| [p.x, p.y]).collect()).collect();
+        let on = match self.drawn_markers(ink, img.width, img.height).filter(|d| !d.0.is_empty()) {
+            Some((drawn, _)) => {
+                let mut on = vec![Vec::new(); lines.len()];
+                for m in drawn {
+                    if let Some(i) = line_under([m.0, m.1], 1.5, &lines) {
+                        on[i].push([m.0, m.1]);
+                    }
+                }
+                on.into_iter().zip(&lines).map(|(m, l)| in_order(m, l)).collect()
+            }
+            None => {
+                let masks = self.mask_boxes(4.0);
+                markers_on_lines(&LinePicture { rgba: &img.rgba, width: img.width, height: img.height, region: self.region_box(img.width, img.height), masks: &masks }, ink, &lines)
+            }
+        };
+        let seen = on.into_iter().zip(&lines).zip(&series).filter(|((m, l), _)| m.len() >= 2 && m.len() < l.len());
+        seen.map(|((markers, _), &(_, id))| {
+            let n = markers.len();
+            let place = LinePlace::about(PlaceSort::Markers, markers[0], vec![id], move |names| format!("{} has {n} markers drawn on it, which often are the measured data.", or(names, "This line")));
+            LinePlace { markers, ..place }
+        })
+        .collect()
     }
 
     // ---------------------------------------------------------------- the legend
@@ -863,6 +896,9 @@ impl Workspace {
             }
             run.said[e] = Some(auto_extract_line(&nm, &ReadCounts { points: self.points_in(&[at]) as f64, lines: Some(1.0), gaps: None, shapes: None }));
         }
+        // the joined lines whole: a dashed one's pieces had too few markers each
+        let whole: Vec<usize> = line_sets.iter().flatten().copied().collect();
+        self.markers_again(colour, &whole);
         // an end a join has closed is no place where a line stops, and a piece given to no entry is one place, not three
         let ends: Vec<(f64, f64)> = (0..self.session.series_count())
             .filter_map(|i| self.session.get_line_points(i as i64).filter(|p| !p.is_empty()))
@@ -877,6 +913,16 @@ impl Workspace {
             }
             ends.iter().any(|q| v8::hypot(&[q.0 - p.at[0], q.1 - p.at[1]]) < 12.0)
         });
+    }
+
+    /// List the markers on these lines as the lines are now, in place of what was listed before a join.
+    fn markers_again(&mut self, ink: Rgb, series: &[usize]) {
+        let ids: Vec<f64> = series.iter().filter_map(|&i| self.session.found_line_id(i as i64)).collect();
+        let there = |p: &LinePlace, w: &Workspace| p.line_ids.iter().any(|id| ids.contains(id)) || p.line_ids.iter().all(|&id| w.session.series_names_for_line(id).is_empty());
+        let mut places = std::mem::take(&mut self.extraction.places);
+        places.retain(|p| p.sort != PlaceSort::Markers || !there(p, self));
+        append_places(&mut places, self.markers_seen(ink, series));
+        self.extraction.places = places;
     }
 
     /// One ink told apart by marker: each marker goes to the entry whose legend marker it is most like.
@@ -1003,11 +1049,8 @@ fn or<'a>(names: &'a str, else_: &'a str) -> &'a str {
 /// A place Find lines reported, said with its lines' names as they are when it is shown.
 fn said_place(p: &Place, ids: Vec<f64>) -> LinePlace {
     let with = |names: &str| if names.is_empty() { String::new() } else { format!(" ({names})") };
-    match (p.kind, p.counts, p.bars) {
-        (PlaceKind::Markers, Some((corners, markers)), _) => LinePlace::about(PlaceSort::Markers, p.at, ids, move |names| {
-            format!("{} has {corners} corners and {markers} markers on it: the markers may be the data. To take them as their own series, use Colour trace with Scattered points on their colour.", or(names, "This line"))
-        }),
-        (PlaceKind::Errorbars, _, Some(n)) if n > 0 => LinePlace::about(PlaceSort::ErrorBars, p.at, ids, move |_| {
+    match (p.kind, p.bars) {
+        (PlaceKind::Errorbars, Some(n)) if n > 0 => LinePlace::about(PlaceSort::ErrorBars, p.at, ids, move |_| {
             format!("{n} error bar{} in this colour {} not read: they are not data. To capture them, use Error bars (add to a traced series).", s(n), if n == 1 { "is" } else { "are" })
         }),
         (PlaceKind::Bridge, ..) => LinePlace::about(PlaceSort::Bridge, p.at, ids, move |names| format!("Lines meet here and were joined across it{} - check each carries on the right way.", with(names))),

@@ -4839,6 +4839,15 @@ impl CalibrationSession {
         }
     }
 
+    /// A found line's points become the markers on it, each measured. New in the Rust app.
+    pub fn set_line_markers(&mut self, index: usize, markers: &[[f64; 2]]) {
+        if self.found_line_id(index as i64).is_none() || markers.is_empty() {
+            return;
+        }
+        let points: Vec<LinePoint> = markers.iter().map(|m| LinePoint { x: m[0], y: m[1], role: None, meta: None }).collect();
+        self.write_line_points(index, &points);
+    }
+
     /// Closes a line of at least three points that is not closed yet.
     pub fn close_line(&mut self, index: i64) {
         let Some(pts) = self.get_line_points(index) else { return };

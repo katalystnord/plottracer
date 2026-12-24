@@ -37,8 +37,9 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 
 **The web version**
 - [x] Remembers settings, the panel's width and the best scores between visits (2026-12-24)
-- [ ] Tried in Safari. Firefox 162: runs; the settings, opening a figure and capturing it tried on 2026-12-24
-- [ ] Somewhere to live: a host that takes a 106 MB file and sends the two headers for several threads
+- [ ] Tried in Safari. Firefox 162 runs it: opening and capturing a figure, Automatic axis
+      detection and Auto-extract tried on 2026-12-24
+- [ ] Somewhere to live: a host that takes a 29 MB file and sends the two headers for several threads
 - [ ] A "Try it in your browser" button on the website (*suggested*)
 
 **Before the release**
@@ -60,11 +61,16 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       names beside its columns and rows, and every cell. A spider's series were read once its legend was marked; now
       without one too
 - [x] **Smaller models**, on the branch `smaller-models`: 42 MB, was 150. The detector and the graph-type models in 8
-      bits, the text reader in 16-bit floats (`rust/models/build.sh`). On 887 published charts 92.1% of the axes are
-      within 1%, against 92.6% with the originals, and 21 are wrong against 22; on 197 real heatmaps 94 color keys are
+      bits, the text reader in 16-bit floats (`rust/models/build.sh`). On 887 published charts 92.4% of the axes are
+      within 1%, against 92.8% with the originals, and 21 are wrong against 22; on 197 real heatmaps 94 color keys are
       read, against 91. The first reading takes 0.1 to 0.2 s longer and memory rises some 60 MB; after that the speed is
       the same. The largest file is 29 MB
-- [ ] **A line's markers recorded as its points** (David, 2026-11-05): they often sit on the measured data.
+- [x] **A line's markers recorded as its points** (David, 2026-11-05), on the branch `line-markers`: where a line read by
+      Find lines or Auto-extract has markers drawn on it, the card says how many and offers "Keep only the markers"
+      (*the wording and the button are suggested*). On 312 published line charts it speaks up on 82 lines; two of three
+      of the markers it names lie within 3 px of a point in the benchmark's own data; on nine figures looked at by eye
+      nearly all were markers. It misses many: lines read in pieces, dashed lines, and small or JPEG-blurred markers
+- [ ] An agent's way to keep only the markers: there is no tool for it yet
 - [ ] **Series told apart by pattern**, such as a plain and a hatched bar in one color (David, 2026-11-03).
 - [ ] **Photographed, blurred and heavily compressed figures:** measure what they cost first. Super-resolution was
       measured and dropped on 2026-11-07.

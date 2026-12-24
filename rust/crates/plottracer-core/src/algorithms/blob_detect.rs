@@ -56,7 +56,7 @@ fn equivalent_diameter(n: f64) -> f64 {
 
 /// Calls `visit` with the cell indices of each 8-connected group of nonzero cells in a w-by-h grid, in raster
 /// order of each group's first cell. Within a group, cells come in the order of a depth-first stack walk.
-fn for_each_component(cells: &[u8], w: usize, h: usize, mut visit: impl FnMut(&[usize])) {
+pub(crate) fn for_each_component(cells: &[u8], w: usize, h: usize, mut visit: impl FnMut(&[usize])) {
     let mut seen = vec![0u8; w * h];
     let mut stack: Vec<usize> = Vec::new();
     let mut group: Vec<usize> = Vec::new();
@@ -127,7 +127,7 @@ pub fn detect_blobs(mask: &[u8], width: usize, height: usize, opts: BlobDetectOp
 
 /// Chamfer 3-4 distance from every cell to the nearest source cell (straight step 3, diagonal step 4). A forward
 /// and a backward raster pass are exact for this metric.
-fn chamfer_distance(is_source: &[u8], w: usize, h: usize) -> Vec<f64> {
+pub(crate) fn chamfer_distance(is_source: &[u8], w: usize, h: usize) -> Vec<f64> {
     let mut d: Vec<f64> = is_source.iter().map(|&s| if s != 0 { 0.0 } else { f64::INFINITY }).collect();
     let (wi, hi) = (w as i64, h as i64);
     let relax = |d: &mut Vec<f64>, i: usize, x: i64, y: i64, dx: i64, dy: i64, cost: f64| {

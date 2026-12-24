@@ -24,6 +24,7 @@ pub mod hatch_join;
 pub mod heatmap_read;
 pub mod histogram;
 pub mod interpolate;
+pub mod line_markers;
 pub mod line_style;
 pub mod marker_fit;
 pub mod marker_shape;

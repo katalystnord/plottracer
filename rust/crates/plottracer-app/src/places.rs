@@ -48,16 +48,18 @@ pub struct LinePlace {
     pub line_ids: Vec<f64>,
     pub say: Say,
     pub from: Option<ListedBy>,
+    /// The markers on the line, in its order: what "Keep only the markers" makes its points.
+    pub markers: Vec<[f64; 2]>,
 }
 
 impl LinePlace {
     pub fn new(sort: PlaceSort, at: [f64; 2], text: impl Into<String>) -> Self {
         let text = text.into();
-        LinePlace { id: 0, sort, at, line_ids: Vec::new(), say: Arc::new(move |_| text.clone()), from: None }
+        LinePlace { id: 0, sort, at, line_ids: Vec::new(), say: Arc::new(move |_| text.clone()), from: None, markers: Vec::new() }
     }
 
     pub fn about(sort: PlaceSort, at: [f64; 2], line_ids: Vec<f64>, say: impl Fn(&str) -> String + Send + Sync + 'static) -> Self {
-        LinePlace { id: 0, sort, at, line_ids, say: Arc::new(say), from: None }
+        LinePlace { id: 0, sort, at, line_ids, say: Arc::new(say), from: None, markers: Vec::new() }
     }
 
     pub fn from(mut self, by: ListedBy) -> Self {
@@ -78,6 +80,18 @@ impl Workspace {
     pub fn place_text(&self, p: &LinePlace) -> String {
         let names: Vec<String> = p.line_ids.iter().flat_map(|&id| self.session.series_names_for_line(id)).collect();
         (p.say)(&names.join(", "))
+    }
+
+    /// The line's markers become its points; those between them go. One step to undo.
+    pub fn keep_only_markers(&mut self, place: usize) {
+        let Some(k) = self.extraction.places.iter().position(|p| p.id == place && !p.markers.is_empty()) else { return };
+        let p = self.extraction.places.remove(k);
+        let line = (0..self.session.series_count()).find(|&i| self.session.found_line_id(i as i64).is_some_and(|id| p.line_ids.contains(&id)));
+        if let Some(i) = line {
+            self.session.set_line_markers(i, &p.markers);
+            self.clear_selection();
+            self.commit();
+        }
     }
 
     /// Take the view there, and make the line there the active one.
@@ -105,7 +119,7 @@ impl PlotTracerApp {
         if self.w.extraction.places.is_empty() {
             return;
         }
-        let said: Vec<(usize, [f64; 2], String)> = self.w.extraction.places.iter().map(|p| (p.id, p.at, self.w.place_text(p))).collect();
+        let said: Vec<(usize, [f64; 2], String, bool)> = self.w.extraction.places.iter().map(|p| (p.id, p.at, self.w.place_text(p), !p.markers.is_empty())).collect();
         ui.horizontal(|ui| {
             ui.label(RichText::new(format!("Places to check ({})", said.len())).font(theme::bold(theme::REGULAR)));
             if ui.small_button("Clear").on_hover_text("Close the list - every place has been checked").clicked() {
@@ -115,7 +129,7 @@ impl PlotTracerApp {
         ui.label(small("Click a place to go there. Put a line right with Cut (rail), Join with, or Move selected points; tick a place once it is right.").color(theme::TEXT_LEGEND));
         egui::ScrollArea::vertical().id_salt("places-to-check").max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
-            for (id, at, text) in &said {
+            for (id, at, text, markers) in &said {
                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     let done = ui.small_button("\u{2713}");
@@ -127,6 +141,13 @@ impl PlotTracerApp {
                     ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
                         if ui.add(go).on_hover_text("Go to this place on the figure").clicked() {
                             self.w.go_to_place(*at);
+                        }
+                        if *markers {
+                            let keep = Button::new(RichText::new("Keep only the markers").size(theme::SMALL));
+                            let tip = "Make the middles of the markers this line's points, and drop the points between them. Undo brings them back.";
+                            if ui.with_layout(Layout::left_to_right(Align::Min), |ui| ui.add(keep)).inner.on_hover_text(tip).clicked() {
+                                self.w.keep_only_markers(*id);
+                            }
                         }
                     });
                 });

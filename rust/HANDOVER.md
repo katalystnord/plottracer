@@ -158,7 +158,7 @@ file is fetched when a question first needs it and kept by the browser. A run (A
 the page's own thread, so it notes what it has to know, the worker reads that, and the run goes again
 (`extraction::go_until_known`). Driven in Chromium: graph type, axes, category names, legend, bars, contour labels.
 Several threads need two headers from the server (`rust/web/serve.py` sends them); measured on brick while busy, the
-detector took 15 s on one thread and 5.5 s on four. With the packed models (`rust/models`) the folder is 80 MB. Not tried: Firefox, Safari.
+detector took 15 s on one thread and 5.5 s on four. With the packed models (`rust/models`) the folder is 80 MB. Firefox 162 runs it all; not tried: Safari.
 
 ## Open with David (not decided)
 
