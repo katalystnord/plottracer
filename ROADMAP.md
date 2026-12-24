@@ -34,7 +34,8 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 - [x] Annotations in PDFs are drawn, and Hebrew and Arabic come out in reading order (2026-12-24)
 - [x] Claude Code connects to the agents' server, and two figures read through it from opening to a saved file (2026-12-24).
       Found there and fixed: axes asked for right after opening were thrown away when the suggested graph type came
-      while they were being read. Today's app has the same fault, not fixed there yet
+      while they were being read. Fixed in today's app too, on the branch
+      `ts-detect-after-suggestion`, for its next release
 - [ ] An agent working by itself in the Rust app: David starts those sessions himself
 - [ ] *Suggested:* a program that leaves without signing off keeps the agent's seat until Disconnect is pressed, so the
       next agent is refused. The same in today's app
