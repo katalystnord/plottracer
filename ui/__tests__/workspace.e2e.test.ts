@@ -15935,6 +15935,40 @@ describe('the graph type suggestion (v2.7)', () => {
     await page.keyboard.press('Escape');
   });
 
+  it('given Automatic axis detection pressed before the suggestion answers, the axes are placed on the suggested type', async () => {
+    await resetWorkspace('xy', { capture: false });
+    await settled();
+    // the classifier answers "a bar chart" when told to, and nothing before
+    await app.evaluate(({ dialog, ipcMain }, p) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] });
+      const g = globalThis as unknown as { ownClassify: unknown; answerNow?: () => void };
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, unknown> })._invokeHandlers;
+      g.ownClassify = handlers.get('figtype:classify');
+      const bar = { own: [9, -9, -9], docling: Array.from({ length: 26 }, (_, i) => (i === 5 ? 20 : 0)) };
+      ipcMain.removeHandler('figtype:classify');
+      ipcMain.handle('figtype:classify', () => new Promise((r) => (g.answerNow = () => r(bar))));
+    }, sample('bar-grouped-viability'));
+    try {
+      await page.getByTestId('open-image-button').click();
+      await waitForImageFitted();
+      await page.getByTestId('capture-figure').click();
+      const detect = page.getByTestId('auto-axis-detect');
+      await detect.click();
+      expect(await detect.isDisabled()).toBe(true); // being read
+      expect(await typeInUse()).toBe('xy');
+      await app.evaluate(() => (globalThis as unknown as { answerNow: () => void }).answerNow());
+      await page.waitForFunction(() => document.querySelector('[data-testid="axes-type-row"]')?.getAttribute('data-axes-type') === 'bar');
+      expect(await detect.isDisabled()).toBe(true); // still being read when the type changed
+      await page.waitForFunction(() => !(document.querySelector('[data-testid="auto-axis-detect"]') as HTMLButtonElement).disabled, undefined, { timeout: 30000 });
+      await page.getByText('4/4 set').waitFor({ timeout: 5000 });
+    } finally {
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('figtype:classify');
+        ipcMain.handle('figtype:classify', (globalThis as unknown as { ownClassify: (e: unknown, p: string) => unknown }).ownClassify as never);
+      });
+    }
+  });
+
   it('given the user then picks another type, Capture does not switch it back; the suggestion stays green', async () => {
     await openOnly(sample('bar-tensile-strength'));
     await page.getByTestId('axes-type-trigger').click();
