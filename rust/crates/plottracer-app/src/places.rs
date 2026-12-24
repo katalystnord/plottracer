@@ -22,7 +22,7 @@ pub enum PlaceSort {
     ErrorBars,
     /// A series as a whole could not be read; placed at its legend entry.
     Legend,
-    /// A line its line style could not give to a series.
+    /// A line its line style, or bars their fill, could not give to a series.
     Style,
     Shape,
 }

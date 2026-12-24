@@ -11,10 +11,11 @@ use crate::workspace::Workspace;
 use plottracer_core::algorithms::blob_detect::BlobDetectOptions;
 use plottracer_core::algorithms::category_extent::CategoryAxis;
 use plottracer_core::algorithms::color_filter::ColorFilterMode;
-use plottracer_core::algorithms::detected_bars::DetectedBarProposal;
+use plottracer_core::algorithms::bar_fill::{fill_of, whose_fill, Fill, Whose};
+use plottracer_core::algorithms::detected_bars::{with_detected_bars, BarBox, DetectedBarProposal};
 use plottracer_core::algorithms::find_lines::from_drawing::{error_bars_in_drawing, find_lines_from_drawing, markers_from_drawing};
 use plottracer_core::algorithms::find_lines::geom::js as v8;
-use plottracer_core::algorithms::find_lines::ink::{Box, Rgb};
+use plottracer_core::algorithms::find_lines::ink::{inside_box, masked, Box, Rgb};
 use plottracer_core::algorithms::find_lines::labels::{label_slots, read_slots, slot_crop, LabelSlot, RawRead};
 use plottracer_core::algorithms::find_lines::lines::{find_lines, FindLinesOptions, Place, PlaceKind, PointRole};
 use plottracer_core::algorithms::grid_removal::hex_to_rgb;
@@ -26,12 +27,12 @@ use plottracer_core::algorithms::spider_trace::{SpiderTraceOptions, SpokeReason}
 use plottracer_core::model::math_functions::js;
 use plottracer_core::model::plot_data_axes::AnyAxes;
 use plottracer_engine::auto_extract::{
-    auto_extract_footer, auto_extract_line, auto_extract_not_read, entries_from_bars, entries_from_inks, error_bars_seen_text, plan_auto_extract, AreaRect, AutoExtractStep, AutoExtractTool,
+    auto_extract_footer, auto_extract_line, auto_extract_not_read, entries_from_bars, SAME_INK, entries_from_inks, error_bars_seen_text, plan_auto_extract, AreaRect, AutoExtractStep, AutoExtractTool,
     ErrorBarsSeen, ReadCounts, ReadInto, ScoredBox,
 };
 use plottracer_engine::axis_detection::{category_label_row, CategorySide};
 use plottracer_engine::axes_type_configs::{option_bool, AutoExtractKind, ExportShape};
-use plottracer_engine::bar_detect_run::{partition_swatch_suspects, run_bar_detect, BarDetectBaseline, BarDetectCategories};
+use plottracer_engine::bar_detect_run::{partition_swatch_suspects, run_bar_detect, BarDetectBaseline, BarDetectCategories, BarDetectSuccess};
 use plottracer_engine::bars_from_drawing::bars_from_drawing;
 use plottracer_engine::blob_detect_run::run_blob_detect;
 use plottracer_engine::calibration_session::CalibrationSession;
@@ -42,11 +43,11 @@ use plottracer_engine::color_trace_run::run_color_trace;
 use plottracer_engine::contour_label::LabelRead;
 use plottracer_engine::data_area::DataArea;
 use plottracer_engine::heatmap_run::AxisKind;
-use plottracer_engine::image_edit::CropRect;
-use plottracer_engine::legend_read::{read_legend_from_drawing, read_legend_from_pixels, LegendEntry};
+use plottracer_engine::image_edit::{with_masks_blanked, CropRect};
+use plottracer_engine::legend_read::{entry_of, legend_pairs, legend_samples, name_of, sample_boxes, read_legend_from_drawing, read_legend_from_pixels, LegendEntry};
 use plottracer_engine::line_edits::{thin_found_line, FoundRole, THIN_STEP};
 use plottracer_engine::marker_series::{self, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
-use plottracer_engine::picture_axes::{legend_from_detections, DETECTION_AT};
+use plottracer_engine::picture_axes::{legend_from_detections, Detection, DETECTION_AT};
 use plottracer_engine::spider_trace_run::run_spider_trace;
 use plottracer_engine::style_series::{plan_style_series, LeftLine, StyledLine};
 use plottracer_engine::tool_mode::{find_lines_kind, FindLinesKind};
@@ -151,15 +152,21 @@ impl Workspace {
     /// The detector's bars, asked once per picture. None when it could not run; that is not kept, so a next press asks
     /// again.
     fn bars_on_figure(&mut self) -> Option<Vec<DetectedBarProposal>> {
+        let parts = self.parts_on_figure()?;
+        Some(parts.iter().filter(|d| d.cls == "bar").map(|d| DetectedBarProposal { x0: d.r#box.x0, y0: d.r#box.y0, x1: d.r#box.x1, y1: d.r#box.y1, score: d.score }).collect())
+    }
+
+    /// All the detector sees on the picture.
+    fn parts_on_figure(&mut self) -> Option<Arc<Vec<Detection>>> {
         let img = self.image.clone()?;
-        if let Some((of, bars)) = &self.extraction.inputs.bars_seen {
+        if let Some((of, parts)) = &self.extraction.inputs.parts_seen {
             if Arc::ptr_eq(of, &img) {
-                return Some(bars.clone());
+                return Some(parts.clone());
             }
         }
-        let bars = self.extraction.inputs.readers.clone()?.bars(&img).ok()?;
-        self.extraction.inputs.bars_seen = Some((img, bars.clone()));
-        Some(bars)
+        let parts = Arc::new(self.extraction.inputs.readers.clone()?.elements(&img).ok()?);
+        self.extraction.inputs.parts_seen = Some((img, parts.clone()));
+        Some(parts)
     }
 
     /// The drawing's markers of a color, and how many error bars of that color it draws; None on a picture.
@@ -238,14 +245,37 @@ impl Workspace {
         Ok((spider_trace_report(&readings, placed, r.matched as f64, img.width as f64, img.height as f64), placed > 0))
     }
 
+    /// The picture's bars of a color, by all the calibration says of where bars stand.
+    fn bars_of_color(&self, img: &Raster, target: Rgb, detected: &[DetectedBarProposal]) -> Result<BarDetectSuccess, String> {
+        let axis = self.session.get_category_axis();
+        let expected = axis.has_declared_count().then(|| axis.get_category_count());
+        let categories = self.session.category_dividers_for_detect().map(|d| BarDetectCategories {
+            category_axis: if d.category_axis == 'y' { CategoryAxis::Y } else { CategoryAxis::X },
+            dividers: d.dividers,
+            expected,
+        });
+        run_bar_detect(
+            &img.rgba,
+            img.width,
+            img.height,
+            target,
+            self.extraction.inputs.tolerance,
+            ColorFilterMode::Foreground,
+            self.search_region().as_ref(),
+            BlobDetectOptions { min_diameter: Some(self.extraction.inputs.min_blob), ..Default::default() },
+            categories.as_ref(),
+            self.session.baseline_pixel_for_detect().map(detector_baseline),
+            self.session.severing_rule_pixel_for_detect().map(|l| SeveringRule { at_pixel: l.at_pixel, tolerance_px: l.tolerance_px }),
+            detected,
+        )
+    }
+
     /// One box per bar, both its ends measured, filed through the door a dragged box uses.
     fn trace_bars(&mut self, img: &Raster, target: Rgb, detected: Option<&[DetectedBarProposal]>) -> Result<(String, bool), String> {
         let noun = self.session.get_config().tuple_noun.unwrap_or("bar");
         let declared = self.session.category_dividers_for_detect();
         let category_axis = if declared.as_ref().is_some_and(|d| d.category_axis == 'y') { CategoryAxis::Y } else { CategoryAxis::X };
-        let expected = self.session.get_category_axis().has_declared_count().then(|| self.session.get_category_axis().get_category_count());
         let baseline = self.session.baseline_pixel_for_detect().map(detector_baseline);
-        let severed_by = self.session.severing_rule_pixel_for_detect().map(|l| SeveringRule { at_pixel: l.at_pixel, tolerance_px: l.tolerance_px });
         if let Some(d) = self.drawing() {
             let drawn = bars_from_drawing(&d.placed, target, self.region_box(img.width, img.height), category_axis, baseline, &self.mask_boxes(0.0));
             if !drawn.boxes.is_empty() {
@@ -264,23 +294,7 @@ impl Workspace {
                 &asked
             }
         };
-        let categories = declared.as_ref().map(|d| BarDetectCategories { dividers: d.dividers.clone(), category_axis, expected });
-        let region = self.search_region();
-        let opts = BlobDetectOptions { min_diameter: Some(self.extraction.inputs.min_blob), ..Default::default() };
-        let r = run_bar_detect(
-            &img.rgba,
-            img.width,
-            img.height,
-            target,
-            self.extraction.inputs.tolerance,
-            ColorFilterMode::Foreground,
-            region.as_ref(),
-            opts,
-            categories.as_ref(),
-            baseline,
-            severed_by,
-            detected,
-        )?;
+        let r = self.bars_of_color(img, target, detected)?;
         let (file, hold_back) = partition_swatch_suspects(&r);
         let added = self.session.add_bar_detect_boxes(&bars_from_boxes(&file));
         self.extraction.said.held_back = hold_back;
@@ -586,9 +600,25 @@ impl Workspace {
             return Ok(bare(entries));
         }
         // the picture itself: the legend is masked for every reader, never for its own read
-        let part = CropRect { x: legend.x, y: legend.y, width: legend.width, height: legend.height };
-        let words = self.extraction.inputs.readers.as_ref().ok_or(NO_READER)?.words(img, &part, true)?;
-        Ok(bare(read_legend_from_pixels(&words, &img.rgba, img.width, img.height, &bx)))
+        let parts = self.parts_on_figure();
+        let readers = self.extraction.inputs.readers.clone().ok_or(NO_READER)?;
+        let grown = |b: &Box, by: f64| CropRect { x: b.x0 - by, y: b.y0 - by, width: b.x1 - b.x0 + 2.0 * by, height: b.y1 - b.y0 + 2.0 * by };
+        // the detector sees each name and its sample: each name is read alone, so two are never run together
+        if let Some(pairs) = parts.as_ref().and_then(|p| legend_pairs(p, &bx, &img.rgba, img.width, img.height)) {
+            // all of them asked before the first is judged: a browser answers what one go has asked together
+            let read: Vec<_> = pairs.iter().map(|(name, _)| readers.words(img, &grown(name, 2.0), false)).collect();
+            let names: Vec<String> = read.into_iter().map(|w| w.map(|w| name_of(&w))).collect::<Result<_, _>>()?;
+            if names.iter().all(|n| !n.is_empty()) {
+                return Ok(bare(names.into_iter().zip(pairs).map(|(n, (name, sample))| entry_of(n, name, sample, &img.rgba, img.width, img.height)).collect()));
+            }
+        }
+        // a sample is not text: left in, a swatch is read as a letter of the name beside it
+        let samples: Vec<CropRect> = parts.map(|p| sample_boxes(&p)).unwrap_or_default().iter().map(|b| grown(b, 1.0)).collect();
+        let bare_names = Raster { rgba: with_masks_blanked(&img.rgba, img.width, img.height, &samples), width: img.width, height: img.height };
+        let words = readers.words(&bare_names, &grown(&bx, 0.0), true)?;
+        // a read word's box can reach a pixel past the legend it was read in
+        let around = as_box(&DataArea { x: bx.x0 - 3.0, y: bx.y0 - 3.0, width: bx.x1 - bx.x0 + 6.0, height: bx.y1 - bx.y0 + 6.0 });
+        Ok(bare(read_legend_from_pixels(&words, &img.rgba, img.width, img.height, &around)))
     }
 
     fn auto_extract_in(&mut self) -> Result<(), String> {
@@ -597,7 +627,11 @@ impl Workspace {
             return Err("Calibrate the axes first - Auto-extract gives the series their values from the calibration.".into());
         }
         let (entries, error_bars) = self.entries_to_read(&img)?;
-        let plan = plan_auto_extract(&self.session.auto_extract_config(), &entries, &self.session.plan_series());
+        let by_fill = self.bars_by_fill(&entries);
+        // told apart by their fill, no two entries are one ink to the plan
+        let told_apart = |(i, e): (usize, &LegendEntry)| LegendEntry { colour: Some([1000.0 * i as f64, 0.0, 0.0]), ..e.clone() };
+        let planned = if by_fill.is_some() { entries.iter().enumerate().map(told_apart).collect() } else { entries.clone() };
+        let plan = plan_auto_extract(&self.session.auto_extract_config(), &planned, &self.session.plan_series());
         if plan.is_empty() {
             return Err("No series could be read from the legend - check the legend is marked round its entries, or use the tools below one series at a time.".into());
         }
@@ -626,8 +660,9 @@ impl Workspace {
             bars,
             img,
         };
-        for n in 0..run.plan.len() {
-            self.auto_step(&mut run, n);
+        match by_fill {
+            Some(read) => self.auto_bars(&mut run, read),
+            None => (0..run.plan.len()).for_each(|n| self.auto_step(&mut run, n)),
         }
         append_places(&mut self.extraction.places, std::mem::take(&mut run.places));
         let mut said: Vec<String> = run.said.into_iter().flatten().collect();
@@ -694,6 +729,26 @@ impl Workspace {
         series.iter().map(|&i| infos.get(i).map_or(0, |d| d.point_count)).sum()
     }
 
+    /// The series this step reads into, empty and active, with its name and color.
+    fn open_series(&mut self, run: &AutoRun, n: usize, name: &str, colour: Rgb) -> usize {
+        let into = run.into_of[n].unwrap_or_else(|| self.session.add_dataset(None));
+        self.session.set_active_dataset(into as i64);
+        if self.points_in(&[into]) > 0 {
+            self.session.clear_points();
+        }
+        self.session.rename_dataset(into, name);
+        self.session.set_dataset_color(into, colour);
+        into
+    }
+
+    /// A bar is two corners in the record, and is said as one bar.
+    fn shapes_in(&self, series: usize) -> Option<(f64, &'static str)> {
+        matches!(self.session.get_export_shape(), ExportShape::Tuples | ExportShape::Bins).then(|| {
+            let rows = self.session.get_tuple_rows(Some(series));
+            (rows.iter().filter(|r| r.points.iter().all(Option::is_some)).count() as f64, self.session.get_config().tuple_noun.unwrap_or("box"))
+        })
+    }
+
     fn auto_step(&mut self, run: &mut AutoRun, n: usize) {
         let (entry, name, colour, tool, shares) = match run.plan[n].clone() {
             AutoExtractStep::Skip { entry, name, skip } => return run.not_read(entry, format!("{name}: {skip}")),
@@ -721,13 +776,7 @@ impl Workspace {
                 }
             }
         }
-        let into = run.into_of[n].unwrap_or_else(|| self.session.add_dataset(None));
-        self.session.set_active_dataset(into as i64);
-        if self.points_in(&[into]) > 0 {
-            self.session.clear_points();
-        }
-        self.session.rename_dataset(into, &name);
-        self.session.set_dataset_color(into, colour);
+        let into = self.open_series(run, n, &name, colour);
         let hex = rgb_to_hex(colour);
         match tool {
             AutoExtractTool::Lines => self.auto_lines(run, n, into, entry, &name, colour, &hex, &shares),
@@ -747,11 +796,7 @@ impl Workspace {
                 if points == 0 {
                     return run.not_read(entry, format!("{name}: {}", self.extraction.said.info.clone().unwrap_or_default()));
                 }
-                // a bar is two corners in the record, and is said as one bar
-                let whole = matches!(self.session.get_export_shape(), ExportShape::Tuples | ExportShape::Bins).then(|| {
-                    let rows = self.session.get_tuple_rows(Some(into));
-                    (rows.iter().filter(|r| r.points.iter().all(Option::is_some)).count() as f64, self.session.get_config().tuple_noun.unwrap_or("box"))
-                });
+                let whole = self.shapes_in(into);
                 run.said[entry] = Some(auto_extract_line(&name, &ReadCounts { points: points as f64, lines: None, gaps: None, shapes: whole }));
                 run.read_any = true;
                 if let Some(eb) = &run.error_bars[entry] {
@@ -764,6 +809,99 @@ impl Workspace {
         if !run.places.is_empty() {
             run.any_places = true;
         }
+    }
+
+    /// A bar chart's series by what fills them: each bar the detector sees is the legend entry's whose sample is filled
+    /// as it is. That tells a hatched bar from a plain one in its color, and reads a white bar in its outline. None
+    /// where it cannot be asked: no legend, a drawn figure, no bars seen, or an entry whose sample was not.
+    fn bars_by_fill(&mut self, entries: &[LegendEntry]) -> Option<BarsByFill> {
+        let kind = self.session.get_config().auto_extract_kind;
+        if kind != Some(AutoExtractKind::BoundingBox) || self.drawing().is_some() || entries.len() < 2 {
+            return None;
+        }
+        let legend = as_box(&self.session.get_legend_region()?);
+        let (parts, whole, img) = (self.parts_on_figure()?, self.image.clone()?, self.reading_image()?);
+        // the samples are on the legend, which is blanked for every reader
+        let samples: Vec<Fill> = legend_samples(entries, &parts, &legend, &whole.rgba, whole.width, whole.height)?.iter().map(|b| fill_of(&whole.rgba, whole.width, whole.height, b)).collect::<Option<_>>()?;
+        let (region, masks) = (self.region_box(img.width, img.height), self.mask_boxes(0.0));
+        let on_plot = |b: &BarBox| {
+            let (x, y) = ((b.start.x + b.end.x) / 2.0, (b.start.y + b.end.y) / 2.0);
+            inside_box(x, y, &region, 0.0) && !masked(x, y, &masks)
+        };
+        let seen = with_detected_bars(&[], &self.bars_on_figure()?, |_| true, on_plot, |b| *b);
+        if seen.is_empty() {
+            return None;
+        }
+        let whose = |b: &BarBox| {
+            let of = Box { x0: b.start.x, y0: b.start.y, x1: b.end.x, y1: b.end.y };
+            fill_of(&img.rgba, img.width, img.height, &of).map_or(Whose::Nobodys, |f| whose_fill(&f, &samples))
+        };
+        let mut read = BarsByFill { bars: vec![Vec::new(); entries.len()], either: Vec::new(), nobodys: Vec::new() };
+        for b in &seen {
+            match whose(b) {
+                Whose::Entry(i) => read.bars[i].push(*b),
+                Whose::Either(i, j) => {
+                    read.bars[i].push(*b);
+                    read.either.push((*b, i, j));
+                }
+                Whose::Nobodys => read.nobodys.push(*b),
+            }
+        }
+        // a bar the detector missed, off its color: where that color is one entry's alone, and the fill agrees
+        for i in 0..entries.len() {
+            let Some(c) = entries[i].colour else { continue };
+            if entries.iter().enumerate().any(|(j, e)| j != i && e.colour.is_some_and(|d| v8::hypot(&[c[0] - d[0], c[1] - d[1], c[2] - d[2]]) < SAME_INK)) {
+                continue;
+            }
+            let Ok(found) = self.bars_of_color(&img, c, &[]) else { continue };
+            for b in partition_swatch_suspects(&found).0 {
+                if on_plot(&b) && whose(&b) == Whose::Entry(i) && !read.bars.iter().flatten().any(|o| overlap(o, &b) > 0.5) {
+                    read.bars[i].push(b);
+                }
+            }
+        }
+        Some(read)
+    }
+
+    fn auto_bars(&mut self, run: &mut AutoRun, read: BarsByFill) {
+        let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        let middle = |b: &BarBox| [(b.start.x + b.end.x) / 2.0, (b.start.y + b.end.y) / 2.0];
+        for (n, bars) in read.bars.iter().enumerate() {
+            let name = run.name(n);
+            if bars.is_empty() {
+                run.not_read(n, format!("{name}: no bar on the figure is filled as its legend sample is. Pick its colour from the figure with Colour trace."));
+                continue;
+            }
+            // a white bar shows its points in the ink of its outline
+            let colour = run.entries[n].colour.unwrap_or([0.0; 3]);
+            let into = self.open_series(run, n, &name, colour);
+            self.session.add_bar_detect_boxes(&bars_from_boxes(bars));
+            let counts = ReadCounts { points: self.points_in(&[into]) as f64, lines: None, gaps: None, shapes: self.shapes_in(into) };
+            run.said[n] = Some(auto_extract_line(&name, &counts));
+            run.read_any = true;
+        }
+        let mut pairs: Vec<(usize, usize)> = read.either.iter().map(|e| (e.1, e.2)).collect();
+        pairs.sort_unstable();
+        pairs.dedup();
+        for (i, j) in pairs {
+            let these: Vec<&BarBox> = read.either.iter().filter(|e| (e.1, e.2) == (i, j)).map(|e| &e.0).collect();
+            let (a, b) = (run.name(i), run.name(j));
+            let text = format!("{} read into {a} could as well be {b}: the two are filled too much alike to tell apart. Check them, and move any that are {b}\u{2019}s with Move selected to.", count(these.len(), "bar", "bars"));
+            run.places.push(LinePlace::new(PlaceSort::Style, middle(these[0]), text));
+        }
+        if let Some(first) = read.nobodys.first() {
+            let one = read.nobodys.len() == 1;
+            let text = format!(
+                "{} filled as no legend entry is, so {} given to none. If {} data, pick {} colour with Colour trace into a series of {} own.",
+                count(read.nobodys.len(), "bar here is", "bars, this one among them, are"),
+                if one { "it was" } else { "they were" },
+                if one { "it is" } else { "they are" },
+                if one { "its" } else { "their" },
+                if one { "its" } else { "their" },
+            );
+            run.places.push(LinePlace::new(PlaceSort::Style, middle(first), text));
+        }
+        run.any_places |= !run.places.is_empty();
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1004,6 +1142,22 @@ impl Workspace {
 }
 
 /// One press of Auto-extract, under way.
+/// What [`Workspace::bars_by_fill`] read.
+struct BarsByFill {
+    /// Each legend entry's bars.
+    bars: Vec<Vec<BarBox>>,
+    /// Those of the first entry that could be the second's.
+    either: Vec<(BarBox, usize, usize)>,
+    nobodys: Vec<BarBox>,
+}
+
+/// How much of the smaller box the other covers.
+fn overlap(a: &BarBox, b: &BarBox) -> f64 {
+    let (w, h) = (a.end.x.min(b.end.x) - a.start.x.max(b.start.x), a.end.y.min(b.end.y) - a.start.y.max(b.start.y));
+    let area = |b: &BarBox| (b.end.x - b.start.x) * (b.end.y - b.start.y);
+    if w <= 0.0 || h <= 0.0 { 0.0 } else { w * h / area(a).min(area(b)) }
+}
+
 struct AutoRun {
     plan: Vec<AutoExtractStep>,
     entries: Vec<LegendEntry>,

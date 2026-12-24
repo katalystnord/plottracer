@@ -10,7 +10,7 @@ use crate::raster::Raster;
 use crate::status_ring::Share;
 use crate::workspace::Workspace;
 use plottracer_core::algorithms::color_filter::FilterRegion;
-use plottracer_core::algorithms::detected_bars::{BarBox, DetectedBarProposal};
+use plottracer_core::algorithms::detected_bars::BarBox;
 use plottracer_core::algorithms::find_lines::from_drawing::PlacedDrawing;
 use plottracer_core::algorithms::find_lines::geom::js as v8;
 use plottracer_core::algorithms::find_lines::labels::RawRead;
@@ -45,10 +45,8 @@ use web_time::Instant;
 /// What reads the picture for a run: the detector and the text reader. Every method blocks, and is only ever called
 /// from a run's own thread; an `Err` is the sentence that says why there is no answer.
 pub trait FigureReaders: Send + Sync {
-    /// The chart's parts, the legend among them.
+    /// The chart's parts: the legend and its samples, every drawn bar as one box, the labels.
     fn elements(&self, img: &Raster) -> Result<Vec<Detection>, String>;
-    /// Every drawn bar as one box.
-    fn bars(&self, img: &Raster) -> Result<Vec<DetectedBarProposal>, String>;
     /// The words in a part of the picture, in the picture's own pixels. `whiten_color` takes colored ink away first.
     fn words(&self, img: &Raster, part: &CropRect, whiten_color: bool) -> Result<Vec<OcrWord>, String>;
     /// The names in a row of printed labels, each with the band it stands at.
@@ -63,6 +61,9 @@ pub struct FigureDrawing {
     pub placed: PlacedDrawing,
     pub text: Vec<PlacedText>,
 }
+
+/// A picture and what the detector saw on it.
+pub(crate) type PartsSeen = Option<(Arc<Raster>, Arc<Vec<Detection>>)>;
 
 /// The card's settings and what a run reads from: all that is copied to a run's thread.
 #[derive(Clone)]
@@ -80,7 +81,7 @@ pub struct ExtractionInputs {
     pub drawing: Option<Arc<FigureDrawing>>,
     pub readers: Option<Arc<dyn FigureReaders>>,
     /// The detector's bars and the picture they were asked for.
-    pub(crate) bars_seen: Option<(Arc<Raster>, Vec<DetectedBarProposal>)>,
+    pub(crate) parts_seen: PartsSeen,
 }
 
 impl Default for ExtractionInputs {
@@ -96,7 +97,7 @@ impl Default for ExtractionInputs {
             label_confidence: 0.8,
             drawing: None,
             readers: None,
-            bars_seen: None,
+            parts_seen: None,
         }
     }
 }
@@ -137,7 +138,7 @@ struct Finished {
     changed: bool,
     said: Said,
     places: Vec<LinePlace>,
-    bars_seen: Option<(Arc<Raster>, Vec<DetectedBarProposal>)>,
+    parts_seen: PartsSeen,
 }
 
 pub struct Running {
@@ -225,7 +226,7 @@ impl Extraction {
         self.picked_at = None;
         self.run = None;
         self.asked = None;
-        self.inputs.bars_seen = None;
+        self.inputs.parts_seen = None;
     }
 }
 
@@ -326,7 +327,7 @@ impl Workspace {
                 w.extraction.line = Some(line.clone());
                 let changed = w.carry_out(&job);
                 let e = std::mem::take(&mut w.extraction);
-                Finished { session: w.session.capture_state(), changed, said: e.said, places: e.places, bars_seen: e.inputs.bars_seen }
+                Finished { session: w.session.capture_state(), changed, said: e.said, places: e.places, parts_seen: e.inputs.parts_seen }
             };
             #[cfg(not(target_arch = "wasm32"))]
             let started = crate::background::start("extraction", move || {
@@ -412,7 +413,7 @@ impl Workspace {
     }
 
     fn take_over(&mut self, kind: &RunKind, f: Finished, session: u64, image: u64) {
-        self.extraction.inputs.bars_seen = f.bars_seen;
+        self.extraction.inputs.parts_seen = f.parts_seen;
         if f.changed && (self.session.revision(), self.image_revision) != (session, image) {
             return self.refuse_run(kind, format!("The figure changed while {} ran, so its result was dropped.", what_ran(kind)));
         }

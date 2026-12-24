@@ -12,7 +12,6 @@ use plottracer_app::app::PlotTracerApp;
 use plottracer_app::extraction::{FigureReaders, RunKind};
 use plottracer_app::raster::Raster;
 use plottracer_app::workspace::Workspace;
-use plottracer_core::algorithms::detected_bars::DetectedBarProposal;
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
 use plottracer_core::algorithms::find_lines::labels::RawRead;
 use plottracer_core::model::export_precision::PrecisionMode;
@@ -94,20 +93,25 @@ struct Told {
     bars: Vec<[f64; 4]>,
     elements: Vec<Detection>,
     labels: Vec<&'static str>,
+    /// How often the detector was asked, and how often the reader for a label.
+    looked: std::sync::atomic::AtomicUsize,
     asked: std::sync::atomic::AtomicUsize,
 }
 
 impl FigureReaders for Told {
     fn elements(&self, _: &Raster) -> Result<Vec<Detection>, String> {
-        Ok(self.elements.clone())
+        self.looked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let bar = |b: &[f64; 4]| Detection { cls: "bar".into(), score: 0.9, r#box: IBox { x0: b[0], y0: b[1], x1: b[2], y1: b[3] } };
+        Ok(self.elements.iter().cloned().chain(self.bars.iter().map(bar)).collect())
     }
-    fn bars(&self, _: &Raster) -> Result<Vec<DetectedBarProposal>, String> {
-        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Ok(self.bars.iter().map(|b| DetectedBarProposal { x0: b[0], y0: b[1], x1: b[2], y1: b[3], score: 0.9 }).collect())
-    }
-    fn words(&self, _: &Raster, _: &CropRect, whiten: bool) -> Result<Vec<OcrWord>, String> {
-        assert!(whiten, "colored ink is taken away before the legend is read");
-        Ok(self.words.iter().map(|(t, b)| OcrWord { text: t.to_string(), bbox: IBox { x0: b[0], y0: b[1], x1: b[2], y1: b[3] } }).collect())
+    fn words(&self, _: &Raster, part: &CropRect, whiten: bool) -> Result<Vec<OcrWord>, String> {
+        let one_name = self.elements.iter().any(|d| d.cls == "legend_label" && (d.r#box.x0 - part.x).abs() < 5.0 && (d.r#box.y0 - part.y).abs() < 5.0);
+        assert!(whiten || one_name, "colored ink is taken away before a whole legend is read");
+        let there = |b: &[f64; 4]| {
+            let (x, y) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
+            x >= part.x && x <= part.x + part.width && y >= part.y && y <= part.y + part.height
+        };
+        Ok(self.words.iter().filter(|(_, b)| there(b)).map(|(t, b)| OcrWord { text: t.to_string(), bbox: IBox { x0: b[0], y0: b[1], x1: b[2], y1: b[3] } }).collect())
     }
     fn names(&self, _: &Raster, _: Band) -> Result<Vec<TickReading>, String> {
         Ok(vec![])
@@ -342,7 +346,7 @@ fn colour_trace_reads_each_bar_of_a_color_and_the_legend_swatch_is_held_back() {
     w.run_now(RunKind::Trace);
     assert_eq!(w.session.series_count(), 2);
     near(&read(&w, 1), 1);
-    assert_eq!(told.asked.load(std::sync::atomic::Ordering::SeqCst), 1, "the detector is asked once for a picture");
+    assert_eq!(told.looked.load(std::sync::atomic::Ordering::SeqCst), 1, "the detector is asked once for a picture");
     let bars = w.session.get_tuple_rows(Some(1)).len();
     w.add_held_back();
     assert_eq!((w.session.get_tuple_rows(Some(1)).len(), w.extraction.said.info.as_deref()), (bars + 1, Some("Added 1 held-back bar.")));
@@ -714,9 +718,6 @@ fn the_ring_fills_as_the_labels_are_read() {
         fn elements(&self, _: &Raster) -> Result<Vec<Detection>, String> {
             Err(String::new())
         }
-        fn bars(&self, _: &Raster) -> Result<Vec<DetectedBarProposal>, String> {
-            Err(String::new())
-        }
         fn words(&self, _: &Raster, _: &CropRect, _: bool) -> Result<Vec<OcrWord>, String> {
             Err(String::new())
         }
@@ -1063,4 +1064,95 @@ fn the_markers_on_a_line_are_offered_and_kept_as_its_points() {
     assert!(kept.len() == 1 && (kept[0].1 == 11 || kept[0].1 == 9), "{kept:?} {dense:?}");
     w.undo();
     assert_eq!(names_and_counts(w), dense, "one step back is the line as it was");
+}
+
+type Paint = fn(usize, usize) -> u8;
+const WHITE: Paint = |_, _| 255;
+const HATCHED: Paint = |x, y| if (x + y) % 6 < 2 { 0 } else { 255 };
+const GRAY: Paint = |_, _| 128;
+const NEARLY_GRAY: Paint = |_, _| 130;
+
+/// The bar sample's axes with other bars on them: six categories, a bar of each fill in each, outlined, and a legend
+/// above them of a title and a name (on two lines the first) beside each fill's swatch. `unseen` is a swatch the
+/// detector misses. Series k's bar i ends at the value 100 + 40 i + 10 k.
+fn bars_by_fill(fills: &[Paint], names: &[&'static str], unseen: Option<usize>) -> Workspace {
+    let (width, height) = (900, 700);
+    let mut img = Raster { rgba: vec![255; width * height * 4], width, height };
+    let mut drawn = |b: [f64; 4], fill: Paint| {
+        let [x0, y0, x1, y1] = b.map(|v| v as usize);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let rim = x == x0 || y == y0 || x + 1 == x1 || y + 1 == y1;
+                img.rgba[(y * width + x) * 4..][..3].fill(if rim { 0 } else { fill(x, y) });
+            }
+        }
+        b
+    };
+    let part = |cls: &str, b: [f64; 4]| Detection { cls: cls.into(), score: 0.9, r#box: IBox { x0: b[0], y0: b[1], x1: b[2], y1: b[3] } };
+    let mut told = Told { words: vec![("Group", [400.0, 40.0, 440.0, 52.0])], elements: vec![part("legend_label", [400.0, 40.0, 440.0, 52.0])], ..Default::default() };
+    for (k, fill) in fills.iter().enumerate() {
+        for i in 0..6 {
+            let (x, value) = (154.0 + 131.0 * i as f64 - 45.0 + 30.0 * k as f64, 100.0 + 40.0 * i as f64 + 10.0 * k as f64);
+            told.bars.push(drawn([x, (660.28 - value / 450.0 * (660.28 - 39.33)).round(), x + 26.0, 660.0], *fill));
+        }
+        if let Some(name) = names.get(k) {
+            let y = 60.0 + 36.0 * k as f64;
+            let swatch = drawn([400.0, y + 4.0, 420.0, y + 18.0], *fill);
+            if unseen != Some(k) {
+                told.elements.push(part("legend_marker", swatch));
+            }
+            told.words.push((name, [430.0, y, 480.0, y + 11.0]));
+            if k == 0 {
+                told.words.push(("of all", [430.0, y + 12.0, 460.0, y + 23.0]));
+            }
+            told.elements.push(part("legend_label", [430.0, y, 480.0, y + 23.0]));
+        }
+    }
+    let mut w = Workspace::default();
+    w.change_type("bar");
+    w.open_image(Arc::new(img), "bars.png".into());
+    w.canvas_size = (1200.0, 900.0);
+    w.fit();
+    w.capture_figure();
+    calibrate(&mut w, "bar-tensile-strength", "bar");
+    w.extraction.inputs.readers = Some(Arc::new(told));
+    w.mark_legend(DataArea { x: 395.0, y: 35.0, width: 95.0, height: 25.0 + 36.0 * names.len() as f64 });
+    w.run_now(RunKind::AutoExtract);
+    w
+}
+
+fn places(w: &Workspace) -> Vec<String> {
+    w.extraction.places.iter().map(|p| w.place_text(p)).collect()
+}
+
+/// Every bar of this series is at its own value, to a pixel or two.
+fn is_series(w: &mut Workspace, series: usize, k: usize) {
+    w.session.set_active_dataset(series as i64);
+    let mut ends: Vec<f64> = w.session.get_data_points().chunks(2).map(|c| 450.0 * (660.28 - c[0].py.min(c[1].py)) / (660.28 - 39.33)).collect();
+    ends.sort_by(f64::total_cmp);
+    assert_eq!(ends.len(), 6, "{:?}", w.extraction.said.auto);
+    for (i, v) in ends.iter().enumerate() {
+        assert!((v - (100.0 + 40.0 * i as f64 + 10.0 * k as f64)).abs() < 2.0, "series {series}: {ends:?}");
+    }
+}
+
+#[test]
+fn bars_no_color_tells_apart_are_read_by_their_fill() {
+    for unseen in [None, Some(1)] {
+        let mut w = bars_by_fill(&[WHITE, HATCHED, GRAY], &["Mean", "Best", "Worst"], unseen);
+        let names: Vec<String> = names_and_counts(&w).into_iter().map(|n| n.0).collect();
+        assert_eq!(names, ["Mean of all", "Best", "Worst"], "a name on two lines is one, and the title none");
+        (0..3).for_each(|k| is_series(&mut w, k, k));
+        assert!(w.extraction.places.is_empty(), "{:?}", places(&w));
+    }
+}
+
+#[test]
+fn bars_that_could_be_two_entries_or_are_none_are_listed() {
+    let w = bars_by_fill(&[WHITE, GRAY, NEARLY_GRAY], &["Mean", "Best", "Worst"], None);
+    assert!(places(&w).iter().any(|t| t.contains("could as well be") && t.contains("Move selected to")), "{:?}", places(&w));
+    let mut w = bars_by_fill(&[WHITE, |_, _| 230, |_, _| 20], &["Mean", "Best"], None);
+    is_series(&mut w, 0, 0);
+    is_series(&mut w, 1, 1);
+    assert!(places(&w).iter().any(|t| t.starts_with("6 bars, this one among them, are filled as no legend entry is")), "{:?}", places(&w));
 }

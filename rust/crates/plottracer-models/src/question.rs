@@ -2,7 +2,7 @@
 //! own, and a question goes there and its answer comes back as text.
 
 use crate::picture::Picture;
-use crate::reader::{About, Band, BandReading, Reader, SeenBar};
+use crate::reader::{About, Band, BandReading, Reader};
 use crate::runtime::Stop;
 use plottracer_engine::image_edit::CropRect;
 use plottracer_engine::label_calibration::AxesFromLabels;
@@ -18,7 +18,6 @@ pub enum Question {
     Axes,
     Names(Band),
     Elements,
-    Bars,
     Words { part: CropRect, whiten: bool },
     Label,
 }
@@ -29,7 +28,6 @@ pub enum Answer {
     Axes(Box<AxesFromLabels>),
     Names(BandReading),
     Elements(Vec<Detection>),
-    Bars(Vec<SeenBar>),
     Words(Vec<OcrWord>),
     /// The text, and how sure of it the reader is, 0 to 1.
     Label(String, f64),
@@ -39,7 +37,7 @@ impl Question {
     pub fn about(&self) -> About {
         match self {
             Question::GraphType => About::GraphType,
-            Question::Axes | Question::Elements | Question::Bars => About::Axes,
+            Question::Axes | Question::Elements => About::Axes,
             Question::Names(_) | Question::Words { .. } | Question::Label => About::Text,
         }
     }
@@ -50,7 +48,7 @@ impl Question {
         const DETECTOR: &str = "figdet-model/detector.onnx";
         match self {
             Question::GraphType => vec!["figtype-model/own.onnx", "figtype-model/docling.onnx"],
-            Question::Elements | Question::Bars => vec![DETECTOR],
+            Question::Elements => vec![DETECTOR],
             Question::Axes => [&TEXT[..], &[DETECTOR]].concat(),
             Question::Names(_) | Question::Words { .. } | Question::Label => TEXT.to_vec(),
         }
@@ -63,7 +61,6 @@ impl Question {
             Question::Axes => Answer::Axes(Box::new(reader.read_picture_axes(img, stop)?)),
             Question::Names(band) => Answer::Names(reader.read_band(img, band, stop)?),
             Question::Elements => Answer::Elements(reader.detect_elements(img, stop)?),
-            Question::Bars => Answer::Bars(reader.detect_bars(img, stop)?),
             Question::Words { part, whiten } => Answer::Words(reader.read_region_words(img, part, *whiten, stop)?),
             Question::Label => {
                 let (text, confidence) = reader.read_label_crop(img, stop)?;

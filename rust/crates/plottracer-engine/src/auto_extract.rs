@@ -114,7 +114,7 @@ fn tool_for(tools: &[AutoExtractTool], sample: Option<SampleKind>) -> AutoExtrac
 }
 
 /// Closer than this in RGB, two inks are one color to a color reader.
-const SAME_INK: f64 = 40.0;
+pub const SAME_INK: f64 = 40.0;
 
 fn dist(a: &[f64], b: &[f64]) -> f64 {
     v8::hypot(&[a[0] - b[0], a[1] - b[1], a[2] - b[2]])

@@ -73,7 +73,13 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       of the markers it names lie within 3 px of a point in the benchmark's own data; on nine figures looked at by eye
       nearly all were markers. It misses many: lines read in pieces, dashed lines, and small or JPEG-blurred markers
 - [ ] An agent's way to keep only the markers: there is no tool for it yet
-- [ ] **Series told apart by pattern**, such as a plain and a hatched bar in one color (David, 2026-11-03).
+- [x] **Series told apart by pattern**, such as a plain and a hatched bar in one color (David, 2026-11-03): Auto-extract
+      gives each bar to the legend entry filled as it is, by tone, strength of pattern and its direction. A bar that
+      could be two entries', or is none's, is a place to check. On 200 real bar charts with a legend 73.4% of the bars
+      are read into their own series, 37.0% before
+- [x] **A legend's names read one by one**, each in the box the detector sees it in and with its own sample: 90.0% of the
+      names on those bar charts exactly right (74.0% before), and 84.8% on 197 line charts (76.2% before)
+- [ ] Lines told apart by pattern alone (a plain and a dashed line in one color) measured on real figures
 - [ ] **Photographed, blurred and heavily compressed figures:** measure what they cost first. Super-resolution was
       measured and dropped on 2026-11-07.
 

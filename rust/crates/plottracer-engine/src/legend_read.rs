@@ -13,6 +13,7 @@
 //! this uses `char::is_alphabetic || char::is_numeric`, which agrees on every letter and number and also accepts the
 //! few marks and symbols with the Other_Alphabetic property (combining vowel signs, circled letters).
 
+use crate::picture_axes::{Detection, DETECTION_AT};
 use crate::drawing_placement::PlacedText;
 use plottracer_core::algorithms::find_lines::from_drawing::PlacedDrawing;
 use plottracer_core::algorithms::find_lines::geom::js;
@@ -402,6 +403,114 @@ pub fn sample_ink(rgba: &[u8], width: usize, height: usize, b: &IBox) -> Option<
     let mean = |f: fn(&(f64, f64, f64, f64)) -> f64| js::round(top.iter().fold(0.0, |s, p| s + f(p)) / top.len() as f64);
     Some([mean(|p| p.0), mean(|p| p.1), mean(|p| p.2)])
 }
+
+/// The legend's samples among what the detector saw. A sign within a name ("+ IgE") is sometimes seen as one too.
+pub fn sample_boxes(parts: &[Detection]) -> Vec<IBox> {
+    let of = |cls: &'static str, at: f64| parts.iter().filter(move |d| d.cls == cls && d.score >= at);
+    let in_name = |s: &Detection| of("legend_label", DETECTION_AT).any(|l| l.score > s.score && holds(&l.r#box, &s.r#box));
+    of("legend_marker", SAMPLE_AT).filter(|s| !in_name(s)).map(|d| d.r#box).collect()
+}
+
+fn holds(b: &IBox, middle_of: &IBox) -> bool {
+    let (x, y) = ((middle_of.x0 + middle_of.x1) / 2.0, (middle_of.y0 + middle_of.y1) / 2.0);
+    x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1
+}
+
+/// The boxes of the names in a legend, each with its sample's, as the detector saw them. A sample it missed is looked
+/// for where the others stand from their names; a name with only paper there is the legend's title. None unless every
+/// sample has a name: then one was missed, and the legend is to be read as a whole.
+pub fn legend_pairs(parts: &[Detection], legend: &IBox, rgba: &[u8], width: usize, height: usize) -> Option<Vec<(IBox, IBox)>> {
+    let mut names: Vec<IBox> = Vec::new();
+    for d in parts.iter().filter(|d| d.cls == "legend_label" && d.score >= DETECTION_AT && holds(legend, &d.r#box)) {
+        // a name seen twice is one
+        if !names.iter().any(|n| holds(n, &d.r#box) || holds(&d.r#box, n)) {
+            names.push(d.r#box);
+        }
+    }
+    let samples: Vec<IBox> = sample_boxes(parts).into_iter().filter(|s| holds(legend, s)).collect();
+    let own = pair_off(&names, &samples);
+    if samples.is_empty() || own.iter().flatten().count() < samples.len() {
+        return None;
+    }
+    let of = |edge: fn(&IBox, &IBox) -> f64| {
+        let mut all: Vec<f64> = names.iter().zip(&own).filter_map(|(n, k)| Some(edge(n, &samples[(*k)?]))).collect();
+        all.sort_by(f64::total_cmp);
+        all[all.len() / 2]
+    };
+    let (left, wide, tall) = (of(|n, s| s.x0 - n.x0), of(|_, s| s.x1 - s.x0), of(|_, s| s.y1 - s.y0));
+    let expected = |n: &IBox| {
+        let (x0, y0) = (n.x0 + left, (n.y0 + n.y1 - tall) / 2.0);
+        let b = IBox { x0: js::max(0.0, x0), y0: js::max(0.0, y0), x1: js::min(width as f64 - 1.0, x0 + wide), y1: js::min(height as f64 - 1.0, y0 + tall) };
+        (b.x1 > b.x0 && b.y1 > b.y0 && sample_ink(rgba, width, height, &b).is_some()).then_some(b)
+    };
+    let mut pairs: Vec<(IBox, IBox)> = names.iter().zip(&own).filter_map(|(n, k)| Some((*n, k.map_or_else(|| expected(n), |k| Some(samples[k]))?))).collect();
+    js::sort_by(&mut pairs, |a, b| {
+        let same_row = holds(&IBox { x0: f64::NEG_INFINITY, x1: f64::INFINITY, ..a.0 }, &b.0);
+        if same_row { a.0.x0 - b.0.x0 } else { a.0.y0 - b.0.y0 }
+    });
+    Some(pairs)
+}
+
+/// The words of one name, on one line or more.
+pub fn name_of(words: &[OcrWord]) -> String {
+    let pieces = words.iter().map(|w| TextLine { text: w.text.clone(), r#box: w.bbox, size: w.bbox.y1 - w.bbox.y0 }).collect();
+    lines_of(pieces).iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ")
+}
+
+/// An entry whose name and sample are known by their boxes: the sample's color and kind, off the picture.
+pub fn entry_of(name: String, text_box: IBox, sample: IBox, rgba: &[u8], width: usize, height: usize) -> LegendEntry {
+    let strip = IBox {
+        x0: js::max(sample.x0.floor(), 0.0),
+        y0: js::max(sample.y0.floor(), 0.0),
+        x1: js::min(sample.x1.ceil(), width as f64 - 1.0),
+        y1: js::min(sample.y1.ceil(), height as f64 - 1.0),
+    };
+    let colour = swatch_fill(rgba, width, height, &strip).or_else(|| sample_ink(rgba, width, height, &strip));
+    let kind = colour.and_then(|c| sample_kind(rgba, width, &strip, c, text_box.y1 - text_box.y0));
+    LegendEntry { name, colour, sample: kind.map(|k| k.0), text_box, sample_box: Some(kind.map_or(strip, |k| k.1)) }
+}
+
+/// Each entry's own sample. None when an entry has none.
+pub fn legend_samples(entries: &[LegendEntry], parts: &[Detection], legend: &IBox, rgba: &[u8], width: usize, height: usize) -> Option<Vec<IBox>> {
+    if let Some(pairs) = legend_pairs(parts, legend, rgba, width, height) {
+        let own: Option<Vec<IBox>> = entries.iter().map(|e| pairs.iter().find(|p| p.0 == e.text_box).map(|p| p.1)).collect();
+        if own.is_some() {
+            return own;
+        }
+    }
+    let samples = sample_boxes(parts);
+    let names: Vec<IBox> = entries.iter().map(|e| e.text_box).collect();
+    pair_off(&names, &samples).into_iter().map(|k| k.map(|k| samples[k])).collect()
+}
+
+/// Which sample is each name's: on its row, the nearest beside it, no sample twice.
+fn pair_off(names: &[IBox], samples: &[IBox]) -> Vec<Option<usize>> {
+    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+    for (i, t) in names.iter().enumerate() {
+        for (k, s) in samples.iter().enumerate() {
+            let height = t.y1 - t.y0;
+            let off_row = ((s.y0 + s.y1) / 2.0 - (t.y0 + t.y1) / 2.0).abs();
+            if off_row > height {
+                continue;
+            }
+            // left of its name, as nearly every legend has it (or under its first letter, read as one), before right
+            // of it; and on its row: a sample a row away can stand a pixel nearer
+            let gap = if (s.x0 + s.x1) / 2.0 < t.x0 + js::min(height, (t.x1 - t.x0) / 2.0) { (t.x0 - s.x1).abs() } else { 1e4 + (s.x0 - t.x1).abs() };
+            pairs.push((gap + 5.0 * off_row, i, k));
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut own: Vec<Option<usize>> = vec![None; names.len()];
+    for (_, i, k) in pairs {
+        if own[i].is_none() && !own.contains(&Some(k)) {
+            own[i] = Some(k);
+        }
+    }
+    own
+}
+
+/// How sure the detector must be of a legend's sample: it stands beside a name that was read, which is evidence too.
+const SAMPLE_AT: f64 = 0.4;
 
 /// Before the text reader sees a legend on a picture: strongly COLORED pixels (a swatch, a colored sample line)
 /// turned white, so they cannot be read as glyphs. Legend text is dark and unsaturated, and is kept. In place.

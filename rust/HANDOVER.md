@@ -117,6 +117,10 @@ rust/packaging/build-deb.sh                     # rust/dist/plottracer-rust_<ver
   window tests case by case (`crates/plottracer-app/tests/WEB_CASES.md`).
 - **State on 2026-12-23, with the fixes of 2.9.3 to 2.9.5 and the whole review list:** 898 Rust tests pass (2
   ignored), 941 bridge tests pass.
+- **Bars by their fill, and a legend's names one by one** (`bar_fill.rs`, `legend_read::legend_pairs`, `Workspace::bars_by_fill`):
+  new in the Rust app, today's app does neither. Scored with `rust/benchmark/score_series.py` (`jobs ... bar`,
+  `score ... bar`) over `examples/extract_figures`. The benchmark's truth has some figures' series swapped, so a figure
+  scoring 0 with every bar read is worth a look before it is called wrong.
 - **Can the app's tests fail?** 537 deliberate mistakes in `src` were tried; 34 go unnoticed, 28 of them harmless by
   reading. Open: a legend swatch held back from bars read off a PDF's drawing, series order when Auto-extract runs
   again, a spider's off-axis note carried to the next figure, and three that only change looks. The agents' server

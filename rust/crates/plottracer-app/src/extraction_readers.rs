@@ -9,7 +9,6 @@ use crate::app::PlotTracerApp;
 use crate::extraction::FigureReaders;
 use crate::model_reader::ModelReader;
 use crate::raster::Raster;
-use plottracer_core::algorithms::detected_bars::DetectedBarProposal;
 use plottracer_core::algorithms::find_lines::labels::RawRead;
 use plottracer_engine::image_edit::CropRect;
 use plottracer_engine::legend_read::OcrWord;
@@ -46,11 +45,6 @@ impl FigureReaders for ModelReader {
     fn elements(&self, img: &Raster) -> Result<Vec<Detection>, String> {
         let Answer::Elements(found) = self.wait(Question::Elements, img)? else { return Err(OTHER.into()) };
         Ok(found)
-    }
-
-    fn bars(&self, img: &Raster) -> Result<Vec<DetectedBarProposal>, String> {
-        let Answer::Bars(seen) = self.wait(Question::Bars, img)? else { return Err(OTHER.into()) };
-        Ok(seen.iter().map(|b| DetectedBarProposal { x0: b.r#box.x0, y0: b.r#box.y0, x1: b.r#box.x1, y1: b.r#box.y1, score: b.score }).collect())
     }
 
     fn words(&self, img: &Raster, part: &CropRect, whiten_color: bool) -> Result<Vec<OcrWord>, String> {
@@ -135,7 +129,7 @@ mod tests {
             later::tell(q, of, Ok(Answer::Label("7".into(), 0.9)));
         }
         assert_eq!(later::known(Question::Label, &img), Ok(Answer::Label("7".into(), 0.9)));
-        assert!(later::known(Question::Bars, &img).is_err(), "another question");
+        assert!(later::known(Question::Elements, &img).is_err(), "another question");
         let other = Raster { rgba: vec![8; 16], width: 2, height: 2 };
         assert!(later::known(Question::Label, &other).is_err(), "another picture");
         assert_eq!(later::asked().len(), 2);
