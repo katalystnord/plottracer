@@ -29,4 +29,4 @@ web-sys = { version = "0.3", features = ["Worker", "WorkerOptions", "WorkerType"
 web-time = "1.1"
 
 [dev-dependencies]
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
