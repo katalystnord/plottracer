@@ -117,6 +117,9 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       pieces between their markers. Following a line *through* its markers comes first. Tried the same day: filling the
       open markers the legend shows, so that the line runs through them, changed nothing over 312 figures (72.8% of
       own-ink lines followed before, 72.4% after): it mends a lone line and melts overlapping markers together
+      Tried the same day: finding each legend marker's likes in the plot and keeping the chain of them the ink joins from
+      left to right. On 25 figures it gave 420 of 1398 true points their own name at best, the app 437, so it was not
+      built. It does better on some figures and worse on others, and nothing seen tells which beforehand
 - [x] **Photographed, blurred and heavily compressed figures** measured on 200 charts made worse on purpose
       (`rust/benchmark/degrade.py`): 100 line charts, and 100 bar charts of which the 47 with a legend are scored for
       their bars. The lines are from before their pieces were joined:
