@@ -451,6 +451,31 @@ fn auto_extract_reads_a_bar_chart_with_no_legend_from_the_detectors_bars() {
 }
 
 #[test]
+fn a_shape_that_floats_in_the_bars_color_is_left_out_and_listed() {
+    let (mut w, t) = figure("bar-tensile-strength", "bar");
+    let mut img = Raster::clone(w.image.as_ref().unwrap());
+    let ink: [u8; 4] = img.rgba[(600 * img.width + 154) * 4..][..4].try_into().unwrap();
+    // as wide as a bar, so no legend swatch, between the first two of them and above both
+    for y in 60..80 {
+        for x in 184..256 {
+            img.rgba[(y * img.width + x) * 4..][..4].copy_from_slice(&ink);
+        }
+    }
+    w.image = Some(Arc::new(img));
+    let bars = t["series"][0]["points"].as_array().unwrap().iter().enumerate();
+    let mut bars: Vec<[f64; 4]> = bars.map(|(i, p)| [114.0 + 131.0 * i as f64, 660.28 - p["value"].as_f64().unwrap() / 450.0 * (660.28 - 39.33), 194.0 + 131.0 * i as f64, 660.0]).collect();
+    bars.push([184.0, 60.0, 256.0, 80.0]);
+    w.extraction.inputs.readers = Some(Arc::new(Told { bars, ..Default::default() }));
+    w.run_now(RunKind::AutoExtract);
+    let said = w.extraction.said.auto.clone().unwrap_or_else(|| panic!("{:?}", w.calib.refusal));
+    assert_eq!(said[0], "Series 1: 6 bars", "{said:?}");
+    let left: Vec<_> = w.extraction.places.iter().filter(|p| w.place_text(p).contains("left out")).collect();
+    assert!(left.len() == 1 && (left[0].at[0] - 220.0).abs() < 2.0 && (left[0].at[1] - 70.0).abs() < 2.0, "{:?}", places(&w));
+    w.undo();
+    assert_eq!(names_and_counts(&w), [("Series 1".to_string(), 0)], "one step back is the whole read");
+}
+
+#[test]
 fn colour_trace_on_a_spider_reads_each_axis_once() {
     let (mut w, t) = figure("spider-material-profile", "spider");
     w.mode = ToolMode::ColorTrace;

@@ -32,7 +32,7 @@ use plottracer_engine::auto_extract::{
 };
 use plottracer_engine::axis_detection::{category_label_row, CategorySide};
 use plottracer_engine::axes_type_configs::{option_bool, AutoExtractKind, ExportShape};
-use plottracer_engine::bar_detect_run::{partition_swatch_suspects, run_bar_detect, BarDetectBaseline, BarDetectCategories, BarDetectSuccess};
+use plottracer_engine::bar_detect_run::{partition_swatch_suspects, run_bar_detect, standing_bars, BarDetectBaseline, BarDetectCategories, BarDetectSuccess};
 use plottracer_engine::bars_from_drawing::bars_from_drawing;
 use plottracer_engine::blob_detect_run::run_blob_detect;
 use plottracer_engine::calibration_session::CalibrationSession;
@@ -681,6 +681,7 @@ impl Workspace {
             Some(read) => self.auto_bars(&mut run, read),
             None => (0..run.plan.len()).for_each(|n| self.auto_step(&mut run, n)),
         }
+        self.leave_out_floating(&mut run);
         append_places(&mut self.extraction.places, std::mem::take(&mut run.places));
         let mut said: Vec<String> = run.said.into_iter().flatten().collect();
         said.push(auto_extract_footer(run.any_places));
@@ -689,6 +690,57 @@ impl Workspace {
             self.extraction.said.refusal = Some("No series could be read: none of the legend\u{2019}s colours was found inside the data area.".into());
         }
         Ok(())
+    }
+
+    /// What was read as a bar and stands neither on the baseline nor in a stack is taken out again, and listed.
+    /// Asked once every series is read, as a stack's bars stand on another series'.
+    fn leave_out_floating(&mut self, run: &mut AutoRun) {
+        let Some(line) = self.session.baseline_pixel_for_detect().filter(|_| self.drawing().is_none()) else { return };
+        let rotated = self.session.is_rotated_bar();
+        let mut whose: Vec<Option<(usize, usize, usize)>> = Vec::new();
+        let mut boxes: Vec<BarBox> = Vec::new();
+        for entry in 0..run.entries.len() {
+            let name = run.name(entry);
+            let Some(series) = self.session.all_series().iter().position(|d| d.name == name).filter(|_| run.said[entry].is_some()) else { continue };
+            for row in self.session.get_tuple_rows(Some(series)) {
+                if let (Some(Some(a)), Some(Some(b))) = (row.points.first(), row.points.get(1)) {
+                    whose.push(Some((entry, series, row.tuple_index)));
+                    boxes.push(BarBox { start: Point2D { x: a.px, y: a.py }, end: Point2D { x: b.px, y: b.py } });
+                }
+            }
+        }
+        // a stack may stand on a bar that no series was given
+        for b in with_detected_bars(&[], &self.bars_on_figure().unwrap_or_default(), |_| true, |_| true, |b| *b) {
+            whose.push(None);
+            boxes.push(b);
+        }
+        let (long, axis) = match self.session.get_data_area() {
+            Some(a) if rotated => (a.width, CategoryAxis::Y),
+            Some(a) => (a.height, CategoryAxis::X),
+            None => (0.0, if rotated { CategoryAxis::Y } else { CategoryAxis::X }),
+        };
+        let stands = standing_bars(&boxes, axis, line.at_pixel, v8::max(LOOSE_EDGE, 0.01 * long));
+        let mut floating: Vec<(usize, usize, usize, BarBox)> = whose.iter().zip(&stands).zip(&boxes).filter(|((_, s), _)| !**s).filter_map(|((w, _), b)| w.map(|(e, s, t)| (e, s, t, *b))).collect();
+        floating.sort_by_key(|f| std::cmp::Reverse((f.0, f.2)));
+        let active = self.session.get_active_dataset_index();
+        for of_one in floating.chunk_by(|a, b| a.0 == b.0) {
+            let (entry, series, _, first) = of_one[of_one.len() - 1];
+            self.session.set_active_dataset(series as i64);
+            of_one.iter().for_each(|f| self.session.drop_tuple(f.2 as i64));
+            let (name, points) = (run.name(entry), self.points_in(&[series]));
+            if points == 0 {
+                run.not_read(entry, format!("{name}: nothing of its colour stands on the baseline or in a stack, so no bar was read. Pick its colour from the figure with Colour trace."));
+                continue;
+            }
+            run.said[entry] = Some(auto_extract_line(&name, &ReadCounts { points: points as f64, lines: None, gaps: None, shapes: self.shapes_in(series) }));
+            let text = match of_one.len() {
+                1 => format!("A shape here in {name}\u{2019}s colour was left out: it stands neither on the baseline nor in a stack. If it is a bar, pick {name} in the series list and drag a box over it with Place points."),
+                n => format!("{n} shapes in {name}\u{2019}s colour, this one among them, were left out: they stand neither on the baseline nor in a stack. If one is a bar, pick {name} in the series list and drag a box over it with Place points."),
+            };
+            run.places.push(LinePlace::new(PlaceSort::Shape, [(first.start.x + first.end.x) / 2.0, (first.start.y + first.end.y) / 2.0], text));
+            run.any_places = true;
+        }
+        self.session.set_active_dataset(active as i64);
     }
 
     /// A heatmap's record in one press: the grid the figure draws, where there is none yet, the names printed beside
@@ -1235,6 +1287,9 @@ fn overlap(a: &BarBox, b: &BarBox) -> f64 {
     let area = |b: &BarBox| (b.end.x - b.start.x) * (b.end.y - b.start.y);
     if w <= 0.0 || h <= 0.0 { 0.0 } else { w * h / area(a).min(area(b)) }
 }
+
+/// How far from the baseline a bar on it may be read, px, on a small figure; a hundredth of the plot on a large one.
+const LOOSE_EDGE: f64 = 3.0;
 
 /// How near a line passes a place where lines meet to be one of them, px.
 const AT_THE_MEETING: f64 = 8.0;

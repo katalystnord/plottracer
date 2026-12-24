@@ -126,6 +126,43 @@ pub fn partition_swatch_suspects(result: &BarDetectSuccess) -> (Vec<DetectedBarB
     (file, hold_back)
 }
 
+/// How much of the wider one's width two bars of one stack share.
+const SAME_COLUMN: f64 = 0.8;
+
+/// Which of a figure's boxes stand as bars do: on the baseline, or in a stack, over a bar as wide that does, or near it.
+/// What floats is an error bar's cap, a bracket between two bars, or the paper between two gridlines: on 273
+/// published charts 170 of the 171 boxes left were no bar. All true where none reaches the baseline, as then nothing
+/// says where bars stand. `slack` is how far from the baseline, px, a bar on it may be read. New in the Rust app.
+pub fn standing_bars(boxes: &[DetectedBarBox], category_axis: CategoryAxis, baseline_at: f64, slack: f64) -> Vec<bool> {
+    struct Bar {
+        side: (f64, f64),
+        near: f64,
+        far: f64,
+    }
+    let bars: Vec<Bar> = boxes
+        .iter()
+        .map(|b| {
+            let (c, v) = if category_axis == CategoryAxis::X { ((b.start.x, b.end.x), (b.start.y, b.end.y)) } else { ((b.start.y, b.end.y), (b.start.x, b.end.x)) };
+            let (p, q) = (v.0 - baseline_at, v.1 - baseline_at);
+            let (near, far) = if p.abs() <= q.abs() { (p, q) } else { (q, p) };
+            Bar { side: (js::min(c.0, c.1), js::max(c.0, c.1)), near, far }
+        })
+        .collect();
+    let stands: Vec<bool> = bars.iter().map(|b| b.near.abs() <= slack || b.near * b.far < 0.0).collect();
+    if !stands.contains(&true) {
+        return vec![true; boxes.len()];
+    }
+    // in the column of a bar that stands, further out: the part of the stack between them may not have been read
+    let over = |b: &Bar, o: &Bar| {
+        let shared = js::min(b.side.1, o.side.1) - js::max(b.side.0, o.side.0);
+        b.near * o.far > 0.0 && b.far.abs() > o.far.abs() && shared >= SAME_COLUMN * js::max(b.side.1 - b.side.0, o.side.1 - o.side.0)
+    };
+    let columns: Vec<&Bar> = bars.iter().zip(&stands).filter(|x| *x.1).map(|x| x.0).collect();
+    // nearer the baseline than it is long, it is a bar read short
+    let read_short = |b: &Bar| b.near.abs() < (b.far - b.near).abs();
+    bars.iter().zip(&stands).map(|(b, &s)| s || read_short(b) || columns.iter().any(|o| over(b, o))).collect()
+}
+
 /// Would cutting this run produce a SLIVER, a piece far narrower than the bars this figure draws? Such a cut is a
 /// misplaced divider (a value spine outside where the categories start puts every divider inside a bar), so the
 /// cut is refused and the bar kept whole. The reference is the median of the blobs that needed no cutting; with

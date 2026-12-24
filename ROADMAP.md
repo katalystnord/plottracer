@@ -77,6 +77,9 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       gives each bar to the legend entry filled as it is, by tone, strength of pattern and its direction. A bar that
       could be two entries', or is none's, is a place to check. On 200 real bar charts with a legend 73.4% of the bars
       are read into their own series, 37.0% before
+- [x] What Auto-extract read as bars and floats (error-bar caps, brackets, the paper between two gridlines) is left out
+      and listed: a bar stands on the baseline or in a stack. On the same 200 charts 88.8% of what is read as a bar is
+      one (85.2% before), 75 charts come out without a fault (67), and 3 real bars of 4,329 are lost
 - [x] **A legend's names read one by one**, each in the box the detector sees it in and with its own sample: 90.0% of the
       names on those bar charts exactly right (74.0% before), and 84.8% on 197 line charts (76.2% before)
 - [x] **A line read in pieces is one series** where the legend names it, on the branch `legend-lines`: pieces of an ink
