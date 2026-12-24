@@ -104,6 +104,9 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       of the lines are followed, 26% under their own name. With an ink each it is 73% and 58%
 - [x] A line that goes on as another where two meet is cut there when its own style changes, solid to broken or
       back: 27.0% of the lines in one ink under their own name (25.5% before), 52.6% followed (51.1%)
+- [x] A legend whose samples hold two colors, black lines with a marker of its own color each or black markers on
+      colored lines, is told apart by the color that differs (2026-12-24). Of 312 line figures it changed three, the
+      right ones: lines read under their own name there 0 to 4 of 13
 - [ ] Lines in one ink given their own names by the *markers* on them: 27% is still the weakest number of all, and
       most of the figures where no line gets its name tell them apart by marker shape, not by dashes. Tried
       2026-12-24: comparing a line's markers with the legend's has little to work on yet, as such lines are read in

@@ -470,6 +470,88 @@ pub fn entry_of(name: String, text_box: IBox, sample: IBox, rgba: &[u8], width: 
     LegendEntry { name, colour, sample: kind.map(|k| k.0), text_box, sample_box: Some(kind.map_or(strip, |k| k.1)) }
 }
 
+/// Two colors further apart than this in one channel are two inks.
+const ANOTHER_INK: f64 = 60.0;
+
+fn apart(a: &Rgb, b: &Rgb) -> bool {
+    a.iter().zip(b).any(|(p, q)| (p - q).abs() > ANOTHER_INK)
+}
+
+/// The other ink of a sample drawn in two, a line in one and its marker in another. An edge is no ink: it lies between
+/// the first ink and the paper.
+fn second_ink(rgba: &[u8], width: usize, height: usize, b: &IBox, first: &Rgb) -> Option<(Rgb, SampleKind, IBox)> {
+    let to_paper: Rgb = std::array::from_fn(|k| 255.0 - first[k]);
+    let long = to_paper.iter().map(|v| v * v).sum::<f64>().max(1.0);
+    let mut inked: Vec<usize> = Vec::new();
+    let mut off: Vec<(f64, Rgb, [usize; 2])> = Vec::new();
+    for y in b.y0.max(0.0) as usize..=(b.y1.max(0.0) as usize).min(height - 1) {
+        for x in b.x0.max(0.0) as usize..=(b.x1.max(0.0) as usize).min(width - 1) {
+            let i = (y * width + x) * 4;
+            let p: Rgb = std::array::from_fn(|k| rgba[i + k] as f64);
+            if p.iter().all(|v| *v > 225.0) {
+                continue;
+            }
+            inked.push(x);
+            let along = (0..3).map(|k| (p[k] - first[k]) * to_paper[k]).sum::<f64>() / long;
+            let away = (0..3).map(|k| (p[k] - first[k] - along * to_paper[k]).powi(2)).sum::<f64>().sqrt();
+            if away > ANOTHER_INK / 2.0 {
+                off.push((away, p, [x, y]));
+            }
+        }
+    }
+    if off.len() < 6 || off.len() * 10 < inked.len() {
+        return None;
+    }
+    // the purest half of it: the rest is blended with what it touches
+    off.sort_by(|a, b| b.0.total_cmp(&a.0));
+    off.truncate(off.len().div_ceil(2));
+    let middle = |k: usize| {
+        let mut v: Vec<f64> = off.iter().map(|o| o.1[k]).collect();
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    let color = [middle(0), middle(1), middle(2)];
+    if !apart(&color, first) {
+        return None;
+    }
+    // a line runs the length of its sample, a marker stands in it
+    let reach = |k: usize| (off.iter().map(|o| o.2[k]).min().unwrap_or(0) as f64, off.iter().map(|o| o.2[k]).max().unwrap_or(0) as f64);
+    let ((x0, x1), (y0, y1)) = (reach(0), reach(1));
+    let whole = (inked.iter().max()? - inked.iter().min()? + 1) as f64;
+    if x1 - x0 + 1.0 >= 0.7 * whole && x1 - x0 >= 1.5 * (y1 - y0) {
+        return Some((color, SampleKind::Line, *b));
+    }
+    Some((color, SampleKind::Marker, IBox { x0: x0 - 1.0, y0: y0 - 1.0, x1: x1 + 1.0, y1: y1 + 1.0 }))
+}
+
+/// An entry's color is the one that tells it from the others. Where several are read in one color and their samples
+/// hold a second, the lines all black with a marker of its own color each, or the markers all black on colored lines,
+/// the second is theirs, if it divides them.
+pub fn tell_apart_by_second_ink(entries: &mut [LegendEntry], rgba: &[u8], width: usize, height: usize) {
+    let shared = |e: &LegendEntry, all: &[LegendEntry]| {
+        e.colour.is_some_and(|c| all.iter().filter(|o| o.colour.is_some_and(|d| !apart(&c, &d))).count() > 1)
+    };
+    let second: Vec<_> = entries
+        .iter()
+        .map(|e| {
+            let (b, t) = (e.sample_box?, &e.text_box);
+            // a marker's box leaves out the line it stands on, which reaches as far to its other side as to its name
+            let beside = if b.x1 <= t.x0 { t.x0 - b.x1 } else { b.x0 - t.x1 }.max(0.0);
+            let whole = if e.sample == Some(SampleKind::Marker) { IBox { x0: b.x0 - beside + 1.0, x1: b.x1 + beside - 1.0, ..b } } else { b };
+            second_ink(rgba, width, height, &whole, &e.colour?).filter(|_| shared(e, entries))
+        })
+        .collect();
+    let found: Vec<Rgb> = second.iter().flatten().map(|s| s.0).collect();
+    if !found.iter().any(|c| apart(c, &found[0])) {
+        return;
+    }
+    for (e, second) in entries.iter_mut().zip(second) {
+        if let Some((color, kind, b)) = second {
+            (e.colour, e.sample, e.sample_box) = (Some(color), Some(kind), Some(b));
+        }
+    }
+}
+
 /// Each entry's own sample. None when an entry has none.
 pub fn legend_samples(entries: &[LegendEntry], parts: &[Detection], legend: &IBox, rgba: &[u8], width: usize, height: usize) -> Option<Vec<IBox>> {
     if let Some(pairs) = legend_pairs(parts, legend, rgba, width, height) {

@@ -44,7 +44,7 @@ use plottracer_engine::contour_label::LabelRead;
 use plottracer_engine::data_area::DataArea;
 use plottracer_engine::heatmap_run::AxisKind;
 use plottracer_engine::image_edit::{with_masks_blanked, CropRect};
-use plottracer_engine::legend_read::{entry_of, legend_pairs, legend_samples, name_of, sample_boxes, read_legend_from_drawing, read_legend_from_pixels, LegendEntry};
+use plottracer_engine::legend_read::{entry_of, legend_pairs, legend_samples, name_of, sample_boxes, read_legend_from_drawing, read_legend_from_pixels, LegendEntry, tell_apart_by_second_ink};
 use plottracer_engine::line_edits::{thin_found_line, FoundRole, THIN_STEP};
 use plottracer_engine::marker_series::{self, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
 use plottracer_engine::picture_axes::{legend_from_detections, Detection, DETECTION_AT};
@@ -643,7 +643,11 @@ impl Workspace {
         if self.session.get_axes().is_none() {
             return Err("Calibrate the axes first - Auto-extract gives the series their values from the calibration.".into());
         }
-        let (entries, error_bars) = self.entries_to_read(&img)?;
+        let (mut entries, error_bars) = self.entries_to_read(&img)?;
+        // a bar's sample is a swatch, whose fill says it
+        if self.drawing().is_none() && self.session.get_config().auto_extract_kind != Some(AutoExtractKind::BoundingBox) {
+            tell_apart_by_second_ink(&mut entries, &img.rgba, img.width, img.height);
+        }
         let by_fill = self.bars_by_fill(&entries);
         // told apart by their fill, no two entries are one ink to the plan
         let told_apart = |(i, e): (usize, &LegendEntry)| LegendEntry { colour: Some([1000.0 * i as f64, 0.0, 0.0]), ..e.clone() };

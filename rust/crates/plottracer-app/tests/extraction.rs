@@ -367,6 +367,32 @@ fn a_solid_and_a_dashed_line_that_bend_where_they_meet_keep_their_own_halves() {
     }
 }
 
+/// Two black lines, each with markers of its own color: the markers, which are the data, go to their own series.
+#[test]
+fn black_lines_with_markers_of_a_color_each_are_read_by_their_markers() {
+    let mut img = Raster::open(&repo().join("samples/xy-dashed-release.png")).unwrap();
+    let mut dot = |x: usize, y: usize, r: usize, c: [u8; 3]| (y - r..=y + r).for_each(|y| (x - r..=x + r).for_each(|x| img.rgba[(y * img.width + x) * 4..][..3].copy_from_slice(&c)));
+    for y in (45..630).step_by(3) {
+        (82..872).for_each(|x| dot(x, y, 1, [255; 3]));
+    }
+    let series = [("Leaf", [70, 115, 165], 200), ("Root", [175, 70, 68], 420)];
+    for (i, (_, color, y)) in series.into_iter().enumerate() {
+        (130..=690).for_each(|x| dot(x, y, 1, [0; 3]));
+        (0..8).for_each(|k| dot(130 + 80 * k, y, 5, color));
+        let y = 101 + 30 * i;
+        (720..780).for_each(|x| dot(x, y, 1, [0; 3]));
+        dot(750, y, 3, color);
+    }
+    let (mut w, _) = figure("xy-dashed-release", "xy");
+    w.image = Some(Arc::new(img));
+    let word = |t, y: f64| (t, [790.0, y - 6.0, 850.0, y + 6.0]);
+    w.extraction.inputs.readers = Some(Arc::new(Told { words: vec![word("Leaf", 101.0), word("Root", 131.0)], ..Default::default() }));
+    w.mark_legend(DataArea { x: 712.0, y: 88.0, width: 145.0, height: 56.0 });
+    w.run_now(RunKind::AutoExtract);
+    let said = w.extraction.said.auto.clone().unwrap_or_else(|| panic!("{:?}", w.calib.refusal));
+    assert_eq!(names_and_counts(&w).into_iter().filter(|s| s.1 > 0).collect::<Vec<_>>(), [("Leaf".to_string(), 8), ("Root".to_string(), 8)], "{said:?}");
+}
+
 #[test]
 fn auto_extract_tells_four_dashed_lines_in_one_ink_apart() {
     let (mut w, t) = figure("xy-dashed-release", "xy");
