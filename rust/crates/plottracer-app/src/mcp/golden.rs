@@ -175,9 +175,11 @@ fn the_state_is_described_the_same() {
 }
 
 #[test]
-fn the_tools_offered_are_the_web_apps() {
+fn the_tools_offered_are_the_web_apps_and_one_of_our_own() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../golden/data/app_agent_tools.json");
     let all: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     // as text, so that the order of the keys counts too
-    assert_eq!(crate::mcp::bridge::tools().to_string(), all["cases"][0]["output"].to_string());
+    let mut tools = crate::mcp::bridge::tools().clone();
+    tools.as_array_mut().unwrap().retain(|t| t["name"] != "keep_markers");
+    assert_eq!(tools.to_string(), all["cases"][0]["output"].to_string());
 }

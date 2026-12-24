@@ -72,7 +72,7 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       (*the wording and the button are suggested*). On 312 published line charts it speaks up on 82 lines; two of three
       of the markers it names lie within 3 px of a point in the benchmark's own data; on nine figures looked at by eye
       nearly all were markers. It misses many: lines read in pieces, dashed lines, and small or JPEG-blurred markers
-- [ ] An agent's way to keep only the markers: there is no tool for it yet
+- [x] An agent's way to keep only the markers: the tool `keep_markers`
 - [x] **Series told apart by pattern**, such as a plain and a hatched bar in one color (David, 2026-11-03): Auto-extract
       gives each bar to the legend entry filled as it is, by tone, strength of pattern and its direction. A bar that
       could be two entries', or is none's, is a place to check. On 200 real bar charts with a legend 73.4% of the bars

@@ -954,7 +954,7 @@ impl Workspace {
                 styled.push((line, pts.get(pts.len() / 2).copied().unwrap_or([0.0, 0.0])));
             }
         }
-        let lines: Vec<StyledLine> = styled.iter().map(|x| x.0.clone()).collect();
+        let lines: Vec<StyledLine> = styled.iter().map(|x| x.0).collect();
         let plan = if group.len() > 1 { plan_style_series(&lines, &entry_styles) } else { None };
         let Some(plan) = plan else {
             // one entry, or entries the style cannot tell apart: every line of the ink is the first entry's

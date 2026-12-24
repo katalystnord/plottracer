@@ -36,17 +36,17 @@ const NEEDS_REGION: &str = "Give the rectangle as region: { x, y, width, height 
 /// The longest series name an agent may give, in characters.
 const MAX_NAME: usize = 200;
 
-const NEEDS_CALIBRATION: [&str; 25] = [
-    "add_series", "rename_series", "remove_series", "place_points", "place_guide_points", "move_point", "select_points", "delete_points", "split_line", "join_lines", "move_to_line", "set_level",
+const NEEDS_CALIBRATION: [&str; 26] = [
+    "add_series", "rename_series", "remove_series", "place_points", "place_guide_points", "move_point", "select_points", "delete_points", "split_line", "keep_markers", "join_lines", "move_to_line", "set_level",
     "use_label_read", "find_lines", "mask_area", "export", "auto_extract", "curve_fit", "clear_curve_fit", "geometry", "clear_geometry", "colour_trace", "fill_region", "erase", "use_category_names",
 ];
 const BEFORE_CALIBRATE: [&str; 4] = ["capture_figure", "set_graph_type", "detect_axes", "calibrate"];
 const DURING_CHALLENGE: [&str; 5] = ["list_folder", "list_points", "select_points", "export", "undo"];
 
 /// Every tool of this file, so that a name that is none of them is told apart before anything else is said.
-const TOOLS: [&str; 36] = [
+const TOOLS: [&str; 37] = [
     "list_folder", "open_figure", "capture_figure", "set_graph_type", "mark_data_area", "detect_axes", "calibrate", "detect_legend", "mark_legend", "auto_extract", "colour_trace", "fill_region", "erase",
-    "use_category_names", "add_series", "rename_series", "remove_series", "list_points", "place_points", "place_guide_points", "move_point", "select_points", "delete_points", "split_line", "join_lines",
+    "use_category_names", "add_series", "rename_series", "remove_series", "list_points", "place_points", "place_guide_points", "move_point", "select_points", "delete_points", "split_line", "keep_markers", "join_lines",
     "move_to_line", "set_level", "use_label_read", "find_lines", "mask_area", "curve_fit", "clear_curve_fit", "geometry", "clear_geometry", "measure", "set_scale",
 ];
 
@@ -403,6 +403,7 @@ impl PlotTracerApp {
             }
             "delete_points" => c.delete_points(),
             "split_line" => c.split_line(),
+            "keep_markers" => c.keep_markers(),
             "join_lines" => c.join_lines(),
             "move_to_line" => c.move_to_line(),
             "set_level" => c.set_level(),
@@ -650,6 +651,21 @@ impl Call<'_> {
         self.app.w.clear_selection();
         self.step(format!("Cut \"{}\" at point {}", self.name(i), k + 1));
         Ok(text(format!("Cut {} at point {}.{}", self.named(i), k + 1, self.ids_changed())).into())
+    }
+
+    fn keep_markers(mut self) -> Done {
+        let i = self.which("series", "series")?;
+        let line = self.app.w.session.found_line_id(i as i64);
+        let place = self.app.w.extraction.places.iter().find(|p| !p.markers.is_empty() && line.is_some_and(|id| p.line_ids.contains(&id)));
+        let Some((place, n)) = place.map(|p| (p.id, p.markers.len())) else {
+            return Err(format!("No markers are listed on {} in Places to check. Its points can be deleted or moved one by one.", self.describe(i)));
+        };
+        self.app.w.take_series(i);
+        // a step of its own already
+        self.app.w.keep_only_markers(place);
+        let n = counted(n, "marker", "markers");
+        self.app.agent_step(format!("Kept only the {n} of \"{}\"", self.name(i)));
+        Ok(text(format!("Kept only the {n} of {}.", self.named(i))).into())
     }
 
     fn join_lines(mut self) -> Done {

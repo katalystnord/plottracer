@@ -300,7 +300,11 @@ fn turning_agents_on_shows_how_to_connect_and_disconnect_keeps_an_agent_out() {
 
     let listed = c.post(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" })).unwrap();
     let golden: Value = serde_json::from_slice(&std::fs::read(repo().join("rust/golden/data/app_agent_tools.json")).unwrap()).unwrap();
-    assert_eq!(listed.body["result"]["tools"], golden["cases"][0]["output"]);
+    // today's tools word for word, and one for what only this app does
+    let mut tools = listed.body["result"]["tools"].as_array().unwrap().clone();
+    tools.retain(|t| t["name"] != "keep_markers");
+    assert_eq!(tools.len() + 1, listed.body["result"]["tools"].as_array().unwrap().len());
+    assert_eq!(json!(tools), golden["cases"][0]["output"]);
 
     let state = call(&mut app, &c, "get_state", json!({}));
     assert!(state.text.contains("No figure is open") || state.text.contains("no figure"), "{}", state.text);
@@ -720,6 +724,21 @@ fn a_drawn_line_chart_is_read_from_its_drawing() {
     assert_eq!(said, "Control: 1 line, 80 points\nTreated: 1 line, 80 points\nUndo takes the whole read back.");
     let state = call(&mut app, &c, "get_state", json!({})).text;
     assert!(state.contains("[1] \"Control\" - 80 points") && state.contains("[2] \"Treated\" - 80 points"), "{state}");
+}
+
+#[test]
+fn an_agent_keeps_only_the_markers_of_a_line_drawn_through_them() {
+    let (mut app, c, _own, _f) = over_a_drawing("smoothed", "lines-smoothed.pdf");
+    let not_yet = call(&mut app, &c, "keep_markers", json!({ "series": 1 }));
+    assert!(not_yet.refused, "{}", not_yet.text);
+    let said = steps(&mut app, &c, &[("find_lines", json!({ "colour": "#000000" })), ("keep_markers", json!({ "series": 1 }))]);
+    assert!(said[0].contains("markers at (") && said[0].contains("has 6 markers drawn on it"), "{}", said[0]);
+    assert_eq!(said[1], "Kept only the 6 markers of series [1] \"Series 1\" (now 6 points).");
+    let again = call(&mut app, &c, "keep_markers", json!({ "series": 1 }));
+    assert!(again.refused && again.text.starts_with("No markers are listed on "), "{}", again.text);
+    assert_eq!(points(&app), 6);
+    call(&mut app, &c, "undo", json!({}));
+    assert_eq!(points(&app), 101);
 }
 
 #[test]
