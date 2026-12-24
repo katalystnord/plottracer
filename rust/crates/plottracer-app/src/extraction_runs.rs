@@ -20,7 +20,7 @@ use plottracer_core::algorithms::find_lines::labels::{label_slots, read_slots, s
 use plottracer_core::algorithms::find_lines::lines::{find_lines, FindLinesOptions, Place, PlaceKind, PointRole};
 use plottracer_core::algorithms::grid_removal::hex_to_rgb;
 use plottracer_core::algorithms::line_markers::{in_order, line_under, markers_on_lines, LinePicture};
-use plottracer_core::algorithms::line_style::{ink_test, paper_colour, style_along, style_of_sample, SampleBox as StyleBox};
+use plottracer_core::algorithms::line_style::{ink_test, paper_colour, style_along, style_of_sample, LineStyle, SampleBox as StyleBox};
 use plottracer_core::algorithms::rule_join::SeveringRule;
 use plottracer_core::algorithms::segment_fill::Point2D;
 use plottracer_core::algorithms::spider_trace::{SpiderTraceOptions, SpokeReason};
@@ -947,11 +947,10 @@ impl Workspace {
             let img = run.img.clone();
             let ink = ink_test(&img.rgba, img.width, img.height, colour, paper_colour(&img.rgba, img.width, img.height));
             entry_styles = group.iter().map(|&e| run.entries[e].sample_box.and_then(|b| style_of_sample(StyleBox { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }, &ink))).collect();
-            for set in line_sets.iter().flatten() {
-                let pts: Vec<[f64; 2]> = self.session.get_line_points(*set as i64).unwrap_or_default().iter().map(|p| [p.x, p.y]).collect();
-                let style = style_along(&pts, &ink);
-                let line = StyledLine { style, x_min: v8::min_of(pts.iter().map(|p| p[0])), x_max: v8::max_of(pts.iter().map(|p| p[0])) };
-                styled.push((line, pts.get(pts.len() / 2).copied().unwrap_or([0.0, 0.0])));
+            styled = self.lines_styled(&line_sets, &ink);
+            // where lines cross, one read by its direction alone can go on as another: it is cut where its style changes
+            if self.cut_where_style_changes(&mut line_sets, &ink) {
+                styled = self.lines_styled(&line_sets, &ink);
             }
         }
         let lines: Vec<StyledLine> = styled.iter().map(|x| x.0).collect();
@@ -1048,8 +1047,41 @@ impl Workspace {
         self.drop_closed_ends(&left_ids);
     }
 
+    /// Each line's style and extent along x, and its middle.
+    fn lines_styled(&self, line_sets: &[Option<usize>], ink: &dyn Fn(f64, f64) -> bool) -> Vec<(StyledLine, [f64; 2])> {
+        let of = |set: &usize| {
+            let pts: Vec<[f64; 2]> = self.session.get_line_points(*set as i64).unwrap_or_default().iter().map(|p| [p.x, p.y]).collect();
+            let line = StyledLine { style: style_along(&pts, ink), x_min: v8::min_of(pts.iter().map(|p| p[0])), x_max: v8::max_of(pts.iter().map(|p| p[0])) };
+            (line, pts.get(pts.len() / 2).copied().unwrap_or([0.0, 0.0]))
+        };
+        line_sets.iter().flatten().map(of).collect()
+    }
+
+    /// Lines cut where they meet another and their own style changes there, solid to broken or back; the parts are
+    /// new lines in the list. Whether any was cut.
+    fn cut_where_style_changes(&mut self, line_sets: &mut Vec<Option<usize>>, ink: &dyn Fn(f64, f64) -> bool) -> bool {
+        let meets: Vec<[f64; 2]> = self.extraction.places.iter().filter(|p| matches!(p.sort, PlaceSort::Bridge | PlaceSort::Split | PlaceSort::Overlap | PlaceSort::Unresolved)).map(|p| p.at).collect();
+        let before = line_sets.len();
+        let mut todo: Vec<usize> = (0..before).collect();
+        while let Some(k) = todo.pop() {
+            let Some(at) = line_sets[k] else { continue };
+            let pts: Vec<[f64; 2]> = self.session.get_line_points(at as i64).unwrap_or_default().iter().map(|p| [p.x, p.y]).collect();
+            let cut = meets.iter().find_map(|m| {
+                let (d, i) = pts.iter().enumerate().map(|(i, p)| (v8::hypot(&[p[0] - m[0], p[1] - m[1]]), i)).min_by(|a, b| a.0.total_cmp(&b.0))?;
+                (d <= AT_THE_MEETING && style_changes_at(&pts, i, ink)).then_some(i)
+            });
+            let Some(i) = cut else { continue };
+            let new = self.session.series_count();
+            if self.session.cut_line_at(at as i64, i as i64).is_none() && self.session.series_count() > new {
+                line_sets.push(Some(new));
+                todo.extend([k, line_sets.len() - 1]);
+            }
+        }
+        line_sets.len() > before
+    }
+
     /// The pieces, in order along x, joined end to start, and the series they are then; the lower-numbered stays.
-    fn join_pieces(&mut self, run: &mut AutoRun, line_sets: &mut Vec<Option<usize>>, mine: &[usize]) -> Option<usize> {
+    fn join_pieces(&mut self, run: &mut AutoRun, line_sets: &mut [Option<usize>], mine: &[usize]) -> Option<usize> {
         let mut series = *mine.first()?;
         for &piece in &mine[1..] {
             let (Some(a), Some(b)) = (line_sets[series], line_sets[piece]) else { continue };
@@ -1184,6 +1216,26 @@ fn overlap(a: &BarBox, b: &BarBox) -> f64 {
     let (w, h) = (a.end.x.min(b.end.x) - a.start.x.max(b.start.x), a.end.y.min(b.end.y) - a.start.y.max(b.start.y));
     let area = |b: &BarBox| (b.end.x - b.start.x) * (b.end.y - b.start.y);
     if w <= 0.0 || h <= 0.0 { 0.0 } else { w * h / area(a).min(area(b)) }
+}
+
+/// How near a line passes a place where lines meet to be one of them, px.
+const AT_THE_MEETING: f64 = 8.0;
+
+/// Whether a line is solid on one side of a point and broken on the other, each for long enough to show it: the
+/// broken side three marks, the solid side three of the other's periods.
+fn style_changes_at(pts: &[[f64; 2]], i: usize, ink: &dyn Fn(f64, f64) -> bool) -> bool {
+    if i == 0 || i + 1 >= pts.len() {
+        return false;
+    }
+    let (left, right) = (&pts[..=i], &pts[i..]);
+    let (a, b) = (style_along(left, ink), style_along(right, ink));
+    let length = |p: &[[f64; 2]]| p.windows(2).map(|w| v8::hypot(&[w[1][0] - w[0][0], w[1][1] - w[0][1]])).sum::<f64>();
+    let shown = |broken: &LineStyle, solid: &[[f64; 2]]| broken.marks >= 3 && broken.period.is_some_and(|p| length(solid) > 3.0 * p);
+    match (a.solid, b.solid) {
+        (true, false) => shown(&b, left),
+        (false, true) => shown(&a, right),
+        _ => false,
+    }
 }
 
 struct AutoRun {

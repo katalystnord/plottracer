@@ -323,6 +323,51 @@ fn a_line_read_in_pieces_is_one_series_where_the_legend_names_it() {
 }
 
 #[test]
+fn a_solid_and_a_dashed_line_that_bend_where_they_meet_keep_their_own_halves() {
+    // the solid one climbs to the meeting and runs level from it, the dashed one the other way round, so that
+    // straight on at the meeting is the other line
+    let mut img = Raster::open(&repo().join("samples/xy-dashed-release.png")).unwrap();
+    const BLUE: [u8; 3] = [0x1f, 0x4e, 0x79];
+    let mut dot = |x: usize, y: usize, c: [u8; 3]| (y..y + 3).for_each(|y| img.rgba[(y * img.width + x) * 4..][..3].copy_from_slice(&c));
+    for y in (43..632).step_by(3) {
+        (81..873).for_each(|x| dot(x, y, [255; 3]));
+    }
+    let climb = |x: usize| 500 - (x - 130) / 2;
+    let meet = 410;
+    let level = climb(meet);
+    for x in 130..690 {
+        let (solid, dashed) = if x < meet { (climb(x), level) } else { (level, climb(x)) };
+        dot(x, solid, BLUE);
+        if (x - 130) % 20 < 12 {
+            dot(x, dashed, BLUE);
+        }
+    }
+    for x in 720..780 {
+        dot(x, 100, BLUE);
+        if (x - 720) % 20 < 12 {
+            dot(x, 130, BLUE);
+        }
+    }
+    let (mut w, _) = figure("xy-dashed-release", "xy");
+    w.image = Some(Arc::new(img));
+    let word = |t, y: f64| (t, [790.0, y - 6.0, 850.0, y + 6.0]);
+    w.extraction.inputs.readers = Some(Arc::new(Told { words: vec![word("Solid", 101.0), word("Dashed", 131.0)], ..Default::default() }));
+    w.mark_legend(DataArea { x: 712.0, y: 88.0, width: 145.0, height: 56.0 });
+    w.run_now(RunKind::AutoExtract);
+    let said = w.extraction.said.auto.clone().unwrap_or_else(|| panic!("{:?}", w.calib.refusal));
+    for (n, before, after) in [("Solid", true, false), ("Dashed", false, true)] {
+        let at = w.session.all_series().iter().position(|d| d.name == n).unwrap_or_else(|| panic!("{n}: {said:?}"));
+        let pts = w.session.get_line_points(at as i64).unwrap();
+        for p in pts.iter().filter(|p| (p.x - meet as f64).abs() > 30.0) {
+            let climbs = if p.x < meet as f64 { before } else { after };
+            let want = if climbs { 500.0 - (p.x - 130.0) / 2.0 } else { level as f64 } + 1.0;
+            assert!((p.y - want).abs() < 5.0, "{n} at {:.0},{:.0}, drawn at {want}: {said:?}", p.x, p.y);
+        }
+        assert!(pts.iter().any(|p| p.x < 200.0) && pts.iter().any(|p| p.x > 620.0), "{n} runs all the way: {said:?}");
+    }
+}
+
+#[test]
 fn auto_extract_tells_four_dashed_lines_in_one_ink_apart() {
     let (mut w, t) = figure("xy-dashed-release", "xy");
     w.extraction.inputs.readers = Some(Arc::new(Told { words: dashed_words(), ..Default::default() }));

@@ -85,7 +85,10 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       58.5% before
 - [x] Lines told apart by pattern alone (a plain and a dashed line in one color) measured on 38 published figures: 51%
       of the lines are followed, 26% under their own name. With an ink each it is 73% and 58%
-- [ ] Lines in one ink given their own names: the 26% above is the weakest number of all
+- [x] A line that goes on as another where two meet is cut there when its own style changes, solid to broken or
+      back: 27.0% of the lines in one ink under their own name (25.5% before), 52.6% followed (51.1%)
+- [ ] Lines in one ink given their own names by the *markers* on them: 27% is still the weakest number of all, and
+      most of the figures where no line gets its name tell them apart by marker shape, not by dashes
 - [x] **Photographed, blurred and heavily compressed figures** measured on 200 charts made worse on purpose
       (`rust/benchmark/degrade.py`): 100 line charts, and 100 bar charts of which the 47 with a legend are scored for
       their bars. The lines are from before their pieces were joined:
