@@ -87,7 +87,8 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       of the lines are followed, 26% under their own name. With an ink each it is 73% and 58%
 - [ ] Lines in one ink given their own names: the 26% above is the weakest number of all
 - [x] **Photographed, blurred and heavily compressed figures** measured on 200 charts made worse on purpose
-      (`rust/benchmark/degrade.py`; the lines before their pieces were joined):
+      (`rust/benchmark/degrade.py`): 100 line charts, and 100 bar charts of which the 47 with a legend are scored for
+      their bars. The lines are from before their pieces were joined:
 
       | | axis within 1% | points on lines | bars in their series |
       |---|---|---|---|
