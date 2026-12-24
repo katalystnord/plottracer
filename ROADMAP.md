@@ -38,10 +38,13 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 - [ ] An agent working by itself in the Rust app: David starts those sessions himself
 - [ ] *Suggested:* a program that leaves without signing off keeps the agent's seat until Disconnect is pressed, so the
       next agent is refused. The same in today's app
-- [x] Memory and start of both apps on a quiet computer (2026-12-24; brick, drawn in software, three runs each, today's
-      app 2.9.6): empty 335 MB against 214 MB in Rust; with a figure open and its graph type suggested 612 MB against
-      324 MB. Ready to use after 0.76 s empty, against 0.61 s in Rust with the figure already open
-- [ ] The same for reading a figure (axes, Auto-extract), and on a slower computer
+- [x] Speed and memory of both apps on a quiet computer (2026-12-24; brick, drawn in software, models on the processor,
+      three runs each, today's app 2.9.6). Empty 339 against 215 MB in Rust; a figure open 523 against 328 MB; after
+      reading three figures about 1,550 against 660 MB. Ready to use after 0.76 s empty, against 0.61 s in Rust with
+      the figure already open. Axes, legend and Auto-extract together: a bar chart 3.2 against 3.0 s, a line chart 4.5
+      against 3.7 s
+- [x] The detector looks at a picture once: finding the legend took 2.1 s on a bar chart, now 0.06 s (2026-12-24)
+- [ ] The same on a slower computer
 
 **The web version**
 - [x] Remembers settings, the panel's width and the best scores between visits (2026-12-24)

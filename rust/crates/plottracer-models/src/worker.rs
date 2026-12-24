@@ -6,7 +6,8 @@
 //! behind; the next request starts a fresh one.
 
 use crate::question::{Answer, Question};
-use crate::reader::{About, ModelDirs, Reader};
+use crate::picture::Picture;
+use crate::reader::{About, LastSeen, ModelDirs, Reader};
 use crate::runtime::{Gpu, Stop, CANCELLED};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
@@ -30,6 +31,7 @@ struct Shared {
     limit: Duration,
     /// The thread's inbox, once it has been started.
     jobs: Mutex<Option<Sender<Job>>>,
+    seen: LastSeen,
 }
 
 impl Models {
@@ -39,7 +41,7 @@ impl Models {
     }
 
     fn with_limit(dirs: ModelDirs, state_dir: Option<PathBuf>, limit: Duration) -> Models {
-        Models(Arc::new(Shared { dirs, state_dir, limit, jobs: Mutex::default() }))
+        Models(Arc::new(Shared { dirs, state_dir, limit, jobs: Mutex::default(), seen: LastSeen::default() }))
     }
 
     /// Ask for something. `wake` is called when the answer is there (egui's `request_repaint`).
@@ -77,6 +79,14 @@ impl Models {
 
     /// Ask one of the questions the models know, about the pixels of a picture of this size.
     pub fn put<P: AsRef<[u8]> + Send + Sync + 'static>(&self, question: Question, pixels: Arc<P>, size: (usize, usize), wake: impl FnOnce() + Send + 'static) -> Asked {
+        // what the detector has seen already is not waited for behind other work
+        let known = (question == Question::Elements).then(|| self.0.seen.on(&Picture::new((*pixels).as_ref(), size.0, size.1)?)).flatten();
+        if let Some(found) = known {
+            let (tx, rx) = channel();
+            let _ = tx.send(Ok(Answer::Elements(found)));
+            wake();
+            return Pending { rx, stop: Stop::after(self.0.limit), about: question.about(), models: self.clone(), over: false };
+        }
         self.ask(question.about(), move |reader, stop| question.put(reader, (*pixels).as_ref(), size.0, size.1, stop), wake)
     }
 
@@ -86,11 +96,11 @@ impl Models {
 
     fn start(&self) -> Option<Sender<Job>> {
         let (tx, rx) = channel::<Job>();
-        let (dirs, state, limit) = (self.0.dirs.clone(), self.0.state_dir.clone(), self.0.limit);
+        let (dirs, state, limit, seen) = (self.0.dirs.clone(), self.0.state_dir.clone(), self.0.limit, self.0.seen.clone());
         std::thread::Builder::new()
             .name("models".into())
             .spawn(move || {
-                let mut reader = Reader::new(dirs, Gpu::new(state.as_deref()));
+                let mut reader = Reader::sharing(dirs, Gpu::new(state.as_deref()), seen);
                 while let Ok(job) = rx.recv() {
                     // a fault in one request loses its answer, not the reader's thread
                     if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&mut reader))).is_err() {
@@ -177,6 +187,25 @@ mod tests {
         assert!(e.starts_with("Could not find the chart's axes: the model file detector.onnx is missing"), "{e}");
         let e = m.ask(About::GraphType, move |r, s| r.suggest_type(&Picture::new(&white, 40, 40).unwrap(), s), || {}).wait().unwrap_err();
         assert!(e.starts_with("Could not read the graph type: the model file own.onnx is missing"), "{e}");
+    }
+
+    /// The axes and the legend are looked for on one picture: the detector looks once, and what it saw is told at once,
+    /// other work waiting or not. Another picture is looked at afresh.
+    #[test]
+    fn a_picture_the_detector_has_seen_is_not_looked_at_again() {
+        let m = Models::new(ModelDirs::find(), None);
+        let read = |name: &str| image::open(format!("{}/../../../samples/{name}.png", env!("CARGO_MANIFEST_DIR"))).unwrap().to_rgba8();
+        let put = |img: &image::RgbaImage| m.put(Question::Elements, Arc::new(img.as_raw().clone()), (img.width() as usize, img.height() as usize), || {});
+        let (bars, lines) = (read("bar-grouped-viability"), read("xy-multiseries-modulus"));
+        let first = put(&bars).wait().unwrap();
+        let busy = m.ask(About::Text, |_, _| { std::thread::sleep(Duration::from_secs(1)); Ok(()) }, || {});
+        assert_eq!(put(&bars).poll(), Some(Ok(first.clone())), "known, and not behind the work before it");
+        busy.wait().unwrap();
+        let other = put(&lines).wait().unwrap();
+        assert_ne!(other, first);
+        let mut touched = lines.clone();
+        touched.put_pixel(0, 0, image::Rgba([1, 2, 3, 255]));
+        assert_eq!(put(&touched).poll(), None, "one pixel changed is another picture");
     }
 
     #[test]

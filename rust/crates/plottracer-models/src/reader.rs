@@ -16,7 +16,9 @@ use plottracer_engine::ocr_region::{crop_for_ocr, upscale_by, upscale_for_ocr, O
 use plottracer_engine::ocr_words_to_ticks::{words_to_ticks, Along, OcrWord, TickReading, WordBox};
 use plottracer_engine::printed_power::{power_crops, power_text};
 use plottracer_engine::picture_axes::{label_bands, label_crops, picture_axes, BandWord, CropRead, Detection, LabelCrop};
+use std::hash::Hasher;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Where the model files are.
 #[derive(Clone, Debug)]
@@ -48,12 +50,43 @@ struct TextModels {
     chars: Vec<String>,
 }
 
+/// What the detector saw on the last picture. The axes, the legend and the bars are each looked for on the same one,
+/// and looking takes it half a second or more.
+#[derive(Clone, Default)]
+pub struct LastSeen(Arc<Mutex<Seen>>);
+
+/// The picture, by its pixels, and what is on it.
+type Seen = Option<(u64, Vec<Detection>)>;
+
+impl LastSeen {
+    fn key(img: &Picture) -> u64 {
+        let mut h = std::hash::DefaultHasher::new();
+        h.write_usize(img.width);
+        h.write(img.data);
+        h.finish()
+    }
+
+    fn held(&self) -> MutexGuard<'_, Seen> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn on(&self, img: &Picture) -> Option<Vec<Detection>> {
+        let key = Self::key(img);
+        self.held().as_ref().filter(|(k, _)| *k == key).map(|(_, d)| d.clone())
+    }
+
+    fn keep(&self, img: &Picture, found: &[Detection]) {
+        *self.held() = Some((Self::key(img), found.to_vec()));
+    }
+}
+
 pub struct Reader {
     dirs: ModelDirs,
     gpu: Gpu,
     text: Option<TextModels>,
     figdet: Option<Model>,
     figtype: Option<(Model, Model)>,
+    seen: LastSeen,
 }
 
 /// What a request was about, for the sentence that says it was refused.
@@ -126,7 +159,12 @@ fn rect_of(b: &IBox) -> CropRect {
 
 impl Reader {
     pub fn new(dirs: ModelDirs, gpu: Gpu) -> Reader {
-        Reader { dirs, gpu, text: None, figdet: None, figtype: None }
+        Reader::sharing(dirs, gpu, LastSeen::default())
+    }
+
+    /// One whose detections can be looked up without waiting for it.
+    pub fn sharing(dirs: ModelDirs, gpu: Gpu, seen: LastSeen) -> Reader {
+        Reader { dirs, gpu, text: None, figdet: None, figtype: None, seen }
     }
 
     /// Read pixels already cut and turned.
@@ -150,7 +188,12 @@ impl Reader {
 
     /// The chart's elements, best first, in the figure's own pixels.
     pub fn detect_elements(&mut self, img: &Picture, stop: &Stop) -> Result<Vec<Detection>, String> {
-        self.detect_raw(img, stop).map_err(|e| About::Axes.sentence(&e, stop))
+        if let Some(found) = self.seen.on(img) {
+            return Ok(found);
+        }
+        let found = self.detect_raw(img, stop).map_err(|e| About::Axes.sentence(&e, stop))?;
+        self.seen.keep(img, &found);
+        Ok(found)
     }
 
     fn detect_raw(&mut self, img: &Picture, stop: &Stop) -> Result<Vec<Detection>, String> {
