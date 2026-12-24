@@ -221,7 +221,7 @@ impl Workspace {
     pub fn auto_axes_apply(&self) -> bool {
         let c = self.session.get_config();
         let keys: Vec<String> = self.session.get_steps().into_iter().map(|s| s.key).collect();
-        auto_axes_applies(c.id, c.axes_kind.as_str(), c.category_ticks.is_some(), &keys)
+        auto_axes_applies(c.axes_kind.as_str(), c.category_ticks.is_some(), &keys)
     }
 
     /// The step whose placed pixel the pending one was taken from, by its label.

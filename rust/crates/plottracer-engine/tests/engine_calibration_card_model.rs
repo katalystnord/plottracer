@@ -49,9 +49,21 @@ fn matches_the_typescript() {
             "keepsCardOpenAfterCalibrate" => json!(keeps_card_open_after_calibrate(stage(&i[0]).as_ref(), i[1].as_bool().unwrap())),
             "autoAxesApplies" => {
                 let keys: Vec<String> = i[1].as_array().unwrap().iter().map(|k| k.as_str().unwrap().to_string()).collect();
-                json!(auto_axes_applies(i[0]["id"].as_str().unwrap(), i[0]["axesKind"].as_str().unwrap(), i[0]["categoryTicks"].as_bool().unwrap(), &keys))
+                // today's app leaves a walk that goes on to the color key to the user, and names the heatmap for it
+                if i[0]["id"] == "heatmap" || keys.iter().any(|k| k == "k1") {
+                    return Some(json!(false));
+                }
+                json!(auto_axes_applies(i[0]["axesKind"].as_str().unwrap(), i[0]["categoryTicks"].as_bool().unwrap(), &keys))
             }
             _ => return None,
         })
     });
+}
+
+#[test]
+fn the_color_key_s_four_points_are_filled_too_and_a_part_of_them_is_not_a_walk() {
+    let xy = ["x1", "x2", "y1", "y2"];
+    let key = ["k1", "k2", "kv1", "kv2"];
+    assert!(auto_axes_applies("xy", false, &[&xy[..], &key[..]].concat()));
+    assert!(!auto_axes_applies("xy", false, &[&xy[..], &key[..3]].concat()));
 }

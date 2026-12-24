@@ -51,8 +51,11 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 
 ## Next: more read automatically
 
-- [ ] **Automatic axis detection on heatmaps** (David, 2026-11-04), color key included. Works today on XY, contour,
-      histogram and the bar family.
+- [x] **Automatic axis detection on heatmaps** (David, 2026-11-04), color key included: the corners, values or
+      categories, how many columns and rows, and the key's strip and two of its values (branch `heatmap-axes`,
+      2026-12-24). A contour figure's color key too, once Colour key is ticked. A key drawn in bands is still by hand
+- [x] **Labels printed as powers of ten** are read on pictures (2026-12-24). They were refused, or worse read as 101,
+      102, 103 on a straight scale
 - [ ] **Auto-extract for heatmaps and spider charts** (David, 2026-11-29). Neither has it.
 - [ ] **A smaller chart-element detector.** It is 106 MB, the largest part of every download.
 - [ ] **A line's markers recorded as its points** (David, 2026-11-05): they often sit on the measured data.

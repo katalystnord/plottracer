@@ -2,6 +2,7 @@
 //! or the bottom bar then says. A change is one undo step, as a press is.
 
 use crate::app::PlotTracerApp;
+use crate::calibration_card::AUTO_AXES_GREYED;
 use crate::extraction::RunKind;
 use crate::mcp::facts::area;
 use crate::mcp::reply::{refuse, settled, text, when, Stage};
@@ -24,8 +25,6 @@ pub enum Card {
     Erase(Region),
     UseCategoryNames,
 }
-
-const AUTO_AXES_GREYED: &str = "Reads the axes of an XY, contour, histogram or bar-family figure; this graph type is calibrated by hand.";
 
 fn label_of(id: &str) -> String {
     all_axes_type_configs().iter().find(|c| c.id == id).map_or_else(|| id.to_string(), |c| c.label.to_string())

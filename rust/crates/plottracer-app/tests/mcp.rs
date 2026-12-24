@@ -640,10 +640,10 @@ fn what_the_agent_points_at_shows_numbered_until_the_person_takes_it_down() {
 
 #[test]
 fn a_tool_the_card_greys_is_refused_in_the_cards_words() {
-    let (mut app, c, _own, _f) = connected("greyed", &[("samples/heatmap-timecourse.png", "heatmap.png")], &[]);
-    steps(&mut app, &c, &[("open_figure", json!({ "path": "heatmap.png" })), ("capture_figure", json!({})), ("set_graph_type", json!({ "type": "heatmap" }))]);
+    let (mut app, c, _own, _f) = connected("greyed", &[("samples/spider-material-profile.png", "spider.png")], &[]);
+    steps(&mut app, &c, &[("open_figure", json!({ "path": "spider.png" })), ("capture_figure", json!({})), ("set_graph_type", json!({ "type": "spider" }))]);
     let r = call(&mut app, &c, "detect_axes", json!({}));
-    assert_eq!((r.refused, r.text.as_str()), (true, "Reads the axes of an XY, contour, histogram or bar-family figure; this graph type is calibrated by hand. Ask the user to calibrate it."));
+    assert_eq!((r.refused, r.text.as_str()), (true, "Reads the axes of an XY, contour, heatmap, histogram or bar-family figure; this graph type is calibrated by hand. Ask the user to calibrate it."));
     assert!(app.w().session.get_placed_points().0.is_empty());
 }
 

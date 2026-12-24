@@ -7,13 +7,15 @@ use crate::runtime::{Gpu, Model, Place, Stop, CANCELLED, OUT_OF_TIME};
 use crate::{figdet, figtype};
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
 use plottracer_engine::figure_type::suggest_graph_type;
+use plottracer_engine::heatmap_axes::{key_crops, key_from_labels};
 use plottracer_engine::image_edit::CropRect;
 use plottracer_engine::label_calibration::AxesFromLabels;
 use plottracer_engine::legend_read::whiten_colour;
 use plottracer_engine::ocr_deskew::{deskew_band, find_band_angle};
 use plottracer_engine::ocr_region::{crop_for_ocr, upscale_by, upscale_for_ocr, OcrCrop, OCR_MIN_HEIGHT};
 use plottracer_engine::ocr_words_to_ticks::{words_to_ticks, Along, OcrWord, TickReading, WordBox};
-use plottracer_engine::picture_axes::{label_bands, label_crops, picture_axes, BandWord, CropRead, Detection};
+use plottracer_engine::printed_power::{power_crops, power_text};
+use plottracer_engine::picture_axes::{label_bands, label_crops, picture_axes, BandWord, CropRead, Detection, LabelCrop};
 use std::path::{Path, PathBuf};
 
 /// Where the model files are.
@@ -193,10 +195,34 @@ impl Reader {
     /// The same, from detections already in hand.
     pub fn read_axes_from(&mut self, img: &Picture, dets: &[Detection], stop: &Stop) -> Result<AxesFromLabels, String> {
         let (w, h) = (img.width as f64, img.height as f64);
+        let crop_reads = self.read_crops(img, &label_crops(dets, w, h), stop)?;
+        let mut band_words = Vec::new();
+        for b in label_bands(dets, w, h) {
+            let read = match crop_for_ocr(img.data, img.width, img.height, &rect_of(&b.r#box), 0) {
+                Some(crop) => unless_ended(self.read_crop(&upscale_by(&crop, b.factor as usize), true, stop), stop)?,
+                None => None,
+            };
+            let words = read.map(|r| r.words).unwrap_or_default();
+            band_words.push(words.into_iter().map(|w| BandWord { text: w.text, confidence: w.confidence, bbox: ibox(&w.bbox) }).collect());
+        }
+        let src = plottracer_engine::picture_axes::Picture { data: img.data, width: img.width, height: img.height };
+        let axes = picture_axes(dets, &crop_reads, &band_words, w, h, Some(src));
+        let crops = key_crops(dets, w, h);
+        let key_reads = self.read_crops(img, &crops, stop)?;
+        Ok(AxesFromLabels { key: key_from_labels(dets, &crops, &key_reads, src), ..axes })
+    }
+
+    /// Each label's reads, one a turn.
+    fn read_crops(&mut self, img: &Picture, crops: &[LabelCrop], stop: &Stop) -> Result<Vec<Vec<CropRead>>, String> {
         let mut crop_reads = Vec::new();
-        for c in label_crops(dets, w, h) {
+        let src = plottracer_engine::picture_axes::Picture { data: img.data, width: img.width, height: img.height };
+        for c in crops {
             let mut reads = Vec::new();
-            for turn in c.turns {
+            if let Some(power) = self.read_power(src, c, stop)? {
+                crop_reads.push(vec![power]);
+                continue;
+            }
+            for &turn in &c.turns {
                 // the turn was measured counterclockwise; the crop turns clockwise
                 let quarter = match turn {
                     90 => 3,
@@ -210,17 +236,16 @@ impl Reader {
             }
             crop_reads.push(reads);
         }
-        let mut band_words = Vec::new();
-        for b in label_bands(dets, w, h) {
-            let read = match crop_for_ocr(img.data, img.width, img.height, &rect_of(&b.r#box), 0) {
-                Some(crop) => unless_ended(self.read_crop(&upscale_by(&crop, b.factor as usize), true, stop), stop)?,
-                None => None,
-            };
-            let words = read.map(|r| r.words).unwrap_or_default();
-            band_words.push(words.into_iter().map(|w| BandWord { text: w.text, confidence: w.confidence, bbox: ibox(&w.bbox) }).collect());
-        }
-        let src = plottracer_engine::picture_axes::Picture { data: img.data, width: img.width, height: img.height };
-        Ok(picture_axes(dets, &crop_reads, &band_words, w, h, Some(src)))
+        Ok(crop_reads)
+    }
+
+    /// A label printed as a power of ten, its exponent raised: read in its two parts.
+    fn read_power(&mut self, src: plottracer_engine::picture_axes::Picture, c: &LabelCrop, stop: &Stop) -> Result<Option<CropRead>, String> {
+        let Some((base, exponent)) = power_crops(src, &c.r#box) else { return Ok(None) };
+        let mut part = |crop: &OcrCrop| unless_ended(self.read_crop(&upscale_for_ocr(crop, OCR_MIN_HEIGHT), false, stop), stop);
+        let Some(base) = part(&base)?.filter(|b| b.text.trim() == "10") else { return Ok(None) };
+        let Some(exponent) = part(&exponent)? else { return Ok(None) };
+        Ok(power_text(&base.text, &exponent.text).map(|text| CropRead { text, confidence: base.confidence.min(exponent.confidence) }))
     }
 
     /// Every word in a part of the picture, with its box in the picture's pixels. `whiten` blanks colored ink first,

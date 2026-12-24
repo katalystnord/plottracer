@@ -16,6 +16,7 @@
 use crate::data_area::DataArea;
 use crate::drawing_placement::PlacedText;
 use crate::label_calibration::{read_axes_from_labels, AxesFromLabels, AxisFromLabels, CalPoint, Side};
+use crate::printed_power::powers_in_line;
 use plottracer_core::algorithms::color_bar::Point2D;
 use plottracer_core::algorithms::find_lines::from_drawing::{PlacedDrawing, PlacedShape};
 use plottracer_core::algorithms::find_lines::geom::js;
@@ -54,7 +55,7 @@ pub struct CropRead {
 /// The crop's margin round the detector's label box, px.
 const MARGIN: f64 = 1.0;
 
-fn median(v: &[f64]) -> f64 {
+pub(crate) fn median(v: &[f64]) -> f64 {
     let mut s = v.to_vec();
     js::sort_numbers(&mut s);
     let n = s.len();
@@ -107,9 +108,13 @@ fn plot_area(dets: &[Detection]) -> Option<IBox> {
 
 /// The label crops to read, in the order `picture_axes` expects their reads.
 pub fn label_crops(dets: &[Detection], width: f64, height: f64) -> Vec<LabelCrop> {
+    crops_of(dets, width, height, is_label_class)
+}
+
+pub(crate) fn crops_of(dets: &[Detection], width: f64, height: f64, wanted: fn(&str) -> bool) -> Vec<LabelCrop> {
     let mut out = Vec::new();
     for d in dets {
-        if d.score < DETECTION_AT || !is_label_class(&d.cls) {
+        if d.score < DETECTION_AT || !wanted(&d.cls) {
             continue;
         }
         let b = IBox {
@@ -270,27 +275,32 @@ pub fn label_ticks(texts: &[PlacedText], dets: &[Detection], px_per_pt: f64) -> 
         let cx = (t.r#box.x0 + t.r#box.x1) / 2.0;
         let cy = (t.r#box.y0 + t.r#box.y1) / 2.0;
         let seg = if t.r#box.y0 >= pa.y1 - 4.0 && cx >= pa.x0 - 20.0 && cx <= pa.x1 + 20.0 {
-            Some(vec![[cx, pa.y1 - h], [cx, pa.y1 + h]])
+            Some([[cx, pa.y1 - h], [cx, pa.y1 + h]])
         } else if t.r#box.x1 <= pa.x0 + 4.0 && cy >= pa.y0 - 20.0 && cy <= pa.y1 + 20.0 {
-            Some(vec![[pa.x0 - h, cy], [pa.x0 + h, cy]])
+            Some([[pa.x0 - h, cy], [pa.x0 + h, cy]])
         } else {
             None
         };
         if let Some(seg) = seg {
-            out.push(PlacedShape {
-                subs: vec![seg],
-                stroked: true,
-                filled: false,
-                stroke: [0.0, 0.0, 0.0],
-                fill: [0.0, 0.0, 0.0],
-                line_width: 1.0,
-                dash: None,
-                clip: None,
-                confidence: Some(1.0),
-            });
+            out.push(stroke(seg[0], seg[1]));
         }
     }
     out
+}
+
+/// A short stroke, as a drawn tick mark is placed.
+pub(crate) fn stroke(from: [f64; 2], to: [f64; 2]) -> PlacedShape {
+    PlacedShape {
+        subs: vec![vec![from, to]],
+        stroked: true,
+        filled: false,
+        stroke: [0.0, 0.0, 0.0],
+        fill: [0.0, 0.0, 0.0],
+        line_width: 1.0,
+        dash: None,
+        clip: None,
+        confidence: Some(1.0),
+    }
 }
 
 /// How far from the box's paper a pixel must be to be ink (the tick finder's contrast).
@@ -344,7 +354,7 @@ pub struct Picture<'a> {
 /// labels leading (see `label_ticks`). Given the picture's pixels, label boxes shrink to their ink and the points are
 /// placed on the drawn axis lines (`on_axis_lines`), at the data area's corners (`at_corners`).
 pub fn picture_axes(dets: &[Detection], crop_reads: &[Vec<CropRead>], band_words: &[Vec<BandWord>], width: f64, height: f64, src: Option<Picture>) -> AxesFromLabels {
-    let read0 = label_texts(&label_crops(dets, width, height), crop_reads, &label_bands(dets, width, height), band_words);
+    let read0 = powers_in_line(label_texts(&label_crops(dets, width, height), crop_reads, &label_bands(dets, width, height), band_words));
     let text: Vec<PlacedText> = match src {
         Some(p) => read0.into_iter().map(|t| PlacedText { r#box: ink_box(p.data, p.width, p.height, &t.r#box), ..t }).collect(),
         None => read0,
@@ -477,7 +487,7 @@ pub fn on_axis_lines(read: &AxesFromLabels, lines: &AxisLines) -> AxesFromLabels
             })
             .collect()
     });
-    AxesFromLabels { x: mv(&read.x), y: mv(&read.y), points, data_area: None, tick_labels: None }
+    AxesFromLabels { x: mv(&read.x), y: mv(&read.y), points, data_area: None, tick_labels: None, key: None }
 }
 
 fn is_log(a: &AxisFromLabels) -> bool {
@@ -486,7 +496,7 @@ fn is_log(a: &AxisFromLabels) -> bool {
 
 /// An axis's scale from its label pairs: value (log10 value on a log axis) against position along it, by least
 /// squares over every pair, so one label read a pixel off does not set the range alone.
-fn scale_of(a: &AxisFromLabels) -> Option<impl Fn(f64) -> f64> {
+pub(crate) fn scale_of(a: &AxisFromLabels) -> Option<impl Fn(f64) -> f64> {
     let k = if a.axis == 'x' { 0 } else { 1 };
     let log = is_log(a);
     let pts: Vec<(f64, f64)> = a.pairs.iter().filter(|p| !log || p.value > 0.0).map(|p| (p.tick[k], if log { js::log10(p.value) } else { p.value })).collect();

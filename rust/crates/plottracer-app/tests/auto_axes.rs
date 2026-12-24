@@ -103,6 +103,37 @@ fn an_xy_figure_is_calibrated_from_its_own_labels() {
     assert!(a.w().session.get_placed_points().0.is_empty() && a.w().session.get_data_area().is_none());
 }
 
+/// Two category axes and a key in powers of ten; a value axis beside a category axis, unequal columns; two value axes,
+/// unequal cells: one press, Calibrate, Read cells, and every cell is the figure's.
+#[test]
+fn a_heatmap_s_corners_counts_and_color_key_are_placed_and_its_cells_read_right() {
+    for sample in ["heatmap-assay-log", "heatmap-timecourse", "heatmap-weld-temperature"] {
+        let t = truth(sample);
+        let mut a = with_models("Heatmap", sample);
+        a.press(DETECT);
+        wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());
+        a.shot(&format!("auto-{sample}"));
+        assert_eq!(a.w().calib.refusal, None, "{sample}");
+        a.calibrate();
+        a.press("Read cells");
+        let cells = t["cells"].as_array().unwrap();
+        assert_eq!(a.w().heatmap.cells.len(), cells.len(), "{sample}");
+        for c in cells {
+            let n = |k: &str| c[k].as_f64().unwrap();
+            let here = |r: &&plottracer_engine::heatmap_run::HeatmapRow| r.x_min < n("xCentre") && n("xCentre") < r.x_max && r.y_min < n("yCentre") && n("yCentre") < r.y_max;
+            let (want, got) = (n("value"), a.w().heatmap.cells.iter().find(here).unwrap().value.unwrap());
+            let log = sample.ends_with("log");
+            let (off, all) = if log { ((got / want).log10().abs(), 2.0) } else { ((got - want).abs(), span(cells)) };
+            assert!(off < 0.015 * all, "{sample} {c}: {got}");
+        }
+    }
+}
+
+fn span(cells: &[serde_json::Value]) -> f64 {
+    let v = |f: fn(f64, f64) -> f64, from: f64| cells.iter().map(|c| c["value"].as_f64().unwrap()).fold(from, f);
+    v(f64::max, f64::MIN) - v(f64::min, f64::MAX)
+}
+
 #[test]
 fn a_bar_figure_with_its_categories_and_their_names() {
     let t = truth("bar-tensile-strength");
@@ -309,6 +340,7 @@ fn a_bar_figure_s_scale_and_ticks_are_as_they_were_read() {
         points: None,
         data_area: Some(DataArea { x: 77.5, y: 39.3, width: 807.5, height: 621.0 }),
         tick_labels: Some(labels.to_vec()),
+        key: None,
     });
     *fake.names.lock().unwrap() = Ok(vec!["Flax", "Hemp", "Jute"]);
     let mut a = App::over("Bar", "bar-tensile-strength");
@@ -333,7 +365,7 @@ fn a_bar_figure_s_scale_and_ticks_are_as_they_were_read() {
 #[test]
 fn axes_read_apart_give_up_the_shared_corner() {
     let mut fake = Fake::new();
-    fake.axes = Ok(AxesFromLabels { x: axis('x', false, &[(200.0, 640.0, 5.0), (600.0, 640.0, 10.0)]), y: no_axis('y'), points: None, data_area: None, tick_labels: None });
+    fake.axes = Ok(AxesFromLabels { x: axis('x', false, &[(200.0, 640.0, 5.0), (600.0, 640.0, 10.0)]), y: no_axis('y'), points: None, data_area: None, tick_labels: None, key: None });
     let mut a = App::over("XY", "xy-stress-strain");
     fake.give(&mut a);
     a.mark((68.0, 39.0), (885.0, 637.0));

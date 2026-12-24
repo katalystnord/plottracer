@@ -12,10 +12,12 @@ use plottracer_engine::axis_detection::{bar_calibration_from_labels, calibration
 use plottracer_engine::calibration_session::CalibrationClickResult;
 use plottracer_engine::data_area::{drawn_frame, DataArea};
 use plottracer_engine::drawing_placement::PlacedText;
+use plottracer_engine::heatmap_axes::{heatmap_from_labels, HeatmapAxis};
 use plottracer_engine::image_edit::CropRect;
 use plottracer_engine::label_calibration::{read_axes_from_labels, AxesFromLabels};
 use plottracer_engine::ocr_region::axis_runs_along_x;
 use plottracer_engine::ocr_words_to_ticks::{Along, TickReading};
+use plottracer_engine::picture_axes::Picture;
 use std::sync::Arc;
 
 const NONE_FIXED: &str = "No calibration points could be fixed on this figure - place them by hand: click a point\u{2019}s chip, then the figure.";
@@ -101,8 +103,9 @@ impl PlotTracerApp {
         if self.auto_axes.busy() || !self.w.auto_axes_apply() {
             return;
         }
-        // a drawn figure whose labels are shapes has no text to read: the picture reader reads it instead
-        if let Some(d) = self.w.extraction.inputs.drawing.clone() {
+        // a drawn figure whose labels are shapes has no text to read: the picture reader reads it instead, and it
+        // always reads one with a color key, which is looked for in the pixels
+        if let Some(d) = self.w.extraction.inputs.drawing.clone().filter(|_| !self.w.has_key_steps()) {
             let inside = |t: &&PlacedText| {
                 let (cx, cy) = ((t.r#box.x0 + t.r#box.x1) / 2.0, (t.r#box.y0 + t.r#box.y1) / 2.0);
                 cx >= 0.0 && cy >= 0.0 && cx <= img.width as f64 && cy <= img.height as f64
@@ -190,6 +193,12 @@ impl PlotTracerApp {
     }
 }
 
+/// What could not be done, one sentence after another.
+fn joined(all: [Option<String>; 2]) -> Option<String> {
+    let said: Vec<String> = all.into_iter().flatten().collect();
+    (!said.is_empty()).then(|| said.join(" "))
+}
+
 impl Workspace {
     /// The marks that split a row of labels, which way they run, and where the axis stands across it.
     fn label_frame(&self, target: LabelTarget) -> Option<(Vec<(f64, f64)>, Along, f64)> {
@@ -236,13 +245,12 @@ impl Workspace {
     }
 
     fn place_read(&mut self, key: &str, px: f64, py: f64, value: Option<String>) {
-        if !self.session.choose_step(key) {
-            return;
-        }
-        if self.session.handle_calibration_click(px, py) == CalibrationClickResult::AwaitingValue {
-            if let Some(v) = value {
-                self.session.confirm_calibration_values(&[v]);
-            }
+        self.place_values(key, px, py, value.as_slice());
+    }
+
+    fn place_values(&mut self, key: &str, px: f64, py: f64, values: &[String]) {
+        if self.session.choose_step(key) && self.session.handle_calibration_click(px, py) == CalibrationClickResult::AwaitingValue && !values.is_empty() {
+            self.session.confirm_calibration_values(values);
         }
     }
 
@@ -254,6 +262,10 @@ impl Workspace {
             self.calib.data_area_chosen = false;
         }
         let refusal = self.place_points(read);
+        let refusal = match (self.has_key_steps(), refusal) {
+            (true, axes) => joined([axes, self.place_key(read)]),
+            (false, axes) => axes,
+        };
         if refusal.is_none() || area {
             self.commit();
         }
@@ -261,7 +273,75 @@ impl Workspace {
         self.prefill_values();
     }
 
+    /// Does this walk go on to a color key's four points?
+    fn has_key_steps(&self) -> bool {
+        self.session.get_steps().iter().any(|s| s.key == "k1")
+    }
+
+    /// The color key's two corners and two of its values, or why not.
+    fn place_key(&mut self, read: &AxesFromLabels) -> Option<String> {
+        let key = match &read.key {
+            Some(Ok(key)) => key,
+            Some(Err(why)) => return Some(why.clone()),
+            None => return Some("No numbers were found along a colour key, so its points are still to place.".into()),
+        };
+        let log = if self.is_heatmap() { "isLogValue" } else { "isLogLevel" };
+        self.session.set_option(log, &key.log.to_string());
+        for (step, (px, py)) in ["k1", "k2"].into_iter().zip(key.corners) {
+            self.place_read(step, px, py, None);
+        }
+        for (step, (px, py, v)) in ["kv1", "kv2"].into_iter().zip(key.values) {
+            self.place_read(step, px, py, Some(js::number_to_string(v)));
+        }
+        None
+    }
+
+    /// A heatmap's corners, with the values or the categories along each axis and how many columns and rows there are.
+    fn place_heatmap(&mut self, read: &AxesFromLabels) -> Option<String> {
+        let img = self.reading_image()?;
+        let Some(found) = heatmap_from_labels(read, Picture { data: &img.rgba, width: img.width, height: img.height }) else { return Some(NONE_FIXED.into()) };
+        if !self.common_origin {
+            self.common_origin = true;
+        }
+        let c = found.corners;
+        let mut missing = Vec::new();
+        for (axis, kind, bands, at, noun) in [
+            ("X", found.x, found.columns, [("x1", c.x0, c.y1), ("x2", c.x1, c.y1)], "columns"),
+            ("Y", found.y, found.rows, [("y1", c.x0, c.y1), ("y2", c.x0, c.y0)], "rows"),
+        ] {
+            let low = axis.to_lowercase();
+            let categories = kind == HeatmapAxis::Categories;
+            self.session.set_option(&format!("{low}IsCategory"), &categories.to_string());
+            let mut values = [vec![], vec![]];
+            match kind {
+                // the outer edges are placed, not the names' middles
+                HeatmapAxis::Categories => self.session.set_option(&format!("{low}TicksCentred"), "false"),
+                HeatmapAxis::Values { ends, log } => {
+                    self.session.set_option(&format!("isLog{axis}"), &log.to_string());
+                    let Some((a, b)) = ends else {
+                        missing.push(format!("the numbers along {axis} could not be read"));
+                        continue;
+                    };
+                    values = [vec![js::number_to_string(a)], vec![js::number_to_string(b)]];
+                }
+            }
+            let [first, mut last] = values;
+            let (one, two) = (at[0], at[1]);
+            self.place_values(one.0, one.1, one.2, &first);
+            let Some(n) = bands else {
+                missing.push(format!("the {noun} could not be counted"));
+                continue;
+            };
+            last.push(n.to_string());
+            self.place_values(two.0, two.1, two.2, &last);
+        }
+        (!missing.is_empty()).then(|| format!("Still to place by hand: {}.", missing.join(", and ")))
+    }
+
     fn place_points(&mut self, read: &AxesFromLabels) -> Option<String> {
+        if self.is_heatmap() {
+            return self.place_heatmap(read);
+        }
         let keys: Vec<String> = self.session.get_steps().into_iter().map(|s| s.key).collect();
         let has = |k: &str| keys.iter().any(|x| x == k);
         let number = |v: f64| Some(js::number_to_string(v));

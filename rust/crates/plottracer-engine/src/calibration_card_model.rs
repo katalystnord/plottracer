@@ -146,13 +146,15 @@ pub fn keeps_card_open_after_calibrate(second_stage: Option<&SecondStage>, secon
     second_stage.is_some() && !second_stage_complete
 }
 
-/// Whether automatic axis detection can fill this type's walk: X1, X2, Y1, Y2 on x/y axes (not the heatmap, whose
-/// walk goes on to the color key), or the bar family's category ticks. Asked of the walk, not of the type's id.
+/// Whether automatic axis detection can fill this type's walk: X1, X2, Y1, Y2 on x/y axes, and the color key's four
+/// points where the walk goes on to them (a heatmap; a contour with a key), or the bar family's category ticks. Asked
+/// of the walk, not of the type's id.
 /// `has_category_ticks` is the truthiness of the config's `categoryTicks` (the config type lives with
 /// `axes_type_configs`).
-pub fn auto_axes_applies<S: AsRef<str>>(id: &str, axes_kind: &str, has_category_ticks: bool, step_keys: &[S]) -> bool {
+pub fn auto_axes_applies<S: AsRef<str>>(axes_kind: &str, has_category_ticks: bool, step_keys: &[S]) -> bool {
     let has = |keys: &[&str]| keys.iter().all(|k| step_keys.iter().any(|s| s.as_ref() == *k));
-    if axes_kind == "xy" && id != "heatmap" && has(&["x1", "x2", "y1", "y2"]) && step_keys.len() == 4 {
+    let key = if has(&["k1", "k2", "kv1", "kv2"]) { 4 } else { 0 };
+    if axes_kind == "xy" && has(&["x1", "x2", "y1", "y2"]) && step_keys.len() == 4 + key {
         return true;
     }
     has_category_ticks && has(&["c1", "c2"])

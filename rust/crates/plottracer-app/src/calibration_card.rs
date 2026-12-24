@@ -13,7 +13,7 @@ use plottracer_engine::category_tick_overlay::category_stage_line;
 use plottracer_engine::heatmap_run::heatmap_grid_summary;
 
 /// Said on hover of the greyed button.
-pub const AUTO_AXES_GREYED: &str = "Reads the axes of an XY, contour, histogram or bar-family figure; this graph type is calibrated by hand.";
+pub const AUTO_AXES_GREYED: &str = "Reads the axes of an XY, contour, heatmap, histogram or bar-family figure; this graph type is calibrated by hand.";
 
 /// The size of everything on the card but its headings.
 const TEXT: f32 = 12.0;

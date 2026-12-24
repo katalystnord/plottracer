@@ -1,5 +1,6 @@
 //! What the models read off each of many figures, one line of JSON a figure, for `rust/benchmark/score_axes.py`:
 //! `PLOTTRACER_MODELS=... read_figures LIST.txt [PART/PARTS] > out.jsonl`
+use plottracer_engine::heatmap_axes::heatmap_from_labels;
 use plottracer_engine::label_calibration::AxisFromLabels;
 use plottracer_models::reader::{ModelDirs, Reader};
 use plottracer_models::{picture::Picture, runtime::{Gpu, Stop}};
@@ -33,7 +34,12 @@ fn main() {
         let dets = reader.detect_elements(&pic, &stop).unwrap_or_default();
         let axes = reader.read_axes_from(&pic, &dets, &stop);
         let seen: Vec<_> = dets.iter().filter(|d| d.score >= 0.3).map(|d| (d.cls.clone(), d.score, [d.r#box.x0, d.r#box.y0, d.r#box.x1, d.r#box.y1])).collect();
-        let read = axes.map_or_else(|e| json!({ "error": e }), |a| json!({ "x": axis(&a.x), "y": axis(&a.y), "frame": a.data_area.map(|d| [d.x, d.y, d.width, d.height]) }));
-        println!("{}", json!({ "file": file, "ms": t.elapsed().as_millis() as u64, "types": types, "dets": seen, "axes": read }));
+        let src = plottracer_engine::picture_axes::Picture { data: &img, width: img.width() as usize, height: img.height() as usize };
+        let heatmap = axes.as_ref().ok().and_then(|a| heatmap_from_labels(a, src)).map(|h| {
+            let c = h.corners;
+            json!({ "corners": [c.x0, c.y0, c.x1, c.y1], "x": format!("{:?}", h.x), "y": format!("{:?}", h.y), "columns": h.columns, "rows": h.rows })
+        });
+        let read = axes.map_or_else(|e| json!({ "error": e }), |a| json!({ "x": axis(&a.x), "y": axis(&a.y), "frame": a.data_area.map(|d| [d.x, d.y, d.width, d.height]), "key": a.key }));
+        println!("{}", json!({ "file": file, "ms": t.elapsed().as_millis() as u64, "types": types, "dets": seen, "axes": read, "heatmap": heatmap }));
     }
 }

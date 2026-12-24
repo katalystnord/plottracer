@@ -125,6 +125,9 @@ pub struct AxesFromLabels {
     pub data_area: Option<DataArea>,
     /// The boxes of every tick label the picture reader's detector found, numbers or not.
     pub tick_labels: Option<Vec<IBox>>,
+    /// The color key, when the picture reader's detector found one's numbers; Err says why it could not be read.
+    #[serde(default)]
+    pub key: Option<Result<crate::heatmap_axes::KeyFromLabels, String>>,
 }
 
 /// A label candidate: a number as printed, or 10 to a printed power.
@@ -501,6 +504,19 @@ fn labels_of(pieces: &[PlacedText]) -> (Vec<Label>, Vec<PlacedText>) {
         }
         if is_scale_factor(&trim(&t.str).replace('\u{2212}', "-")) {
             factors.push(t.clone());
+            continue;
+        }
+        // a power the picture reader put together (`printed_power`)
+        if let Some(e) = trim(&t.str).strip_prefix("10^").and_then(|e| e.parse::<i32>().ok()) {
+            labels.push(Label {
+                str: trim(&t.str).to_string(),
+                value: js::pow(10.0, f64::from(e)),
+                exponent: true,
+                r#box: t.r#box,
+                size: t.size,
+                confidence: t.confidence.unwrap_or(100.0),
+                alternatives: Vec::new(),
+            });
             continue;
         }
         if let Some(v) = parse_number(&t.str, style) {
@@ -1028,5 +1044,5 @@ pub fn read_axes_from_labels(d: &PlacedDrawing, text: &[PlacedText], width: f64,
     } else {
         None
     };
-    AxesFromLabels { x, y, points, data_area: None, tick_labels: None }
+    AxesFromLabels { x, y, points, data_area: None, tick_labels: None, key: None }
 }

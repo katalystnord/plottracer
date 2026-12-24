@@ -56,7 +56,7 @@ fn log_of(a: &AxisFromLabels) -> bool {
 }
 
 /// The first and last pair: along X from the left, along Y from the bottom (pixels grow downwards).
-fn ends(a: &AxisFromLabels) -> Option<(LabelPair, LabelPair)> {
+pub(crate) fn ends(a: &AxisFromLabels) -> Option<(LabelPair, LabelPair)> {
     if !a.ok() || a.pairs.len() < 2 {
         return None;
     }
