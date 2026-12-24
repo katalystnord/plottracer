@@ -199,3 +199,15 @@ describe('a DIAGONAL hatch, whose pieces overlap instead of stacking', () => {
     expect(joinAcrossHatch(strips, 'x', [110, 400]).joined).toBe(1);
   });
 });
+
+describe('a mask of thousands of scraps', () => {
+  /** What a WHITE bar's colour matches: the page, and the inside of every letter on it. */
+  it('is looked through once, not once per scrap', () => {
+    const page = blob(0, 0, 4000, 4000);
+    const scraps = Array.from({ length: 6000 }, (_, i) => blob((i % 100) * 40, Math.floor(i / 100) * 40, (i % 100) * 40 + 3, Math.floor(i / 100) * 40 + 3));
+    // two bands with a divider between them: the page may not be welded across it
+    const got = joinAcrossHatch([page, ...scraps], 'x', [0, 2000, 4000]);
+    expect(got.joined).toBe(0);
+    expect(got.blobs).toHaveLength(6001);
+  }, 15_000);
+});
