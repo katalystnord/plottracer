@@ -4,19 +4,18 @@
 #   rust/packaging/build-deb.sh [version]
 #
 # It is a package of its own name in its own folder, so it installs beside today's PlotTracer and replaces nothing.
+# It installs on glibc 2.35 or newer (Ubuntu 22.04): see build-program.sh.
 # /usr/lib/plottracer-rust holds the program and, beside it, models/ (where the app looks first).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 cd "$root/rust"
 version=${1:-0.1.0~$(date +%Y%m%d.%H%M)}
-CARGO_INCREMENTAL=0 "$root/rust/capped" cargo build --release -p plottracer-app
 stage=$root/rust/dist/stage
 rm -rf "$stage"
 lib=$stage/usr/lib/plottracer-rust
 mkdir -p "$lib/models" "$stage/usr/bin" "$stage/DEBIAN"
-install -m 755 target/release/plottracer "$lib/plottracer-rust"
-strip "$lib/plottracer-rust"
+"$here/build-program.sh" "$lib/plottracer-rust"
 (cd "$root/rust/models" && git ls-files NOTICE ocr-model figtype-model figdet-model) | while read -r f; do
   install -D -m 644 "$root/rust/models/$f" "$lib/models/$f"
 done

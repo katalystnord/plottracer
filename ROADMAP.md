@@ -27,6 +27,8 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 - [ ] Windows: type-checks without an error (2026-12-24); never linked or run
 - [ ] macOS: never built or run (after the Rust conversion is done; David, 2026-12-22)
 - [ ] On the apt server under the name `plottracer`, as an ordinary update
+      (the preview package asked for the newest glibc, 2.43, and would have been refused on older systems; since
+      2026-12-24 it asks for 2.35, as the AppImage does. Not installed on an older system yet)
 
 **Gaps against today's app**
 - [ ] The models on a graphics card: written, never run. A measuring program is ready
