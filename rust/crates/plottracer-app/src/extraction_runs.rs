@@ -270,6 +270,22 @@ impl Workspace {
         )
     }
 
+    /// Boxes read off the picture as bars. One measured from a baseline lies on one side of it, so a box a few
+    /// pixels past it (the axis' own line, a loose edge) ends at it; one that stops short of it stays as it is.
+    fn bars_from_baseline(&self, boxes: &[BarBox]) -> Vec<((f64, f64), (f64, f64))> {
+        let mut bars = bars_from_boxes(boxes);
+        let Some(line) = self.session.baseline_pixel_for_detect() else { return bars };
+        let rotated = self.session.is_rotated_bar();
+        for (start, end) in &mut bars {
+            let (a, b) = if rotated { (&mut start.0, &mut end.0) } else { (&mut start.1, &mut end.1) };
+            let (da, db) = (*a - line.at_pixel, *b - line.at_pixel);
+            if da * db < 0.0 {
+                *(if da.abs() < db.abs() { a } else { b }) = line.at_pixel;
+            }
+        }
+        bars
+    }
+
     /// One box per bar, both its ends measured, filed through the door a dragged box uses.
     fn trace_bars(&mut self, img: &Raster, target: Rgb, detected: Option<&[DetectedBarProposal]>) -> Result<(String, bool), String> {
         let noun = self.session.get_config().tuple_noun.unwrap_or("bar");
@@ -296,7 +312,8 @@ impl Workspace {
         };
         let r = self.bars_of_color(img, target, detected)?;
         let (file, hold_back) = partition_swatch_suspects(&r);
-        let added = self.session.add_bar_detect_boxes(&bars_from_boxes(&file));
+        let bars = self.bars_from_baseline(&file);
+        let added = self.session.add_bar_detect_boxes(&bars);
         self.extraction.said.held_back = hold_back;
         let bands: Vec<f64> = r.expectation.map(|e| e.empty_bands.iter().map(|&b| b as f64).collect()).unwrap_or_default();
         let reversed = declared.as_ref().is_some_and(|d| d.reversed);
@@ -875,7 +892,8 @@ impl Workspace {
             // a white bar shows its points in the ink of its outline
             let colour = run.entries[n].colour.unwrap_or([0.0; 3]);
             let into = self.open_series(run, n, &name, colour);
-            self.session.add_bar_detect_boxes(&bars_from_boxes(bars));
+            let bars = self.bars_from_baseline(bars);
+            self.session.add_bar_detect_boxes(&bars);
             let counts = ReadCounts { points: self.points_in(&[into]) as f64, lines: None, gaps: None, shapes: self.shapes_in(into) };
             run.said[n] = Some(auto_extract_line(&name, &counts));
             run.read_any = true;

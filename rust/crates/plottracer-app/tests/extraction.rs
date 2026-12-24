@@ -1171,7 +1171,9 @@ fn bars_by_fill(fills: &[Paint], names: &[&'static str], unseen: Option<usize>) 
     for (k, fill) in fills.iter().enumerate() {
         for i in 0..6 {
             let (x, value) = (154.0 + 131.0 * i as f64 - 45.0 + 30.0 * k as f64, 100.0 + 40.0 * i as f64 + 10.0 * k as f64);
-            told.bars.push(drawn([x, (660.28 - value / 450.0 * (660.28 - 39.33)).round(), x + 26.0, 660.0], *fill));
+            let [x0, y0, x1, y1] = drawn([x, (660.28 - value / 450.0 * (660.28 - 39.33)).round(), x + 26.0, 660.0], *fill);
+            // the detector's edges are loose: past the axis, and once short of it
+            told.bars.push([x0, y0, x1, if (k, i) == (1, 2) { y1 - 9.0 } else { y1 + 4.0 }]);
         }
         if let Some(name) = names.get(k) {
             let y = 60.0 + 36.0 * k as f64;
@@ -1222,6 +1224,20 @@ fn bars_no_color_tells_apart_are_read_by_their_fill() {
         assert_eq!(names, ["Mean of all", "Best", "Worst"], "a name on two lines is one, and the title none");
         (0..3).for_each(|k| is_series(&mut w, k, k));
         assert!(w.extraction.places.is_empty(), "{:?}", places(&w));
+    }
+}
+
+#[test]
+fn a_bar_the_detector_draws_past_the_baseline_ends_at_it() {
+    let mut w = bars_by_fill(&[WHITE, HATCHED, GRAY], &["Mean", "Best", "Worst"], None);
+    for k in 0..3 {
+        w.session.set_active_dataset(k);
+        let feet: Vec<f64> = w.session.get_data_points().chunks(2).map(|c| c[0].py.max(c[1].py)).collect();
+        for (i, foot) in feet.iter().enumerate() {
+            // one that stops short is not moved: what it does not reach is for the table's note to say
+            let want = if (k, i) == (1, 2) { 651.0 } else { 660.28 };
+            assert!((foot - want).abs() < 0.01, "series {k}, bar {i}: {feet:?}");
+        }
     }
 }
 

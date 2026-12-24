@@ -1706,7 +1706,7 @@ impl CalibrationSession {
         }
     }
 
-    fn is_rotated_bar(&self) -> bool {
+    pub fn is_rotated_bar(&self) -> bool {
         self.bar_axes().is_some_and(|b| b.is_rotated())
     }
 
