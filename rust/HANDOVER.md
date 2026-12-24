@@ -125,8 +125,7 @@ rust/packaging/build-deb.sh                     # rust/dist/plottracer-rust_<ver
   reading. Open: a legend swatch held back from bars read off a PDF's drawing, series order when Auto-extract runs
   again, a spider's off-axis note carried to the next figure, and three that only change looks. The agents' server
   (`src/mcp`), the engine and the core were not part of it.
-- **Off or missing:** the models on the GPU (the rule is ported, never run), three TIFF forms, PDF annotation
-  appearances, right-to-left text order. Never run on Windows or macOS.
+- **Off or missing:** the models on the GPU (the rule is ported, never run). Never run on Windows or macOS.
 
 ### Faults found in today's app on the way (2.9.2, not fixed there)
 

@@ -31,7 +31,7 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 **Gaps against today's app**
 - [ ] The models on a graphics card: written, never run. A measuring program is ready
 - [x] Fax TIFFs packed two-dimensionally or as Huffman codes (2026-12-24)
-- [ ] Annotations in PDFs, right-to-left text
+- [x] Annotations in PDFs are drawn, and Hebrew and Arabic come out in reading order (2026-12-24)
 - [ ] A real agent program connected to the agents' server
 - [ ] Speed and memory of both apps measured on a quiet computer
 

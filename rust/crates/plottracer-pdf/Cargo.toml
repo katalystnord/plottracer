@@ -18,6 +18,8 @@ hayro-font = "0.6"
 unicode-properties = { version = "0.1", default-features = false, features = ["general-category"] }
 # ligatures and presentation forms written out as their letters (MIT or Apache-2.0)
 unicode-normalization = "0.1"
+# Hebrew and Arabic in reading order (MIT or Apache-2.0)
+unicode-bidi = "0.3"
 # scans of many pages (MIT; the `image` crate the app uses reads its TIFFs with it too, but only the first page)
 tiff = "0.11"
 # the fax packings `tiff` does not know: Group 3 and its codes alone (Apache-2.0 or MIT, already here through `hayro`)

@@ -64,3 +64,45 @@ fn forms_that_double_at_every_level_are_given_up() {
     let read = file(&parts).read(1, &|| false).unwrap();
     assert!(read.drawing.shapes.is_empty(), "half a drawing would pass for the whole of it: {}", read.drawing.shapes.len());
 }
+
+/// Held against what pdf.js 4.10 answers for the same letters in the same file.
+#[test]
+fn hebrew_and_arabic_come_out_in_reading_order() {
+    for (names, read) in [
+        ("alef bet gimel dalet", "\u{5d3}\u{5d2}\u{5d1}\u{5d0}"),
+        ("one two space uni05D0 uni05D1 uni05D2", "\u{5d2}\u{5d1}\u{5d0} 12"),
+        ("T i m e space i n space h o u r s uni05D0 uni05D1", "Time in hours\u{5d1}\u{5d0}"),
+        ("parenleft m m parenright space uni05D0 uni05D1", "(mm) \u{5d1}\u{5d0}"),
+        ("uni0627 uni0628 uni062A space three five", "35 \u{62a}\u{628}\u{627}"),
+        ("uni05D0 uni05D1 space one period five percent", "1.5% \u{5d1}\u{5d0}"),
+        ("T i m e", "Time"),
+    ] {
+        let n = names.split(' ').count();
+        let glyphs: String = names.split(' ').map(|g| format!(" /{g}")).collect();
+        let font = format!("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 1 /LastChar {n} /Widths [{}] /Encoding << /Type /Encoding /Differences [1{glyphs}] >> >>", "500 ".repeat(n));
+        let codes: String = (1..=n).map(|i| format!("{i:02X}")).collect();
+        let t = pdf(&font, &format!("<{codes}>")).text_items(1).unwrap();
+        assert_eq!((t[0].str.as_str(), t[0].width), (read, 5.0 * n as f64), "{names}");
+    }
+}
+
+/// A box or a stamp someone added to the page is on its picture, as every PDF viewer shows it.
+#[test]
+fn what_an_annotation_draws_is_on_the_picture() {
+    let drawn = "1 0 0 rg 0 0 20 10 re f";
+    for (flags, seen) in [("", [255, 0, 0]), ("/F 2", [255, 255, 255])] {
+        let f = file(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Annots [4 0 R] >>".into(),
+            format!("<< /Type /Annot /Subtype /Square /Rect [100 100 200 200] {flags} /AP << /N 5 0 R >> >>"),
+            format!("<< /Type /XObject /Subtype /Form /BBox [0 0 20 10] /Length {} >>\nstream\n{drawn}\nendstream", drawn.len()),
+        ]);
+        let p = f.picture(1).unwrap();
+        let at = |x: f64, y: f64| {
+            let (x, y) = ((x / 400.0 * p.width as f64) as usize, (y / 300.0 * p.height as f64) as usize);
+            p.rgba[(y * p.width + x) * 4..][..3].to_vec()
+        };
+        assert_eq!((at(150.0, 150.0), at(50.0, 150.0)), (seen.to_vec(), vec![255; 3]), "{flags}");
+    }
+}

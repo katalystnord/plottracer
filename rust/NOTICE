@@ -56,6 +56,6 @@ smithay-clipboard 0.7.3, Copyright (c) 2018 Lucas Timmins & Victor Berger, MIT L
 
 Third-party crates the Rust depends on: serde, serde_json, roxmltree, png and wasm-bindgen are "MIT OR Apache-2.0";
 miniz_oxide is "MIT OR Zlib OR Apache-2.0" (read from each crate's Cargo.toml, 2026-12-22).
-hayro, hayro-font (and the hayro crates and vello_cpu under them), ort, unicode-properties and unicode-normalization
+hayro, hayro-font (and the hayro crates and vello_cpu under them), ort, unicode-properties, unicode-bidi and unicode-normalization
 are "MIT OR Apache-2.0"; tiff and fax are "MIT". ort links ONNX Runtime, Copyright (c) Microsoft Corporation, MIT; its
 third-party notices are in models/ocr-model/onnxruntime/ThirdPartyNotices.txt.

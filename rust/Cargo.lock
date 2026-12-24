@@ -3129,6 +3129,7 @@ dependencies = [
  "plottracer-engine",
  "serde_json",
  "tiff",
+ "unicode-bidi",
  "unicode-normalization",
  "unicode-properties",
 ]

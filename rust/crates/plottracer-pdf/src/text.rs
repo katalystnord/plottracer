@@ -1,6 +1,6 @@
 //! A page's text in pieces, as pdf.js 4.10's `getTextContent` cuts them (Apache-2.0): letters are joined while they
 //! follow each other on a line, a gap becomes a space, and a larger one ends the piece. Text that runs right to left
-//! keeps the order it has in the file.
+//! is put in reading order.
 
 use crate::content::{Arg, Broken, Op, Ops};
 use crate::drawing::{matrix, Forms, MAX_FORMS};
@@ -551,7 +551,7 @@ impl<'a, 's> TextWalk<'a, 's> {
         if !p.vertical {
             p.total += p.width * p.scale;
         }
-        self.out.push(PdfTextItem { str: written_out(&p.text), transform: p.at, width: p.total.abs() });
+        self.out.push(PdfTextItem { str: in_reading_order(written_out(&p.text), p.vertical), transform: p.at, width: p.total.abs() });
         p.open = false;
         p.text.clear();
     }
@@ -710,6 +710,20 @@ impl<'a, 's> TextWalk<'a, 's> {
             }
         }
     }
+}
+
+/// A page draws a Hebrew or Arabic word from its left, which is its end. The piece is right to left as a whole once
+/// three in ten of its letters are, as pdf.js has it.
+fn in_reading_order(s: String, vertical: bool) -> String {
+    use unicode_bidi::{bidi_class, BidiClass, BidiInfo, Level};
+    let leftward = s.chars().filter(|&c| matches!(bidi_class(c), BidiClass::R | BidiClass::AL | BidiClass::AN)).count();
+    if leftward == 0 || vertical {
+        return s;
+    }
+    let all = s.encode_utf16().count();
+    let level = if all > 4 && (leftward as f64) < 0.3 * all as f64 { Level::ltr() } else { Level::rtl() };
+    let read = BidiInfo::new(&s, Some(level));
+    read.paragraphs.iter().map(|p| read.reorder_line(p, p.range.clone())).collect()
 }
 
 /// `normalizeUnicode`: ligatures and presentation forms as the letters they stand for.
