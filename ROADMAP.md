@@ -45,7 +45,7 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       the figure already open. Axes, legend and Auto-extract together: a bar chart 3.2 against 3.0 s, a line chart 4.5
       against 3.7 s
 - [x] The detector looks at a picture once: finding the legend took 2.1 s on a bar chart, now 0.06 s (2026-12-24)
-- [ ] The same on a slower computer
+- [ ] The same on a slower computer, a real one: holding both apps to two cores here gave no trustworthy numbers (2026-12-24)
 
 **The web version**
 - [x] Remembers settings, the panel's width and the best scores between visits (2026-12-24)
@@ -59,6 +59,7 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       the Rust readers and today's give the same answer, figure by figure. Lines 69.3% and 92.0%, scatter 93.6% and
       60.8%, as on the accuracy page; bars with the detector 79.3% on the real figures, where the page says 79.5%
 - [ ] The manual and the website brought up to date
+      (2.9.3 to 2.9.6 drafted for the website's release page, on the branch `website-2.9.6`; David reads them first)
 - [ ] The license for 3.0: David leans strongly toward GPL-3.0, to come with the Rust release. AGPL-3.0 until he decides
 - [x] The Rust code compared with WebPlotDigitizer's: ours (`docs/cleanroom/review-2026-12-23.md`)
 - [x] The recognizable names left over from it replaced in the Rust (2026-12-24)
