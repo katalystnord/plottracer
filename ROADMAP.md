@@ -33,7 +33,10 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 - [x] Fax TIFFs packed two-dimensionally or as Huffman codes (2026-12-24)
 - [x] Annotations in PDFs are drawn, and Hebrew and Arabic come out in reading order (2026-12-24)
 - [ ] A real agent program connected to the agents' server
-- [ ] Speed and memory of both apps measured on a quiet computer
+- [x] Memory and start of both apps on a quiet computer (2026-12-24; brick, drawn in software, three runs each, today's
+      app 2.9.6): empty 335 MB against 214 MB in Rust; with a figure open and its graph type suggested 612 MB against
+      324 MB. Ready to use after 0.76 s empty, against 0.61 s in Rust with the figure already open
+- [ ] The same for reading a figure (axes, Auto-extract), and on a slower computer
 
 **The web version**
 - [x] Remembers settings, the panel's width and the best scores between visits (2026-12-24)
@@ -110,7 +113,8 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       | blurred | 89.5% | 49.8% | 40.0% |
       | JPEG at quality 10 | 84.4% | 47.4% | 57.5% |
       | as a photograph (light, noise, no tilt) | 93.8% | 48.1% | 56.9% |
-- [ ] Bars on blurred figures: they lose the most (*suggested as the first thing to work on here*)
+- [x] Bars on blurred figures looked into (2026-12-24): nearly all is lost in the legend, which the detector no longer
+      sees at that blur. On charts as published it pairs names and samples in 207 of 209 legends, so nothing was built
 
 ## Then: multi-graph
 
