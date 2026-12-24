@@ -35,7 +35,13 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       Not in today's app
 - [x] The questions over the window: a title, buttons named for what they do, and no taller than their words (David,
       2026-12-24). Not in today's app
-- [ ] The models on a graphics card: written, never run. A measuring program is ready
+- [x] The models on a graphics card, in the Linux app (2026-12-24, GTX 1650): finding a chart's elements takes 0.25 s
+      instead of 0.55 to 0.75, with the same elements on 111 published figures. A card is kept only where it is faster and
+      answers as the processor does (brick's Intel graphics is not), and one that fails later is left for the processor.
+      Needs glibc 2.38 (Ubuntu 24.04); the app runs without it on older systems. Not tried on an AMD card; not in the Windows
+      build yet
+- [x] Memory the models had already freed goes back to the system (2026-12-24): after reading a figure 453 MB instead of
+      620, and 432 on the card
 - [x] Fax TIFFs packed two-dimensionally or as Huffman codes (2026-12-24)
 - [x] Annotations in PDFs are drawn, and Hebrew and Arabic come out in reading order (2026-12-24)
 - [x] Claude Code connects to the agents' server, and two figures read through it from opening to a saved file (2026-12-24).

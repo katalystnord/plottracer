@@ -3,7 +3,8 @@
 //! The GPU is chosen by measuring, not by asking: a software adapter is far slower than the CPU on these models and
 //! nothing says whether the adapter found is one. A model that may use the GPU starts on the CPU and answers there;
 //! once that answer is out, the same input is run twice on the GPU, and the GPU is kept only if its second, warm run
-//! clearly beats the CPU. A marker file stands while that trial runs: if a driver takes the program down with it, the
+//! clearly beats the CPU and gives the CPU's answer. A GPU that fails later, as one can after the computer has slept, is
+//! left for the CPU, which answers the same request. A marker file stands while that trial runs: if a driver takes the program down with it, the
 //! next start finds the marker and stays off the GPU.
 //!
 //! Without the `gpu` feature there is no GPU code in the program and every model stays on the CPU.
@@ -18,11 +19,25 @@ const WARMUP_LIMIT: f64 = 20.0;
 /// The GPU must take less than this share of the CPU's time to be kept.
 const GPU_MUST_BE: f64 = 0.8;
 
+/// Give the system back the memory that is free already. Loading a model works over several times its size, and glibc
+/// keeps the pages: of 684 MB after the detector was loaded and tried on a card, 564 were free (2026-12-24).
+pub(crate) fn hand_back() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        extern "C" {
+            fn malloc_trim(pad: usize) -> std::ffi::c_int;
+        }
+        // SAFETY: glibc's own, made to be called from any thread at any time
+        unsafe { malloc_trim(0) };
+    }
+}
+
 /// A small file that goes with a model.
 pub(crate) fn file_text(path: &Path) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| e.to_string())
 }
 
+#[derive(Clone)]
 pub struct Output {
     pub name: String,
     pub dims: Vec<usize>,
@@ -148,7 +163,10 @@ impl OrtSession {
         if gpu {
             #[cfg(feature = "gpu")]
             {
-                builder = builder.with_execution_providers([ort::ep::WebGPU::default().build().error_on_failure()]).map_err(|e| say(e.to_string()))?;
+                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                crate::dawn::open().map_err(say)?;
+                let cpu = ort::ep::CPU::default().with_arena_allocator(false).build();
+                builder = builder.with_execution_providers([ort::ep::WebGPU::default().build().error_on_failure(), cpu]).map_err(|e| say(e.to_string()))?;
             }
             #[cfg(not(feature = "gpu"))]
             return Err("this build has no GPU support".into());
@@ -219,28 +237,55 @@ impl Gpu {
 }
 
 type MakeGpu = Box<dyn FnOnce() -> Result<Box<dyn Run>, String> + Send>;
+type MakeCpu = Box<dyn Fn() -> Result<Box<dyn Run>, String> + Send>;
+
+/// What the first request asked and got, waiting for the trial.
+struct Asked {
+    dims: [usize; 4],
+    input: Vec<f32>,
+    answer: Vec<Output>,
+    cpu_s: f64,
+}
+
+/// Whether two answers say the same, within a hundredth of the range each output spans: what a card really gives is a
+/// thousand times closer than that (2026-12-24, 111 figures), and a broken one is nowhere near. The order within an output is
+/// let be, as nearly equal candidates may change places.
+fn alike(a: &[Output], b: &[Output]) -> bool {
+    let sorted = |o: &Output| {
+        let mut v = o.data.clone();
+        v.sort_by(f32::total_cmp);
+        v
+    };
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| {
+            let (v, w) = (sorted(x), sorted(y));
+            let span = v.last().zip(v.first()).map_or(0.0, |(hi, lo)| hi - lo);
+            x.name == y.name && x.dims == y.dims && v.len() == w.len() && v.iter().zip(&w).all(|(p, q)| (p - q).abs() <= 0.01 * span)
+        })
+}
 
 /// A model that is loaded: it answers on the CPU until a trial shows the GPU is faster.
 pub struct Model {
     current: Box<dyn Run>,
     on_gpu: bool,
     gpu: Gpu,
+    make_cpu: MakeCpu,
     /// Until the trial is over.
     make_gpu: Option<MakeGpu>,
-    /// The first request's input and how long the CPU took, waiting for the trial.
-    waiting: Option<([usize; 4], Vec<f32>, f64)>,
+    waiting: Option<Asked>,
 }
 
 impl Model {
     pub fn load(path: &Path, place: Place, gpu: &Gpu, stop: &Stop) -> Result<Model, String> {
-        let current = stop.step(None, || OrtSession::load(path, false))?;
-        let path = path.to_path_buf();
-        let make: MakeGpu = Box::new(move || Ok(Box::new(OrtSession::load(&path, true)?)));
-        Ok(Model::over(Box::new(current), (place == Place::Measured && !gpu.is_off()).then_some(make), gpu))
+        let (a, b) = (path.to_path_buf(), path.to_path_buf());
+        let make_cpu: MakeCpu = Box::new(move || Ok(Box::new(OrtSession::load(&a, false)?)));
+        let make_gpu: MakeGpu = Box::new(move || Ok(Box::new(OrtSession::load(&b, true)?)));
+        Model::over(make_cpu, (place == Place::Measured && !gpu.is_off()).then_some(make_gpu), gpu, stop)
     }
 
-    fn over(cpu: Box<dyn Run>, make_gpu: Option<MakeGpu>, gpu: &Gpu) -> Model {
-        Model { current: cpu, on_gpu: false, gpu: gpu.clone(), make_gpu, waiting: None }
+    fn over(make_cpu: MakeCpu, make_gpu: Option<MakeGpu>, gpu: &Gpu, stop: &Stop) -> Result<Model, String> {
+        let current = stop.step(None, &make_cpu)?;
+        Ok(Model { current, on_gpu: false, gpu: gpu.clone(), make_cpu, make_gpu, waiting: None })
     }
 
     pub fn on_gpu(&self) -> bool {
@@ -248,24 +293,35 @@ impl Model {
     }
 
     pub fn run(&mut self, dims: [usize; 4], input: Vec<f32>, stop: &Stop) -> Result<Vec<Output>, String> {
-        let keep = self.make_gpu.is_some().then(|| input.clone());
+        let keep = (self.on_gpu || self.make_gpu.is_some()).then(|| input.clone());
         let t = Instant::now();
-        let out = self.current.run(dims, input, stop)?;
-        if let Some(input) = keep {
-            self.waiting = Some((dims, input, t.elapsed().as_secs_f64()));
+        let out = self.current.run(dims, input, stop);
+        match (out, keep) {
+            (Err(_), Some(input)) if self.on_gpu && !stop.cancelled() => {
+                self.gpu.off.store(true, Ordering::SeqCst);
+                self.current = stop.step(None, &self.make_cpu)?;
+                self.on_gpu = false;
+                self.current.run(dims, input, stop)
+            }
+            (Ok(answer), Some(input)) if !self.on_gpu => {
+                self.waiting = Some(Asked { dims, input, answer: answer.clone(), cpu_s: t.elapsed().as_secs_f64() });
+                Ok(answer)
+            }
+            (out, _) => out,
         }
-        Ok(out)
     }
 
     /// The trial, once an answer is out and nothing else is asked for.
     pub fn try_gpu(&mut self, limit: Duration) {
-        let Some((dims, input, cpu_s)) = self.waiting.take() else { return };
+        let Some(Asked { dims, input, answer, cpu_s }) = self.waiting.take() else { return };
         let Some(make) = self.make_gpu.take() else { return };
         if self.gpu.is_off() {
             return;
         }
         // the marker stands from before the driver is touched: creating the session can take the program down too
-        if self.gpu.marker.as_ref().is_some_and(|m| std::fs::write(m, "").is_err()) {
+        // (its folder is the settings', which a first start does not have yet)
+        let put = |m: &PathBuf| std::fs::create_dir_all(m.parent().unwrap_or(m)).and_then(|()| std::fs::write(m, ""));
+        if self.gpu.marker.as_ref().is_some_and(|m| put(m).is_err()) {
             return;
         }
         // a driver that never answers must not hold this thread: the session is made on one of its own
@@ -278,10 +334,16 @@ impl Model {
             Ok(Ok(mut gpu)) => {
                 let mut timed = |input: Vec<f32>| {
                     let t = Instant::now();
-                    gpu.run(dims, input, &stop).map(|_| t.elapsed().as_secs_f64())
+                    gpu.run(dims, input, &stop).map(|out| (t.elapsed().as_secs_f64(), out))
                 };
                 timed(input.clone())
-                    .and_then(|warm| if warm < WARMUP_LIMIT * cpu_s { timed(input).map(|t| t < GPU_MUST_BE * cpu_s) } else { Ok(false) })
+                    .and_then(|(warm, _)| {
+                        if warm >= WARMUP_LIMIT * cpu_s {
+                            return Ok(false);
+                        }
+                        let (s, out) = timed(input)?;
+                        if alike(&answer, &out) { Ok(s < GPU_MUST_BE * cpu_s) } else { Err("the GPU's answer is not the CPU's".into()) }
+                    })
                     .map(|keep| keep.then_some(gpu))
             }
             Ok(Err(e)) => Err(e),
@@ -305,28 +367,40 @@ impl Model {
 mod tests {
     use super::*;
 
+    thread_local!(static BY: std::cell::Cell<&'static str> = const { std::cell::Cell::new("") });
+
     /// A stand-in session that takes a set time: first (warm-up) run, then the others.
     struct Fake {
         by: &'static str,
         first: u64,
         then: u64,
         runs: usize,
+        says: f32,
+        fails_after: usize,
     }
 
     impl Run for Fake {
         fn run(&mut self, _: [usize; 4], _: Vec<f32>, _: &Stop) -> Result<Vec<Output>, String> {
             std::thread::sleep(Duration::from_millis(if self.runs == 0 { self.first } else { self.then }));
             self.runs += 1;
-            Ok(vec![Output { name: self.by.into(), dims: vec![], data: vec![] }])
+            BY.with(|b| b.set(self.by));
+            if self.runs > self.fails_after {
+                return Err("the device is lost".into());
+            }
+            Ok(vec![Output { name: "out".into(), dims: vec![2], data: vec![0.0, self.says] }])
         }
     }
 
-    fn cpu(ms: u64) -> Box<dyn Run> {
-        Box::new(Fake { by: "cpu", first: ms, then: ms, runs: 0 })
+    fn cpu(ms: u64) -> MakeCpu {
+        Box::new(move || Ok(Box::new(Fake { by: "cpu", first: ms, then: ms, runs: 0, says: 1.0, fails_after: usize::MAX })))
     }
 
     fn gpu(first: u64, then: u64) -> MakeGpu {
-        Box::new(move || Ok(Box::new(Fake { by: "gpu", first, then, runs: 0 })))
+        gpu_that(first, then, 1.001, usize::MAX)
+    }
+
+    fn gpu_that(first: u64, then: u64, says: f32, fails_after: usize) -> MakeGpu {
+        Box::new(move || Ok(Box::new(Fake { by: "gpu", first, then, runs: 0, says, fails_after })))
     }
 
     fn dir(name: &str) -> PathBuf {
@@ -336,14 +410,20 @@ mod tests {
         d
     }
 
+    /// Who gave the answer.
     fn who(m: &mut Model) -> String {
-        m.run([1; 4], vec![0.0], &Stop::after(Duration::from_secs(5))).unwrap()[0].name.clone()
+        m.run([1; 4], vec![0.0], &Stop::after(Duration::from_secs(5))).unwrap();
+        BY.with(|b| b.get()).into()
+    }
+
+    fn model(cpu_ms: u64, make: MakeGpu, g: &Gpu) -> Model {
+        Model::over(cpu(cpu_ms), Some(make), g, &Stop::after(Duration::from_secs(5))).unwrap()
     }
 
     fn after_trial(name: &str, cpu_ms: u64, make: MakeGpu, limit_ms: u64) -> (String, Gpu) {
         let d = dir(name);
         let g = Gpu::given(true, Some(&d));
-        let mut m = Model::over(cpu(cpu_ms), Some(make), &g);
+        let mut m = model(cpu_ms, make, &g);
         assert_eq!(who(&mut m), "cpu", "the first request is answered on the CPU");
         m.try_gpu(Duration::from_millis(limit_ms));
         assert!(!d.join("gpu-trial-running").exists(), "a finished trial takes its marker away");
@@ -363,6 +443,35 @@ mod tests {
     #[test]
     fn a_gpu_only_a_little_faster_is_not_worth_it() {
         assert_eq!(after_trial("little", 50, gpu(60, 45), 2000).0, "cpu");
+    }
+
+    #[test]
+    fn a_first_start_without_a_settings_folder_tries_the_gpu_too() {
+        let g = Gpu::given(true, Some(&dir("first").join("not/there")));
+        let mut m = model(60, gpu(5, 5), &g);
+        who(&mut m);
+        m.try_gpu(Duration::from_secs(2));
+        assert!(m.on_gpu());
+    }
+
+    #[test]
+    fn a_fast_gpu_that_answers_wrong_is_turned_off() {
+        for wrong in [1.5, f32::NAN] {
+            let (by, g) = after_trial("wrong", 60, gpu_that(5, 5, wrong, usize::MAX), 2000);
+            assert_eq!((by.as_str(), g.is_off()), ("cpu", true), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_gpu_that_fails_later_is_left_for_the_cpu_which_answers_the_same_request() {
+        let g = Gpu::given(true, Some(&dir("lost")));
+        // two runs in the trial and one after it, then the device is lost
+        let mut m = model(60, gpu_that(5, 5, 1.0, 3), &g);
+        who(&mut m);
+        m.try_gpu(Duration::from_secs(2));
+        assert_eq!(who(&mut m), "gpu");
+        assert_eq!((who(&mut m).as_str(), m.on_gpu(), g.is_off()), ("cpu", false, true));
+        assert_eq!(who(&mut m), "cpu");
     }
 
     #[test]

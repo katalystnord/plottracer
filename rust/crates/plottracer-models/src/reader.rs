@@ -371,6 +371,7 @@ impl Reader {
         for m in self.figdet.iter_mut().chain(self.figtype.iter_mut().flat_map(|(a, b)| [a, b])) {
             m.try_gpu(limit);
         }
+        crate::runtime::hand_back();
     }
 
     /// Whether any model runs on the GPU.

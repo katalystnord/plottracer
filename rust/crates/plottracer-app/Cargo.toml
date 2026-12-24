@@ -32,6 +32,10 @@ getrandom = "0.4"
 # the system's own file dialogs
 rfd = "0.18"
 
+# the models may use a graphics card (plottracer-models/src/runtime.rs), with libwebgpu_dawn.so beside the program
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
+plottracer-models = { path = "../plottracer-models", features = ["gpu"] }
+
 # the web version: the browser's own interfaces (all MIT or Apache-2.0, already in the tree)
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

@@ -8,6 +8,8 @@
 
 #[cfg(target_arch = "wasm32")]
 pub mod browser;
+#[cfg(all(feature = "gpu", target_os = "linux", target_arch = "x86_64"))]
+mod dawn;
 pub mod figdet;
 pub mod figtype;
 pub mod paddle;
