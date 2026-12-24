@@ -54,7 +54,7 @@ fn matches_the_typescript() {
         Some(json!({
             "ok": ok,
             "isCalibrated": a.is_calibrated(),
-            "circular": a.is_circular_plot(), "degrees": a.is_theta_degrees(), "clockwise": a.is_theta_clockwise(), "logR": a.is_radial_log(),
+            "circular": a.is_circular_plot(), "degrees": a.angles_in_degrees(), "clockwise": a.angles_run_clockwise(), "logR": a.radius_is_log(),
             "readings": readings,
             "inverse": { "x": enc(x), "y": enc(y) },
         }))

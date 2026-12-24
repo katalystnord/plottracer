@@ -247,13 +247,13 @@ impl Axes for PieAxes {
         "Pie"
     }
     /// Three points define a circle; more give a least-squares fit and a residual.
-    fn num_calibration_points_required(&self) -> usize {
+    fn clicks_needed(&self) -> usize {
         3
     }
-    fn get_dimensions(&self) -> usize {
+    fn value_count(&self) -> usize {
         1
     }
-    fn get_axes_labels(&self) -> Vec<String> {
+    fn value_names(&self) -> Vec<String> {
         vec!["Value".into()]
     }
 }

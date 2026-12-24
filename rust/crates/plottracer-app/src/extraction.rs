@@ -576,7 +576,7 @@ impl Workspace {
     /// Split the line nearest a click, there.
     pub fn cut_at(&mut self, x: f64, y: f64) {
         let mut best: Option<(usize, usize, f64)> = None;
-        for s in 0..self.session.get_dataset_count() {
+        for s in 0..self.session.series_count() {
             for (i, p) in self.session.get_line_points(s as i64).unwrap_or_default().iter().enumerate() {
                 let d = v8::hypot(&[p.x - x, p.y - y]);
                 if best.is_none_or(|(_, _, b)| d < b) {

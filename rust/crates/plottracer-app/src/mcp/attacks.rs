@@ -117,7 +117,7 @@ fn one_series_of_several_saved_is_not_the_work_saved() {
     let dir = std::env::temp_dir().join(format!("plottracer-one-series-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut app = started(&cases("run").iter().find(|c| c["input"]["name"] == "lines").unwrap()["input"]);
-    assert!(app.w.session.get_dataset_count() > 1 && app.w.is_dirty());
+    assert!(app.w.session.series_count() > 1 && app.w.is_dirty());
     *app.agents.allowed_mut() = crate::mcp::folder::Allowed { folder: dir.display().to_string(), may_save: true };
     let said = exported(&mut app, json!({ "format": "csv", "series": 1, "save_as": "one.csv" }));
     assert!(said.contains("Saved to"), "{said}");

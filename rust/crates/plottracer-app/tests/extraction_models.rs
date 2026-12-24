@@ -215,7 +215,7 @@ fn a_contours_printed_labels_are_read_and_offered() {
     w.run_now(RunKind::FindLines);
     let said = w.extraction.said.summary.clone().unwrap();
     assert!(said.starts_with("7 lines found"), "{said}");
-    let mut read: Vec<f64> = (0..w.session.get_dataset_count()).filter_map(|i| w.session.get_label_read(i as i64)?.value).collect();
+    let mut read: Vec<f64> = (0..w.session.series_count()).filter_map(|i| w.session.get_label_read(i as i64)?.value).collect();
     read.sort_by(f64::total_cmp);
     let printed = [3.0, 4.0, 5.0, 5.0, 6.0, 6.0, 7.0];
     assert!(read.len() >= 5 && read.iter().all(|v| printed.contains(v)), "{read:?} {said}");

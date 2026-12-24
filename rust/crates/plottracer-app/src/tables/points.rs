@@ -6,7 +6,7 @@ use crate::cell_editor::Edit;
 use crate::format::{edit_seed, fmt_value, value_text};
 use crate::table_actions::{NameOf, ValueOf};
 use egui::Align;
-use plottracer_core::model::date_conversion::{format_date_number, MonthNames};
+use plottracer_core::model::date_conversion::{date_text, MonthNames};
 use plottracer_core::model::math_functions::js;
 use plottracer_engine::axes_type_configs::ExportShape;
 use plottracer_engine::calibration_session::CalibrationSession;
@@ -177,7 +177,7 @@ impl Points {
         let target = Target::Value { series: s.index, pixel, derived };
         let Some(raw) = raw else { return Cell::default().target(target) };
         if let Some(format) = self.dates.get(dim).and_then(|d| d.as_ref()) {
-            let c = Cell::text(format_date_number(raw, format, &MonthNames::ENGLISH)).target(target);
+            let c = Cell::text(date_text(raw, format, &MonthNames::ENGLISH)).target(target);
             return if derived { c.ink(Ink::Derived) } else { c };
         }
         let shown = s.display.get(row).and_then(|v| v.as_ref()).and_then(|v| v.get(dim)).copied().unwrap_or(raw);

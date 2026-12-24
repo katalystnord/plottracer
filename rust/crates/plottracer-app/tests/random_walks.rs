@@ -224,10 +224,10 @@ fn loose(w: &Workspace) -> usize {
         return 0;
     }
     let one = |d: &plottracer_core::model::dataset::Dataset| {
-        let owned: std::collections::HashSet<i64> = d.get_all_tuples().iter().flatten().flat_map(|t| t.iter().flatten().copied()).collect();
+        let owned: std::collections::HashSet<i64> = d.tuples_snapshot().iter().flatten().flat_map(|t| t.iter().flatten().copied()).collect();
         d.get_count() - owned.len()
     };
-    w.session.get_datasets().iter().map(|d| one(d)).sum()
+    w.session.all_series().iter().map(|d| one(d)).sum()
 }
 
 fn walk(starts: &[Value], seed: u64, log: &mut Vec<String>) -> Result<(), String> {

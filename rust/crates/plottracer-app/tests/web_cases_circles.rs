@@ -207,10 +207,10 @@ fn half_an_exploded_slice_is_let_go_and_brought_back_by_undo() {
     a.press("Exploded slice");
     a.tap(760.0, 500.0);
     a.tap(800.0, 440.0);
-    assert_eq!(a.w().session.get_dataset().get_all_tuples().len(), 1);
+    assert_eq!(a.w().session.get_dataset().tuples_snapshot().len(), 1);
     a.press("Exploded slice - cancel");
-    assert_eq!(a.w().session.get_dataset().get_all_tuples().len(), 0);
+    assert_eq!(a.w().session.get_dataset().tuples_snapshot().len(), 0);
     assert!(a.has("Exploded slice"));
     a.ctrl(Key::Z);
-    assert_eq!(a.w().session.get_dataset().get_all_tuples().len(), 1);
+    assert_eq!(a.w().session.get_dataset().tuples_snapshot().len(), 1);
 }

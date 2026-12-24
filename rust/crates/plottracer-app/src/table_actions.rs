@@ -78,7 +78,7 @@ impl Workspace {
 
     /// Give a series the typed name, or say why it keeps the one it has.
     pub fn commit_series_name(&mut self, index: usize, typed: &str) -> Option<String> {
-        let current = self.session.get_datasets().get(index)?.name.clone();
+        let current = self.session.all_series().get(index)?.name.clone();
         if js::trim(typed) == current {
             return None;
         }
@@ -181,7 +181,7 @@ impl Workspace {
     /// Pick every point of a series, in Select; when that is what is picked already, pick nothing. `add` puts a
     /// line beside the lines picked already, or takes it out again.
     pub fn select_whole_series(&mut self, series: usize, add: bool) {
-        let n = self.session.get_datasets().get(series).map_or(0, |d| d.get_count());
+        let n = self.session.all_series().get(series).map_or(0, |d| d.get_count());
         let index = series as i64;
         let whole = || (0..n as i64).map(move |p| (index, p));
         let is_line = find_lines_kind(&self.config_id).is_some() && self.session.get_line_points(index).is_some() && !self.session.is_guide_point_line(index);
@@ -243,7 +243,7 @@ impl Workspace {
 
     pub fn remove_tuple_of(&mut self, series: usize, tuple: usize) {
         self.session.set_active_dataset(series as i64);
-        self.session.remove_tuple(tuple as i64);
+        self.session.drop_tuple(tuple as i64);
         self.clear_selection();
         self.commit();
     }

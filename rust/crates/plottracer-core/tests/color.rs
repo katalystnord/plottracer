@@ -35,8 +35,8 @@ fn construct(args: &Value) -> Color {
 
 fn state(c: &Color) -> Value {
     json!({
-        "rgb": c.to_rgb_string(),
-        "rgba": c.to_rgba_string(),
+        "rgb": c.rgb_text(),
+        "rgba": c.rgba_text(),
         "serialize": c.serialize().iter().map(enc_channel).collect::<Vec<_>>(),
         "getRGB": c.get_rgb().iter().map(enc_channel).collect::<Vec<_>>(),
     })
@@ -62,5 +62,5 @@ fn matches_the_typescript() {
 
 #[test]
 fn default_is_opaque_black() {
-    assert_eq!(Color::default().to_rgba_string(), "rgba(0, 0, 0, 255)");
+    assert_eq!(Color::default().rgba_text(), "rgba(0, 0, 0, 255)");
 }

@@ -151,11 +151,11 @@ impl PlotData {
         self.heatmap_layer.as_ref()
     }
 
-    pub fn set_top_colors(&mut self, top_colors: Option<Value>) {
+    pub fn set_main_colors(&mut self, top_colors: Option<Value>) {
         self.top_colors = top_colors;
     }
 
-    pub fn get_top_colors(&self) -> Option<&Value> {
+    pub fn main_colors(&self) -> Option<&Value> {
         self.top_colors.as_ref()
     }
 
@@ -165,7 +165,7 @@ impl PlotData {
         id
     }
 
-    pub fn get_axes_coll(&self) -> &[(AxesId, PlotAxes)] {
+    pub fn axes_list(&self) -> &[(AxesId, PlotAxes)] {
         &self.axes_list
     }
 
@@ -177,11 +177,11 @@ impl PlotData {
         self.axes_list.iter_mut().find(|(i, _)| *i == id).map(|(_, a)| a)
     }
 
-    pub fn get_axes_names(&self) -> Vec<String> {
+    pub fn axes_names(&self) -> Vec<String> {
         self.axes_list.iter().map(|(_, a)| a.name.clone()).collect()
     }
 
-    pub fn delete_axes(&mut self, id: AxesId) {
+    pub fn remove_axes(&mut self, id: AxesId) {
         if !remove_by_id(&mut self.axes_list, id) {
             return;
         }
@@ -189,7 +189,7 @@ impl PlotData {
         orphan(&mut self.measurement_axes, id);
     }
 
-    pub fn get_axes_count(&self) -> usize {
+    pub fn axes_count(&self) -> usize {
         self.axes_list.len()
     }
 
@@ -236,7 +236,7 @@ impl PlotData {
         id
     }
 
-    pub fn get_datasets(&self) -> &[(DatasetId, Dataset)] {
+    pub fn all_series(&self) -> &[(DatasetId, Dataset)] {
         &self.dataset_list
     }
 
@@ -248,11 +248,11 @@ impl PlotData {
         self.dataset_list.iter_mut().find(|(i, _)| *i == id).map(|(_, d)| d)
     }
 
-    pub fn get_dataset_names(&self) -> Vec<String> {
+    pub fn names_of_series(&self) -> Vec<String> {
         self.dataset_list.iter().map(|(_, d)| d.name.clone()).collect()
     }
 
-    pub fn get_dataset_count(&self) -> usize {
+    pub fn series_count(&self) -> usize {
         self.dataset_list.len()
     }
 
@@ -272,7 +272,7 @@ impl PlotData {
         id
     }
 
-    pub fn get_measurement_coll(&self) -> &[(MeasurementId, ConnectedPoints)] {
+    pub fn measure_list(&self) -> &[(MeasurementId, ConnectedPoints)] {
         &self.measurement_list
     }
 
@@ -284,7 +284,7 @@ impl PlotData {
         self.measurement_list.iter_mut().find(|(i, _)| *i == id).map(|(_, m)| m)
     }
 
-    pub fn get_measurements_by_type(&self, kind: MeasurementKind) -> Vec<(MeasurementId, &ConnectedPoints)> {
+    pub fn measures_of_kind(&self, kind: MeasurementKind) -> Vec<(MeasurementId, &ConnectedPoints)> {
         self.measurement_list.iter().filter(|(_, m)| measurement_kind(m) == kind).map(|(i, m)| (*i, m)).collect()
     }
 
@@ -295,35 +295,35 @@ impl PlotData {
         self.measurement_axes.remove(&id);
     }
 
-    pub fn set_axes_for_dataset(&mut self, ds: DatasetId, ax: Option<AxesId>) {
+    pub fn assign_series_axes(&mut self, ds: DatasetId, ax: Option<AxesId>) {
         self.dataset_axes.insert(ds, ax);
     }
 
-    pub fn set_axes_for_measurement(&mut self, ms: MeasurementId, ax: Option<AxesId>) {
+    pub fn assign_measure_axes(&mut self, ms: MeasurementId, ax: Option<AxesId>) {
         self.measurement_axes.insert(ms, ax);
     }
 
-    pub fn set_auto_detection_data_for_dataset(&mut self, ds: DatasetId, data: Value) {
+    pub fn set_extraction_settings_of(&mut self, ds: DatasetId, data: Value) {
         self.auto_detection.insert(ds, data);
     }
 
-    pub fn get_axes_for_dataset(&self, ds: DatasetId) -> Binding<AxesId> {
+    pub fn axes_of_series(&self, ds: DatasetId) -> Binding<AxesId> {
         self.dataset_axes.get(&ds).copied()
     }
 
-    pub fn get_axes_for_measurement(&self, ms: MeasurementId) -> Binding<AxesId> {
+    pub fn axes_of_measure(&self, ms: MeasurementId) -> Binding<AxesId> {
         self.measurement_axes.get(&ms).copied()
     }
 
-    pub fn get_auto_detection_data_for_dataset(&self, ds: DatasetId) -> Option<&Value> {
+    pub fn extraction_settings_of(&self, ds: DatasetId) -> Option<&Value> {
         self.auto_detection.get(&ds)
     }
 
-    pub fn get_grid_detection_data(&self) -> Option<&Value> {
+    pub fn grid_settings(&self) -> Option<&Value> {
         self.grid_detection_data.as_ref()
     }
 
-    pub fn delete_dataset(&mut self, id: DatasetId) {
+    pub fn drop_series(&mut self, id: DatasetId) {
         if !remove_by_id(&mut self.dataset_list, id) {
             return;
         }

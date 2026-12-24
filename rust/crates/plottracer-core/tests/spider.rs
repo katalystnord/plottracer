@@ -37,7 +37,7 @@ fn matches_the_typescript() {
         let n_spokes = points.len() - 1;
         let pixels: Vec<(f64, f64)> = i["pixels"].as_array().unwrap().iter().map(|q| (num(&q[0]), num(&q[1]))).collect();
         let mut a = SpiderAxes::new();
-        let required = a.num_calibration_points_required();
+        let required = a.clicks_needed();
         let ok = a.calibrate(&cal, i["log"].as_bool().unwrap());
         let (ox, oy) = a.get_origin();
         let spokes: Vec<Value> = a
@@ -58,7 +58,7 @@ fn matches_the_typescript() {
             "origin": { "x": enc(ox), "y": enc(oy) },
             "spokes": spokes,
             "count": a.get_spoke_count(),
-            "requiredAfter": a.num_calibration_points_required(),
+            "requiredAfter": a.clicks_needed(),
             "labels": labels_before,
             "projections": pixels.iter().map(|&(x, y)| (0..=n_spokes).map(|k| projection(a.project_on_spoke(k, x, y))).collect::<Vec<_>>()).collect::<Vec<_>>(),
             "nearest": pixels.iter().map(|&(x, y)| projection(a.nearest_spoke(x, y))).collect::<Vec<_>>(),

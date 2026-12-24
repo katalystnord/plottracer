@@ -68,7 +68,7 @@ fn matches_the_typescript() {
             "hasDeclaredBaseline": a.has_declared_baseline(), "isStacked": a.is_stacked(), "candlesFlipped": a.candles_flipped(),
             "baselineValue": enc(a.get_baseline_value()),
             "orientation": orientation(a.get_orientation()),
-            "calculated": orientation(a.calculate_orientation()),
+            "calculated": orientation(a.orientation_from_clicks()),
             "readings": readings,
             "inverse": inverse,
         }))

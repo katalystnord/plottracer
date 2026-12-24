@@ -1636,10 +1636,10 @@ fn a_bar_dragged_after_half_a_bar_is_a_whole_one() {
     let mut a = App::web("Bar");
     a.calibrate_bars(4);
     a.tap(450.0, 250.0);
-    assert_eq!(a.w().session.get_dataset().get_all_tuples(), [Some(vec![Some(0), None])]);
+    assert_eq!(a.w().session.get_dataset().tuples_snapshot(), [Some(vec![Some(0), None])]);
     a.pull((350.0, 400.0), (350.0, 220.0));
     assert_eq!(table(&mut a), "#|Category|Series 1 Value\n1|-|-\n2|-|-\n3|-|6\n4|-|-");
-    assert_eq!(a.w().session.get_dataset().get_all_tuples()[1], Some(vec![Some(1), Some(2)]));
+    assert_eq!(a.w().session.get_dataset().tuples_snapshot()[1], Some(vec![Some(1), Some(2)]));
 }
 
 #[test]
@@ -2138,7 +2138,7 @@ fn a_press_on_a_bar_s_missing_corner_asks_for_that_corner() {
     assert!(a.sheet().cell(3, 2).tip.as_ref().unwrap().contains("missing corner next"));
     a.press_at(at, 1);
     a.tap(470.0, 400.0);
-    assert_eq!(a.w().session.get_dataset().get_all_tuples(), [Some(vec![Some(0), Some(n as i64)]), Some(vec![Some(1), Some(2)])]);
+    assert_eq!(a.w().session.get_dataset().tuples_snapshot(), [Some(vec![Some(0), Some(n as i64)]), Some(vec![Some(1), Some(2)])]);
 }
 
 #[test]

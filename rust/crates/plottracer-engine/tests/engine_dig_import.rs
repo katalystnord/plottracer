@@ -29,7 +29,7 @@ pub fn summarize(config_id: &str, axes: &AnyAxes, datasets: &[Dataset], image: &
     let (flags, calib, readable): (Value, Option<&Calibration>, &dyn PixelReadableAxes) = match axes {
         AnyAxes::XY(a) => (json!({ "isLogX": a.is_log_x(), "isLogY": a.is_log_y(), "noRotation": a.no_rotation() }), a.calibration.as_ref(), a),
         AnyAxes::Polar(a) => (
-            json!({ "isThetaDegrees": a.is_theta_degrees(), "isThetaClockwise": a.is_theta_clockwise(), "isRadialLog": a.is_radial_log() }),
+            json!({ "isThetaDegrees": a.angles_in_degrees(), "isThetaClockwise": a.angles_run_clockwise(), "isRadialLog": a.radius_is_log() }),
             a.calibration.as_ref(),
             a,
         ),
@@ -52,8 +52,8 @@ pub fn summarize(config_id: &str, axes: &AnyAxes, datasets: &[Dataset], image: &
         "probes": PROBES.iter().map(|&(x, y)| readings(readable, x, y)).collect::<Vec<_>>(),
         "datasets": datasets.iter().map(|d| json!({
             "name": d.name,
-            "pixels": d.get_all_pixels().iter().map(|p| json!([enc(p.x), enc(p.y)])).collect::<Vec<_>>(),
-            "data": d.get_all_pixels().iter().map(|p| readings(readable, p.x, p.y)).collect::<Vec<_>>(),
+            "pixels": d.all_points().iter().map(|p| json!([enc(p.x), enc(p.y)])).collect::<Vec<_>>(),
+            "data": d.all_points().iter().map(|p| readings(readable, p.x, p.y)).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "imageDataURL": image,
         "notes": notes,

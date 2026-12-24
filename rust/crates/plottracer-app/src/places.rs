@@ -84,7 +84,7 @@ impl Workspace {
     pub fn go_to_place(&mut self, at: [f64; 2]) {
         self.center_on(at[0], at[1], 3.0);
         let mut best: Option<(usize, f64)> = None;
-        for i in 0..self.session.get_dataset_count() {
+        for i in 0..self.session.series_count() {
             for p in self.session.get_line_points(i as i64).unwrap_or_default() {
                 let d = v8::hypot(&[p.x - at[0], p.y - at[1]]);
                 if best.is_none_or(|(_, b)| d < b) {

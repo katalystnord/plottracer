@@ -4,7 +4,7 @@
 //! `12abc` are refused, and nothing is evaluated as arithmetic.
 
 use super::calibration::CalValue;
-use super::date_conversion::{get_format_string, parse as parse_date, Clock};
+use super::date_conversion::{date_format_of, parse as parse_date, Clock};
 use super::math_functions::js;
 
 /// What one value read as.
@@ -76,7 +76,7 @@ impl InputParser {
             if let Some(date) = parse_date(t, clock) {
                 self.is_valid = true;
                 self.is_date = true;
-                self.formatting = Some(get_format_string(t));
+                self.formatting = Some(date_format_of(t));
                 return Some(Parsed::Number(date));
             }
             if t.contains('[') && t.contains(']') {
@@ -105,7 +105,7 @@ impl InputParser {
             self.is_valid = true;
             self.is_array = true;
             self.is_date = true;
-            self.formatting = Some(get_format_string(&dates[0]));
+            self.formatting = Some(date_format_of(&dates[0]));
             return Some(Parsed::Dates(dates));
         }
         // A malformed piece is dropped rather than read by prefix.

@@ -98,7 +98,7 @@ pub(super) fn bins(s: &CalibrationSession) -> Sheet {
     let mut titles: Vec<(String, Ink, f32)> = ["#", "Bin start", "Bin end"].map(|t| (t.to_string(), Ink::Normal, 0.0)).into();
     titles.push(("Value".into(), Ink::Primary, 0.0));
     titles.extend(error_labels.iter().map(|l| (l.clone(), Ink::Normal, 0.0)));
-    let cells = (0..s.get_dataset().get_all_tuples().len())
+    let cells = (0..s.get_dataset().tuples_snapshot().len())
         .map(|t| {
             // which edge a lone corner is, the second one decides: until then nothing is named
             let of = |f: &dyn Fn(&plottracer_core::algorithms::histogram::HistogramBin) -> f64| {

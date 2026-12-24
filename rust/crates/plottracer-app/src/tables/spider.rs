@@ -14,7 +14,7 @@ pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
     let table = s.get_spider_table();
     let rounder = make_display_rounder(SpreadsheetSession::axes(s));
     let active = s.get_active_dataset_index();
-    let tuples = s.get_dataset().get_all_tuples().len();
+    let tuples = s.get_dataset().tuples_snapshot().len();
     let mut columns = vec![
         Column { min: 0.0, align: Align::Max, pad: (0.0, 10.0), rule: false, title: "#".into() },
         Column { min: 150.0, align: Align::Min, pad: (0.0, 16.0), rule: false, title: "Category".into() },

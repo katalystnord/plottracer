@@ -174,11 +174,11 @@ fn dataset_from(plot: &mut PlotData, e: &Value) -> Result<(Dataset, Vec<Binding>
     }
     let raw_keys = prop(e, "metadataKeys")?;
     if let Some(keys) = strings(raw_keys) {
-        ds.set_metadata_keys(keys);
+        ds.set_point_metadata_keys(keys);
     }
     let Some(Value::Array(data)) = prop(e, "data")? else { return Err(ReadError) };
 
-    let slot_count = ds.get_point_groups_count() as f64;
+    let slot_count = ds.slots_per_tuple() as f64;
     let mut claims: Vec<(f64, i64, i64)> = Vec::new();
     for p in data {
         let p = Some(p);
@@ -203,20 +203,20 @@ fn dataset_from(plot: &mut PlotData, e: &Value) -> Result<(Dataset, Vec<Binding>
             return Err(ReadError);
         }
         for i in 0..used.len() {
-            ds.add_empty_tuple_at(i as i64);
+            ds.insert_blank_tuple(i as i64);
         }
         for (t, g, index) in claims {
             let dense = used.partition_point(|u| *u < t) as i64;
             // A later claim on the same slot takes it. Each claim names a different point, so the "already holds
-            // this point" refusal of `add_to_tuple_at` never applies and this is a plain assignment.
-            ds.add_to_tuple_at(dense, g, index).map_err(|_| ReadError)?;
+            // this point" refusal of `fill_tuple_slot` never applies and this is a plain assignment.
+            ds.fill_tuple_slot(dense, g, index).map_err(|_| ReadError)?;
         }
     }
 
     let mut bindings = Vec::new();
     let axes_name = prop(e, "axesName")?;
     if let Some(n) = axes_name.and_then(Value::as_str) {
-        if let Some((id, _)) = plot.get_axes_coll().iter().find(|(_, a)| a.name == n) {
+        if let Some((id, _)) = plot.axes_list().iter().find(|(_, a)| a.name == n) {
             bindings.push(Binding::Axes(*id));
         }
     }
@@ -257,9 +257,9 @@ fn measurement_from(plot: &mut PlotData, e: &Value) -> Result<Option<Measurement
     let id = plot.add_measurement(ms, true);
     if ty != "Angle" {
         if let Some(n) = prop(e, "axesName")?.and_then(Value::as_str) {
-            if let Some((ax, _)) = plot.get_axes_coll().iter().find(|(_, a)| a.name == n) {
+            if let Some((ax, _)) = plot.axes_list().iter().find(|(_, a)| a.name == n) {
                 let ax = *ax;
-                plot.set_axes_for_measurement(id, Some(ax));
+                plot.assign_measure_axes(id, Some(ax));
             }
         }
     }
@@ -289,9 +289,9 @@ pub fn read_version4(plot: &mut PlotData, data: &Value, clock: &Clock) -> Result
         let id = plot.add_dataset(ds);
         for b in bindings {
             match b {
-                Binding::Axes(ax) => plot.set_axes_for_dataset(id, Some(ax)),
+                Binding::Axes(ax) => plot.assign_series_axes(id, Some(ax)),
                 Binding::Category(c) => plot.set_category_axis_for_dataset(id, Some(c)),
-                Binding::Auto(v) => plot.set_auto_detection_data_for_dataset(id, v),
+                Binding::Auto(v) => plot.set_extraction_settings_of(id, v),
             }
         }
         collect_file_page(&mut doc, &e, Group::Datasets, Member::Dataset(id));

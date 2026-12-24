@@ -196,11 +196,11 @@ impl ConnectedPoints {
     }
     /// The connection, or undefined; a fractional index finds none, as the TypeScript's integer test.
     #[wasm_bindgen(js_name = getConnectionAt)]
-    pub fn get_connection_at(&self, index: f64) -> Option<Vec<f64>> {
+    pub fn connection_points(&self, index: f64) -> Option<Vec<f64>> {
         if index.fract() != 0.0 || !index.is_finite() {
             return None;
         }
-        self.inner.get_connection_at(index as i64).map(|c| c.to_vec())
+        self.inner.connection_points(index as i64).map(|c| c.to_vec())
     }
     #[wasm_bindgen(js_name = connectionCount)]
     pub fn connection_count(&self) -> usize {

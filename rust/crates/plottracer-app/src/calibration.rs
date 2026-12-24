@@ -418,7 +418,7 @@ impl Workspace {
         let log = option_bool(&options, "isLogLevel");
         let length = v8::hypot(&[key.to[0] - key.from[0], key.to[1] - key.from[1]]);
         let (mut set, mut off_key) = (0, 0);
-        for i in 0..self.session.get_dataset_count() {
+        for i in 0..self.session.series_count() {
             let i = i as i64;
             let current = self.session.get_contour_level(i);
             if current.as_ref().is_some_and(|c| !matches!(c.source, ContourLevelSource::Key | ContourLevelSource::Interpolated)) {

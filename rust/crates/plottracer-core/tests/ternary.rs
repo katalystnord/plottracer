@@ -39,9 +39,9 @@ fn matches_the_typescript() {
             "before": before,
             "ok": ok,
             "isCalibrated": a.is_calibrated(),
-            "range100": a.is_range100(),
+            "range100": a.sums_to_hundred(),
             "names": a.get_corner_names(),
-            "labels": a.get_axes_labels(),
+            "labels": a.value_names(),
             "readings": readings,
         }))
     });

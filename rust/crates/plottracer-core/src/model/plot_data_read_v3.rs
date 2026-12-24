@@ -103,7 +103,7 @@ pub fn read_version3(plot: &mut PlotData, wpd: &Value, clock: &Clock) -> Result<
         }
         let first_key = keys.first().cloned();
         if first_key.is_some() {
-            ds.set_metadata_keys(keys);
+            ds.set_point_metadata_keys(keys);
         }
         for p in iterate(prop(series, "data")?)? {
             let p = Some(&p);
@@ -126,7 +126,7 @@ pub fn read_version3(plot: &mut PlotData, wpd: &Value, clock: &Clock) -> Result<
             }
         }
         let id = plot.add_dataset(ds);
-        plot.set_axes_for_dataset(id, axes_id);
+        plot.assign_series_axes(id, axes_id);
     }
 
     let distances = prop(wpd, "distanceMeasurementData")?;
@@ -137,7 +137,7 @@ pub fn read_version3(plot: &mut PlotData, wpd: &Value, clock: &Clock) -> Result<
         }
         let id = plot.add_measurement(ms, false);
         if is_map {
-            plot.set_axes_for_measurement(id, axes_id);
+            plot.assign_measure_axes(id, axes_id);
         }
     }
     let angles = prop(wpd, "angleMeasurementData")?;

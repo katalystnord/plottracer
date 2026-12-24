@@ -70,7 +70,7 @@ impl Calibration {
         self.points.len()
     }
 
-    pub fn get_dimensions(&self) -> usize {
+    pub fn value_count(&self) -> usize {
         self.slots
     }
 
@@ -90,14 +90,14 @@ impl Calibration {
         })
     }
 
-    pub fn change_point_px(&mut self, index: i64, npx: f64, npy: f64) {
+    pub fn move_click(&mut self, index: i64, npx: f64, npy: f64) {
         if let Some(p) = self.at_mut(index) {
             p.px = npx;
             p.py = npy;
         }
     }
 
-    pub fn set_data_at(&mut self, index: i64, dx: Option<CalValue>, dy: Option<CalValue>, dz: Option<CalValue>) {
+    pub fn set_click_values(&mut self, index: i64, dx: Option<CalValue>, dy: Option<CalValue>, dz: Option<CalValue>) {
         let values = self.slot_values(dx, dy, dz);
         if let Some(p) = self.at_mut(index) {
             p.values = values;
@@ -106,7 +106,7 @@ impl Calibration {
 
     /// Index of the closest point within `threshold` pixels (inclusive), or -1. Only a strictly closer point
     /// displaces an earlier one, so ties go to the lowest index; a NaN distance never passes the comparisons.
-    pub fn find_nearest_point(&self, x: f64, y: f64, threshold: Option<f64>) -> i64 {
+    pub fn click_near(&self, x: f64, y: f64, threshold: Option<f64>) -> i64 {
         let limit = threshold.unwrap_or(DEFAULT_PICK_RADIUS);
         let mut best = -1i64;
         let mut best_dist = f64::INFINITY;
@@ -123,28 +123,28 @@ impl Calibration {
     }
 
     /// Any index is accepted, as in the TypeScript (selection is UI state, not validated against the points).
-    pub fn select_point(&mut self, index: i64) {
+    pub fn select_click(&mut self, index: i64) {
         if !self.selected.contains(&index) {
             self.selected.push(index);
         }
     }
 
-    pub fn select_nearest_point(&mut self, x: f64, y: f64, threshold: Option<f64>) {
-        let i = self.find_nearest_point(x, y, threshold);
+    pub fn select_click_near(&mut self, x: f64, y: f64, threshold: Option<f64>) {
+        let i = self.click_near(x, y, threshold);
         if i != -1 {
-            self.select_point(i);
+            self.select_click(i);
         }
     }
 
-    pub fn get_selected_points(&self) -> Vec<i64> {
+    pub fn selected_clicks(&self) -> Vec<i64> {
         self.selected.clone()
     }
 
-    pub fn unselect_all(&mut self) {
+    pub fn select_none(&mut self) {
         self.selected.clear();
     }
 
-    pub fn is_point_selected(&self, index: i64) -> bool {
+    pub fn click_is_selected(&self, index: i64) -> bool {
         self.selected.contains(&index)
     }
 

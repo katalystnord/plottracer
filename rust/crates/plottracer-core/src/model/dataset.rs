@@ -9,8 +9,8 @@
 //! expressed here; the TypeScript's `Number.isInteger` refusals for those have no Rust counterpart.
 //!
 //! Tuples name points BY INDEX, so every mutation that moves points also has to move those references; the methods
-//! below say which ones do it themselves and which leave it to the caller (`remove_pixel_at_index` does not:
-//! `refresh_tuples_after_pixel_removal` is the caller's second step).
+//! below say which ones do it themselves and which leave it to the caller (`remove_point_at` does not:
+//! `forget_point_in_tuples` is the caller's second step).
 
 use super::color::Color;
 use serde_json::{Map, Value};
@@ -47,7 +47,7 @@ pub type Tuple = Vec<Option<i64>>;
 pub enum DatasetError {
     /// `Dataset: no tuple at index N`: a tuple operation named a tuple that does not exist.
     NoTuple(i64),
-    /// `get_tuple_index` met a hole in the tuple list (left by `add_empty_tuple_at` past the end).
+    /// `tuple_holding` met a hole in the tuple list (left by `insert_blank_tuple` past the end).
     HoleInTuples,
 }
 
@@ -62,7 +62,7 @@ impl fmt::Display for DatasetError {
 
 impl std::error::Error for DatasetError {}
 
-/// Radius `find_nearest_pixel` searches when the caller gives none.
+/// Radius `point_near` searches when the caller gives none.
 pub const DEFAULT_SEARCH_RADIUS: f64 = 50.0;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -77,7 +77,7 @@ pub struct Dataset {
     point_metadata_keys: Vec<String>,
     series_metadata: Map<String, Value>,
     slot_names: Vec<String>,
-    /// `None` is a hole in the list, which only `add_empty_tuple_at` past the end can leave.
+    /// `None` is a hole in the list, which only `insert_blank_tuple` past the end can leave.
     tuples: Vec<Option<Tuple>>,
     /// How many current points carry metadata; `has_metadata` is this above zero, which stays right through every
     /// add, remove, clear and reorder.
@@ -139,11 +139,11 @@ impl Dataset {
         self.metadata_count > 0
     }
 
-    pub fn set_metadata_keys(&mut self, keys: Vec<String>) {
+    pub fn set_point_metadata_keys(&mut self, keys: Vec<String>) {
         self.point_metadata_keys = keys;
     }
 
-    pub fn get_metadata_keys(&self) -> &[String] {
+    pub fn point_metadata_keys(&self) -> &[String] {
         &self.point_metadata_keys
     }
 
@@ -160,12 +160,12 @@ impl Dataset {
         if in_range(index, self.points.len()) { Some(&self.points[index as usize]) } else { None }
     }
 
-    pub fn get_all_pixels(&self) -> &[PixelPoint] {
+    pub fn all_points(&self) -> &[PixelPoint] {
         &self.points
     }
 
     /// Moves a point; an index that names no point is ignored.
-    pub fn set_pixel_at(&mut self, index: i64, x: f64, y: f64) {
+    pub fn move_point_to(&mut self, index: i64, x: f64, y: f64) {
         if in_range(index, self.points.len()) {
             let p = &mut self.points[index as usize];
             p.x = x;
@@ -174,7 +174,7 @@ impl Dataset {
     }
 
     /// Replaces a point's metadata; an index that names no point is ignored.
-    pub fn set_metadata_at(&mut self, index: i64, metadata: PixelMetadata) {
+    pub fn set_point_metadata(&mut self, index: i64, metadata: PixelMetadata) {
         if !in_range(index, self.points.len()) {
             return;
         }
@@ -192,7 +192,7 @@ impl Dataset {
     ///
     /// Tuples name points by index, so every reference at or past `index` (the raw argument, as the TypeScript
     /// compares it) moves up with the point it refers to.
-    pub fn insert_pixel(&mut self, index: i64, x: f64, y: f64, metadata: PixelMetadata) {
+    pub fn insert_point(&mut self, index: i64, x: f64, y: f64, metadata: PixelMetadata) {
         if metadata.carries() {
             self.metadata_count += 1;
         }
@@ -207,15 +207,15 @@ impl Dataset {
         }
     }
 
-    /// Removes a point; tuples are NOT updated (see `refresh_tuples_after_pixel_removal`).
-    pub fn remove_pixel_at_index(&mut self, index: i64) {
+    /// Removes a point; tuples are NOT updated (see `forget_point_in_tuples`).
+    pub fn remove_point_at(&mut self, index: i64) {
         if in_range(index, self.points.len()) {
             self.drop_point(index as usize);
         }
     }
 
     /// Removes the last point and returns its index, or -1 when there is none.
-    pub fn remove_last_pixel(&mut self) -> i64 {
+    pub fn pop_point(&mut self) -> i64 {
         if self.points.is_empty() {
             return -1;
         }
@@ -227,7 +227,7 @@ impl Dataset {
     /// The nearest point within `threshold` pixels (inclusive), or -1. `None` searches `DEFAULT_SEARCH_RADIUS`.
     /// A NaN radius finds nothing, since NaN fails every comparison. A radius given as text goes through
     /// `js_parse_float` first, as the TypeScript does.
-    pub fn find_nearest_pixel(&self, x: f64, y: f64, threshold: Option<f64>) -> i64 {
+    pub fn point_near(&self, x: f64, y: f64, threshold: Option<f64>) -> i64 {
         let radius = threshold.unwrap_or(DEFAULT_SEARCH_RADIUS);
         let mut best = -1;
         let mut best_distance = f64::INFINITY;
@@ -241,9 +241,9 @@ impl Dataset {
         best
     }
 
-    /// Removes the point `find_nearest_pixel` finds and returns its index, or -1. Tuples are not updated.
-    pub fn remove_nearest_pixel(&mut self, x: f64, y: f64, threshold: Option<f64>) -> i64 {
-        let found = self.find_nearest_pixel(x, y, threshold);
+    /// Removes the point `point_near` finds and returns its index, or -1. Tuples are not updated.
+    pub fn remove_point_near(&mut self, x: f64, y: f64, threshold: Option<f64>) -> i64 {
+        let found = self.point_near(x, y, threshold);
         if found >= 0 {
             self.drop_point(found as usize);
         }
@@ -317,7 +317,7 @@ impl Dataset {
         !self.slot_names.is_empty()
     }
 
-    pub fn get_point_groups_count(&self) -> usize {
+    pub fn slots_per_tuple(&self) -> usize {
         self.slot_names.len()
     }
 
@@ -342,7 +342,7 @@ impl Dataset {
 
     /// Slot `group_index` of every tuple (a hole in the list reads as an empty slot), or nothing when the slot is
     /// past the declared slot names.
-    pub fn get_pixel_indexes_in_group(&self, group_index: i64) -> Vec<Option<i64>> {
+    pub fn points_in_slot(&self, group_index: i64) -> Vec<Option<i64>> {
         if group_index >= self.slot_names.len() as i64 {
             return Vec::new();
         }
@@ -375,7 +375,7 @@ impl Dataset {
 
     /// Puts an all-empty tuple at `tuple_index` unless one is there. Past the end, the gap is left as holes. A
     /// negative index is ignored (the TypeScript sets a property no other method iterates).
-    pub fn add_empty_tuple_at(&mut self, tuple_index: i64) {
+    pub fn insert_blank_tuple(&mut self, tuple_index: i64) {
         if tuple_index < 0 || self.tuple_at(tuple_index).is_some() {
             return;
         }
@@ -387,7 +387,7 @@ impl Dataset {
     }
 
     /// Puts `pixel_index` in slot `group_index`, unless the tuple already holds that point anywhere.
-    pub fn add_to_tuple_at(&mut self, tuple_index: i64, group_index: i64, pixel_index: i64) -> Result<(), DatasetError> {
+    pub fn fill_tuple_slot(&mut self, tuple_index: i64, group_index: i64, pixel_index: i64) -> Result<(), DatasetError> {
         let tuple = self.require_tuple(tuple_index)?;
         if tuple.contains(&Some(pixel_index)) {
             return Ok(());
@@ -404,14 +404,14 @@ impl Dataset {
         set_slot(tuple, group_b, a);
     }
 
-    pub fn remove_tuple(&mut self, tuple_index: i64) {
+    pub fn drop_tuple(&mut self, tuple_index: i64) {
         if in_range(tuple_index, self.tuples.len()) {
             self.tuples.remove(tuple_index as usize);
         }
     }
 
     /// Empties the first slot holding `pixel_index`.
-    pub fn remove_from_tuple_at(&mut self, tuple_index: i64, pixel_index: i64) -> Result<(), DatasetError> {
+    pub fn clear_tuple_slot(&mut self, tuple_index: i64, pixel_index: i64) -> Result<(), DatasetError> {
         let tuple = self.require_tuple(tuple_index)?;
         if let Some(g) = tuple.iter().position(|v| *v == Some(pixel_index)) {
             tuple[g] = None;
@@ -421,7 +421,7 @@ impl Dataset {
 
     /// The first tuple holding `pixel_index`, or -1. A hole met before a match is an error, as in the TypeScript;
     /// the loader never produces one.
-    pub fn get_tuple_index(&self, pixel_index: i64) -> Result<i64, DatasetError> {
+    pub fn tuple_holding(&self, pixel_index: i64) -> Result<i64, DatasetError> {
         for (i, t) in self.tuples.iter().enumerate() {
             match t {
                 None => return Err(DatasetError::HoleInTuples),
@@ -432,36 +432,36 @@ impl Dataset {
         Ok(-1)
     }
 
-    pub fn get_tuple(&self, tuple_index: i64) -> Option<&Tuple> {
+    pub fn tuple_points(&self, tuple_index: i64) -> Option<&Tuple> {
         self.tuple_at(tuple_index)
     }
 
     /// Counts holes too, as the TypeScript's array length does.
-    pub fn get_tuple_count(&self) -> usize {
+    pub fn tuple_count(&self) -> usize {
         self.tuples.len()
     }
 
-    pub fn get_all_tuples(&self) -> &[Option<Tuple>] {
+    pub fn tuples_snapshot(&self) -> &[Option<Tuple>] {
         &self.tuples
     }
 
-    pub fn is_tuple_empty(&self, tuple_index: i64) -> Result<bool, DatasetError> {
+    pub fn tuple_is_blank(&self, tuple_index: i64) -> Result<bool, DatasetError> {
         let tuple = self.tuple_at(tuple_index).ok_or(DatasetError::NoTuple(tuple_index))?;
         Ok(tuple.iter().all(|v| v.is_none()))
     }
 
     /// Appends `count` empty slots to every tuple.
     ///
-    /// Deviation: the iterating mutators (this, `refresh_tuples_after_pixel_removal`, `insert_pixel`,
+    /// Deviation: the iterating mutators (this, `forget_point_in_tuples`, `insert_point`,
     /// `reorder_pixels`, `remove_slot_from_tuples`) skip holes, where the TypeScript throws a TypeError on one.
-    pub fn refresh_tuples_after_group_add(&mut self, count: usize) {
+    pub fn widen_tuples(&mut self, count: usize) {
         for tuple in self.tuples.iter_mut().flatten() {
             tuple.extend(std::iter::repeat_n(None, count));
         }
     }
 
     /// After a point was removed: references to it become empty slots, later ones move down by one.
-    pub fn refresh_tuples_after_pixel_removal(&mut self, removed: i64) {
+    pub fn forget_point_in_tuples(&mut self, removed: i64) {
         for tuple in self.tuples.iter_mut().flatten() {
             for s in tuple.iter_mut() {
                 if let Some(v) = *s {
@@ -504,7 +504,7 @@ fn blank_tuple(width: usize, first: i64) -> Tuple {
 }
 
 /// JavaScript's `parseFloat`: leading whitespace skipped, then the longest prefix that is a decimal number
-/// (optional sign, digits, point, exponent) or `Infinity`; NaN when there is none. `find_nearest_pixel`'s callers
+/// (optional sign, digits, point, exponent) or `Infinity`; NaN when there is none. `point_near`'s callers
 /// pass a radius typed as text through this, as the TypeScript does.
 pub fn js_parse_float(text: &str) -> f64 {
     let s = text.trim_start_matches(is_js_whitespace);

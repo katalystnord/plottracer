@@ -129,11 +129,11 @@ impl MapAxes {
         true
     }
 
-    pub fn pixel_to_data_distance(&self, distance_px: f64) -> f64 {
+    pub fn real_distance(&self, distance_px: f64) -> f64 {
         distance_px * self.units_per_pixel
     }
 
-    pub fn pixel_to_data_area(&self, area_px: f64) -> f64 {
+    pub fn real_area(&self, area_px: f64) -> f64 {
         area_px * self.units_per_pixel * self.units_per_pixel
     }
 
@@ -142,7 +142,7 @@ impl MapAxes {
         (0.0, 0.0)
     }
 
-    pub fn get_scale_length(&self) -> f64 {
+    pub fn scale_bar_length(&self) -> f64 {
         self.scale_length
     }
 
@@ -150,11 +150,11 @@ impl MapAxes {
         self.units.as_deref()
     }
 
-    pub fn get_origin_location(&self) -> OriginLocation {
+    pub fn origin_corner(&self) -> OriginLocation {
         self.origin
     }
 
-    pub fn get_image_height(&self) -> f64 {
+    pub fn picture_height(&self) -> f64 {
         self.image_height
     }
 }
@@ -192,13 +192,13 @@ impl Axes for MapAxes {
     fn name(&self) -> &str {
         "Map"
     }
-    fn num_calibration_points_required(&self) -> usize {
+    fn clicks_needed(&self) -> usize {
         2
     }
-    fn get_dimensions(&self) -> usize {
+    fn value_count(&self) -> usize {
         2
     }
-    fn get_axes_labels(&self) -> Vec<String> {
+    fn value_names(&self) -> Vec<String> {
         vec!["X".into(), "Y".into()]
     }
 }

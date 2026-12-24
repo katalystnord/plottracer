@@ -66,7 +66,7 @@ pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
                 let empty = cells.iter().all(|v| v.is_none());
                 // a bar with one corner: a click asks for the other
                 let missing = tuple.filter(|_| on && empty).and_then(|t| {
-                    let slot = s.get_dataset().get_tuple(t as i64)?.iter().position(|v| v.is_none())?;
+                    let slot = s.get_dataset().tuple_points(t as i64)?.iter().position(|v| v.is_none())?;
                     Some(Target::Slot { series: c.series_index, tuple: Some(t), slot })
                 });
                 let target = match (&missing, tuple) {

@@ -54,7 +54,7 @@ fn press_with(a: &mut App, at: Pos2, modifiers: Modifiers) {
 }
 
 fn points_of(a: &App, series: usize) -> Vec<(f64, f64)> {
-    a.w().session.get_datasets()[series].get_all_pixels().iter().map(|p| (p.x, p.y)).collect()
+    a.w().session.all_series()[series].all_points().iter().map(|p| (p.x, p.y)).collect()
 }
 
 fn heatmap(sample: &str) -> App {

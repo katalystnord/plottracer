@@ -12,7 +12,7 @@ use super::types::{Axes, AxesMetadata, PixelReadableAxes};
 use crate::model::calibration::{CalValue, Calibration, CalibrationPoint};
 use crate::model::date_conversion::{add_local_days, Clock, TimeZone};
 use crate::model::export_precision::DataMappableAxes;
-use crate::model::math_functions::{get_circle_from_3pts, js, normalize_angle_deg, taninverse, Circle};
+use crate::model::math_functions::{circle_through, js, wrap_degrees, angle_of, Circle};
 use std::f64::consts::PI;
 
 const DEG: f64 = 180.0 / PI;
@@ -70,25 +70,25 @@ fn period_after(zone: &dyn TimeZone, t: f64, period: &RotationTime) -> Option<f6
 #[derive(Debug, Clone)]
 pub struct CircularChartRecorderAxes {
     pub calibration: Option<Calibration>,
-    pub x_chart: f64,
-    pub y_chart: f64,
-    pub x_pen: f64,
-    pub y_pen: f64,
-    pub r_pen: f64,
-    pub r_max: f64,
-    pub r_min: f64,
-    pub r_min_px: f64,
-    pub r_max_px: f64,
-    pub chart_to_pen_dist: f64,
-    pub thetac0: f64,
+    pub center_x: f64,
+    pub center_y: f64,
+    pub pivot_x: f64,
+    pub pivot_y: f64,
+    pub arm_length: f64,
+    pub outer_value: f64,
+    pub inner_value: f64,
+    pub inner_radius_px: f64,
+    pub outer_radius_px: f64,
+    pub pivot_distance: f64,
+    pub pivot_angle_deg: f64,
     /// +1 or -1: which side of the center-to-pivot line the pen arc bulges toward.
-    pub pen_side: f64,
-    pub theta_start_offset: f64,
+    pub arc_side: f64,
+    pub start_turn_deg: f64,
     pub time_format: Option<String>,
-    pub time0: f64,
-    pub time_max: f64,
-    pub t_start: Option<f64>,
-    pub t_end: Option<f64>,
+    pub clicked_time: f64,
+    pub clicked_time_next_turn: f64,
+    pub start: Option<f64>,
+    pub end: Option<f64>,
     pub rotation_direction: RotationDirection,
     pub rotation_time: RotationTime,
     calibrated: bool,
@@ -100,24 +100,24 @@ impl Default for CircularChartRecorderAxes {
     fn default() -> Self {
         CircularChartRecorderAxes {
             calibration: None,
-            x_chart: 0.0,
-            y_chart: 0.0,
-            x_pen: 0.0,
-            y_pen: 0.0,
-            r_pen: 0.0,
-            r_max: 0.0,
-            r_min: 0.0,
-            r_min_px: 0.0,
-            r_max_px: 0.0,
-            chart_to_pen_dist: 0.0,
-            thetac0: 0.0,
-            pen_side: 1.0,
-            theta_start_offset: 0.0,
+            center_x: 0.0,
+            center_y: 0.0,
+            pivot_x: 0.0,
+            pivot_y: 0.0,
+            arm_length: 0.0,
+            outer_value: 0.0,
+            inner_value: 0.0,
+            inner_radius_px: 0.0,
+            outer_radius_px: 0.0,
+            pivot_distance: 0.0,
+            pivot_angle_deg: 0.0,
+            arc_side: 1.0,
+            start_turn_deg: 0.0,
             time_format: None,
-            time0: 0.0,
-            time_max: 0.0,
-            t_start: None,
-            t_end: None,
+            clicked_time: 0.0,
+            clicked_time_next_turn: 0.0,
+            start: None,
+            end: None,
             rotation_direction: RotationDirection::Anticlockwise,
             rotation_time: RotationTime::Week,
             calibrated: false,
@@ -135,24 +135,24 @@ impl CircularChartRecorderAxes {
     /// Back to a never-calibrated state, so no calibration leaks into the next.
     fn clear(&mut self) {
         self.calibrated = false;
-        self.x_chart = 0.0;
-        self.y_chart = 0.0;
-        self.x_pen = 0.0;
-        self.y_pen = 0.0;
-        self.r_pen = 0.0;
-        self.r_max = 0.0;
-        self.r_min = 0.0;
-        self.r_min_px = 0.0;
-        self.r_max_px = 0.0;
-        self.chart_to_pen_dist = 0.0;
-        self.thetac0 = 0.0;
-        self.theta_start_offset = 0.0;
-        self.pen_side = 1.0;
+        self.center_x = 0.0;
+        self.center_y = 0.0;
+        self.pivot_x = 0.0;
+        self.pivot_y = 0.0;
+        self.arm_length = 0.0;
+        self.outer_value = 0.0;
+        self.inner_value = 0.0;
+        self.inner_radius_px = 0.0;
+        self.outer_radius_px = 0.0;
+        self.pivot_distance = 0.0;
+        self.pivot_angle_deg = 0.0;
+        self.start_turn_deg = 0.0;
+        self.arc_side = 1.0;
         self.time_format = None;
-        self.time0 = 0.0;
-        self.time_max = 0.0;
-        self.t_start = None;
-        self.t_end = None;
+        self.clicked_time = 0.0;
+        self.clicked_time_next_turn = 0.0;
+        self.start = None;
+        self.end = None;
     }
 
     /// The clicks, the typed start time and the two choices are kept in every case, so a refused axes still saves
@@ -191,9 +191,9 @@ impl CircularChartRecorderAxes {
         let t0 = parse_single_value(p0.dx.as_ref(), clock);
         let start = parse_single_value(start_time_input.map(|s| CalValue::Str(s.to_string())).as_ref(), clock);
         let (Some(t0), Some(start)) = (t0, start) else { return false };
-        let time_max = period_after(clock.zone, t0.value, rotation_time);
-        let t_end = period_after(clock.zone, start.value, rotation_time);
-        let (Some(time_max), Some(t_end)) = (time_max, t_end) else { return false };
+        let clicked_time_next_turn = period_after(clock.zone, t0.value, rotation_time);
+        let end = period_after(clock.zone, start.value, rotation_time);
+        let (Some(clicked_time_next_turn), Some(end)) = (clicked_time_next_turn, end) else { return false };
 
         let r0 = parse_plain_number(p0.dy.as_ref());
         let r2 = parse_plain_number(p2.dy.as_ref());
@@ -203,38 +203,38 @@ impl CircularChartRecorderAxes {
         }
 
         let at = |p: &CalibrationPoint| [p.px, p.py];
-        let pen = get_circle_from_3pts([at(&p0), at(&p1), at(&p2)]);
-        let chart = get_circle_from_3pts([at(&p2), at(&p3), at(&p4)]);
+        let pen = circle_through([at(&p0), at(&p1), at(&p2)]);
+        let chart = circle_through([at(&p2), at(&p3), at(&p4)]);
         if !usable_circle(&pen) || !usable_circle(&chart) {
             return false;
         }
 
-        self.x_pen = pen.x0;
-        self.y_pen = pen.y0;
-        self.r_pen = pen.radius;
-        self.x_chart = chart.x0;
-        self.y_chart = chart.y0;
-        self.chart_to_pen_dist = js::hypot(pen.x0 - chart.x0, pen.y0 - chart.y0);
-        self.r_min = r0;
-        self.r_max = r2;
-        self.r_min_px = js::hypot(p0.px - chart.x0, p0.py - chart.y0);
-        self.r_max_px = js::hypot(p2.px - chart.x0, p2.py - chart.y0);
+        self.pivot_x = pen.x0;
+        self.pivot_y = pen.y0;
+        self.arm_length = pen.radius;
+        self.center_x = chart.x0;
+        self.center_y = chart.y0;
+        self.pivot_distance = js::hypot(pen.x0 - chart.x0, pen.y0 - chart.y0);
+        self.inner_value = r0;
+        self.outer_value = r2;
+        self.inner_radius_px = js::hypot(p0.px - chart.x0, p0.py - chart.y0);
+        self.outer_radius_px = js::hypot(p2.px - chart.x0, p2.py - chart.y0);
         // Image y grows downward and is not flipped here, so these angles run clockwise on screen; readings use
         // the same convention throughout.
-        self.thetac0 = taninverse(pen.y0 - chart.y0, pen.x0 - chart.x0) * DEG;
+        self.pivot_angle_deg = angle_of(pen.y0 - chart.y0, pen.x0 - chart.x0) * DEG;
 
         // Which side of the center-to-pivot line the pen arc bulges toward.
         let ux = pen.x0 - chart.x0;
         let uy = pen.y0 - chart.y0;
         let side = [&p0, &p1, &p2].iter().fold(0.0, |sum, p| sum + ux * (p.py - chart.y0) - uy * (p.px - chart.x0));
-        self.pen_side = if side >= 0.0 { 1.0 } else { -1.0 };
+        self.arc_side = if side >= 0.0 { 1.0 } else { -1.0 };
 
-        self.time0 = t0.value;
+        self.clicked_time = t0.value;
         self.time_format = if t0.is_date { t0.format.clone() } else { None };
-        self.time_max = time_max;
-        self.t_start = Some(start.value);
-        self.t_end = Some(t_end);
-        self.theta_start_offset = (360.0 * (start.value - t0.value)) / (time_max - t0.value);
+        self.clicked_time_next_turn = clicked_time_next_turn;
+        self.start = Some(start.value);
+        self.end = Some(end);
+        self.start_turn_deg = (360.0 * (start.value - t0.value)) / (clicked_time_next_turn - t0.value);
         true
     }
 
@@ -243,23 +243,23 @@ impl CircularChartRecorderAxes {
         (0.0, 0.0)
     }
 
-    pub fn get_start_time(&self) -> Option<&str> {
+    pub fn start_text(&self) -> Option<&str> {
         self.start_time_text.as_deref()
     }
 
-    pub fn get_rotation_time(&self) -> &RotationTime {
+    pub fn turn_period(&self) -> &RotationTime {
         &self.rotation_time
     }
 
-    pub fn get_rotation_direction(&self) -> RotationDirection {
+    pub fn turn_direction(&self) -> RotationDirection {
         self.rotation_direction
     }
 
-    pub fn get_time_format(&self) -> Option<&str> {
+    pub fn time_text_format(&self) -> Option<&str> {
         self.time_format.as_deref()
     }
 
-    pub fn get_initial_date_format(&self, col: usize) -> Option<&str> {
+    pub fn typed_date_format(&self, col: usize) -> Option<&str> {
         if col == 0 { self.time_format.as_deref() } else { None }
     }
 
@@ -273,24 +273,24 @@ impl PixelReadableAxes for CircularChartRecorderAxes {
     fn pixel_to_data(&self, px: f64, py: f64) -> Vec<f64> {
         let px = to_pixel(px);
         let py = to_pixel(py);
-        let dx = px - self.x_chart;
-        let dy = py - self.y_chart;
+        let dx = px - self.center_x;
+        let dy = py - self.center_y;
         let r_px = js::hypot(dx, dy);
-        let magnitude = ((self.r_max - self.r_min) * (r_px - self.r_min_px)) / (self.r_max_px - self.r_min_px) + self.r_min;
+        let magnitude = ((self.outer_value - self.inner_value) * (r_px - self.inner_radius_px)) / (self.outer_radius_px - self.inner_radius_px) + self.inner_value;
 
         // Follow the pen arc back to where it meets the paper's time line. A point slightly out of the pen's
         // reach reads as the arc's end.
-        let d = self.chart_to_pen_dist;
-        let cos_alpha = (d * d + r_px * r_px - self.r_pen * self.r_pen) / (2.0 * d * r_px);
+        let d = self.pivot_distance;
+        let cos_alpha = (d * d + r_px * r_px - self.arm_length * self.arm_length) / (2.0 * d * r_px);
         // `Math.min(1, Math.max(-1, x))` passes NaN through, as f64::clamp does.
         let alpha = js::acos(cos_alpha.clamp(-1.0, 1.0));
-        let screen = taninverse(dy, dx);
-        let paper = normalize_angle_deg((screen - self.pen_side * alpha) * DEG);
+        let screen = angle_of(dy, dx);
+        let paper = wrap_degrees((screen - self.arc_side * alpha) * DEG);
 
         let sense = if self.rotation_direction == RotationDirection::Clockwise { -1.0 } else { 1.0 };
-        let turn = normalize_angle_deg(sense * (paper - self.thetac0) - self.theta_start_offset) / 360.0;
-        let t_start = self.t_start.unwrap_or(0.0);
-        let time = (self.t_end.unwrap_or(0.0) - t_start) * turn + t_start;
+        let turn = wrap_degrees(sense * (paper - self.pivot_angle_deg) - self.start_turn_deg) / 360.0;
+        let start = self.start.unwrap_or(0.0);
+        let time = (self.end.unwrap_or(0.0) - start) * turn + start;
         vec![time, magnitude]
     }
 }
@@ -317,13 +317,13 @@ impl Axes for CircularChartRecorderAxes {
     fn name(&self) -> &str {
         "Circular Chart"
     }
-    fn num_calibration_points_required(&self) -> usize {
+    fn clicks_needed(&self) -> usize {
         5
     }
-    fn get_dimensions(&self) -> usize {
+    fn value_count(&self) -> usize {
         2
     }
-    fn get_axes_labels(&self) -> Vec<String> {
+    fn value_names(&self) -> Vec<String> {
         vec!["Time".into(), "Magnitude".into()]
     }
 }

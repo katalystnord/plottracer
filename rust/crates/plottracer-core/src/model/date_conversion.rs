@@ -283,7 +283,7 @@ pub fn parse(text: &str, clock: &Clock) -> Option<f64> {
 }
 
 /// The format string that would print `date_string` back in the same shape.
-pub fn get_format_string(date_string: &str) -> String {
+pub fn date_format_of(date_string: &str) -> String {
     let n = split_fields(date_string).len();
     let has_date = date_string.contains('/');
     let mut out = String::from(if has_date { "yyyy" } else { "hh" });
@@ -353,7 +353,7 @@ fn pad(v: Option<i64>, width: usize) -> String {
 
 /// Renders epoch milliseconds (UTC) according to a token format string. The zone cannot shift it: every field,
 /// month names included, is read in UTC.
-pub fn format_date_number(date_number: f64, format_string: &str, names: &MonthNames) -> String {
+pub fn date_text(date_number: f64, format_string: &str, names: &MonthNames) -> String {
     // Whole milliseconds the way a Date stores them, then rounded half up to the format's finest field so the
     // rounding carries into coarser fields.
     let step = granularity(format_string);

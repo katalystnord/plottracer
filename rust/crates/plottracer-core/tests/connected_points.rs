@@ -26,7 +26,7 @@ fn matches_the_typescript() {
         let queries: Vec<i64> = c.input["queries"].as_array().unwrap().iter().map(|q| q.as_i64().unwrap()).collect();
         Some(json!({
             "count": cp.connection_count(),
-            "at": queries.iter().map(|&i| cp.get_connection_at(i).map_or(undef(), |c| c.iter().map(|x| enc(*x)).collect())).collect::<Vec<_>>(),
+            "at": queries.iter().map(|&i| cp.connection_points(i).map_or(undef(), |c| c.iter().map(|x| enc(*x)).collect())).collect::<Vec<_>>(),
             "distance": queries.iter().map(|&i| if kind == "distance" { cp.get_distance(i).map_or(undef(), enc) } else { Value::Null }).collect::<Vec<_>>(),
         }))
     });

@@ -244,20 +244,20 @@ pub mod js {
 ///
 /// Anything not strictly above the x axis is shifted by a full turn, and a result of a full turn or more collapses
 /// to 0. The polar axes depend on the consequence for signed zeros: (-0, x < 0) gives pi while (+0, x < 0) gives 0.
-pub fn taninverse(y: f64, x: f64) -> f64 {
+pub fn angle_of(y: f64, x: f64) -> f64 {
     let t = js::atan2(y, x);
     let angle = if y > 0.0 { t } else { t + TWO_PI };
     if angle >= TWO_PI { 0.0 } else { angle }
 }
 
-pub fn sq_dist_2d(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
+pub fn distance_squared(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
     let dx = x1 - x2;
     let dy = y1 - y2;
     dx * dx + dy * dy
 }
 
-pub fn dist_2d(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
-    sq_dist_2d(x1, y1, x2, y2).sqrt()
+pub fn distance_between(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
+    distance_squared(x1, y1, x2, y2).sqrt()
 }
 
 /// Row-major [a, b, c, d] for the matrix with rows (a, b) and (c, d).
@@ -268,27 +268,27 @@ pub type Vec2 = [f64; 2];
 pub mod mat {
     use super::{Mat2x2, Vec2};
 
-    pub fn det2x2([a, b, c, d]: Mat2x2) -> f64 {
+    pub fn mat2_det([a, b, c, d]: Mat2x2) -> f64 {
         a * d - b * c
     }
 
     /// No singularity check: a singular matrix yields IEEE infinities or NaN.
-    pub fn inv2x2([a, b, c, d]: Mat2x2) -> Mat2x2 {
+    pub fn mat2_inverse([a, b, c, d]: Mat2x2) -> Mat2x2 {
         let det = a * d - b * c;
         [d / det, -b / det, -c / det, a / det]
     }
 
-    pub fn mult2x2([a, b, c, d]: Mat2x2, [e, f, g, h]: Mat2x2) -> Mat2x2 {
+    pub fn mat2_product([a, b, c, d]: Mat2x2, [e, f, g, h]: Mat2x2) -> Mat2x2 {
         [a * e + b * g, a * f + b * h, c * e + d * g, c * f + d * h]
     }
 
     /// Matrix times a column vector.
-    pub fn mult2x2_vec([a, b, c, d]: Mat2x2, [x, y]: Vec2) -> Vec2 {
+    pub fn mat2_times_vec([a, b, c, d]: Mat2x2, [x, y]: Vec2) -> Vec2 {
         [a * x + b * y, c * x + d * y]
     }
 
     /// Row vector times a matrix.
-    pub fn mult_vec2x2([x, y]: Vec2, [a, b, c, d]: Mat2x2) -> Vec2 {
+    pub fn vec_times_mat2([x, y]: Vec2, [a, b, c, d]: Mat2x2) -> Vec2 {
         [x * a + y * c, x * b + y * d]
     }
 }
@@ -302,11 +302,11 @@ pub struct Circle {
 
 /// The circle through three points: radius from the side lengths and Heron's area, center from barycentric
 /// weights. No validation; degenerate input gives non-finite numbers, which callers test for.
-pub fn get_circle_from_3pts(pts: [Vec2; 3]) -> Circle {
+pub fn circle_through(pts: [Vec2; 3]) -> Circle {
     let [a_, b_, c_] = pts;
-    let a = dist_2d(b_[0], b_[1], c_[0], c_[1]);
-    let b = dist_2d(c_[0], c_[1], a_[0], a_[1]);
-    let c = dist_2d(a_[0], a_[1], b_[0], b_[1]);
+    let a = distance_between(b_[0], b_[1], c_[0], c_[1]);
+    let b = distance_between(c_[0], c_[1], a_[0], a_[1]);
+    let c = distance_between(a_[0], a_[1], b_[0], b_[1]);
     let s = (a + b + c) / 2.0;
     let radius = (a * b * c) / (4.0 * (s * (s - a) * (s - b) * (s - c)).sqrt());
     let (a2, b2, c2) = (a * a, b * b, c * c);
@@ -334,7 +334,7 @@ pub fn fit_circle(pts: &[Vec2]) -> Option<Circle> {
         return None;
     }
     if n == 3 {
-        let c = get_circle_from_3pts([pts[0], pts[1], pts[2]]);
+        let c = circle_through([pts[0], pts[1], pts[2]]);
         return if is_usable_circle(&c) { Some(c) } else { None };
     }
     let (mut sx, mut sy, mut sxx, mut syy, mut sxy, mut sz, mut sxz, mut syz) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
@@ -513,7 +513,7 @@ pub fn circle_fit_residual(pts: &[Vec2], circle: &Circle) -> f64 {
 
 /// Degrees folded into [0, 360) with the remainder operator, so signed zeros survive as they are. A tiny negative
 /// input can round up to exactly 360 when shifted; that is folded to 0 to honor the range.
-pub fn normalize_angle_deg(angle_deg: f64) -> f64 {
+pub fn wrap_degrees(angle_deg: f64) -> f64 {
     let mut r = angle_deg % 360.0;
     if r < 0.0 {
         r += 360.0;

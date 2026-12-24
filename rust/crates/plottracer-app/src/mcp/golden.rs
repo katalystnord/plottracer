@@ -77,7 +77,7 @@ fn every_call_is_answered_as_the_web_app_answers_it() {
                 wrong.push(format!("{} {call}\n  got  {got}\n  want {want}", run["name"]));
             }
         }
-        let points: Vec<Vec<[f64; 2]>> = app.w.session.get_datasets().iter().map(|d| d.get_all_pixels().iter().map(|p| [p.x, p.y]).collect()).collect();
+        let points: Vec<Vec<[f64; 2]>> = app.w.session.all_series().iter().map(|d| d.all_points().iter().map(|p| [p.x, p.y]).collect()).collect();
         let want: Vec<Vec<[f64; 2]>> = serde_json::from_value(c["output"]["points"].clone()).unwrap();
         if points != want {
             wrong.push(format!("{}: the points left\n  got  {points:?}\n  want {want:?}", run["name"]));

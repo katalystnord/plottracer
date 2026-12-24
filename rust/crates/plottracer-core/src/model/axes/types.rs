@@ -19,7 +19,7 @@ pub trait Axes: PixelReadableAxes {
     fn get_metadata(&self) -> AxesMetadata;
     fn set_metadata(&mut self, obj: &AxesMetadata);
     fn name(&self) -> &str;
-    fn num_calibration_points_required(&self) -> usize;
-    fn get_dimensions(&self) -> usize;
-    fn get_axes_labels(&self) -> Vec<String>;
+    fn clicks_needed(&self) -> usize;
+    fn value_count(&self) -> usize;
+    fn value_names(&self) -> Vec<String>;
 }

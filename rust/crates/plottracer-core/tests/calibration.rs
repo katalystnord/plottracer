@@ -59,28 +59,28 @@ fn matches_the_typescript() {
                 }
                 "getPoint" => enc_point(&cal.get_point(idx(0))),
                 "changePointPx" => {
-                    cal.change_point_px(idx(0), f(1), f(2));
+                    cal.move_click(idx(0), f(1), f(2));
                     Value::Null
                 }
                 "setDataAt" => {
-                    cal.set_data_at(idx(0), val(&a[1]), val(&a[2]), a.get(3).and_then(val));
+                    cal.set_click_values(idx(0), val(&a[1]), val(&a[2]), a.get(3).and_then(val));
                     Value::Null
                 }
-                "findNearestPoint" => json!(cal.find_nearest_point(f(0), f(1), opt_num(a.get(2)))),
+                "findNearestPoint" => json!(cal.click_near(f(0), f(1), opt_num(a.get(2)))),
                 "selectPoint" => {
-                    cal.select_point(idx(0));
+                    cal.select_click(idx(0));
                     Value::Null
                 }
                 "selectNearestPoint" => {
-                    cal.select_nearest_point(f(0), f(1), opt_num(a.get(2)));
+                    cal.select_click_near(f(0), f(1), opt_num(a.get(2)));
                     Value::Null
                 }
                 "unselectAll" => {
-                    cal.unselect_all();
+                    cal.select_none();
                     Value::Null
                 }
-                "isPointSelected" => json!(cal.is_point_selected(idx(0))),
-                "state" => json!({ "count": cal.get_count(), "dims": cal.get_dimensions(), "selected": cal.get_selected_points() }),
+                "isPointSelected" => json!(cal.click_is_selected(idx(0))),
+                "state" => json!({ "count": cal.get_count(), "dims": cal.value_count(), "selected": cal.selected_clicks() }),
                 _ => return None,
             };
             results.push(out);
@@ -90,8 +90,8 @@ fn matches_the_typescript() {
             "results": results,
             "points": points,
             "count": cal.get_count(),
-            "dims": cal.get_dimensions(),
-            "selected": cal.get_selected_points(),
+            "dims": cal.value_count(),
+            "selected": cal.selected_clicks(),
         }))
     });
 }

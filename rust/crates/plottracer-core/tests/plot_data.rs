@@ -57,9 +57,9 @@ fn json_num(x: f64) -> Value {
 }
 
 fn doc_summary(pd: &PlotData, doc: &ReadDocument) -> Value {
-    let axes: Vec<AxesId> = pd.get_axes_coll().iter().map(|(i, _)| *i).collect();
-    let dss: Vec<DatasetId> = pd.get_datasets().iter().map(|(i, _)| *i).collect();
-    let mss: Vec<MeasurementId> = pd.get_measurement_coll().iter().map(|(i, _)| *i).collect();
+    let axes: Vec<AxesId> = pd.axes_list().iter().map(|(i, _)| *i).collect();
+    let dss: Vec<DatasetId> = pd.all_series().iter().map(|(i, _)| *i).collect();
+    let mss: Vec<MeasurementId> = pd.measure_list().iter().map(|(i, _)| *i).collect();
     let member = |m: &Member| match m {
         Member::Axes(id) => json!(["axes", axes.iter().position(|i| i == id).map_or(-1, |p| p as i64)]),
         Member::Dataset(id) => json!(["dataset", dss.iter().position(|i| i == id).map_or(-1, |p| p as i64)]),
@@ -88,7 +88,7 @@ fn doc_summary(pd: &PlotData, doc: &ReadDocument) -> Value {
 }
 
 fn summarize(pd: &PlotData, result: &DeserializeResult) -> Value {
-    let axes: Vec<AxesId> = pd.get_axes_coll().iter().map(|(i, _)| *i).collect();
+    let axes: Vec<AxesId> = pd.axes_list().iter().map(|(i, _)| *i).collect();
     let cats: Vec<CategoryAxisId> = pd.get_category_axis_coll().iter().map(|(i, _)| *i).collect();
     let channel = |c: Channel| match c {
         Channel::Value(x) => enc(x),
@@ -101,12 +101,12 @@ fn summarize(pd: &PlotData, result: &DeserializeResult) -> Value {
             DeserializeResult::Version3 => json!(true),
             DeserializeResult::Version4(doc) => doc_summary(pd, doc),
         },
-        "axes": pd.get_axes_coll().iter().map(|(_, a)| axes_summary(a)).collect::<Vec<_>>(),
-        "datasets": pd.get_datasets().iter().map(|(id, ds)| json!({
+        "axes": pd.axes_list().iter().map(|(_, a)| axes_summary(a)).collect::<Vec<_>>(),
+        "datasets": pd.all_series().iter().map(|(id, ds)| json!({
             "name": ds.name,
             "color": ds.color_rgb.serialize().into_iter().map(channel).collect::<Vec<_>>(),
-            "keys": ds.get_metadata_keys(),
-            "pixels": ds.get_all_pixels().iter().map(|p| json!({
+            "keys": ds.point_metadata_keys(),
+            "pixels": ds.all_points().iter().map(|p| json!({
                 "x": enc(p.x), "y": enc(p.y),
                 "metadata": match &p.metadata {
                     PixelMetadata::Absent => Value::String(UNDEF.into()),
@@ -115,19 +115,19 @@ fn summarize(pd: &PlotData, result: &DeserializeResult) -> Value {
                 },
             })).collect::<Vec<_>>(),
             "slots": ds.get_slot_names(),
-            "tuples": ds.get_all_tuples().iter().map(|t| match t {
+            "tuples": ds.tuples_snapshot().iter().map(|t| match t {
                 None => Value::Null,
                 Some(t) => Value::Array(t.iter().map(|s| s.map_or(Value::Null, |v| json!(v))).collect()),
             }).collect::<Vec<_>>(),
             "metadata": Value::Object(ds.get_metadata()),
-            "axes": binding(pd.get_axes_for_dataset(*id), &axes),
+            "axes": binding(pd.axes_of_series(*id), &axes),
             "category": binding(pd.get_category_axis_for_dataset(*id), &cats),
-            "auto": pd.get_auto_detection_data_for_dataset(*id).cloned().unwrap_or(Value::String(UNDEF.into())),
+            "auto": pd.extraction_settings_of(*id).cloned().unwrap_or(Value::String(UNDEF.into())),
         })).collect::<Vec<_>>(),
-        "measurements": pd.get_measurement_coll().iter().map(|(id, m)| json!({
+        "measurements": pd.measure_list().iter().map(|(id, m)| json!({
             "kind": match measurement_kind(m) { MeasurementKind::Distance => "Distance", MeasurementKind::Angle => "Angle", MeasurementKind::Area => "Area" },
-            "data": (0..m.connection_count() as i64).map(|i| m.get_connection_at(i).unwrap().iter().map(|&x| json_num(x)).collect::<Vec<_>>()).collect::<Vec<_>>(),
-            "axes": binding(pd.get_axes_for_measurement(*id), &axes),
+            "data": (0..m.connection_count() as i64).map(|i| m.connection_points(i).unwrap().iter().map(|&x| json_num(x)).collect::<Vec<_>>()).collect::<Vec<_>>(),
+            "axes": binding(pd.axes_of_measure(*id), &axes),
         })).collect::<Vec<_>>(),
         "categoryAxes": pd.get_category_axis_coll().iter().map(|(_, c)| json!({
             "name": c.name,
@@ -203,18 +203,18 @@ fn edit(c: &Case, clock: &Clock) -> Value {
     let mut pd = PlotData::new();
     pd.deserialize(&c.input["project"], clock);
     for op in c.input["ops"].as_array().unwrap() {
-        let axes: Vec<AxesId> = pd.get_axes_coll().iter().map(|(i, _)| *i).collect();
-        let dss: Vec<DatasetId> = pd.get_datasets().iter().map(|(i, _)| *i).collect();
-        let mss: Vec<MeasurementId> = pd.get_measurement_coll().iter().map(|(i, _)| *i).collect();
+        let axes: Vec<AxesId> = pd.axes_list().iter().map(|(i, _)| *i).collect();
+        let dss: Vec<DatasetId> = pd.all_series().iter().map(|(i, _)| *i).collect();
+        let mss: Vec<MeasurementId> = pd.measure_list().iter().map(|(i, _)| *i).collect();
         let cats: Vec<CategoryAxisId> = pd.get_category_axis_coll().iter().map(|(i, _)| *i).collect();
         let opt = |v: &Value, ids: &[AxesId]| if v.is_null() { None } else { Some(ids[idx(v)]) };
         match op[0].as_str().unwrap() {
-            "deleteAxes" => pd.delete_axes(axes[idx(&op[1])]),
-            "deleteDataset" => pd.delete_dataset(dss[idx(&op[1])]),
+            "deleteAxes" => pd.remove_axes(axes[idx(&op[1])]),
+            "deleteDataset" => pd.drop_series(dss[idx(&op[1])]),
             "deleteMeasurement" => pd.delete_measurement(mss[idx(&op[1])]),
             "deleteCategoryAxis" => pd.delete_category_axis(cats[idx(&op[1])]),
-            "setAxesForDataset" => pd.set_axes_for_dataset(dss[idx(&op[1])], opt(&op[2], &axes)),
-            "setAxesForMeasurement" => pd.set_axes_for_measurement(mss[idx(&op[1])], opt(&op[2], &axes)),
+            "setAxesForDataset" => pd.assign_series_axes(dss[idx(&op[1])], opt(&op[2], &axes)),
+            "setAxesForMeasurement" => pd.assign_measure_axes(mss[idx(&op[1])], opt(&op[2], &axes)),
             "setCategoryAxisForDataset" => {
                 let c = if op[2].is_null() { None } else { Some(cats[idx(&op[2])]) };
                 pd.set_category_axis_for_dataset(dss[idx(&op[1])], c)
@@ -235,7 +235,7 @@ fn edit(c: &Case, clock: &Clock) -> Value {
                     pd.add_axes(ax);
                 }
             }
-            "setAutoDetection" => pd.set_auto_detection_data_for_dataset(dss[idx(&op[1])], op[2].clone()),
+            "setAutoDetection" => pd.set_extraction_settings_of(dss[idx(&op[1])], op[2].clone()),
             "setHeatmapLayer" => pd.set_heatmap_layer(read_heatmap_layer(Some(&op[1]))),
             "setLayers" => {
                 pd.set_not_data_regions(&read_not_data_regions(Some(&op[1])));

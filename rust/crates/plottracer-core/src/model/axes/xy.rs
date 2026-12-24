@@ -181,7 +181,7 @@ impl XYAxes {
         // Columns: the X reference direction and the Y reference direction. The map sends the first to (dU, 0)
         // and the second to (0, dV), which makes each reference line a line of constant value on the other axis.
         let basis: Mat2x2 = [p1.px - p2.px, p3.px - p4.px, p1.py - p2.py, p3.py - p4.py];
-        let mut forward = mat::mult2x2([du, 0.0, 0.0, dv], mat::inv2x2(basis));
+        let mut forward = mat::mat2_product([du, 0.0, 0.0, dv], mat::mat2_inverse(basis));
 
         if axis_aligned {
             let [a, b, c, d] = forward;
@@ -194,7 +194,7 @@ impl XYAxes {
 
         let [a, b, c, d] = forward;
         let offset: Vec2 = [u1 - a * p1.px - b * p1.py, v3 - c * p3.px - d * p3.py];
-        let det = mat::det2x2(forward);
+        let det = mat::mat2_det(forward);
         // Coincident references or parallel axis lines leave nothing to read by.
         if !forward.iter().chain(offset.iter()).chain([det].iter()).all(|v| v.is_finite()) || det == 0.0 {
             return None;
@@ -206,7 +206,7 @@ impl XYAxes {
             scale_y,
             forward,
             offset,
-            inverse: mat::inv2x2(forward),
+            inverse: mat::mat2_inverse(forward),
             refs: XYBounds { x1: u1, x2: u2, y3: v3, y4: v4 },
             date_x: x1.is_date,
             date_y: y1.is_date,
@@ -218,7 +218,7 @@ impl XYAxes {
     pub fn data_to_pixel(&self, x: f64, y: f64) -> (f64, f64) {
         let f = &self.fit;
         let rel: Vec2 = [to_axis(f.scale_x, x) - f.offset[0], to_axis(f.scale_y, y) - f.offset[1]];
-        let [px, py] = mat::mult2x2_vec(f.inverse, rel);
+        let [px, py] = mat::mat2_times_vec(f.inverse, rel);
         (px, py)
     }
 
@@ -226,7 +226,7 @@ impl XYAxes {
         if var_index == 0 { self.fit.date_x } else { self.fit.date_y }
     }
 
-    pub fn get_initial_date_format(&self, var_index: usize) -> Option<String> {
+    pub fn typed_date_format(&self, var_index: usize) -> Option<String> {
         if var_index == 0 { self.fit.format_x.clone() } else { self.fit.format_y.clone() }
     }
 
@@ -234,7 +234,7 @@ impl XYAxes {
         self.log_x
     }
 
-    pub fn is_log_x_negative(&self) -> bool {
+    pub fn x_log_is_negative(&self) -> bool {
         self.fit.scale_x == Scale::NegLog
     }
 
@@ -242,7 +242,7 @@ impl XYAxes {
         self.log_y
     }
 
-    pub fn is_log_y_negative(&self) -> bool {
+    pub fn y_log_is_negative(&self) -> bool {
         self.fit.scale_y == Scale::NegLog
     }
 
@@ -258,7 +258,7 @@ impl XYAxes {
 impl PixelReadableAxes for XYAxes {
     fn pixel_to_data(&self, px: f64, py: f64) -> Vec<f64> {
         let f = &self.fit;
-        let [u, v] = mat::mult2x2_vec(f.forward, [to_pixel(px), to_pixel(py)]);
+        let [u, v] = mat::mat2_times_vec(f.forward, [to_pixel(px), to_pixel(py)]);
         vec![from_axis(f.scale_x, u + f.offset[0]), from_axis(f.scale_y, v + f.offset[1])]
     }
 }
@@ -285,13 +285,13 @@ impl Axes for XYAxes {
     fn name(&self) -> &str {
         "XY"
     }
-    fn num_calibration_points_required(&self) -> usize {
+    fn clicks_needed(&self) -> usize {
         4
     }
-    fn get_dimensions(&self) -> usize {
+    fn value_count(&self) -> usize {
         2
     }
-    fn get_axes_labels(&self) -> Vec<String> {
+    fn value_names(&self) -> Vec<String> {
         vec!["X".into(), "Y".into()]
     }
 }

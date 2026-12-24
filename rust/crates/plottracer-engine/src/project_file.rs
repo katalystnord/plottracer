@@ -197,7 +197,7 @@ pub fn serialize_project(
     pd.set_data_area(session.data_area());
     for ds in session.datasets() {
         let id = pd.add_dataset(ds.clone());
-        pd.set_axes_for_dataset(id, Some(axes_id));
+        pd.assign_series_axes(id, Some(axes_id));
         if let Some(c) = cat_id {
             pd.set_category_axis_for_dataset(id, Some(c));
         }
@@ -227,7 +227,7 @@ pub fn relabel_all_floating_bars_as_span(config_id: &str, axes: &AnyAxes, datase
     let baseline = bar.get_baseline_value();
     let mut bars = 0;
     for ds in datasets {
-        for tuple in ds.get_all_tuples() {
+        for tuple in ds.tuples_snapshot() {
             let Some(tuple) = tuple else { return None };
             let (Some(Some(first)), Some(Some(second))) = (tuple.first(), tuple.get(1)) else { continue };
             bars += 1;
@@ -320,7 +320,7 @@ pub fn orphaned_marks_notice(datasets: &[Dataset]) -> Option<String> {
         if !ds.has_slots() {
             continue;
         }
-        let filed: usize = ds.get_all_tuples().iter().flatten().map(|t| t.iter().filter(|at| at.is_some()).count()).sum();
+        let filed: usize = ds.tuples_snapshot().iter().flatten().map(|t| t.iter().filter(|at| at.is_some()).count()).sum();
         let held = ds.get_count();
         if held > filed {
             orphaned += held - filed;
@@ -413,12 +413,12 @@ fn drop_orphaned_derived_role(ds: &mut Dataset) {
         PixelMetadata::Map(m) => m.get("role").cloned(),
         _ => None,
     };
-    let anchors = ds.get_all_pixels().iter().filter(|p| role(&p.metadata) == Some(Value::String("anchor".into()))).count();
+    let anchors = ds.all_points().iter().filter(|p| role(&p.metadata) == Some(Value::String("anchor".into()))).count();
     if anchors >= 2 {
         return;
     }
     let changes: Vec<(usize, PixelMetadata)> = ds
-        .get_all_pixels()
+        .all_points()
         .iter()
         .enumerate()
         .filter(|(_, p)| role(&p.metadata) == Some(Value::String("interpolated".into())))
@@ -430,7 +430,7 @@ fn drop_orphaned_derived_role(ds: &mut Dataset) {
         })
         .collect();
     for (i, m) in changes {
-        ds.set_metadata_at(i as i64, m);
+        ds.set_point_metadata(i as i64, m);
     }
 }
 
@@ -608,13 +608,13 @@ pub fn deserialize_project(raw: &Value, clock: &Clock) -> Result<DeserializedPro
     if pd.deserialize(plot.expect("truthy"), clock) == DeserializeResult::Failed {
         return Err("Failed to parse project data.".into());
     }
-    let axes = pd.get_axes_coll().first().map(|(id, a)| (*id, a.clone()));
-    let all = pd.get_datasets();
+    let axes = pd.axes_list().first().map(|(id, a)| (*id, a.clone()));
+    let all = pd.all_series();
     // Only the series measured against the first axes open: reading another axes' series against these would
     // report numbers the file does not contain.
     let mut datasets: Vec<Dataset> = all
         .iter()
-        .filter(|(id, _)| match pd.get_axes_for_dataset(*id) {
+        .filter(|(id, _)| match pd.axes_of_series(*id) {
             None | Some(None) => true,
             Some(Some(a)) => axes.as_ref().is_some_and(|(first, _)| *first == a),
         })

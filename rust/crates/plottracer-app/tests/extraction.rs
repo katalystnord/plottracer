@@ -221,13 +221,13 @@ fn find_this_line_adds_only_the_line_clicked() {
         assert!(w.extraction.said.summary.as_deref().unwrap().starts_with("Found the line you clicked"), "{:?}", w.extraction.said.summary);
         assert!(worst(&w, t["series"][s]["points"].as_array().unwrap(), 3600.0) < 0.01);
     }
-    assert_eq!(w.session.get_dataset_count(), 2, "the line found before stays");
+    assert_eq!(w.session.series_count(), 2, "the line found before stays");
     w.run_now(RunKind::FindOne([200.0, 600.0]));
     assert_eq!(w.extraction.said.summary.as_deref(), Some("No line runs through where you clicked. Press Find this line again and click on the line itself."));
     // split and joined again
     let n = names_and_counts(&w);
     w.cut_at(at(3, 4).0, at(3, 4).1);
-    assert_eq!((w.session.get_dataset_count(), w.error.clone()), (3, None));
+    assert_eq!((w.session.series_count(), w.error.clone()), (3, None));
     w.cut_at(200.0, 600.0);
     assert!(w.error.as_deref().unwrap().starts_with("Click ON a line to cut it there."));
     w.undo();
@@ -241,7 +241,7 @@ fn auto_extract_reads_a_line_chart_with_no_legend() {
     let said = w.extraction.said.auto.clone().unwrap_or_else(|| panic!("{:?}", w.calib.refusal));
     assert!(said[0].starts_with("Series 1: 1 line, ") && said[0].ends_with(" points"), "{said:?}");
     assert!(w.calib.refusal.is_none());
-    assert_eq!(w.session.get_dataset_count(), 1);
+    assert_eq!(w.session.series_count(), 1);
     assert!(w.session.get_data_points().len() > 100);
     assert!(worst(&w, t["series"][0]["points"].as_array().unwrap(), 60.0) < 0.01);
 }
@@ -257,7 +257,7 @@ fn auto_extract_reads_four_colors_by_their_legend_in_one_undo_step() {
     for (i, n) in ["A", "B", "C", "D"].iter().enumerate() {
         assert!(said[i].starts_with(&format!("Blend {n}: 1 line, ")), "{said:?}");
         w.session.set_active_dataset(i as i64);
-        assert_eq!(w.session.get_datasets()[i].name, format!("Blend {n}"));
+        assert_eq!(w.session.all_series()[i].name, format!("Blend {n}"));
         assert!(worst(&w, t["series"][i]["points"].as_array().unwrap(), 3600.0) < 0.01);
     }
     // the website's own figure: nothing to check on it
@@ -279,7 +279,7 @@ fn auto_extract_tells_four_dashed_lines_in_one_ink_apart() {
     let said = w.extraction.said.auto.clone().unwrap_or_else(|| panic!("{:?}", w.calib.refusal));
     for (i, n) in ["A", "B", "C", "D"].iter().enumerate() {
         assert!(said[i].starts_with(&format!("Formulation {n}: 1 line")), "{said:?}");
-        let at = w.session.get_datasets().iter().position(|d| d.name == format!("Formulation {n}")).unwrap();
+        let at = w.session.all_series().iter().position(|d| d.name == format!("Formulation {n}")).unwrap();
         w.session.set_active_dataset(at as i64);
         let miss = worst(&w, t["series"][i]["points"].as_array().unwrap(), 100.0);
         assert!(miss < 0.02, "Formulation {n} is off by {miss}");
@@ -325,7 +325,7 @@ fn colour_trace_reads_each_bar_of_a_color_and_the_legend_swatch_is_held_back() {
     assert!(w.tracing_a_new_color());
     w.trace_into_new_series();
     w.run_now(RunKind::Trace);
-    assert_eq!(w.session.get_dataset_count(), 2);
+    assert_eq!(w.session.series_count(), 2);
     near(&read(&w, 1), 1);
     assert_eq!(told.asked.load(std::sync::atomic::Ordering::SeqCst), 1, "the detector is asked once for a picture");
     let bars = w.session.get_tuple_rows(Some(1)).len();
@@ -349,7 +349,7 @@ fn auto_extract_reads_a_bar_chart_with_no_legend_from_the_detectors_bars() {
     w.run_now(RunKind::AutoExtract);
     let said = w.extraction.said.auto.clone().unwrap_or_else(|| panic!("{:?}", w.calib.refusal));
     assert_eq!(said[0], "Series 1: 6 bars", "{said:?}");
-    assert_eq!(w.session.get_dataset_count(), 1);
+    assert_eq!(w.session.series_count(), 1);
     assert!(w.calib.refusal.is_none());
 }
 
@@ -384,9 +384,9 @@ fn a_contours_labels_are_read_and_offered_and_the_unread_ones_listed() {
     w.run_now(RunKind::FindLines);
     let said = w.extraction.said.summary.clone().unwrap();
     assert!(said.contains("labels read on ") && said.contains(" - the read is offered beside each line's Level"), "{said}");
-    assert!(w.session.get_dataset_count() >= t["series"].as_array().unwrap().len(), "{said}");
+    assert!(w.session.series_count() >= t["series"].as_array().unwrap().len(), "{said}");
     assert!(told.asked.load(std::sync::atomic::Ordering::SeqCst) > 0);
-    let reads = (0..w.session.get_dataset_count()).filter(|&i| w.session.get_label_read(i as i64).is_some()).count();
+    let reads = (0..w.session.series_count()).filter(|&i| w.session.get_label_read(i as i64).is_some()).count();
     assert!(reads > 0);
     assert!(w.extraction.places.iter().any(|p| w.place_text(p).ends_with("Type its level.")));
     // no level yet: the fill asks for two
@@ -435,7 +435,7 @@ fn a_colour_key_gives_each_line_found_its_level() {
     w.run_now(RunKind::FindLines);
     let said = w.extraction.said.summary.clone().unwrap();
     assert!(said.contains("levels read off the colour key on "), "{said}");
-    let all: Vec<_> = (0..w.session.get_dataset_count()).map(|i| w.session.get_contour_level(i as i64).map(|l| l.value)).collect();
+    let all: Vec<_> = (0..w.session.series_count()).map(|i| w.session.get_contour_level(i as i64).map(|l| l.value)).collect();
     let level = w.session.get_contour_level(w.session.get_active_dataset_index() as i64).unwrap_or_else(|| panic!("{all:?} {said} active {}", w.session.get_active_dataset_index()));
     // one pixel of this key is 0.037
     assert!((level.value - 24.0).abs() < 0.05, "{} {said}", level.value);
@@ -744,12 +744,12 @@ fn with_label_reading_off_no_label_is_read_and_the_legend_is_left_out_of_the_lin
     let (mut w, _) = figure("xy-multiseries-modulus", "xy");
     w.type_color("#1f4e79".into());
     w.run_now(RunKind::FindLines);
-    let with_legend = w.session.get_dataset_count();
+    let with_legend = w.session.series_count();
     w.undo();
     w.mark_legend(DataArea { x: 772.0, y: 45.0, width: 107.0, height: 89.0 });
     w.run_now(RunKind::FindLines);
     // the counts are `algorithms/findLines/lines.ts`'s own on this figure
-    assert_eq!((with_legend, w.session.get_dataset_count()), (15, 2), "{:?}", w.extraction.said.summary);
+    assert_eq!((with_legend, w.session.series_count()), (15, 2), "{:?}", w.extraction.said.summary);
 }
 
 #[test]
@@ -807,7 +807,7 @@ fn grouped_bars_read_again_go_back_into_the_series_of_their_names() {
     let (mut w, _) = figure("bar-grouped-viability", "bar");
     w.extraction.inputs.readers = Some(Arc::new(Told { bars, ..Default::default() }));
     w.run_now(RunKind::AutoExtract);
-    let read = |w: &Workspace| (0..w.session.get_dataset_count()).map(|i| w.session.get_tuple_rows(Some(i)).iter().map(|r| r.cells.clone()).collect::<Vec<_>>()).collect::<Vec<_>>();
+    let read = |w: &Workspace| (0..w.session.series_count()).map(|i| w.session.get_tuple_rows(Some(i)).iter().map(|r| r.cells.clone()).collect::<Vec<_>>()).collect::<Vec<_>>();
     let once = read(&w);
     assert!(once.len() >= 2 && once.iter().all(|s| s.len() >= 4), "{once:?} {:?}", w.extraction.said.auto);
     // the first emptied and the second in hand: each is read into its own all the same

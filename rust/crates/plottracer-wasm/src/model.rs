@@ -40,44 +40,44 @@ fn vec2s(xy: &[f64]) -> Vec<Vec2> {
     xy.chunks_exact(2).map(|p| [p[0], p[1]]).collect()
 }
 
-#[wasm_bindgen]
-pub fn taninverse(y: f64, x: f64) -> f64 {
-    mfn::taninverse(y, x)
+#[wasm_bindgen(js_name = taninverse)]
+pub fn angle_of(y: f64, x: f64) -> f64 {
+    mfn::angle_of(y, x)
 }
 
 #[wasm_bindgen(js_name = sqDist2d)]
-pub fn sq_dist_2d(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
-    mfn::sq_dist_2d(x1, y1, x2, y2)
+pub fn distance_squared(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
+    mfn::distance_squared(x1, y1, x2, y2)
 }
 
 #[wasm_bindgen(js_name = dist2d)]
-pub fn dist_2d(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
-    mfn::dist_2d(x1, y1, x2, y2)
+pub fn distance_between(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
+    mfn::distance_between(x1, y1, x2, y2)
 }
 
 #[wasm_bindgen(js_name = matDet2x2)]
 pub fn mat_det2x2(m: &[f64]) -> Result<f64, JsError> {
-    Ok(mat::det2x2(arr4(m)?))
+    Ok(mat::mat2_det(arr4(m)?))
 }
 
 #[wasm_bindgen(js_name = matInv2x2)]
 pub fn mat_inv2x2(m: &[f64]) -> Result<Vec<f64>, JsError> {
-    Ok(mat::inv2x2(arr4(m)?).to_vec())
+    Ok(mat::mat2_inverse(arr4(m)?).to_vec())
 }
 
 #[wasm_bindgen(js_name = matMult2x2)]
 pub fn mat_mult2x2(a: &[f64], b: &[f64]) -> Result<Vec<f64>, JsError> {
-    Ok(mat::mult2x2(arr4(a)?, arr4(b)?).to_vec())
+    Ok(mat::mat2_product(arr4(a)?, arr4(b)?).to_vec())
 }
 
 #[wasm_bindgen(js_name = matMult2x2Vec)]
 pub fn mat_mult2x2_vec(m: &[f64], v: &[f64]) -> Result<Vec<f64>, JsError> {
-    Ok(mat::mult2x2_vec(arr4(m)?, arr2(v)?).to_vec())
+    Ok(mat::mat2_times_vec(arr4(m)?, arr2(v)?).to_vec())
 }
 
 #[wasm_bindgen(js_name = matMultVec2x2)]
 pub fn mat_mult_vec2x2(v: &[f64], m: &[f64]) -> Result<Vec<f64>, JsError> {
-    Ok(mat::mult_vec2x2(arr2(v)?, arr4(m)?).to_vec())
+    Ok(mat::vec_times_mat2(arr2(v)?, arr4(m)?).to_vec())
 }
 
 fn circle_flat(c: Circle) -> Vec<f64> {
@@ -86,9 +86,9 @@ fn circle_flat(c: Circle) -> Vec<f64> {
 
 /// `getCircleFrom3Pts`: three points flat; `[x0, y0, radius]`.
 #[wasm_bindgen(js_name = getCircleFrom3Pts)]
-pub fn get_circle_from_3pts(xy: &[f64]) -> Result<Vec<f64>, JsError> {
+pub fn circle_through(xy: &[f64]) -> Result<Vec<f64>, JsError> {
     let xy: [f64; 6] = check::first(xy, "three points")?;
-    Ok(circle_flat(mfn::get_circle_from_3pts([[xy[0], xy[1]], [xy[2], xy[3]], [xy[4], xy[5]]])))
+    Ok(circle_flat(mfn::circle_through([[xy[0], xy[1]], [xy[2], xy[3]], [xy[4], xy[5]]])))
 }
 
 /// `fitCircle`: `[x0, y0, radius]`, or empty for null.
@@ -109,8 +109,8 @@ pub fn circle_fit_residual(xy: &[f64], x0: f64, y0: f64, radius: f64) -> f64 {
 }
 
 #[wasm_bindgen(js_name = normalizeAngleDeg)]
-pub fn normalize_angle_deg(angle_deg: f64) -> f64 {
-    mfn::normalize_angle_deg(angle_deg)
+pub fn wrap_degrees(angle_deg: f64) -> f64 {
+    mfn::wrap_degrees(angle_deg)
 }
 
 #[wasm_bindgen(js_name = sineBetween)]
@@ -126,16 +126,16 @@ pub fn parse_date(text: &str, now: f64, zone: &Zone) -> Vec<f64> {
 }
 
 #[wasm_bindgen(js_name = getFormatString)]
-pub fn get_format_string(date_string: &str) -> String {
-    dc::get_format_string(date_string)
+pub fn date_format_of(date_string: &str) -> String {
+    dc::date_format_of(date_string)
 }
 
 /// `formatDateNumber`, with the locale's long and short month names.
 #[wasm_bindgen(js_name = formatDateNumber)]
-pub fn format_date_number(date_number: f64, format_string: &str, long: Vec<String>, short: Vec<String>) -> Result<String, JsError> {
+pub fn date_text(date_number: f64, format_string: &str, long: Vec<String>, short: Vec<String>) -> Result<String, JsError> {
     let l: [String; 12] = check::first(&long, "month names")?;
     let s: [String; 12] = check::first(&short, "short month names")?;
-    Ok(dc::format_date_number(date_number, format_string, &MonthNames { long: l.each_ref().map(String::as_str), short: s.each_ref().map(String::as_str) }))
+    Ok(dc::date_text(date_number, format_string, &MonthNames { long: l.each_ref().map(String::as_str), short: s.each_ref().map(String::as_str) }))
 }
 
 /// `InputParser`: the state the TypeScript class keeps, and its `parse`.

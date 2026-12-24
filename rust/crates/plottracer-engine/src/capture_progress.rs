@@ -73,5 +73,5 @@ pub fn describe_capture_progress<S: AsRef<str>>(
 
 /// [`describe_capture_progress`] on a series.
 pub fn describe_capture_progress_of(slot_label: &str, tuple_index: Option<i64>, tuple_noun: &str, dataset: &Dataset) -> CaptureProgress {
-    describe_capture_progress(slot_label, tuple_index, tuple_noun, dataset.get_slot_names(), dataset.get_all_tuples())
+    describe_capture_progress(slot_label, tuple_index, tuple_noun, dataset.get_slot_names(), dataset.tuples_snapshot())
 }

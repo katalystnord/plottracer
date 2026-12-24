@@ -42,8 +42,8 @@ fn run(name: &str, zone: &dyn TimeZone) {
                 let clock = Clock::new(num(&i["now"]), zone);
                 opt(parse(i["text"].as_str().unwrap(), &clock))
             }
-            "getFormatString" => json!(get_format_string(i[0].as_str().unwrap())),
-            "formatDateNumber" => json!(format_date_number(num(&i[0]), i[1].as_str().unwrap(), &MonthNames::ENGLISH)),
+            "getFormatString" => json!(date_format_of(i[0].as_str().unwrap())),
+            "formatDateNumber" => json!(date_text(num(&i[0]), i[1].as_str().unwrap(), &MonthNames::ENGLISH)),
             "js.localFields" => {
                 let t = num(&i[0]);
                 let (y, m, d, h, mi, s, ms) = fields_of(local_time(zone, t));

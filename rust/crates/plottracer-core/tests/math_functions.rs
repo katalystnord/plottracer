@@ -26,24 +26,24 @@ fn circle(c: &Circle) -> Value {
 }
 
 /// Exact: atan2, sin and cos are V8's fdlibm (`js`), not the platform's libm, which differs in the last place
-/// (taninverse 1.5708674923384083 against 1.570867492338408 was one such case).
+/// (angle_of 1.5708674923384083 against 1.570867492338408 was one such case).
 #[test]
 fn matches_the_typescript() {
     replay("math_functions", 0.0, |c| {
         let i = &c.input;
         let a = |k: usize| n(&i[k]);
         Some(match c.fn_name.as_str() {
-            "taninverse" => enc(taninverse(a(0), a(1))),
-            "sqDist2d" => enc(sq_dist_2d(a(0), a(1), a(2), a(3))),
-            "dist2d" => enc(dist_2d(a(0), a(1), a(2), a(3))),
-            "det2x2" => enc(mat::det2x2(m4(&i[0]))),
-            "inv2x2" => encs(&mat::inv2x2(m4(&i[0]))),
-            "mult2x2" => encs(&mat::mult2x2(m4(&i[0]), m4(&i[1]))),
-            "mult2x2Vec" => encs(&mat::mult2x2_vec(m4(&i[0]), v2(&i[1]))),
-            "multVec2x2" => encs(&mat::mult_vec2x2(v2(&i[0]), m4(&i[1]))),
+            "taninverse" => enc(angle_of(a(0), a(1))),
+            "sqDist2d" => enc(distance_squared(a(0), a(1), a(2), a(3))),
+            "dist2d" => enc(distance_between(a(0), a(1), a(2), a(3))),
+            "det2x2" => enc(mat::mat2_det(m4(&i[0]))),
+            "inv2x2" => encs(&mat::mat2_inverse(m4(&i[0]))),
+            "mult2x2" => encs(&mat::mat2_product(m4(&i[0]), m4(&i[1]))),
+            "mult2x2Vec" => encs(&mat::mat2_times_vec(m4(&i[0]), v2(&i[1]))),
+            "multVec2x2" => encs(&mat::vec_times_mat2(v2(&i[0]), m4(&i[1]))),
             "getCircleFrom3Pts" => {
                 let p = pts(&i[0]);
-                circle(&get_circle_from_3pts([p[0], p[1], p[2]]))
+                circle(&circle_through([p[0], p[1], p[2]]))
             }
             "fitCircle" => fit_circle(&pts(&i[0])).map_or(Value::Null, |c| circle(&c)),
             "circleFitResidual" => {
@@ -53,7 +53,7 @@ fn matches_the_typescript() {
             "fitEllipse" => fit_ellipse(&pts(&i[0])).map_or(Value::Null, |e| {
                 json!({ "x0": enc(e.x0), "y0": enc(e.y0), "ax": enc(e.ax), "ay": enc(e.ay), "bx": enc(e.bx), "by": enc(e.by) })
             }),
-            "normalizeAngleDeg" => enc(normalize_angle_deg(a(0))),
+            "normalizeAngleDeg" => enc(wrap_degrees(a(0))),
             "sineBetween" => enc(sine_between(a(0), a(1), a(2), a(3))),
             _ => return run_js(c),
         })

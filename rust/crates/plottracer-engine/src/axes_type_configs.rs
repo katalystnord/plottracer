@@ -36,7 +36,7 @@ use plottracer_core::model::calibration::{CalValue, Calibration};
 use plottracer_core::model::date_conversion::Clock;
 use plottracer_core::model::export_precision::{half_pixel_resolution, round_to_resolution};
 use plottracer_core::model::input_parser::{InputParser, Parsed};
-use plottracer_core::model::math_functions::{get_circle_from_3pts, js, sine_between, MIN_READABLE_SINE};
+use plottracer_core::model::math_functions::{circle_through, js, sine_between, MIN_READABLE_SINE};
 use plottracer_core::model::plot_data_axes::AnyAxes;
 use serde_json::{json, Map, Value};
 
@@ -797,7 +797,7 @@ pub fn check_guards(
                     None
                 } else {
                     let p: Vec<(f64, f64)> = pts.into_iter().flatten().collect();
-                    let c = get_circle_from_3pts([[p[0].0, p[0].1], [p[1].0, p[1].1], [p[2].0, p[2].1]]);
+                    let c = circle_through([[p[0].0, p[0].1], [p[1].0, p[1].1], [p[2].0, p[2].1]]);
                     // Collinear clicks describe no circle: the axes class's own refusal, not a second sentence.
                     if c.x0.is_finite() && c.y0.is_finite() { Some((c.x0, c.y0)) } else { None }
                 }
@@ -1324,7 +1324,7 @@ fn heatmap_index_frame(cal: &Calibration, x_category: bool, y_category: bool, x_
     };
     let (x_lo, x_hi) = span(columns, x_centred);
     let (y_lo, y_hi) = span(rows, y_centred);
-    let mut next = Calibration::new(Some(cal.get_dimensions()));
+    let mut next = Calibration::new(Some(cal.value_count()));
     let empty = || Some(CalValue::Str(String::new()));
     for i in 0..cal.get_count() as i64 {
         let p = cal.get_point(i).expect("index in range");
@@ -1907,7 +1907,7 @@ impl AxesTypeConfig {
                 let centre = cal_text(slot_of(cal, 0, ValueSlot::Dy).as_ref());
                 for i in 1..cal.get_count() as i64 {
                     let p = cal.get_point(i).expect("index in range");
-                    cal.set_data_at(i, p.dx, Some(CalValue::Str(centre.clone())), p.dz);
+                    cal.set_click_values(i, p.dx, Some(CalValue::Str(centre.clone())), p.dz);
                 }
                 let log = option_bool(o, "isLogRadial");
                 let mut axes = SpiderAxes::new();
@@ -1977,21 +1977,21 @@ impl AxesTypeConfig {
                 Some(opts(&[("isLog", bool_str(a.is_log())), ("isRotated", bool_str(a.is_rotated()))]))
             }
             (GraphType::Polar, AnyAxes::Polar(a)) => Some(opts(&[
-                ("isDegrees", bool_str(a.is_theta_degrees())),
-                ("isClockwise", bool_str(a.is_theta_clockwise())),
-                ("isLogR", bool_str(a.is_radial_log())),
+                ("isDegrees", bool_str(a.angles_in_degrees())),
+                ("isClockwise", bool_str(a.angles_run_clockwise())),
+                ("isLogR", bool_str(a.radius_is_log())),
                 ("isCircular", bool_str(a.is_circular_plot())),
             ])),
-            (GraphType::Ternary, AnyAxes::Ternary(a)) => Some(opts(&[("isRange100", bool_str(a.is_range100()))])),
+            (GraphType::Ternary, AnyAxes::Ternary(a)) => Some(opts(&[("isRange100", bool_str(a.sums_to_hundred()))])),
             (GraphType::Map, AnyAxes::Map(a)) => Some(opts(&[
                 ("units", a.get_units().unwrap_or("").to_string()),
-                ("origin", a.get_origin_location().as_str().to_string()),
+                ("origin", a.origin_corner().as_str().to_string()),
             ])),
             (GraphType::Ccr, AnyAxes::CircularChartRecorder(a)) => Some(opts(&[
-                ("rotationTime", a.get_rotation_time().as_str().to_string()),
+                ("rotationTime", a.turn_period().as_str().to_string()),
                 (
                     "rotationDirection",
-                    if a.get_rotation_direction() == RotationDirection::Clockwise { "clockwise" } else { "anticlockwise" }.to_string(),
+                    if a.turn_direction() == RotationDirection::Clockwise { "clockwise" } else { "anticlockwise" }.to_string(),
                 ),
             ])),
             (GraphType::Spider, AnyAxes::Spider(a)) => Some(opts(&[("isLogRadial", bool_str(a.is_log()))])),
@@ -2004,7 +2004,7 @@ impl AxesTypeConfig {
     /// total and sweep. None for a type that declares none.
     pub fn extract_global_values(&self, axes: &AnyAxes) -> Option<StrMap> {
         match (self.graph_type, axes) {
-            (GraphType::Ccr, AnyAxes::CircularChartRecorder(a)) => Some(opts(&[("startTime", a.get_start_time().unwrap_or("").to_string())])),
+            (GraphType::Ccr, AnyAxes::CircularChartRecorder(a)) => Some(opts(&[("startTime", a.start_text().unwrap_or("").to_string())])),
             (GraphType::Pie, AnyAxes::Pie(a)) => {
                 let meta = a.get_metadata();
                 Some(opts(&[("total", meta_string(&meta, "pieTotal", "100")), ("sweep", meta_string(&meta, "pieSweep", "360"))]))

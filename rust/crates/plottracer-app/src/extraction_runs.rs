@@ -387,7 +387,7 @@ impl Workspace {
             let mut old = self.session.replaceable_found_lines();
             old.sort_unstable_by(|a, b| b.cmp(a));
             for i in old {
-                if self.session.get_dataset_count() > 1 {
+                if self.session.series_count() > 1 {
                     self.session.remove_dataset(i as i64);
                     removed.push(i);
                 } else {
@@ -611,8 +611,8 @@ impl Workspace {
         let shared: Vec<String> = shares.iter().map(|&e| run.name(e)).collect();
         if tool == AutoExtractTool::Lines {
             // read again, a color's further lines go with its series, and so do the entries' that share its ink
-            for i in (0..self.session.get_dataset_count()).rev() {
-                let of = self.session.get_datasets()[i].name.clone();
+            for i in (0..self.session.series_count()).rev() {
+                let of = self.session.all_series()[i].name.clone();
                 let mine = std::iter::once(&name).chain(&shared).any(|nm| {
                     if of == *nm {
                         return *nm != name;
@@ -620,9 +620,9 @@ impl Workspace {
                     of.strip_prefix(nm.as_str()).and_then(|r| r.strip_prefix(' ')).is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()))
                 });
                 if mine && self.session.found_line_id(i as i64).is_some() {
-                    let before = self.session.get_dataset_count();
+                    let before = self.session.series_count();
                     self.session.remove_dataset(i as i64);
-                    if self.session.get_dataset_count() < before {
+                    if self.session.series_count() < before {
                         after_removal(&mut run.into_of, i);
                     }
                 }
@@ -792,13 +792,13 @@ impl Workspace {
             let refused = self.session.rename_dataset(at, &nm);
             self.session.set_dataset_color(at, colour);
             if let Some(refused) = refused {
-                let is = self.session.get_datasets()[at].name.clone();
+                let is = self.session.all_series()[at].name.clone();
                 run.at_entry(e, format!("{nm}: its line was read, but {refused} It is in {is}."));
             }
             run.said[e] = Some(auto_extract_line(&nm, &ReadCounts { points: self.points_in(&[at]) as f64, lines: Some(1.0), gaps: None, shapes: None }));
         }
         // an end a join has closed is no place where a line stops, and a piece given to no entry is one place, not three
-        let ends: Vec<(f64, f64)> = (0..self.session.get_dataset_count())
+        let ends: Vec<(f64, f64)> = (0..self.session.series_count())
             .filter_map(|i| self.session.get_line_points(i as i64).filter(|p| !p.is_empty()))
             .flat_map(|p| [(p[0].x, p[0].y), (p[p.len() - 1].x, p[p.len() - 1].y)])
             .collect();
@@ -877,7 +877,7 @@ impl Workspace {
                 continue;
             }
             if let Some(refused) = &got.refused {
-                let is = usize::try_from(got.at).ok().and_then(|i| self.session.get_datasets().get(i)).map_or(String::new(), |d| d.name.clone());
+                let is = usize::try_from(got.at).ok().and_then(|i| self.session.all_series().get(i)).map_or(String::new(), |d| d.name.clone());
                 run.at_entry(e, format!("{nm}: its markers were read, but {refused} They are in {is}."));
             }
             run.said[e] = Some(auto_extract_line(nm, &ReadCounts { points: got.points as f64, lines: None, gaps: None, shapes: None }));

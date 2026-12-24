@@ -100,7 +100,7 @@ fn find_lines_reads_the_drawing_and_says_so() {
     pick(&mut w, on);
     let said = find(&mut w);
     assert!(said.starts_with("Read from the figure\u{2019}s drawing: 3 lines found, 0 gaps bridged"), "{said}");
-    assert_eq!(w.session.get_dataset_count(), 3);
+    assert_eq!(w.session.series_count(), 3);
     w.undo();
     w.pick_trace_color(EyedropperTarget::FindOne, on.0, on.1);
     w.run_now(RunKind::FindOne([on.0, on.1]));

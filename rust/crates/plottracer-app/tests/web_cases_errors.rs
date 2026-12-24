@@ -41,7 +41,7 @@ fn a_cap_and_its_mirror_stand_on_the_point_s_own_row_and_the_point_stays() {
     assert_eq!(a.points()[0], was[0], "the drag of a cap moved its point");
     close(under(&mut a, "SD upper"), 6.0, 0.05);
     close(under(&mut a, "SD lower"), 0.67, 0.05);
-    assert_eq!((a.rows(), a.w().session.get_dataset_count()), (1, 1));
+    assert_eq!((a.rows(), a.w().session.series_count()), (1, 1));
     assert!(!a.text().contains('\u{b1}'));
     // the mirrored one is a place to begin from
     a.pull((400.0, 240.0), (400.0, 285.0));

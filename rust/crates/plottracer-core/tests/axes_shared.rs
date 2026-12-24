@@ -43,9 +43,9 @@ fn matches_the_typescript() {
                     "readings": pts.iter().map(|&(x, y)| Value::Array(a.pixel_to_data(x, y).into_iter().map(enc).collect())).collect::<Vec<_>>(),
                     "inverse": pts[..2].iter().map(|&(x, y)| { let (px, py) = a.data_to_pixel(x, y); json!({ "x": enc(px), "y": enc(py) }) }).collect::<Vec<_>>(),
                     "metadata": a.get_metadata(),
-                    "required": a.num_calibration_points_required(),
-                    "dims": a.get_dimensions(),
-                    "labels": a.get_axes_labels(),
+                    "required": a.clicks_needed(),
+                    "dims": a.value_count(),
+                    "labels": a.value_names(),
                     "name": a.name(),
                 })
             }

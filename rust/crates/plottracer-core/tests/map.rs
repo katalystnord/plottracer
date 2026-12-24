@@ -34,13 +34,13 @@ fn matches_the_typescript() {
         Some(json!({
             "ok": ok,
             "isCalibrated": a.is_calibrated(),
-            "scaleLength": enc(a.get_scale_length()),
+            "scaleLength": enc(a.scale_bar_length()),
             "units": a.get_units(),
-            "origin": a.get_origin_location().as_str(),
-            "imageHeight": enc(a.get_image_height()),
+            "origin": a.origin_corner().as_str(),
+            "imageHeight": enc(a.picture_height()),
             "readings": pairs(&i["pixels"]),
-            "distances": scalars.iter().map(|&s| enc(a.pixel_to_data_distance(s))).collect::<Vec<_>>(),
-            "areas": scalars.iter().map(|&s| enc(a.pixel_to_data_area(s))).collect::<Vec<_>>(),
+            "distances": scalars.iter().map(|&s| enc(a.real_distance(s))).collect::<Vec<_>>(),
+            "areas": scalars.iter().map(|&s| enc(a.real_area(s))).collect::<Vec<_>>(),
         }))
     });
 }

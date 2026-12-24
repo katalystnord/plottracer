@@ -271,13 +271,13 @@ impl Axes for SpiderAxes {
         "Spider"
     }
     /// Variable by construction: as many spokes as the figure drew, and 2 (origin plus one spoke) as the floor.
-    fn num_calibration_points_required(&self) -> usize {
+    fn clicks_needed(&self) -> usize {
         if self.is_calibrated { self.spokes.len() + 1 } else { 2 }
     }
-    fn get_dimensions(&self) -> usize {
+    fn value_count(&self) -> usize {
         2
     }
-    fn get_axes_labels(&self) -> Vec<String> {
+    fn value_names(&self) -> Vec<String> {
         vec!["Axis".into(), "Value".into()]
     }
 }

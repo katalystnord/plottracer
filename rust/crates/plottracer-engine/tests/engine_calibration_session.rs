@@ -304,7 +304,7 @@ impl Run {
                 }
                 undef()
             }
-            "getDatasetCount" => json!(se.get_dataset_count()),
+            "getDatasetCount" => json!(se.series_count()),
             "getActiveDatasetIndex" => json!(se.get_active_dataset_index()),
             // the observation's own `infos`, which the step's delta already compares
             "getDatasetInfos" => json!("__infos__"),
@@ -347,7 +347,7 @@ impl Run {
             "categoryAxisIncomplete" => json!(se.category_axis_incomplete()),
             "categoryIndexOfBand" => json!(se.category_index_of_band(i(0), arg(1).as_bool().unwrap_or(false))),
             "categoryBandAt" => json!(se.category_band_at(n(0), n(1))),
-            "getMetadataKeys" => json!(se.get_metadata_keys()),
+            "getMetadataKeys" => json!(se.point_metadata_keys()),
             "hasSlots" => json!(se.has_slots()),
             "getSlotNames" => json!(se.get_slot_names(oi(0).map(|x| x as usize))),
             "getErrorSlotNames" => json!(se.get_error_slot_names(oi(0).map(|x| x as usize))),
@@ -400,7 +400,7 @@ impl Run {
             }
             "activeHasErrorSeries" => json!(se.active_has_error_series()),
             "removeTuple" => {
-                se.remove_tuple(i(0));
+                se.drop_tuple(i(0));
                 undef()
             }
             "canSortByNearestNeighbour" => json!(se.can_sort_by_nearest_neighbour()),
@@ -437,8 +437,8 @@ impl Run {
                 let doc = arg(0);
                 let mut pd = PlotData::new();
                 pd.deserialize(&doc["__plotData__"], &Clock::new(1709640000000.0, &Utc));
-                let axes = pd.get_axes_coll().first().map(|(_, a)| a.clone()).expect("a document with axes");
-                let datasets = pd.get_datasets().iter().map(|(_, d)| d.clone()).collect();
+                let axes = pd.axes_list().first().map(|(_, a)| a.clone()).expect("a document with axes");
+                let datasets = pd.all_series().iter().map(|(_, d)| d.clone()).collect();
                 let cat = if doc["cat"] == true { pd.get_category_axis_coll().first().map(|(_, c)| c.clone()) } else { None };
                 let regions: Vec<NotDataRegion> = arg(2).as_array().map(|v| v.iter().map(region_from).collect()).unwrap_or_default();
                 let area = if arg(3).is_object() { Some(area_from(&arg(3))) } else { None };

@@ -155,7 +155,7 @@ fn geometric_edits_on(wpd: &Value, entry: Option<&Value>) -> bool {
 
 /// The datasets bound to an axes.
 pub fn datasets_for_axes(pd: &PlotData, axes: AxesId) -> Vec<Dataset> {
-    pd.get_datasets().iter().filter(|(id, _)| pd.get_axes_for_dataset(*id) == Some(Some(axes))).map(|(_, d)| d.clone()).collect()
+    pd.all_series().iter().filter(|(id, _)| pd.axes_of_series(*id) == Some(Some(axes))).map(|(_, d)| d.clone()).collect()
 }
 
 /// Reads a `wpd.json` and lists its figures. `clock` places a bare-time calibration value on today's date.
@@ -167,7 +167,7 @@ pub fn list_wpd_figures(wpd: &Value, clock: &Clock) -> Result<(PlotData, Vec<Wpd
     if pd.deserialize(wpd, clock) == DeserializeResult::Failed {
         return Err("Could not read this WebPlotDigitizer project - its data could not be parsed.".into());
     }
-    let axes_coll: Vec<(AxesId, PlotAxes)> = pd.get_axes_coll().to_vec();
+    let axes_coll: Vec<(AxesId, PlotAxes)> = pd.axes_list().to_vec();
     if axes_coll.is_empty() {
         return Err("This WebPlotDigitizer project has no calibrated axes.".into());
     }
@@ -265,7 +265,7 @@ pub fn import_wpd_figure(pd: &PlotData, figures: &[WpdFigure], index: f64) -> Re
     let Some(config_id) = &figure.config_id else {
         return Err(format!("Can't open \"{}\" - {}.", figure.name, figure.unsupported_reason.clone().unwrap_or_default()));
     };
-    let Some((id, axes)) = figure.loaded_index.and_then(|i| pd.get_axes_coll().get(i)) else {
+    let Some((id, axes)) = figure.loaded_index.and_then(|i| pd.axes_list().get(i)) else {
         return Err(format!("This project has no figure {shown}."));
     };
     if !axes.axes.as_axes().is_calibrated() {

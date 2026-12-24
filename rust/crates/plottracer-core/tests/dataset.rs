@@ -61,13 +61,13 @@ fn state(d: &Dataset) -> Value {
     json!({
         "count": d.get_count(),
         "hasMetadata": d.has_metadata(),
-        "points": d.get_all_pixels().iter().map(enc_point).collect::<Vec<_>>(),
-        "tuples": d.get_all_tuples().iter().map(|t| t.as_ref().map_or(Value::Null, enc_tuple)).collect::<Vec<_>>(),
-        "tupleCount": d.get_tuple_count(),
+        "points": d.all_points().iter().map(enc_point).collect::<Vec<_>>(),
+        "tuples": d.tuples_snapshot().iter().map(|t| t.as_ref().map_or(Value::Null, enc_tuple)).collect::<Vec<_>>(),
+        "tupleCount": d.tuple_count(),
         "slotNames": d.get_slot_names(),
         "hasSlots": d.has_slots(),
-        "pointGroupsCount": d.get_point_groups_count(),
-        "metadataKeys": d.get_metadata_keys(),
+        "pointGroupsCount": d.slots_per_tuple(),
+        "metadataKeys": d.point_metadata_keys(),
         "seriesMetadata": Value::Object(d.get_metadata()),
     })
 }
@@ -83,25 +83,25 @@ fn apply(d: &mut Dataset, op: &str, a: &[Value]) -> Value {
     match op {
         "addPixel" => json!(d.add_pixel(num(&a[0]), num(&a[1]), metadata(a.get(2)))),
         "insertPixel" => {
-            d.insert_pixel(int(&a[0]), num(&a[1]), num(&a[2]), metadata(a.get(3)));
+            d.insert_point(int(&a[0]), num(&a[1]), num(&a[2]), metadata(a.get(3)));
             undef()
         }
         "getPixel" => d.get_pixel(int(&a[0])).map_or(undef(), enc_point),
         "setPixelAt" => {
-            d.set_pixel_at(int(&a[0]), num(&a[1]), num(&a[2]));
+            d.move_point_to(int(&a[0]), num(&a[1]), num(&a[2]));
             undef()
         }
         "setMetadataAt" => {
-            d.set_metadata_at(int(&a[0]), metadata(a.get(1)));
+            d.set_point_metadata(int(&a[0]), metadata(a.get(1)));
             undef()
         }
         "removePixelAtIndex" => {
-            d.remove_pixel_at_index(int(&a[0]));
+            d.remove_point_at(int(&a[0]));
             undef()
         }
-        "removeLastPixel" => json!(d.remove_last_pixel()),
-        "findNearestPixel" => json!(d.find_nearest_pixel(num(&a[0]), num(&a[1]), threshold(a.get(2)))),
-        "removeNearestPixel" => json!(d.remove_nearest_pixel(num(&a[0]), num(&a[1]), threshold(a.get(2)))),
+        "removeLastPixel" => json!(d.pop_point()),
+        "findNearestPixel" => json!(d.point_near(num(&a[0]), num(&a[1]), threshold(a.get(2)))),
+        "removeNearestPixel" => json!(d.remove_point_near(num(&a[0]), num(&a[1]), threshold(a.get(2)))),
         "clearAll" => {
             d.clear_all();
             undef()
@@ -119,46 +119,46 @@ fn apply(d: &mut Dataset, op: &str, a: &[Value]) -> Value {
             undef()
         }
         "getSlotIndexInTuple" => json!(d.get_slot_index_in_tuple(int(&a[0]), int(&a[1]))),
-        "getPixelIndexesInGroup" => Value::Array(d.get_pixel_indexes_in_group(int(&a[0])).iter().map(enc_slot).collect()),
+        "getPixelIndexesInGroup" => Value::Array(d.points_in_slot(int(&a[0])).iter().map(enc_slot).collect()),
         "removeSlotFromTuples" => {
             d.remove_slot_from_tuples(int(&a[0]));
             undef()
         }
         "addTuple" => d.add_tuple(int(&a[0])).map_or(Value::Null, |i| json!(i)),
         "addEmptyTupleAt" => {
-            d.add_empty_tuple_at(int(&a[0]));
+            d.insert_blank_tuple(int(&a[0]));
             undef()
         }
-        "addToTupleAt" => unit(d.add_to_tuple_at(int(&a[0]), int(&a[1]), int(&a[2]))),
+        "addToTupleAt" => unit(d.fill_tuple_slot(int(&a[0]), int(&a[1]), int(&a[2]))),
         "swapTupleSlots" => {
             d.swap_tuple_slots(int(&a[0]), int(&a[1]), int(&a[2]));
             undef()
         }
         "removeTuple" => {
-            d.remove_tuple(int(&a[0]));
+            d.drop_tuple(int(&a[0]));
             undef()
         }
-        "removeFromTupleAt" => unit(d.remove_from_tuple_at(int(&a[0]), int(&a[1]))),
-        "getTupleIndex" => match d.get_tuple_index(int(&a[0])) {
+        "removeFromTupleAt" => unit(d.clear_tuple_slot(int(&a[0]), int(&a[1]))),
+        "getTupleIndex" => match d.tuple_holding(int(&a[0])) {
             Ok(i) => json!(i),
             Err(e) => json!({ "__throws__": e.to_string() }),
         },
-        "getTuple" => d.get_tuple(int(&a[0])).map_or(undef(), enc_tuple),
-        "getTupleCount" => json!(d.get_tuple_count()),
-        "isTupleEmpty" => match d.is_tuple_empty(int(&a[0])) {
+        "getTuple" => d.tuple_points(int(&a[0])).map_or(undef(), enc_tuple),
+        "getTupleCount" => json!(d.tuple_count()),
+        "isTupleEmpty" => match d.tuple_is_blank(int(&a[0])) {
             Ok(b) => json!(b),
             Err(e) => json!({ "__throws__": e.to_string() }),
         },
         "refreshTuplesAfterGroupAdd" => {
-            d.refresh_tuples_after_group_add(int(&a[0]) as usize);
+            d.widen_tuples(int(&a[0]) as usize);
             undef()
         }
         "refreshTuplesAfterPixelRemoval" => {
-            d.refresh_tuples_after_pixel_removal(int(&a[0]));
+            d.forget_point_in_tuples(int(&a[0]));
             undef()
         }
         "setMetadataKeys" => {
-            d.set_metadata_keys(strings(&a[0]));
+            d.set_point_metadata_keys(strings(&a[0]));
             undef()
         }
         "setMetadata" => {

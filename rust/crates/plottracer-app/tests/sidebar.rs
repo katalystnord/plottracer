@@ -220,12 +220,12 @@ fn a_series_is_named_colored_and_deleted_after_a_question() {
     shot(&mut h, "name-refused");
     h.key_press(Key::Enter);
     h.run_steps(3);
-    assert_eq!(h.state().w.session.get_datasets()[1].name, "Series 2");
+    assert_eq!(h.state().w.session.all_series()[1].name, "Series 2");
     assert!(h.query_by_label_contains("Kept the previous name.").is_some());
     rename(&mut h, "Fast cure");
     h.key_press(Key::Enter);
     h.run_steps(3);
-    assert_eq!(h.state().w.session.get_datasets()[1].name, "Fast cure");
+    assert_eq!(h.state().w.session.all_series()[1].name, "Fast cure");
     assert!(h.query_by_label_contains("Kept the previous name.").is_none());
 
     h.get_by_role_and_label(Role::Button, "Series color").click();
@@ -383,7 +383,7 @@ fn bins_and_slices_are_rows_that_can_be_picked_and_deleted() {
     assert_eq!(h.state().w.active_tuple(), Some(2));
     h.get_by_role_and_label(Role::Button, "Delete bin 3").click();
     h.run_steps(3);
-    assert_eq!(h.state().w.session.get_dataset().get_all_tuples().len(), 3);
+    assert_eq!(h.state().w.session.get_dataset().tuples_snapshot().len(), 3);
 
     let (mut h, t) = figure("pie-exploded-market-share", "pie");
     click_points(&mut h, &[px(&t["calibration"]["slices"][0]["startEdge"]), px(&t["calibration"]["slices"][0]["endEdge"])]);

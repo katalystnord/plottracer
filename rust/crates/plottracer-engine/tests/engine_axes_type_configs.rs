@@ -68,7 +68,7 @@ fn summarize(c: &AxesTypeConfig, axes: &AnyAxes) -> Value {
     let probes = [(0.0, 0.0), (120.0, 380.0), (333.5, 210.25), (480.0, 60.0), (-40.0, 700.0)];
     json!({
         "name": a.name(),
-        "labels": a.get_axes_labels(),
+        "labels": a.value_names(),
         "meta": Value::Object(a.get_metadata()),
         "readings": probes.iter().map(|&(x, y)| Value::Array(axes.pixel_to_data(x, y).into_iter().map(enc).collect())).collect::<Vec<_>>(),
         "options": c.extract_options(axes).map_or(Value::Null, |m| map_json(&m)),

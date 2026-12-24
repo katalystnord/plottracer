@@ -20,8 +20,8 @@ impl PixelReadableAxes for Overridden {
 }
 
 impl ExportableAxes for Overridden {
-    fn get_axes_labels(&self) -> Vec<String> {
-        self.inner.get_axes_labels()
+    fn value_names(&self) -> Vec<String> {
+        self.inner.value_names()
     }
     fn export_layout(&self) -> ExportLayout {
         self.inner.export_layout()

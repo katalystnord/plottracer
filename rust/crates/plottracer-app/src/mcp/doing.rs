@@ -136,7 +136,7 @@ impl Workspace {
     }
 
     fn has_points(&self, i: usize) -> usize {
-        self.session.get_datasets().get(i).map_or(0, |d| d.get_count())
+        self.session.all_series().get(i).map_or(0, |d| d.get_count())
     }
 
     /// Show these as the selection, as the user's own would be: kept, and drawn, in Select.
@@ -213,11 +213,11 @@ impl Call<'_> {
     }
 
     fn name(&self, i: usize) -> String {
-        self.app.w.session.get_datasets().get(i).map(|d| d.name.clone()).unwrap_or_default()
+        self.app.w.session.all_series().get(i).map(|d| d.name.clone()).unwrap_or_default()
     }
 
     fn named(&self, i: usize) -> String {
-        let Some(d) = self.app.w.session.get_datasets().get(i) else { return format!("series [{}]", i + 1) };
+        let Some(d) = self.app.w.session.all_series().get(i) else { return format!("series [{}]", i + 1) };
         let record = record_count(&self.app.w.session, i).unwrap_or_else(|| counted(d.get_count(), "point", "points"));
         format!("series [{}] \"{}\" (now {record})", i + 1, d.name)
     }
@@ -231,7 +231,7 @@ impl Call<'_> {
     }
 
     fn ids_changed(&self) -> String {
-        if self.app.w.session.get_dataset_count() == self.series.len() { String::new() } else { format!("\nThe series ids have changed. {}", self.list()) }
+        if self.app.w.session.series_count() == self.series.len() { String::new() } else { format!("\nThe series ids have changed. {}", self.list()) }
     }
 
     fn step(&mut self, label: impl Into<String>) {

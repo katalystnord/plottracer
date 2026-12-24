@@ -8,7 +8,7 @@ use super::log_scale::log_positive_endpoints_usable;
 use super::types::{Axes, AxesMetadata, PixelReadableAxes};
 use crate::model::calibration::{CalValue, Calibration};
 use crate::model::export_precision::DataMappableAxes;
-use crate::model::math_functions::{js, mat, sine_between, taninverse, Mat2x2, Vec2, MIN_READABLE_SINE};
+use crate::model::math_functions::{js, mat, sine_between, angle_of, Mat2x2, Vec2, MIN_READABLE_SINE};
 use std::f64::consts::PI;
 
 const TWO_PI: f64 = 2.0 * PI;
@@ -63,7 +63,7 @@ fn empty_fit() -> Fit {
 
 /// Screen angle of a pixel about the origin, anticlockwise (image y is down).
 fn screen_angle(frame: &Frame, px: f64, py: f64) -> f64 {
-    taninverse(-(py - frame.y0), px - frame.x0)
+    angle_of(-(py - frame.y0), px - frame.x0)
 }
 
 /// A free-text slot read with `Number()`; None means it was left blank.
@@ -86,7 +86,7 @@ fn angle_gap(a: f64, b: f64) -> f64 {
 
 /// Radial coordinate and angle in radians for a distorted figure.
 fn read_distorted(frame: &Frame, unmap: Mat2x2, rho0: f64, sigma: f64, s: f64, px: f64, py: f64) -> (f64, f64) {
-    let [u, v] = mat::mult2x2_vec(unmap, [px - frame.x0, py - frame.y0]);
+    let [u, v] = mat::mat2_times_vec(unmap, [px - frame.x0, py - frame.y0]);
     let mut theta = s * js::atan2(v, u);
     if theta < 0.0 {
         theta += TWO_PI;
@@ -230,15 +230,15 @@ impl PolarAxes {
         // The map from the undistorted plot to the screen, about the origin.
         let e1: Vec2 = [p1[0] - frame.x0, p1[1] - frame.y0];
         let e2: Vec2 = [p2[0] - frame.x0, p2[1] - frame.y0];
-        let to_screen = mat::mult2x2([e1[0], e2[0], e1[1], e2[1]], mat::inv2x2([q1[0], q2[0], q1[1], q2[1]]));
-        let det = mat::det2x2(to_screen);
+        let to_screen = mat::mat2_product([e1[0], e2[0], e1[1], e2[1]], mat::mat2_inverse([q1[0], q2[0], q1[1], q2[1]]));
+        let det = mat::mat2_det(to_screen);
         let [m00, m01, m10, m11] = to_screen;
         // A figure seen almost edge-on cannot be undone reliably.
         if !det.is_finite() || sine_between(m00, m10, m01, m11) < MIN_READABLE_SINE {
             return None;
         }
 
-        let unmap = mat::inv2x2(to_screen);
+        let unmap = mat::mat2_inverse(to_screen);
         let back_to = |p: Vec2, want_rho: f64, want_theta: f64| -> bool {
             let (got_rho, got_theta) = read_distorted(frame, unmap, rho0, sigma, s, p[0], p[1]);
             let tol = SELF_CHECK_TOLERANCE * (rho1 - rho2).abs().max(want_rho.abs()).max(1.0);
@@ -258,15 +258,15 @@ impl PolarAxes {
         self.circular
     }
 
-    pub fn is_theta_degrees(&self) -> bool {
+    pub fn angles_in_degrees(&self) -> bool {
         self.degrees
     }
 
-    pub fn is_theta_clockwise(&self) -> bool {
+    pub fn angles_run_clockwise(&self) -> bool {
         self.clockwise
     }
 
-    pub fn is_radial_log(&self) -> bool {
+    pub fn radius_is_log(&self) -> bool {
         self.log_r
     }
 
@@ -322,13 +322,13 @@ impl Axes for PolarAxes {
     fn name(&self) -> &str {
         "Polar"
     }
-    fn num_calibration_points_required(&self) -> usize {
+    fn clicks_needed(&self) -> usize {
         3
     }
-    fn get_dimensions(&self) -> usize {
+    fn value_count(&self) -> usize {
         2
     }
-    fn get_axes_labels(&self) -> Vec<String> {
+    fn value_names(&self) -> Vec<String> {
         vec!["r".into(), "\u{3b8}".into()]
     }
 }

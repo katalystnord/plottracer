@@ -7,7 +7,7 @@
 //! duck-typed ones do.
 
 use super::dataset::PixelPoint;
-use super::date_conversion::{format_date_number, MonthNames};
+use super::date_conversion::{date_text, MonthNames};
 use super::export_precision::{half_pixel_resolution, round_to_resolution, PixelReadableAxes, PrecisionMode};
 use super::plot_data_axes::AnyAxes;
 use serde_json::Value;
@@ -35,23 +35,23 @@ pub enum ExportLayout {
 }
 
 pub trait ExportableAxes: PixelReadableAxes {
-    fn get_axes_labels(&self) -> Vec<String>;
+    fn value_names(&self) -> Vec<String>;
     fn export_layout(&self) -> ExportLayout {
         ExportLayout::Plain
     }
 }
 
 impl ExportableAxes for AnyAxes {
-    fn get_axes_labels(&self) -> Vec<String> {
-        self.as_axes().get_axes_labels()
+    fn value_names(&self) -> Vec<String> {
+        self.as_axes().value_names()
     }
     fn export_layout(&self) -> ExportLayout {
         match self {
             AnyAxes::Bar(_) => ExportLayout::Bar,
-            AnyAxes::CircularChartRecorder(a) => ExportLayout::Recorder { time_format: a.get_time_format().map(str::to_string) },
+            AnyAxes::CircularChartRecorder(a) => ExportLayout::Recorder { time_format: a.time_text_format().map(str::to_string) },
             AnyAxes::XY(a) => ExportLayout::XY {
                 is_date: [a.is_date(0), a.is_date(1)],
-                formats: [a.get_initial_date_format(0), a.get_initial_date_format(1)],
+                formats: [a.typed_date_format(0), a.typed_date_format(1)],
             },
             _ => ExportLayout::Plain,
         }
@@ -62,7 +62,7 @@ impl ExportableAxes for AnyAxes {
 const MAX_DATE_MS: f64 = 8.64e15;
 
 pub fn export_labels_for(axes: &dyn ExportableAxes) -> Vec<String> {
-    axes.get_axes_labels()
+    axes.value_names()
 }
 
 /// Applies the format only to a number that is a valid Date instant; a missing format leaves the number as it is.
@@ -72,7 +72,7 @@ fn date_cell(value: Option<f64>, format: Option<&str>, names: &MonthNames) -> Ex
     if !value.is_finite() || value.abs() > MAX_DATE_MS {
         return ExportValue::Null;
     }
-    ExportValue::Text(format_date_number(value, format, names))
+    ExportValue::Text(date_text(value, format, names))
 }
 
 fn rounded_values(axes: &dyn ExportableAxes, pixel: &PixelPoint, mode: PrecisionMode) -> Vec<f64> {

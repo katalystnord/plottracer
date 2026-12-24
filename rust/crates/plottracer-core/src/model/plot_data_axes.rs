@@ -160,25 +160,25 @@ pub fn axes_flags(ax: &AnyAxes) -> Vec<(String, Json)> {
             b("candlesFlipped", a.candles_flipped()),
         ],
         AnyAxes::Polar(a) => vec![
-            b("isDegrees", a.is_theta_degrees()),
-            b("isClockwise", a.is_theta_clockwise()),
-            b("isLog", a.is_radial_log()),
+            b("isDegrees", a.angles_in_degrees()),
+            b("isClockwise", a.angles_run_clockwise()),
+            b("isLog", a.radius_is_log()),
             b("isCircular", a.is_circular_plot()),
         ],
-        AnyAxes::Ternary(a) => vec![b("isRange100", a.is_range100())],
+        AnyAxes::Ternary(a) => vec![b("isRange100", a.sums_to_hundred())],
         AnyAxes::Map(a) => vec![
-            ("scaleLength".into(), Json::Num(a.get_scale_length())),
+            ("scaleLength".into(), Json::Num(a.scale_bar_length())),
             ("unitString".into(), a.get_units().map_or(Json::Undefined, |u| Json::Str(u.to_string()))),
-            ("originLocation".into(), Json::Str(a.get_origin_location().as_str().into())),
-            ("imageHeight".into(), Json::Num(a.get_image_height())),
+            ("originLocation".into(), Json::Str(a.origin_corner().as_str().into())),
+            ("imageHeight".into(), Json::Num(a.picture_height())),
         ],
         AnyAxes::CircularChartRecorder(a) => vec![
-            ("startTime".into(), a.get_start_time().map_or(Json::Null, |s| Json::Str(s.to_string()))),
-            ("rotationTime".into(), Json::Str(a.get_rotation_time().as_str().to_string())),
+            ("startTime".into(), a.start_text().map_or(Json::Null, |s| Json::Str(s.to_string()))),
+            ("rotationTime".into(), Json::Str(a.turn_period().as_str().to_string())),
             (
                 "rotationDirection".into(),
                 Json::Str(
-                    if a.get_rotation_direction() == RotationDirection::Clockwise { "clockwise" } else { "anticlockwise" }
+                    if a.turn_direction() == RotationDirection::Clockwise { "clockwise" } else { "anticlockwise" }
                         .into(),
                 ),
             ),

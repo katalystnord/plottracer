@@ -55,13 +55,13 @@ impl Axes for ImageAxes {
     fn name(&self) -> &str {
         "Image"
     }
-    fn num_calibration_points_required(&self) -> usize {
+    fn clicks_needed(&self) -> usize {
         0
     }
-    fn get_dimensions(&self) -> usize {
+    fn value_count(&self) -> usize {
         2
     }
-    fn get_axes_labels(&self) -> Vec<String> {
+    fn value_names(&self) -> Vec<String> {
         vec!["X".into(), "Y".into()]
     }
 }

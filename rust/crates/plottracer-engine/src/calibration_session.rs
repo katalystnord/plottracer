@@ -374,7 +374,7 @@ impl SessionSnapshot {
 fn valid_cursor_for(dataset: &Dataset, cursor: Option<&SlotCursor>) -> SlotCursor {
     let Some(c) = cursor else { return SlotCursor::FRESH };
     let Some(t) = c.tuple_index else { return *c };
-    if t < 0 || t as usize >= dataset.get_all_tuples().len() {
+    if t < 0 || t as usize >= dataset.tuples_snapshot().len() {
         return SlotCursor::FRESH;
     }
     *c
@@ -750,11 +750,11 @@ impl CalibrationSession {
         &mut self.datasets[self.active_dataset_index]
     }
 
-    pub fn get_datasets(&self) -> &[Dataset] {
+    pub fn all_series(&self) -> &[Dataset] {
         &self.datasets
     }
 
-    pub fn get_dataset_count(&self) -> usize {
+    pub fn series_count(&self) -> usize {
         self.datasets.len()
     }
 
@@ -1056,7 +1056,7 @@ impl CalibrationSession {
                 if let Some(cp) = cal.get_point(calibration_index as i64) {
                     let dx = cp.dx.clone().or(cal_str(""));
                     let dy = cp.dy.clone().or(cal_str(""));
-                    cal.set_data_at(calibration_index as i64, dx, dy, cal_str(name));
+                    cal.set_click_values(calibration_index as i64, dx, dy, cal_str(name));
                 }
             }
             sp.set_spoke_name(index, name);
@@ -1427,7 +1427,7 @@ impl CalibrationSession {
     /// The active series' points, read through the axes once calibrated.
     pub fn get_data_points(&self) -> Vec<PointView> {
         self.get_dataset()
-            .get_all_pixels()
+            .all_points()
             .iter()
             .map(|p| PointView { px: p.x, py: p.y, data: self.axes.as_ref().map(|a| a.axes.pixel_to_data(p.x, p.y)) })
             .collect()
@@ -1477,7 +1477,7 @@ impl CalibrationSession {
         for d in &self.datasets {
             let id = pd.add_dataset(d.clone());
             if let Some(a) = axes_id {
-                pd.set_axes_for_dataset(id, Some(a));
+                pd.assign_series_axes(id, Some(a));
             }
             pd.set_category_axis_for_dataset(id, Some(cat_id));
         }
@@ -1507,7 +1507,7 @@ impl CalibrationSession {
     pub fn restore_state(&mut self, snapshot: &SessionSnapshot) {
         let mut pd = PlotData::new();
         pd.deserialize(&snapshot.plot_data, &self.clock());
-        self.axes = pd.get_axes_coll().first().map(|(_, a)| a.clone());
+        self.axes = pd.axes_list().first().map(|(_, a)| a.clone());
         self.last_axes = None;
         self.category_axis = pd.get_category_axis_coll().first().map(|(_, c)| c.clone()).unwrap_or_default();
         self.heatmap_layer = pd.get_heatmap_layer().cloned();
@@ -1517,7 +1517,7 @@ impl CalibrationSession {
             Some(r) => r.min.max(snapshot.repeat_count),
             None => 0,
         };
-        self.datasets = pd.get_datasets().iter().map(|(_, d)| d.clone()).collect();
+        self.datasets = pd.all_series().iter().map(|(_, d)| d.clone()).collect();
         self.cursors = self.datasets.iter().enumerate().map(|(i, d)| valid_cursor_for(d, snapshot.cursors.get(i))).collect();
         self.placed = snapshot.placed.clone();
         self.reused_step_keys.clear();
@@ -1571,7 +1571,7 @@ pub fn datum_count(dataset: &Dataset) -> usize {
     }
     let groups = error_group_count(slots);
     let mut caps = 0;
-    for tuple in dataset.get_all_tuples().iter().flatten() {
+    for tuple in dataset.tuples_snapshot().iter().flatten() {
         for value_index in 0..groups {
             for role in ERROR_ROLES {
                 let s = slot_for_role(role, slots, value_index);
@@ -1661,7 +1661,7 @@ fn tuple_at(d: &Dataset, t: i64) -> Option<&plottracer_core::model::dataset::Tup
     if t < 0 {
         return None;
     }
-    d.get_all_tuples().get(t as usize).and_then(|x| x.as_ref())
+    d.tuples_snapshot().get(t as usize).and_then(|x| x.as_ref())
 }
 
 fn slot_of(t: &[Option<i64>], g: i64) -> Option<i64> {
@@ -1686,11 +1686,11 @@ impl plottracer_core::algorithms::error_capture::DataPixelMapping for Mapping<'_
 }
 
 fn add_metadata_key(d: &mut Dataset, key: &str) {
-    let keys = d.get_metadata_keys();
+    let keys = d.point_metadata_keys();
     if !keys.iter().any(|k| k == key) {
         let mut next = keys.to_vec();
         next.push(key.to_string());
-        d.set_metadata_keys(next);
+        d.set_point_metadata_keys(next);
     }
 }
 
@@ -1790,8 +1790,8 @@ impl CalibrationSession {
                         self.discard_tuple(open);
                     }
                 }
-                let t = self.datasets[ai].get_all_tuples().len() as i64;
-                self.datasets[ai].add_empty_tuple_at(t);
+                let t = self.datasets[ai].tuples_snapshot().len() as i64;
+                self.datasets[ai].insert_blank_tuple(t);
                 self.cursors[ai] = SlotCursor { tuple_index: Some(t), group_index: 0 };
                 self.pending_exploded_tuple = Some(t);
                 self.pending_apex = Some((px, py));
@@ -1801,7 +1801,7 @@ impl CalibrationSession {
                 let first = self.datasets[ai].get_pixel(closing).expect("a pixel").clone();
                 let copy = self.datasets[ai].add_pixel(first.x, first.y, Default::default()) as i64;
                 let c = self.cursors[ai];
-                self.datasets[ai].add_to_tuple_at(c.tuple_index.unwrap_or(-1), c.group_index, copy)?;
+                self.datasets[ai].fill_tuple_slot(c.tuple_index.unwrap_or(-1), c.group_index, copy)?;
                 self.next_slot();
                 return Ok(DataPointClickResult::PointAdded);
             }
@@ -1814,9 +1814,9 @@ impl CalibrationSession {
                     let corners = self.captured_as_corners(&self.datasets[ai]);
                     let d = &mut self.datasets[ai];
                     let new_tuple = if self.config.tuple_members == Some(crate::axes_type_configs::TupleMembers::Independent) || corners {
-                        let n = d.get_all_tuples().len() as i64;
-                        d.add_empty_tuple_at(n);
-                        let _ = d.add_to_tuple_at(n, c.group_index, index);
+                        let n = d.tuples_snapshot().len() as i64;
+                        d.insert_blank_tuple(n);
+                        let _ = d.fill_tuple_slot(n, c.group_index, index);
                         Some(n)
                     } else {
                         d.add_tuple(index).map(|n| n as i64)
@@ -1824,7 +1824,7 @@ impl CalibrationSession {
                     self.cursors[ai].tuple_index = new_tuple;
                 }
                 Some(t) => {
-                    self.datasets[ai].add_to_tuple_at(t, c.group_index, index)?;
+                    self.datasets[ai].fill_tuple_slot(t, c.group_index, index)?;
                 }
             }
             self.next_slot();
@@ -1852,9 +1852,9 @@ impl CalibrationSession {
             d.add_pixel(px, py, Default::default());
         } else {
             use plottracer_core::algorithms::segment_fill::{best_insertion_index, Point2D};
-            let pts: Vec<Point2D> = d.get_all_pixels().iter().map(|p| Point2D { x: p.x, y: p.y }).collect();
+            let pts: Vec<Point2D> = d.all_points().iter().map(|p| Point2D { x: p.x, y: p.y }).collect();
             let at = best_insertion_index(&pts, Point2D { x: px, y: py });
-            d.insert_pixel(at as i64, px, py, Default::default());
+            d.insert_point(at as i64, px, py, Default::default());
         }
         Ok(DataPointClickResult::PointAdded)
     }
@@ -1894,7 +1894,7 @@ impl CalibrationSession {
         let anchors: Vec<SP> = (0..n).filter(|&i| role_is(d, i, "anchor")).map(|i| d.get_pixel(i).map(|p| SP { x: p.x, y: p.y }).expect("a pixel")).collect();
         for i in (0..n).rev() {
             if role_is(d, i, "anchor") || role_is(d, i, "interpolated") {
-                d.remove_pixel_at_index(i);
+                d.remove_point_at(i);
             }
         }
         let tag = |role: &str| {
@@ -1965,10 +1965,10 @@ impl CalibrationSession {
             let mut existing = meta_map(d, p);
             if p == target {
                 existing.insert("label".into(), json!(label));
-                d.set_metadata_at(p, plottracer_core::model::dataset::PixelMetadata::Map(existing));
+                d.set_point_metadata(p, plottracer_core::model::dataset::PixelMetadata::Map(existing));
             } else if existing.contains_key("label") {
                 existing.shift_remove("label");
-                d.set_metadata_at(p, plottracer_core::model::dataset::PixelMetadata::Map(existing));
+                d.set_point_metadata(p, plottracer_core::model::dataset::PixelMetadata::Map(existing));
             }
         }
         add_metadata_key(d, "label");
@@ -1978,7 +1978,7 @@ impl CalibrationSession {
     /// Each point's category name, read off the band it falls in.
     pub fn get_point_labels(&self, dataset_index: i64) -> Vec<String> {
         let Some(d) = usize::try_from(dataset_index).ok().and_then(|i| self.datasets.get(i)) else { return Vec::new() };
-        d.get_all_pixels()
+        d.all_points()
             .iter()
             .map(|p| {
                 self.category_axis
@@ -2000,8 +2000,8 @@ impl CalibrationSession {
         }
     }
 
-    pub fn get_metadata_keys(&self) -> Vec<String> {
-        self.get_dataset().get_metadata_keys().to_vec()
+    pub fn point_metadata_keys(&self) -> Vec<String> {
+        self.get_dataset().point_metadata_keys().to_vec()
     }
 
     /// Whether the active series' TYPE is tuple-shaped (not the storage question: an XY point with error is
@@ -2027,7 +2027,7 @@ impl CalibrationSession {
     pub fn set_slot_names(&mut self, names: Vec<String>) -> bool {
         let ai = self.active_dataset_index;
         let d = &mut self.datasets[ai];
-        if d.has_slots() && d.get_tuple_count() > 0 {
+        if d.has_slots() && d.tuple_count() > 0 {
             return false;
         }
         d.set_slot_names(names);
@@ -2068,7 +2068,7 @@ impl CalibrationSession {
         let pixel = pixel_index?;
         let i = index.unwrap_or(self.active_dataset_index as i64);
         let d = usize::try_from(i).ok().and_then(|i| self.datasets.get(i))?;
-        d.get_all_tuples().iter().position(|t| t.as_ref().is_some_and(|t| t.contains(&Some(pixel)))).map(|t| t as i64)
+        d.tuples_snapshot().iter().position(|t| t.as_ref().is_some_and(|t| t.contains(&Some(pixel)))).map(|t| t as i64)
     }
 
     /// Aims the capture cursor at one EMPTY slot (independent slots, or a bar's two corners); refuses a filled one.
@@ -2122,16 +2122,16 @@ impl CalibrationSession {
     fn chain_to_next_tuple(&mut self, pixel_index: i64) {
         let ai = self.active_dataset_index;
         let d = &mut self.datasets[ai];
-        let tuples = d.get_all_tuples();
+        let tuples = d.tuples_snapshot();
         let Some(owning) = tuples.iter().position(|t| t.as_ref().is_some_and(|t| t.contains(&Some(pixel_index)))) else { return };
         if Self::own_slot_values(d, tuples[owning].as_ref().expect("a tuple")).iter().any(|v| v.is_none()) {
             return;
         }
         let shared = d.get_pixel(pixel_index).expect("a pixel").clone();
         let copy = d.add_pixel(shared.x, shared.y, Default::default()) as i64;
-        let next = d.get_all_tuples().len() as i64;
-        d.add_empty_tuple_at(next);
-        let _ = d.add_to_tuple_at(next, 0, copy);
+        let next = d.tuples_snapshot().len() as i64;
+        d.insert_blank_tuple(next);
+        let _ = d.fill_tuple_slot(next, 0, copy);
         self.cursors[ai] = SlotCursor { tuple_index: Some(next), group_index: 1 };
     }
 
@@ -2174,10 +2174,10 @@ impl CalibrationSession {
         pixels.sort_unstable_by(|a, b| b.cmp(a));
         pixels.dedup();
         for i in pixels {
-            d.remove_pixel_at_index(i);
-            d.refresh_tuples_after_pixel_removal(i);
+            d.remove_point_at(i);
+            d.forget_point_in_tuples(i);
         }
-        d.remove_tuple(tuple_index);
+        d.drop_tuple(tuple_index);
         if self.cursors[ai].tuple_index.is_some_and(|c| c >= tuple_index) {
             self.cursors[ai] = SlotCursor::FRESH;
         }
@@ -2216,7 +2216,7 @@ impl CalibrationSession {
         let mut m = meta_map(d, primary);
         m.insert("apexX".into(), json!(x));
         m.insert("apexY".into(), json!(y));
-        d.set_metadata_at(primary, plottracer_core::model::dataset::PixelMetadata::Map(m));
+        d.set_point_metadata(primary, plottracer_core::model::dataset::PixelMetadata::Map(m));
         add_metadata_key(d, "apexX");
         add_metadata_key(d, "apexY");
     }
@@ -2263,7 +2263,7 @@ impl CalibrationSession {
         self.order_tuple_slots_by_value(ai, start);
         let d = &self.datasets[ai];
         let own = Self::own_slots(d).len() as i64;
-        let tuples = d.get_all_tuples();
+        let tuples = d.tuples_snapshot();
         let mut from = self.cursors[ai].group_index + 1;
         let mut t = start;
         while t >= 0 && (t as usize) < tuples.len() {
@@ -2293,7 +2293,7 @@ impl CalibrationSession {
         // OWN slots only, as next_slot walks (v2.9.1): an empty error slot is never a destination, since no click
         // can fill it.
         let own = Self::own_slots(&self.datasets[ai]).len() as i64;
-        let tuples = self.datasets[ai].get_all_tuples();
+        let tuples = self.datasets[ai].tuples_snapshot();
         let in_tuple = c.tuple_index.is_some();
         let start = c.tuple_index.unwrap_or(tuples.len() as i64 - 1);
         let mut t = start;
@@ -2402,7 +2402,7 @@ impl CalibrationSession {
     }
 
     fn spoke_index_of_point(&self, point_index: i64) -> i64 {
-        for t in self.get_dataset().get_all_tuples().iter().flatten() {
+        for t in self.get_dataset().tuples_snapshot().iter().flatten() {
             if let Some(g) = t.iter().position(|v| *v == Some(point_index)) {
                 return g as i64;
             }
@@ -2433,18 +2433,18 @@ impl CalibrationSession {
         let was_anchor = role_is(&self.datasets[ai], index, "anchor");
         if self.datasets[ai].has_slots() {
             let d = &mut self.datasets[ai];
-            let tuple_index = d.get_tuple_index(index).unwrap_or(-1);
-            d.remove_pixel_at_index(index);
-            d.refresh_tuples_after_pixel_removal(index);
-            if tuple_index > -1 && d.is_tuple_empty(tuple_index).unwrap_or(false) {
-                d.remove_tuple(tuple_index);
+            let tuple_index = d.tuple_holding(index).unwrap_or(-1);
+            d.remove_point_at(index);
+            d.forget_point_in_tuples(index);
+            if tuple_index > -1 && d.tuple_is_blank(tuple_index).unwrap_or(false) {
+                d.drop_tuple(tuple_index);
                 self.fix_pending_exploded_after_tuple_removal(tuple_index);
             }
             if walk_back {
                 self.previous_slot();
             }
         } else {
-            self.datasets[ai].remove_pixel_at_index(index);
+            self.datasets[ai].remove_point_at(index);
         }
         if was_anchor {
             self.rebuild_interpolation();
@@ -2457,7 +2457,7 @@ impl CalibrationSession {
     }
 
     fn data_values_of(&self, d: &Dataset) -> Vec<plottracer_core::algorithms::error_bar::ErrorBarCorner> {
-        d.get_all_pixels().iter().map(|p| self.data_of(p.x, p.y)).collect()
+        d.all_points().iter().map(|p| self.data_of(p.x, p.y)).collect()
     }
 
     /// Removes a selection. On an error series a cap's removal takes its datum's whole error bar; on a series
@@ -2532,7 +2532,7 @@ impl CalibrationSession {
                     if self.cap_role_in_tuples(&self.datasets[ai], i).is_some() {
                         continue;
                     }
-                    let t = self.datasets[ai].get_tuple_index(i).unwrap_or(-1);
+                    let t = self.datasets[ai].tuple_holding(i).unwrap_or(-1);
                     if t > -1 && !datum_tuples.contains(&t) {
                         datum_tuples.push(t);
                     }
@@ -2543,20 +2543,20 @@ impl CalibrationSession {
                 }
                 datum_tuples.sort_unstable_by(|a, b| b.cmp(a));
                 for t in datum_tuples {
-                    self.remove_tuple(t);
+                    self.drop_tuple(t);
                 }
                 return;
             }
             let mut tuples: Vec<i64> = Vec::new();
             for &i in indices {
-                let t = self.datasets[ai].get_tuple_index(i).unwrap_or(-1);
+                let t = self.datasets[ai].tuple_holding(i).unwrap_or(-1);
                 if t > -1 && !tuples.contains(&t) {
                     tuples.push(t);
                 }
             }
             tuples.sort_unstable_by(|a, b| b.cmp(a));
             for t in tuples {
-                self.remove_tuple(t);
+                self.drop_tuple(t);
             }
             return;
         }
@@ -2589,32 +2589,32 @@ impl CalibrationSession {
                 continue;
             }
             let mut drop: Vec<i64> = Vec::new();
-            for (ci, cap) in self.datasets[di].get_all_pixels().iter().enumerate() {
+            for (ci, cap) in self.datasets[di].all_points().iter().enumerate() {
                 if match_cap_to_datum(parent_data, &self.data_of(cap.x, cap.y), role) == Some(datum) {
                     drop.push(ci as i64);
                 }
             }
             drop.sort_unstable_by(|a, b| b.cmp(a));
             for ci in drop {
-                self.datasets[di].remove_pixel_at_index(ci);
+                self.datasets[di].remove_point_at(ci);
             }
         }
     }
 
     /// Removes a whole tuple and its pixels.
-    pub fn remove_tuple(&mut self, tuple_index: i64) {
+    pub fn drop_tuple(&mut self, tuple_index: i64) {
         let ai = self.active_dataset_index;
         let d = &mut self.datasets[ai];
-        if !d.has_slots() || tuple_index < 0 || tuple_index as usize >= d.get_tuple_count() {
+        if !d.has_slots() || tuple_index < 0 || tuple_index as usize >= d.tuple_count() {
             return;
         }
-        let mut pixels: Vec<i64> = d.get_tuple(tuple_index).map(|t| t.iter().flatten().copied().collect()).unwrap_or_default();
+        let mut pixels: Vec<i64> = d.tuple_points(tuple_index).map(|t| t.iter().flatten().copied().collect()).unwrap_or_default();
         pixels.sort_unstable_by(|a, b| b.cmp(a));
         for i in pixels {
-            d.remove_pixel_at_index(i);
-            d.refresh_tuples_after_pixel_removal(i);
+            d.remove_point_at(i);
+            d.forget_point_in_tuples(i);
         }
-        d.remove_tuple(tuple_index);
+        d.drop_tuple(tuple_index);
         self.cursors[ai] = self.compute_slot_cursor_for(&self.datasets[ai]);
         self.fix_pending_exploded_after_tuple_removal(tuple_index);
     }
@@ -2625,7 +2625,7 @@ impl CalibrationSession {
             return SlotCursor::FRESH;
         }
         let own = Self::own_slots(d).len();
-        for (ti, t) in d.get_all_tuples().iter().enumerate() {
+        for (ti, t) in d.tuples_snapshot().iter().enumerate() {
             let Some(t) = t else { continue };
             if let Some(g) = t.iter().take(own).position(|v| v.is_none()) {
                 return SlotCursor { tuple_index: Some(ti as i64), group_index: g as i64 };
@@ -2648,7 +2648,7 @@ impl CalibrationSession {
         }
         use plottracer_core::algorithms::segment_fill::{nearest_neighbour_order, Point2D};
         let d = self.get_dataset_mut();
-        let pts: Vec<Point2D> = d.get_all_pixels().iter().map(|p| Point2D { x: p.x, y: p.y }).collect();
+        let pts: Vec<Point2D> = d.all_points().iter().map(|p| Point2D { x: p.x, y: p.y }).collect();
         let order: Vec<i64> = nearest_neighbour_order(&pts).into_iter().map(|i| i as i64).collect();
         d.reorder_pixels(&order);
     }
@@ -2665,7 +2665,7 @@ impl CalibrationSession {
             return None;
         }
         let carriers = self.error_carrier_slots();
-        for t in d.get_all_tuples().iter().flatten() {
+        for t in d.tuples_snapshot().iter().flatten() {
             for (value_index, &carrier) in carriers.iter().enumerate() {
                 let Some(datum) = slot_of(t, carrier as i64) else { continue };
                 for role in ERROR_ROLES {
@@ -2739,7 +2739,7 @@ impl CalibrationSession {
         };
         let snapped = self.snap_to_spoke(on_bar.0, on_bar.1, self.spoke_index_of_point(index));
         let ride = self.stacked_ride_context(index);
-        self.datasets[ai].set_pixel_at(index, snapped.0, snapped.1);
+        self.datasets[ai].move_point_to(index, snapped.0, snapped.1);
         if let Some((tuple_index, was_top)) = ride {
             if let Some(now) = self.stacked_top_of(tuple_index, ai) {
                 if let Some(b) = self.bar_axes() {
@@ -2847,7 +2847,7 @@ impl CalibrationSession {
                 return;
             }
             m.shift_remove("supplied");
-            d.set_metadata_at(index, if m.is_empty() { PixelMetadata::Null } else { PixelMetadata::Map(m) });
+            d.set_point_metadata(index, if m.is_empty() { PixelMetadata::Null } else { PixelMetadata::Map(m) });
             return;
         }
         let mut m = match existing {
@@ -2855,7 +2855,7 @@ impl CalibrationSession {
             _ => Map::new(),
         };
         m.insert("supplied".into(), json!(dims));
-        d.set_metadata_at(index, PixelMetadata::Map(m));
+        d.set_point_metadata(index, PixelMetadata::Map(m));
     }
 
     // ------------------------------------------------------------------ stacked bars
@@ -2943,7 +2943,7 @@ impl CalibrationSession {
     fn stack_mate_of(&self, tuple_index: i64, di: usize, other: usize) -> Option<i64> {
         let theirs = self.datasets.get(other)?;
         let category = self.category_index_of_tuple(self.datasets.get(di)?, tuple_index)?;
-        (0..theirs.get_all_tuples().len() as i64).find(|&t| self.category_index_of_tuple(theirs, t) == Some(category))
+        (0..theirs.tuples_snapshot().len() as i64).find(|&t| self.category_index_of_tuple(theirs, t) == Some(category))
     }
 
     /// Sets a stacked segment's HEIGHT by moving its far corner; the segments above it ride along.
@@ -2969,7 +2969,7 @@ impl CalibrationSession {
         if !moved.0.is_finite() || !moved.1.is_finite() {
             return false;
         }
-        self.datasets[dataset_index].set_pixel_at(far, moved.0, moved.1);
+        self.datasets[dataset_index].move_point_to(far, moved.0, moved.1);
         let mut dims = self.supplied_dims_at(dataset_index, far);
         if !dims.contains(&0) {
             dims.push(0);
@@ -2986,7 +2986,7 @@ impl CalibrationSession {
             return None;
         }
         let ai = self.active_dataset_index;
-        let t = self.datasets[ai].get_all_tuples().iter().position(|t| t.as_ref().is_some_and(|t| t.contains(&Some(index))))? as i64;
+        let t = self.datasets[ai].tuples_snapshot().iter().position(|t| t.as_ref().is_some_and(|t| t.contains(&Some(index))))? as i64;
         if self.stacked_far_corner_of(t, ai) != Some(index) {
             return None;
         }
@@ -3014,7 +3014,7 @@ impl CalibrationSession {
             let o = &mut self.datasets[i];
             for pi in t.iter().flatten() {
                 let p = o.get_pixel(*pi).expect("a pixel").clone();
-                o.set_pixel_at(*pi, p.x + dx, p.y + dy);
+                o.move_point_to(*pi, p.x + dx, p.y + dy);
             }
         }
     }
@@ -3164,14 +3164,14 @@ impl CalibrationSession {
         let mut dropped = 0;
         for di in 0..self.datasets.len() {
             let d = &mut self.datasets[di];
-            let owned: std::collections::HashSet<i64> = d.get_all_tuples().iter().flatten().flat_map(|t| t.iter().flatten().copied()).collect();
+            let owned: std::collections::HashSet<i64> = d.tuples_snapshot().iter().flatten().flat_map(|t| t.iter().flatten().copied()).collect();
             // highest first, so the earlier indices stay valid
             for i in (0..d.get_count() as i64).rev() {
                 if owned.contains(&i) {
                     continue;
                 }
-                d.remove_pixel_at_index(i);
-                d.refresh_tuples_after_pixel_removal(i);
+                d.remove_point_at(i);
+                d.forget_point_in_tuples(i);
                 dropped += 1;
             }
             let c = self.compute_slot_cursor_for(&self.datasets[di]);
@@ -3215,10 +3215,10 @@ impl CalibrationSession {
         }
         self.pending_apex = self.pending_apex.map(|(x, y)| map(x, y));
         for d in self.datasets.iter_mut() {
-            let pts: Vec<(f64, f64)> = d.get_all_pixels().iter().map(|p| (p.x, p.y)).collect();
+            let pts: Vec<(f64, f64)> = d.all_points().iter().map(|p| (p.x, p.y)).collect();
             for (i, (x, y)) in pts.into_iter().enumerate() {
                 let (mx, my) = map(x, y);
-                d.set_pixel_at(i as i64, mx, my);
+                d.move_point_to(i as i64, mx, my);
                 // the tip an exploded slice is measured about is a place on the figure too
                 let at = |k: &str| meta_of(d, i as i64, k).map_or(f64::NAN, js_number_of);
                 let (ax, ay) = (at("apexX"), at("apexY"));
@@ -3227,7 +3227,7 @@ impl CalibrationSession {
                     let mut m = meta_map(d, i as i64);
                     m.insert("apexX".into(), json!(tip.0));
                     m.insert("apexY".into(), json!(tip.1));
-                    d.set_metadata_at(i as i64, plottracer_core::model::dataset::PixelMetadata::Map(m));
+                    d.set_point_metadata(i as i64, plottracer_core::model::dataset::PixelMetadata::Map(m));
                 }
             }
         }
@@ -3248,7 +3248,7 @@ impl CalibrationSession {
             for d in self.datasets.iter_mut() {
                 let mut whole: Vec<(i64, i64)> = Vec::new();
                 let mut open: Option<i64> = None;
-                for t in d.get_all_tuples().iter().flatten() {
+                for t in d.tuples_snapshot().iter().flatten() {
                     let Some(start) = slot_of(t, 0) else { continue };
                     match slot_of(t, 1) {
                         None => open = Some(start),
@@ -3265,13 +3265,13 @@ impl CalibrationSession {
                         from = start;
                     }
                     if let Some((x, y)) = at(d, from) {
-                        d.set_pixel_at(open, x, y);
+                        d.move_point_to(open, x, y);
                     }
                 }
                 for (start, end) in whole {
                     if let (Some(s), Some(e)) = (at(d, start), at(d, end)) {
-                        d.set_pixel_at(start, e.0, e.1);
-                        d.set_pixel_at(end, s.0, s.1);
+                        d.move_point_to(start, e.0, e.1);
+                        d.move_point_to(end, s.0, s.1);
                     }
                 }
             }
@@ -3356,7 +3356,7 @@ fn p2(p: (f64, f64)) -> plottracer_core::algorithms::error_capture::Point2D {
 
 /// The tuples with holes made explicit, for the core's tuple readers.
 fn dense_tuples(d: &Dataset) -> Vec<Vec<Option<usize>>> {
-    d.get_all_tuples().iter().map(|t| t.as_ref().map_or_else(Vec::new, |t| t.iter().map(|x| x.and_then(|v| usize::try_from(v).ok())).collect())).collect()
+    d.tuples_snapshot().iter().map(|t| t.as_ref().map_or_else(Vec::new, |t| t.iter().map(|x| x.and_then(|v| usize::try_from(v).ok())).collect())).collect()
 }
 
 fn carries_error(b: &ErrorBarPoint) -> bool {
@@ -3380,7 +3380,7 @@ impl CalibrationSession {
         }
         let own = plottracer_core::algorithms::error_extent::own_slot_count(slots);
         let mut rows = Vec::new();
-        for t in d.get_all_tuples().iter().flatten() {
+        for t in d.tuples_snapshot().iter().flatten() {
             for slot in 0..own {
                 if let Some(p) = slot_of(t, slot as i64) {
                     rows.push(p);
@@ -3537,7 +3537,7 @@ impl CalibrationSession {
     fn error_rows_by_tuple(&self, index: i64, mode: PrecisionMode, delta: bool) -> Vec<Option<Vec<Option<f64>>>> {
         let Some(d) = self.entry_at(index) else { return Vec::new() };
         let columns = self.get_error_columns(index);
-        let tuples = d.get_all_tuples();
+        let tuples = d.tuples_snapshot();
         if columns.is_empty() || tuples.is_empty() {
             return Vec::new();
         }
@@ -3588,7 +3588,7 @@ impl CalibrationSession {
             return caps;
         }
         let groups = error_group_count(slots);
-        for t in d.get_all_tuples().iter().flatten() {
+        for t in d.tuples_snapshot().iter().flatten() {
             for value_index in 0..groups {
                 for role in ERROR_ROLES {
                     let Some(pi) = slot_of(t, slot_for_role(role, slots, value_index) as i64) else { continue };
@@ -3656,7 +3656,7 @@ impl CalibrationSession {
     pub fn get_resolved_error_bars(&self, index: i64) -> Vec<ErrorBarPoint> {
         let (Some(d), Some(axes)) = (self.entry_at(index), self.axes_any()) else { return Vec::new() };
         let to_data = |d: &Dataset| -> Vec<ErrorBarCorner> {
-            d.get_all_pixels()
+            d.all_points()
                 .iter()
                 .map(|p| {
                     let v = axes.pixel_to_data(p.x, p.y);
@@ -3684,7 +3684,7 @@ impl CalibrationSession {
         let Some(parent) = self.datasets.iter().find(|e| e.name == rel.of) else { return Vec::new() };
         let parent_data = self.data_values_of(parent);
         let along = plottracer_core::algorithms::error_capture::free_axis_for(rel.role);
-        d.get_all_pixels()
+        d.all_points()
             .iter()
             .map(|p| {
                 let cap = self.data_of(p.x, p.y);
@@ -3703,10 +3703,10 @@ impl CalibrationSession {
     pub fn nearest_datum_pixel(&self, index: i64, pixel: (f64, f64), max_distance: f64) -> Option<(usize, plottracer_core::model::dataset::PixelPoint)> {
         let d = self.entry_at(index)?;
         let caps = self.get_cap_pixel_roles(index);
-        let pts: Vec<_> = d.get_all_pixels().iter().map(|p| p2((p.x, p.y))).collect();
+        let pts: Vec<_> = d.all_points().iter().map(|p| p2((p.x, p.y))).collect();
         let skip = |i: usize| caps.get(i).is_some_and(Option::is_some);
         let (i, _) = plottracer_core::algorithms::error_capture::nearest_pixel(&pts, p2(pixel), max_distance, Some(&skip))?;
-        Some((i, d.get_all_pixels()[i].clone()))
+        Some((i, d.all_points()[i].clone()))
     }
 
     /// A cap dragged off a datum: placed, constrained to the value's axis, with its mirror on the other side
@@ -3793,11 +3793,11 @@ impl CalibrationSession {
                         kept = true;
                         return;
                     }
-                    d.set_pixel_at(e, at.x, at.y);
+                    d.move_point_to(e, at.x, at.y);
                 }
                 None => {
                     let pi = d.add_pixel(at.x, at.y, Default::default()) as i64;
-                    let _ = d.add_to_tuple_at(tuple_index as i64, slot, pi);
+                    let _ = d.fill_tuple_slot(tuple_index as i64, slot, pi);
                 }
             }
         };
@@ -3816,7 +3816,7 @@ impl CalibrationSession {
     fn tuple_index_at_datum(&self, d: &Dataset, datum: (f64, f64), carriers: &[usize]) -> Option<(usize, usize)> {
         let mut best = None;
         let mut best_distance = CAP_DATUM_MATCH_PX;
-        for (i, t) in d.get_all_tuples().iter().enumerate() {
+        for (i, t) in d.tuples_snapshot().iter().enumerate() {
             let Some(t) = t else { continue };
             for (value_index, &slot) in carriers.iter().enumerate() {
                 let Some(p) = slot_of(t, slot as i64).and_then(|pi| d.get_pixel(pi)) else { continue };
@@ -3880,7 +3880,7 @@ impl CalibrationSession {
         if self.captured_as_corners(ds) {
             let carriers = self.error_carrier_slots();
             let value_of = |p: (f64, f64)| axes.pixel_to_data(p.0, p.1).first().copied().unwrap_or(0.0).abs();
-            for t in ds.get_all_tuples().iter().flatten() {
+            for t in ds.tuples_snapshot().iter().flatten() {
                 let (Some(a), Some(b)) = (px(slot_of(t, 0)), px(slot_of(t, 1))) else { continue };
                 if carriers.len() == 1 {
                     let far = if value_of(b) >= value_of(a) { b } else { a };
@@ -3900,7 +3900,7 @@ impl CalibrationSession {
             }
         } else {
             let caps = self.get_cap_pixel_roles(ti as i64);
-            for (i, p) in ds.get_all_pixels().iter().enumerate() {
+            for (i, p) in ds.all_points().iter().enumerate() {
                 if caps.get(i).is_none_or(Option::is_none) {
                     datums.push(((p.x, p.y), (p.x, p.y)));
                 }
@@ -4034,7 +4034,7 @@ impl CalibrationSession {
             let slots = d.get_slot_names();
             if has_error_slots(slots) {
                 let carriers = self.error_carrier_slots();
-                for t in d.get_all_tuples().iter().flatten() {
+                for t in d.tuples_snapshot().iter().flatten() {
                     for (value_index, &carrier) in carriers.iter().enumerate() {
                         let Some(datum) = slot_of(t, carrier as i64).and_then(|i| d.get_pixel(i)) else { continue };
                         for role in ERROR_ROLES {
@@ -4055,7 +4055,7 @@ impl CalibrationSession {
             let Some(target) = self.datasets.iter().find(|e| e.name == rel.of) else { continue };
             let mut values = Vec::new();
             let mut pixel_of = Vec::new();
-            for p in target.get_all_pixels() {
+            for p in target.all_points() {
                 if let Some(v) = to_data(p.x, p.y) {
                     values.push(v);
                     pixel_of.push((p.x, p.y));
@@ -4064,7 +4064,7 @@ impl CalibrationSession {
             if values.is_empty() {
                 continue;
             }
-            for (ci, cap) in d.get_all_pixels().iter().enumerate() {
+            for (ci, cap) in d.all_points().iter().enumerate() {
                 let Some(cd) = to_data(cap.x, cap.y) else { continue };
                 let Some(i) = plottracer_core::algorithms::error_bar::match_cap_to_datum(&values, &cd, rel.role) else { continue };
                 out.push(WhiskerGlyph {
@@ -4092,8 +4092,8 @@ impl CalibrationSession {
         }
         caps.sort_by(|a, b| b.cmp(a));
         for i in caps {
-            d.remove_pixel_at_index(i);
-            d.refresh_tuples_after_pixel_removal(i);
+            d.remove_point_at(i);
+            d.forget_point_in_tuples(i);
         }
         true
     }
@@ -4244,7 +4244,7 @@ impl CalibrationSession {
         let d = self.dataset_at(dataset_index);
         let di = dataset_index.unwrap_or(self.active_dataset_index);
         let own = Self::own_slots(d);
-        d.get_all_tuples()
+        d.tuples_snapshot()
             .iter()
             .enumerate()
             .map(|(ti, t)| {
@@ -4290,7 +4290,7 @@ impl CalibrationSession {
         let axis_raw_names: Vec<String> = spokes.iter().map(|s| s.name.clone()).collect();
         let mut columns = Vec::new();
         for (si, d) in self.datasets.iter().enumerate() {
-            let tuples: Vec<Vec<Option<i64>>> = d.get_all_tuples().iter().map(|t| t.clone().unwrap_or_default()).collect();
+            let tuples: Vec<Vec<Option<i64>>> = d.tuples_snapshot().iter().map(|t| t.clone().unwrap_or_default()).collect();
             let profiles = if tuples.is_empty() { vec![Vec::new()] } else { tuples };
             let supplied_dims = self.get_supplied_dims_for(si as i64);
             for (pi, t) in profiles.iter().enumerate() {
@@ -4338,7 +4338,7 @@ impl CalibrationSession {
             let own = Self::own_slots(d);
             let names = crate::value_columns::value_column_names(&self.config, &own, Some(axes));
             let derived_at = derive.and_then(|dv| names.iter().position(|n| n == dv.label));
-            let tuples = d.get_all_tuples();
+            let tuples = d.tuples_snapshot();
             let mut tuple_for: HashMap<usize, usize> = HashMap::new();
             for ti in 0..tuples.len() {
                 let Some(idx) = self.category_index_of_tuple(d, ti as i64) else { continue };
@@ -4444,7 +4444,7 @@ impl CalibrationSession {
         use crate::box_plot_glyph::BoxPlotOrientation;
         use plottracer_core::model::axes::bar::OrientationAxes;
         let b = self.bar_axes()?;
-        Some(if b.calculate_orientation().axes == OrientationAxes::Y { BoxPlotOrientation::Vertical } else { BoxPlotOrientation::Horizontal })
+        Some(if b.orientation_from_clicks().axes == OrientationAxes::Y { BoxPlotOrientation::Vertical } else { BoxPlotOrientation::Horizontal })
     }
 
     /// The active series' complete box plots as glyphs.
@@ -4460,7 +4460,7 @@ impl CalibrationSession {
         let Some(orientation) = self.bar_orientation() else { return Vec::new() };
         let at = |i: i64| d.get_pixel(i).map(|p| G { x: p.x, y: p.y });
         let mut out = Vec::new();
-        for t in d.get_all_tuples().iter().flatten() {
+        for t in d.tuples_snapshot().iter().flatten() {
             let ps: Option<Vec<G>> = (0..5).map(|k| slot_of(t, k).and_then(at)).collect();
             let Some(ps) = ps.filter(|_| t.len() >= 5 && t.iter().all(Option::is_some)) else { continue };
             out.push(crate::box_plot_glyph::compute_box_plot_glyph(
@@ -4484,7 +4484,7 @@ impl CalibrationSession {
         let Some(orientation) = self.bar_orientation() else { return Vec::new() };
         let at = |i: i64| d.get_pixel(i).map(|p| G { x: p.x, y: p.y });
         let mut out = Vec::new();
-        for t in d.get_all_tuples().iter().flatten() {
+        for t in d.tuples_snapshot().iter().flatten() {
             let (Some(low), Some(open), Some(close), Some(high)) = (slot_of(t, 0).and_then(at), slot_of(t, 1).and_then(at), slot_of(t, 2).and_then(at), slot_of(t, 3).and_then(at)) else {
                 continue;
             };
@@ -4541,7 +4541,7 @@ impl CalibrationSession {
                 index: i,
                 color: rgb_of(&d.color_rgb),
                 active: i == self.active_dataset_index,
-                points: d.get_all_pixels().iter().map(|p| PointView { px: p.x, py: p.y, data: self.axes_any().map(|a| a.pixel_to_data(p.x, p.y)) }).collect(),
+                points: d.all_points().iter().map(|p| PointView { px: p.x, py: p.y, data: self.axes_any().map(|a| a.pixel_to_data(p.x, p.y)) }).collect(),
                 roles: self.get_data_point_roles_for(i as i64),
             })
             .collect()
@@ -4588,8 +4588,8 @@ impl CalibrationSession {
         let l = plottracer_core::model::export_values::export_labels_for(a);
         let all: Vec<Option<String>> = (0..l.len())
             .map(|i| match a {
-                AnyAxes::XY(x) if x.is_date(i) => x.get_initial_date_format(i),
-                AnyAxes::CircularChartRecorder(r) if r.is_date(i) => r.get_initial_date_format(i).map(str::to_string),
+                AnyAxes::XY(x) if x.is_date(i) => x.typed_date_format(i),
+                AnyAxes::CircularChartRecorder(r) if r.is_date(i) => r.typed_date_format(i).map(str::to_string),
                 _ => None,
             })
             .collect();
@@ -4653,7 +4653,7 @@ impl CalibrationSession {
         if self.config.axes_kind.as_str() == "spider" {
             let AnyAxes::Spider(spider) = axes else { return Vec::new() };
             let mut spoke_of: HashMap<i64, usize> = HashMap::new();
-            for t in d.get_all_tuples().iter().flatten() {
+            for t in d.tuples_snapshot().iter().flatten() {
                 for (g, pi) in t.iter().enumerate() {
                     if let Some(pi) = pi {
                         spoke_of.insert(*pi, g);
@@ -4789,7 +4789,7 @@ impl CalibrationSession {
             return None;
         }
         Some(
-            d.get_all_pixels()
+            d.all_points()
                 .iter()
                 .map(|p| {
                     let meta = match &p.metadata {
@@ -4982,7 +4982,7 @@ impl CalibrationSession {
             if index >= self.datasets.len() || !linked(self, &self.datasets[index]) || self.is_guide_point_line(index as i64) {
                 continue;
             }
-            let hits: Vec<i64> = self.datasets[index].get_all_pixels().iter().enumerate().filter(|(_, p)| inside(&rect, p.x, p.y)).map(|(i, _)| i as i64).collect();
+            let hits: Vec<i64> = self.datasets[index].all_points().iter().enumerate().filter(|(_, p)| inside(&rect, p.x, p.y)).map(|(i, _)| i as i64).collect();
             if hits.is_empty() {
                 continue;
             }
@@ -5235,13 +5235,13 @@ impl CalibrationSession {
             let t = match tuple_index {
                 Some(t) => t,
                 None => {
-                    let t = d.get_all_tuples().len() as i64;
-                    d.add_empty_tuple_at(t);
+                    let t = d.tuples_snapshot().len() as i64;
+                    d.insert_blank_tuple(t);
                     tuple_index = Some(t);
                     t
                 }
             };
-            let _ = d.add_to_tuple_at(t, g as i64, pi);
+            let _ = d.fill_tuple_slot(t, g as i64, pi);
             added += 1;
         }
         let c = self.compute_slot_cursor_for(&self.datasets[ai]);
@@ -5940,10 +5940,10 @@ impl CalibrationSession {
             let (o, c) = (d.get_pixel(slot_of(t, 1)?)?, d.get_pixel(slot_of(t, 2)?)?);
             Some((G { x: o.x, y: o.y }, G { x: c.x, y: c.y }))
         };
-        let window = candle_sample_width(d.get_all_tuples().iter().flatten().filter_map(|t| body_at(t)).map(|(o, c)| (o.x + c.x) / 2.0).collect());
+        let window = candle_sample_width(d.tuples_snapshot().iter().flatten().filter_map(|t| body_at(t)).map(|(o, c)| (o.x + c.x) / 2.0).collect());
         let mut complete = Vec::new();
         let mut bodies = Vec::new();
-        for (t, tuple) in d.get_all_tuples().iter().enumerate() {
+        for (t, tuple) in d.tuples_snapshot().iter().enumerate() {
             let Some((o, c)) = tuple.as_deref().and_then(body_at) else { continue };
             let Some(rgb) = sample_candle_body(src, width, height, o, c, window) else { continue };
             complete.push(t as i64);
@@ -6007,16 +6007,16 @@ mod slot_cursor_spec {
         let d = &mut s.datasets[ai];
         d.set_slot_names(names);
         for (t, tuple) in tuples.iter().enumerate() {
-            d.add_empty_tuple_at(t as i64);
+            d.insert_blank_tuple(t as i64);
             for (g, v) in tuple.iter().enumerate() {
                 if let Some(p) = v {
-                    d.add_to_tuple_at(t as i64, g as i64, *p).unwrap();
+                    d.fill_tuple_slot(t as i64, g as i64, *p).unwrap();
                 }
             }
         }
         // A tuple narrower than the slot names, as the spec's rows write them.
         for (t, tuple) in tuples.iter().enumerate() {
-            assert_eq!(&d.get_all_tuples()[t].as_ref().unwrap()[..tuple.len()], *tuple);
+            assert_eq!(&d.tuples_snapshot()[t].as_ref().unwrap()[..tuple.len()], *tuple);
         }
         s.cursors[ai] = SlotCursor { tuple_index: cursor.0, group_index: cursor.1 };
         s

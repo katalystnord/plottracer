@@ -25,10 +25,10 @@ fn build(spec: &Value) -> (Dataset, AnyAxes) {
     }
     ds.set_slot_names(spec["slots"].as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect());
     for t in 0..spec["ntuples"].as_i64().unwrap() {
-        ds.add_empty_tuple_at(t);
+        ds.insert_blank_tuple(t);
     }
     for e in spec["tuples"].as_array().unwrap() {
-        ds.add_to_tuple_at(e[0].as_i64().unwrap(), e[1].as_i64().unwrap(), e[2].as_i64().unwrap()).unwrap();
+        ds.fill_tuple_slot(e[0].as_i64().unwrap(), e[1].as_i64().unwrap(), e[2].as_i64().unwrap()).unwrap();
     }
     ds.set_metadata(spec["meta"].as_object().unwrap().clone());
     (ds, AnyAxes::XY(axes))

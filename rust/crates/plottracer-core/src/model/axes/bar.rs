@@ -9,7 +9,7 @@ use super::types::{Axes, AxesMetadata, PixelReadableAxes};
 use crate::model::bar_interval::BASELINE_TOLERANCE_PX;
 use crate::model::calibration::Calibration;
 use crate::model::export_precision::DataMappableAxes;
-use crate::model::math_functions::{js, taninverse};
+use crate::model::math_functions::{js, angle_of};
 use std::f64::consts::PI;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +37,7 @@ const ORIENTATION_TOLERANCE: f64 = 30.0;
 
 /// Classifies the direction from (x1, y1) to (x2, y2); the angle is anticlockwise on screen.
 fn orientation_of(x1: f64, y1: f64, x2: f64, y2: f64) -> Orientation {
-    let angle = (taninverse(-(y2 - y1), x2 - x1) * 180.0) / PI;
+    let angle = (angle_of(-(y2 - y1), x2 - x1) * 180.0) / PI;
     let near = |target: f64| (angle - target).abs() < ORIENTATION_TOLERANCE;
     use Direction::*;
     use OrientationAxes::*;
@@ -254,7 +254,7 @@ impl BarAxes {
         self.declared_baseline_value
     }
 
-    pub fn calculate_orientation(&self) -> Orientation {
+    pub fn orientation_from_clicks(&self) -> Orientation {
         let f = &self.fit;
         orientation_of(f.x1, f.y1, f.x2, f.y2)
     }
@@ -298,13 +298,13 @@ impl Axes for BarAxes {
     fn name(&self) -> &str {
         "Bar"
     }
-    fn num_calibration_points_required(&self) -> usize {
+    fn clicks_needed(&self) -> usize {
         2
     }
-    fn get_dimensions(&self) -> usize {
+    fn value_count(&self) -> usize {
         2
     }
-    fn get_axes_labels(&self) -> Vec<String> {
+    fn value_names(&self) -> Vec<String> {
         vec!["Category".into(), "Y".into()]
     }
 }

@@ -80,7 +80,7 @@ impl TernaryAxes {
         true
     }
 
-    pub fn is_range100(&self) -> bool {
+    pub fn sums_to_hundred(&self) -> bool {
         self.range100
     }
 
@@ -132,13 +132,13 @@ impl Axes for TernaryAxes {
     fn name(&self) -> &str {
         "Ternary"
     }
-    fn num_calibration_points_required(&self) -> usize {
+    fn clicks_needed(&self) -> usize {
         3
     }
-    fn get_dimensions(&self) -> usize {
+    fn value_count(&self) -> usize {
         3
     }
-    fn get_axes_labels(&self) -> Vec<String> {
+    fn value_names(&self) -> Vec<String> {
         self.get_corner_names()
     }
 }

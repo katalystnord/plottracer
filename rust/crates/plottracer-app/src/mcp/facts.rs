@@ -46,7 +46,7 @@ pub fn record_count(s: &CalibrationSession, i: usize) -> Option<String> {
     let noun = s.get_config().tuple_noun.unwrap_or("box");
     let whole = whole_shapes(s, i);
     let half = s.get_tuple_rows(Some(i)).len() - whole;
-    let clicks = s.get_datasets().get(i).map_or(0, |d| d.get_count());
+    let clicks = s.all_series().get(i).map_or(0, |d| d.get_count());
     let half = if half > 0 { format!(", and {half} more half placed") } else { String::new() };
     Some(format!("{}{half} ({})", shapes_counted(whole as f64, noun), crate::mcp::state::counted(clicks, "click", "clicks")))
 }
@@ -77,7 +77,7 @@ pub struct Seen {
 }
 
 pub fn points_of(s: &CalibrationSession, i: usize) -> Vec<Seen> {
-    let Some(d) = s.get_datasets().get(i) else { return Vec::new() };
+    let Some(d) = s.all_series().get(i) else { return Vec::new() };
     let roles = s.get_data_point_roles_for(i as i64);
     let axes = s.get_axes();
     let one = |(k, p): (usize, &plottracer_core::model::dataset::PixelPoint)| Seen {
@@ -86,7 +86,7 @@ pub fn points_of(s: &CalibrationSession, i: usize) -> Vec<Seen> {
         values: axes.map(|a| values_at(a, p.x, p.y)),
         role: roles.get(k).copied().flatten().map(|r| r.as_str().to_string()),
     };
-    d.get_all_pixels().iter().enumerate().map(one).collect()
+    d.all_points().iter().enumerate().map(one).collect()
 }
 
 /// Is this series of a number or a name the agent gave there, and which?
@@ -120,7 +120,7 @@ impl Workspace {
         let heatmap = s.get_export_shape() == ExportShape::Heatmap;
         let one = |d: plottracer_engine::calibration_session::DatasetInfo| {
             let i = d.index as i64;
-            let ds = &s.get_datasets()[d.index];
+            let ds = &s.all_series()[d.index];
             let geometry = get_geometry_state(ds).zip(axes).map(|(g, a)| match run_geometry(ds, a, g.closed) {
                 Ok(m) => geometry_summary(&m).replace('\n', ", "),
                 Err(e) => e,

@@ -54,7 +54,7 @@ fn metadata_json(m: &PixelMetadata) -> Json {
 
 fn pixel_entries(ds: &Dataset, axes: Option<&AnyAxes>) -> Vec<Json> {
     let slotted = ds.has_slots();
-    ds.get_all_pixels()
+    ds.all_points()
         .iter()
         .enumerate()
         .map(|(index, p)| {
@@ -66,7 +66,7 @@ fn pixel_entries(ds: &Dataset, axes: Option<&AnyAxes>) -> Vec<Json> {
             if slotted {
                 // A hole in the tuple list (which no loader leaves) reads as no tuple here, where the TypeScript
                 // would throw.
-                let tuple = ds.get_tuple_index(index as i64).unwrap_or(-1);
+                let tuple = ds.tuple_holding(index as i64).unwrap_or(-1);
                 if tuple >= 0 {
                     entry.set("tuple", Json::Num(tuple as f64));
                     entry.set("group", Json::Num(ds.get_slot_index_in_tuple(tuple, index as i64) as f64));
@@ -90,12 +90,12 @@ fn channel_json(c: Channel) -> Json {
 }
 
 fn dataset_entry(plot: &PlotData, id: DatasetId, ds: &Dataset, doc: Option<&Value>) -> Json {
-    let axes = plot.get_axes_for_dataset(id).flatten().and_then(|a| plot.axes(a));
+    let axes = plot.axes_of_series(id).flatten().and_then(|a| plot.axes(a));
     let mut entry = Json::Obj(vec![
         ("name".into(), Json::Str(ds.name.clone())),
         ("axesName".into(), Json::Str(axes.map_or(String::new(), |a| a.name.clone()))),
         ("colorRGB".into(), Json::Arr(ds.color_rgb.serialize().into_iter().map(channel_json).collect())),
-        ("metadataKeys".into(), Json::strs(ds.get_metadata_keys())),
+        ("metadataKeys".into(), Json::strs(ds.point_metadata_keys())),
         ("data".into(), Json::Arr(pixel_entries(ds, axes.map(|a| &a.axes)))),
     ]);
     if let Some(category) = plot.get_category_axis_for_dataset(id).flatten().and_then(|c| plot.category_axis(c)) {
@@ -111,13 +111,13 @@ fn dataset_entry(plot: &PlotData, id: DatasetId, ds: &Dataset, doc: Option<&Valu
     }
     entry.set(
         "autoDetectionData",
-        plot.get_auto_detection_data_for_dataset(id).map_or(Json::Null, |v| if v.is_null() { Json::Null } else { Json::from_value(v) }),
+        plot.extraction_settings_of(id).map_or(Json::Null, |v| if v.is_null() { Json::Null } else { Json::from_value(v) }),
     );
     entry
 }
 
 fn connections_of(ms: &ConnectedPoints) -> Vec<Json> {
-    (0..ms.connection_count() as i64).map(|i| Json::nums(ms.get_connection_at(i).unwrap_or(&[]))).collect()
+    (0..ms.connection_count() as i64).map(|i| Json::nums(ms.connection_points(i).unwrap_or(&[]))).collect()
 }
 
 fn measurement_entry(plot: &PlotData, id: super::plot_data::MeasurementId, ms: &ConnectedPoints, index: usize, doc: Option<&Value>) -> Json {
@@ -134,7 +134,7 @@ fn measurement_entry(plot: &PlotData, id: super::plot_data::MeasurementId, ms: &
     ]);
     // The angle's binding is not part of the format.
     if kind != MeasurementKind::Angle {
-        let axes = plot.get_axes_for_measurement(id).flatten().and_then(|a| plot.axes(a));
+        let axes = plot.axes_of_measure(id).flatten().and_then(|a| plot.axes(a));
         entry.set("axesName", Json::Str(axes.map_or(String::new(), |a| a.name.clone())));
     }
     add_file_page(&mut entry, doc, "measurements", &index.to_string());
@@ -175,15 +175,15 @@ fn category_axis_entry(ax: &CategoryAxis) -> Json {
 pub fn serialize_plot_data(plot: &PlotData, doc: Option<&Value>) -> Json {
     let mut out = Json::Obj(vec![
         ("version".into(), Json::nums(&[4.0, 2.0])),
-        ("axesColl".into(), Json::Arr(plot.get_axes_coll().iter().map(|(_, ax)| axes_entry(ax, doc)).collect())),
+        ("axesColl".into(), Json::Arr(plot.axes_list().iter().map(|(_, ax)| axes_entry(ax, doc)).collect())),
         (
             "datasetColl".into(),
-            Json::Arr(plot.get_datasets().iter().map(|(id, ds)| dataset_entry(plot, *id, ds, doc)).collect()),
+            Json::Arr(plot.all_series().iter().map(|(id, ds)| dataset_entry(plot, *id, ds, doc)).collect()),
         ),
         (
             "measurementColl".into(),
             Json::Arr(
-                plot.get_measurement_coll().iter().enumerate().map(|(i, (id, ms))| measurement_entry(plot, *id, ms, i, doc)).collect(),
+                plot.measure_list().iter().enumerate().map(|(i, (id, ms))| measurement_entry(plot, *id, ms, i, doc)).collect(),
             ),
         ),
     ]);

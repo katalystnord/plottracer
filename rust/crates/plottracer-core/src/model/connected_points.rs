@@ -41,7 +41,7 @@ impl ConnectedPoints {
         self.connections.push(plist);
     }
 
-    pub fn get_connection_at(&self, index: i64) -> Option<&[f64]> {
+    pub fn connection_points(&self, index: i64) -> Option<&[f64]> {
         if index < 0 {
             return None;
         }
@@ -58,7 +58,7 @@ impl ConnectedPoints {
         if self.connectivity != 2 {
             return None;
         }
-        let c = self.get_connection_at(index)?;
+        let c = self.connection_points(index)?;
         let at = |i: usize| c.get(i).copied().unwrap_or(f64::NAN);
         let dx = at(0) - at(2);
         let dy = at(1) - at(3);

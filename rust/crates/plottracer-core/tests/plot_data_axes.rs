@@ -31,7 +31,7 @@ fn axes_summary(ax: &PlotAxes) -> Value {
         "cal": calibration_points_of(&ax.axes).iter().map(enc_json).collect::<Vec<_>>(),
         "metadata": Value::Object(a.get_metadata()),
         "calibrated": a.is_calibrated(),
-        "labels": a.get_axes_labels(),
+        "labels": a.value_names(),
         "probes": PROBES.iter().map(|&(x, y)| a.pixel_to_data(x, y).into_iter().map(enc).collect::<Vec<_>>()).collect::<Vec<_>>(),
     })
 }

@@ -4,7 +4,7 @@
 //! the figure's geometry, and showing the claim is what lets a person refute it. Each pair draws as soon as its
 //! own two points exist (progressive, not all-or-nothing), in its own step's color. Image-pixel space.
 
-use plottracer_core::model::math_functions::{fit_circle, get_circle_from_3pts, Vec2};
+use plottracer_core::model::math_functions::{fit_circle, circle_through, Vec2};
 
 use crate::axes_type_configs::AxesKind;
 
@@ -107,7 +107,7 @@ pub fn calibration_preview(
     }
     for [a, b, c] in circle_triples(axes_kind) {
         let (Some(p1), Some(p2), Some(p3)) = (at(a), at(b), at(c)) else { continue };
-        let circle = get_circle_from_3pts([[p1.x, p1.y], [p2.x, p2.y], [p3.x, p3.y]]);
+        let circle = circle_through([[p1.x, p1.y], [p2.x, p2.y], [p3.x, p3.y]]);
         if !circle.x0.is_finite() || !circle.y0.is_finite() || !circle.radius.is_finite() {
             continue;
         }

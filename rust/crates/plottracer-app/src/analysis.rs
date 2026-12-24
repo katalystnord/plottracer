@@ -147,7 +147,7 @@ impl Workspace {
 
     /// A fit is a statement about the points as they are, so it follows every change of them.
     pub(crate) fn refresh_fits(&mut self) {
-        let fitted = |w: &Workspace| w.session.get_datasets().iter().any(|d| get_curve_fit_state(d).is_some());
+        let fitted = |w: &Workspace| w.session.all_series().iter().any(|d| get_curve_fit_state(d).is_some());
         if self.config_id != "xy" || !fitted(self) {
             return;
         }

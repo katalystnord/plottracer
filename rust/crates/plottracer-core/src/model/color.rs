@@ -68,12 +68,12 @@ impl Color {
     }
 
     /// `rgb(r, g, b)` with JavaScript's number text.
-    pub fn to_rgb_string(&self) -> String {
+    pub fn rgb_text(&self) -> String {
         css_function("rgb", &self.channels[..3])
     }
 
     /// `rgba(r, g, b, a)` with JavaScript's number text.
-    pub fn to_rgba_string(&self) -> String {
+    pub fn rgba_text(&self) -> String {
         css_function("rgba", &self.channels)
     }
 

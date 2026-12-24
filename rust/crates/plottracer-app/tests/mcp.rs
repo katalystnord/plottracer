@@ -428,7 +428,7 @@ fn an_agent_detects_the_person_calibrates_and_the_agent_extracts() {
     on_their_curves(&t, |name| values(&call(&mut app, &c, "list_points", json!({ "series": name, "count": 5000 })).text));
     let undone = call(&mut app, &c, "undo", json!({})).text;
     assert!(undone.contains("Undid your last step: Auto-extracted all series"), "{undone}");
-    assert!(app.w().session.get_datasets().iter().all(|d| d.get_all_pixels().is_empty()), "all of it");
+    assert!(app.w().session.all_series().iter().all(|d| d.all_points().is_empty()), "all of it");
     assert!(app.w().session.is_calibrated(), "and nothing more");
 }
 
@@ -478,7 +478,7 @@ fn calibrated(name: &str) -> (App, Client, Folder, Folder) {
 }
 
 fn points(app: &App) -> usize {
-    app.w().session.get_datasets().iter().map(|d| d.get_all_pixels().len()).sum()
+    app.w().session.all_series().iter().map(|d| d.all_points().len()).sum()
 }
 
 #[test]

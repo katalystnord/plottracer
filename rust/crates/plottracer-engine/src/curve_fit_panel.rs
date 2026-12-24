@@ -144,10 +144,10 @@ pub struct RunCurveFitOptions {
 /// The fit points of a dataset through its axes (`getFitPoints(dataset, axes)`): the `Dataset` side of the plain
 /// data seam `algorithms::curve_fit::get_fit_points` takes. Tuples are passed exactly when the dataset has slots.
 pub fn fit_points_of(dataset: &Dataset, axes: &AnyAxes) -> Vec<Point2D> {
-    let pixels: Vec<(f64, f64)> = dataset.get_all_pixels().iter().map(|p| (p.x, p.y)).collect();
+    let pixels: Vec<(f64, f64)> = dataset.all_points().iter().map(|p| (p.x, p.y)).collect();
     let tuples: Option<Vec<Vec<Option<usize>>>> = dataset.has_slots().then(|| {
         dataset
-            .get_all_tuples()
+            .tuples_snapshot()
             .iter()
             .map(|t| {
                 t.as_ref()

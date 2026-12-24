@@ -25,10 +25,10 @@ pub fn build(spec: &Value) -> (Dataset, AnyAxes) {
     }
     ds.set_slot_names(spec["slots"].as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect());
     for t in 0..spec["ntuples"].as_i64().unwrap() {
-        ds.add_empty_tuple_at(t);
+        ds.insert_blank_tuple(t);
     }
     for e in spec["tuples"].as_array().unwrap() {
-        ds.add_to_tuple_at(e[0].as_i64().unwrap(), e[1].as_i64().unwrap(), e[2].as_i64().unwrap()).unwrap();
+        ds.fill_tuple_slot(e[0].as_i64().unwrap(), e[1].as_i64().unwrap(), e[2].as_i64().unwrap()).unwrap();
     }
     ds.set_metadata(spec["meta"].as_object().unwrap().clone());
     (ds, AnyAxes::XY(axes))
@@ -131,14 +131,14 @@ fn matches_the_typescript() {
                 }
                 let e = &i[2];
                 if let Some(m) = e["move"].as_array() {
-                    ds.set_pixel_at(num(&m[0]) as i64, num(&m[1]), num(&m[2]));
+                    ds.move_point_to(num(&m[0]) as i64, num(&m[1]), num(&m[2]));
                 }
                 if let Some(a) = e["add"].as_array() {
                     ds.add_pixel(num(&a[0]), num(&a[1]), Default::default());
                 }
                 if let Some(keep) = e["keep"].as_u64().filter(|_| !ds.has_slots()) {
                     while ds.get_count() as u64 > keep {
-                        ds.remove_pixel_at_index(ds.get_count() as i64 - 1);
+                        ds.remove_point_at(ds.get_count() as i64 - 1);
                     }
                 }
                 let why = refresh_curve_fit(&mut ds, &axes);
