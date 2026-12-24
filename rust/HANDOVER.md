@@ -53,6 +53,7 @@ npx vitest run --config rust/wasm/vitest.rust.config.ts         # the swapped mo
 PLOTTRACER_RUST=1 npm run ui:build                              # the app with Rust underneath
 ```
 
+The Rust app reads its own packed models, `rust/models` (`build.sh` there makes them from `ui/`).
 Before the Electron e2e on a new machine: `npm run models` (without `detector.onnx`, 18 automatic detection tests
 fail). On the Rust build, 2026-12-22 on brick: 481 of 499, and the 18 once the model was there.
 With the boundary check in: 498 of 499, the last one passing when run again. That is an intermittent timeout in the
@@ -157,7 +158,7 @@ file is fetched when a question first needs it and kept by the browser. A run (A
 the page's own thread, so it notes what it has to know, the worker reads that, and the run goes again
 (`extraction::go_until_known`). Driven in Chromium: graph type, axes, category names, legend, bars, contour labels.
 Several threads need two headers from the server (`rust/web/serve.py` sends them); measured on brick while busy, the
-detector took 15 s on one thread and 5.5 s on four. With the models the folder is 183 MB. Not tried: Firefox, Safari.
+detector took 15 s on one thread and 5.5 s on four. With the packed models (`rust/models`) the folder is 80 MB. Not tried: Firefox, Safari.
 
 ## Open with David (not decided)
 

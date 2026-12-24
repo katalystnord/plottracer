@@ -44,8 +44,8 @@ too_new=$(objdump -p "$lib/plottracer-rust" | grep -oE 'GLIBC_[0-9.]+' | sort -V
 if [ -n "$too_new" ] || objdump -p "$lib/plottracer-rust" | grep -q 'NEEDED.*libstdc++'; then
   echo "the program asks for more than glibc $newest: ${too_new:-the C++ library}" >&2; exit 1
 fi
-(cd "$root/ui" && git ls-files ocr-model figtype-model figdet-model figdet-model-card.md; echo figdet-model/detector.onnx) | sort -u | while read -r f; do
-  install -D -m 644 "$root/ui/$f" "$lib/models/$f"
+(cd "$root/rust/models" && git ls-files NOTICE ocr-model figtype-model figdet-model) | while read -r f; do
+  install -D -m 644 "$root/rust/models/$f" "$lib/models/$f"
 done
 ln -s usr/lib/plottracer-rust/plottracer-rust "$dir/AppRun"
 install -m 644 "$here/plottracer-rust.desktop" "$dir/plottracer-rust.desktop"

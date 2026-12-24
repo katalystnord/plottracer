@@ -8,7 +8,7 @@
 #   Cross-Origin-Embedder-Policy: require-corp
 # with every file, as serve.py does. Without them all works, on one thread.
 #
-# The models (142 MB) and their runtime come from the repository's ui/ and node_modules/ (`npm ci`); a browser fetches
+# The models (42 MB) and their runtime come from models/ and the repository's node_modules/ (`npm ci`); a browser fetches
 # each when it is first needed, and keeps it.
 #
 # Needs `rustup target add wasm32-unknown-unknown` and the wasm-bindgen of Cargo.lock's version (WASM_BINDGEN).
@@ -23,7 +23,8 @@ cp web/index.html web/ort.mjs web/models.js dist/web/
 runtime=../node_modules/onnxruntime-web
 mkdir -p dist/web/ort dist/web/models
 cp "$runtime"/dist/ort-wasm-simd-threaded.{mjs,wasm} dist/web/ort/
+cp models/NOTICE dist/web/models/
 for m in ocr-model figtype-model figdet-model; do
-  cp -r "../ui/$m" dist/web/models/
+  cp -r "models/$m" dist/web/models/
 done
 du -h dist/web/plottracer_bg.wasm

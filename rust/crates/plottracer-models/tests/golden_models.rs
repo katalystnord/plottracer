@@ -1,7 +1,7 @@
 //! The models' answers against today's app's own (`rust/golden/gen/models.gen.ts`), on the same figures.
 //!
-//! Text, classes and graph types must be the same; numbers within the tolerances below. Needs the model files
-//! (`npm run models`); a missing one fails, it is never skipped. `cargo test -- --nocapture` prints the figures.
+//! Text, classes and graph types must be the same; numbers within the tolerances below. Reads with the same model files
+//! as today's app, the ones in ui/ (`npm run models`), not the packed ones; a missing one fails, it is never skipped. `cargo test -- --nocapture` prints the figures.
 
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
 use plottracer_engine::image_edit::CropRect;
@@ -69,7 +69,7 @@ fn refused(r: Result<Value, String>) -> Value {
 fn the_models_answer_as_in_todays_app() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let cases: Value = serde_json::from_slice(&std::fs::read(root.join("rust/golden/data/models.json")).unwrap()).unwrap();
-    let models = Models::new(ModelDirs::find(), None);
+    let models = Models::new(ModelDirs::under(&root.join("ui")), None);
     let mut images: BTreeMap<String, Arc<image::RgbaImage>> = BTreeMap::new();
     let mut failures = Vec::new();
     let mut by: BTreeMap<String, BTreeMap<String, f64>> = BTreeMap::new();

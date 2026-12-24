@@ -119,6 +119,18 @@ fn names_make_categories_counted_even_where_one_was_missed_and_the_corners_are_t
 }
 
 #[test]
+fn a_name_read_as_a_number_makes_no_scale() {
+    let f = cells(|c, r| [(40 * c) as u8, (60 * r) as u8, 120]);
+    let labels = [names(&[70.0, 110.0, 150.0, 190.0, 230.0], true), names(&[55.0, 85.0, 115.0, 145.0], false)].concat();
+    let one = |at: &[(f64, f64)]| AxisFromLabels { outcome: Err("only one number was read along it; two are needed".into()), ..numbers('x', at) };
+    let h = heatmap_from_labels(&read(one(&[(110.0, -441.0)]), no_numbers('y'), &labels), f.src()).unwrap();
+    assert_eq!((h.x, h.columns), (HeatmapAxis::Categories, Some(5)));
+    // most of them numbers: a scale that could not be read
+    let h = heatmap_from_labels(&read(one(&[(70.0, 1.0), (110.0, 7.0), (190.0, 2.0)]), no_numbers('y'), &labels), f.src()).unwrap();
+    assert!(matches!(h.x, HeatmapAxis::Values { ends: None, .. }));
+}
+
+#[test]
 fn numbers_at_the_edges_and_numbers_under_the_middles_both_give_the_corners_values() {
     // colors too close to tell the columns apart: the numbers under them still count them
     let f = cells(|c, r| [(200 + c) as u8, (60 * r) as u8, 120]);

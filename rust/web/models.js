@@ -18,7 +18,9 @@ const mb = (n) => (n / 1e6).toFixed(n < 1e7 ? 1 : 0);
 /** A model's file. The browser keeps it, so it is fetched once. */
 async function fetched(file, say) {
   const url = new URL('./models/' + file, import.meta.url).href;
-  const kept = await caches.open('plottracer-models-1').catch(() => null);
+  // another name when the files change, so that a browser that keeps the old ones fetches the new
+  await caches.delete('plottracer-models-1').catch(() => {});
+  const kept = await caches.open('plottracer-models-2').catch(() => null);
   let answer = await kept?.match(url);
   if (answer) return new Uint8Array(await answer.arrayBuffer());
   answer = await fetch(url).catch(() => null);

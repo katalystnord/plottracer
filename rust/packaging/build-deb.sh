@@ -17,8 +17,8 @@ lib=$stage/usr/lib/plottracer-rust
 mkdir -p "$lib/models" "$stage/usr/bin" "$stage/DEBIAN"
 install -m 755 target/release/plottracer "$lib/plottracer-rust"
 strip "$lib/plottracer-rust"
-(cd "$root/ui" && git ls-files ocr-model figtype-model figdet-model figdet-model-card.md; echo figdet-model/detector.onnx) | sort -u | while read -r f; do
-  install -D -m 644 "$root/ui/$f" "$lib/models/$f"
+(cd "$root/rust/models" && git ls-files NOTICE ocr-model figtype-model figdet-model) | while read -r f; do
+  install -D -m 644 "$root/rust/models/$f" "$lib/models/$f"
 done
 ln -s ../lib/plottracer-rust/plottracer-rust "$stage/usr/bin/plottracer-rust"
 install -D -m 644 "$here/plottracer-rust.desktop" "$stage/usr/share/applications/plottracer-rust.desktop"

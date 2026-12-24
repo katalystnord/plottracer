@@ -751,7 +751,13 @@ fn a_region_is_filled_onto_its_curve_and_one_undo_takes_it_back() {
 
 #[test]
 fn an_axis_detection_that_finds_less_than_all_names_what_is_left_to_the_person() {
-    let (mut app, c, _own, _f) = connected("partly", &[("samples/bar-stacked-cost.png", "stacked.png")], &[]);
+    let (mut app, c, _own, folder) = connected("partly", &[], &[]);
+    // the numbers beside its value axis wiped out
+    let mut figure = image::open(repo().join("samples/bar-stacked-cost.png")).unwrap().to_rgba8();
+    let axis = truth("bar-stacked-cost")["calibration"]["anchors"]["p1"]["px"].as_f64().unwrap() as u32;
+    let height = figure.height();
+    (0..axis - 8).flat_map(|x| (0..height).map(move |y| (x, y))).for_each(|(x, y)| figure.put_pixel(x, y, image::Rgba([255; 4])));
+    figure.save(folder.0.join("stacked.png")).unwrap();
     let said = steps(&mut app, &c, &[("open_figure", json!({ "path": "stacked.png" })), ("capture_figure", json!({})), ("set_graph_type", json!({ "type": "stacked" })), ("detect_axes", json!({}))]).remove(3);
     assert!(said.contains("placed: Cat 1 at pixel"), "{said}");
     assert!(said.contains("Not placed: P1, P2. Detection could not fix them, and no tool places a calibration point: ask the user to place them and press Calibrate."), "{said}");

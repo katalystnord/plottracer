@@ -299,7 +299,9 @@ pub fn heatmap_from_labels(read: &AxesFromLabels, src: Picture) -> Option<Detect
     let one = |a: &AxisFromLabels, side: CategorySide, drawn: Option<usize>| {
         let centres = category_centres_from_labels(&labels, &frame, side);
         let (from, to) = if side == CategorySide::Bottom { (corners.x0, corners.x1) } else { (corners.y1, corners.y0) };
-        if a.pairs.is_empty() && centres.len() >= 2 {
+        // a number among many names is a name (LY-441), or a misread one: it makes no scale
+        let names = !a.ok() && a.pairs.len() * 3 <= centres.len();
+        if names && centres.len() >= 2 {
             return (HeatmapAxis::Categories, named_bands(&centres, from, to).or(drawn.filter(|&n| n == centres.len())));
         }
         let log = a.outcome.as_ref().is_ok_and(|r| r.log);

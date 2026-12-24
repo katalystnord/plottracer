@@ -59,7 +59,11 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 - [x] **Auto-extract for heatmaps and spider charts** (David, 2026-11-29), on the same branch: a heatmap's grid, the
       names beside its columns and rows, and every cell. A spider's series were read once its legend was marked; now
       without one too
-- [ ] **A smaller chart-element detector.** It is 106 MB, the largest part of every download.
+- [x] **Smaller models**, on the branch `smaller-models`: 42 MB, was 150. The detector and the graph-type models in 8
+      bits, the text reader in 16-bit floats (`rust/models/build.sh`). On 887 published charts 92.1% of the axes are
+      within 1%, against 92.6% with the originals, and 21 are wrong against 22; on 197 real heatmaps 94 color keys are
+      read, against 91. The first reading takes 0.1 to 0.2 s longer and memory rises some 60 MB; after that the speed is
+      the same. The largest file is 29 MB
 - [ ] **A line's markers recorded as its points** (David, 2026-11-05): they often sit on the measured data.
 - [ ] **Series told apart by pattern**, such as a plain and a hatched bar in one color (David, 2026-11-03).
 - [ ] **Photographed, blurred and heavily compressed figures:** measure what they cost first. Super-resolution was
