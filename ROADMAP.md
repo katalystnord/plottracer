@@ -32,7 +32,12 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 - [ ] The models on a graphics card: written, never run. A measuring program is ready
 - [x] Fax TIFFs packed two-dimensionally or as Huffman codes (2026-12-24)
 - [x] Annotations in PDFs are drawn, and Hebrew and Arabic come out in reading order (2026-12-24)
-- [ ] A real agent program connected to the agents' server
+- [x] Claude Code connects to the agents' server, and two figures read through it from opening to a saved file (2026-12-24).
+      Found there and fixed: axes asked for right after opening were thrown away when the suggested graph type came
+      while they were being read. Today's app has the same fault, not fixed there yet
+- [ ] An agent working by itself in the Rust app: David starts those sessions himself
+- [ ] *Suggested:* a program that leaves without signing off keeps the agent's seat until Disconnect is pressed, so the
+      next agent is refused. The same in today's app
 - [x] Memory and start of both apps on a quiet computer (2026-12-24; brick, drawn in software, three runs each, today's
       app 2.9.6): empty 335 MB against 214 MB in Rust; with a figure open and its graph type suggested 612 MB against
       324 MB. Ready to use after 0.76 s empty, against 0.61 s in Rust with the figure already open

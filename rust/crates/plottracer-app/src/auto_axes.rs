@@ -92,6 +92,17 @@ impl PlotTracerApp {
         Asked { image: self.w.image_revision, config: self.w.config_id.clone(), figure: self.w.documents.figures.active }
     }
 
+    /// The graph type was switched by its suggestion, not by the user: axes being read are for the new type, as the
+    /// reader looks at the picture alone. A type whose axes cannot be read so gets nothing.
+    pub(crate) fn axes_follow_the_suggestion(&mut self, from: &str) {
+        if !self.w.auto_axes_apply() {
+            return;
+        }
+        if let Some((of, _)) = self.auto_axes.axes.as_mut().filter(|(of, _)| of.config == from) {
+            of.config = self.w.config_id.clone();
+        }
+    }
+
     fn wake(ctx: &egui::Context) -> Wake {
         let ctx = ctx.clone();
         Box::new(move || ctx.request_repaint())

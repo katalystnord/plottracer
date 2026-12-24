@@ -273,6 +273,25 @@ fn an_answer_about_another_figure_is_dropped() {
     assert_eq!(a.w().calib.refusal, None);
 }
 
+/// The graph type suggested for a figure can come while its axes are being read: they are placed on the new type.
+#[test]
+fn a_suggested_type_that_comes_while_the_axes_are_read_gets_them() {
+    let fake = Fake { axes: Ok(AxesFromLabels { x: no_axis('x'), y: axis('y', false, &[(60.0, 660.0, 0.0), (60.0, 39.0, 70.0)]), points: None, data_area: None, tick_labels: None, key: None }), ..Fake::new() };
+    fake.ready.store(false, Ordering::Relaxed);
+    let mut a = with_models("XY", "bar-grouped-viability");
+    fake.give(&mut a);
+    a.0.state_mut().open_path(&driver::repo().join("samples/bar-grouped-viability.png"));
+    a.0.state_mut().w.capture_figure();
+    a.press(DETECT);
+    wait(&mut a, "the suggestion", |a| a.w().config_id == "bar");
+    assert!(a.0.state().auto_axes.busy(), "still being read");
+    fake.ready.store(true, Ordering::Relaxed);
+    a.0.run_steps(3);
+    let placed = a.w().session.get_placed_points();
+    let value = |k: &str| placed.get(k).unwrap().values[0].clone();
+    assert_eq!((value("p1"), value("p2")), ("0".into(), "70".into()));
+}
+
 #[test]
 fn a_type_that_cannot_be_read_so_greys_the_button_and_says_why() {
     let mut a = App::over("Polar", "polar-diffusion-rate");

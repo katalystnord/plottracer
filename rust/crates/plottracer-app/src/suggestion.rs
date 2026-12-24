@@ -90,7 +90,9 @@ impl PlotTracerApp {
             s.asked = None;
             let (when, read) = answer;
             let id = if let Ok(Answer::GraphType(id)) = read { id } else { None };
+            let from = self.w.config_id.clone();
             self.w.take_suggestion(id.as_deref(), when);
+            self.axes_follow_the_suggestion(&from);
         }
         let Some(when) = self.w.suggestion.wanted.take() else { return };
         let (Some(models), Some(img)) = (&self.suggesting.models, self.w.image.clone()) else { return };
