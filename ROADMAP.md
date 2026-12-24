@@ -88,7 +88,9 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 - [x] A line that goes on as another where two meet is cut there when its own style changes, solid to broken or
       back: 27.0% of the lines in one ink under their own name (25.5% before), 52.6% followed (51.1%)
 - [ ] Lines in one ink given their own names by the *markers* on them: 27% is still the weakest number of all, and
-      most of the figures where no line gets its name tell them apart by marker shape, not by dashes
+      most of the figures where no line gets its name tell them apart by marker shape, not by dashes. Tried
+      2026-12-24: comparing a line's markers with the legend's has little to work on yet, as such lines are read in
+      pieces between their markers. Following a line *through* its markers comes first
 - [x] **Photographed, blurred and heavily compressed figures** measured on 200 charts made worse on purpose
       (`rust/benchmark/degrade.py`): 100 line charts, and 100 bar charts of which the 47 with a legend are scored for
       their bars. The lines are from before their pieces were joined:
