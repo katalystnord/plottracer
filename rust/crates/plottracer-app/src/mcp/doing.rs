@@ -653,7 +653,7 @@ impl Call<'_> {
         Ok(text(format!("Cut {} at point {}.{}", self.named(i), k + 1, self.ids_changed())).into())
     }
 
-    fn keep_markers(mut self) -> Done {
+    fn keep_markers(self) -> Done {
         let i = self.which("series", "series")?;
         let line = self.app.w.session.found_line_id(i as i64);
         let place = self.app.w.extraction.places.iter().find(|p| !p.markers.is_empty() && line.is_some_and(|id| p.line_ids.contains(&id)));

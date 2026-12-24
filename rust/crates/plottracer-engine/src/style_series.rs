@@ -49,6 +49,37 @@ pub struct StyleSeriesPlan {
 /// How far two pieces of one line may overlap along x where they meet, px: a join is end to end.
 const END_TO_END: f64 = 4.0;
 
+/// The pieces that make one line, in order along x, and those running alongside it. The longest first: a piece
+/// alongside what there is already is not more of the same line.
+fn end_to_end(extents: &[(f64, f64)], mut mine: Vec<usize>) -> (Vec<usize>, Vec<usize>) {
+    js::sort_by(&mut mine, |&a, &b| (extents[b].1 - extents[b].0) - (extents[a].1 - extents[a].0));
+    let (mut kept, mut alongside): (Vec<usize>, Vec<usize>) = (Vec::new(), Vec::new());
+    for i in mine {
+        let (x0, x1) = extents[i];
+        let beside = kept.iter().any(|&k| js::min(x1, extents[k].1) - js::max(x0, extents[k].0) > END_TO_END);
+        if beside { alongside.push(i) } else { kept.push(i) }
+    }
+    js::sort_by(&mut kept, |&a, &b| extents[a].0 - extents[b].0);
+    (kept, alongside)
+}
+
+/// The pieces, by their two ends, of the one line a legend entry with an ink of its own names, in order along x. A
+/// piece that stands upright is none: in a gap of the line it is an error bar or a rule in the same ink. Nor is one
+/// the line would leave its way for further, up and down, than the piece is long: that is of something else in this
+/// ink. New in the Rust app.
+pub fn pieces_of_one_line(pieces: &[[[f64; 2]; 2]]) -> Vec<usize> {
+    let ends: Vec<[[f64; 2]; 2]> = pieces.iter().map(|&[a, b]| if a[0] <= b[0] { [a, b] } else { [b, a] }).collect();
+    let extents: Vec<(f64, f64)> = ends.iter().map(|[a, b]| (a[0], b[0])).collect();
+    let (mut line, _) = end_to_end(&extents, (0..ends.len()).filter(|&i| extents[i].1 - extents[i].0 > END_TO_END).collect());
+    let step = |i: usize, j: usize| (ends[j][0][1] - ends[i][1][1]).abs();
+    let detour = |w: &[usize]| step(w[0], w[1]) + step(w[1], w[2]) - step(w[0], w[2]) - (extents[w[1]].1 - extents[w[1]].0);
+    loop {
+        let worst = line.windows(3).enumerate().map(|(k, w)| (detour(w), k + 1)).filter(|d| d.0 > 0.0).max_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, k)) = worst else { return line };
+        line.remove(k);
+    }
+}
+
 /// The plan, or None when fewer than two styles can be told apart among the entries (then the read is by color
 /// alone, as before). An entry with the style of an earlier one takes no part, and the plan says whose it shares.
 pub fn plan_style_series(lines: &[StyledLine], entries: &[Option<LineStyle>]) -> Option<StyleSeriesPlan> {
@@ -78,20 +109,10 @@ pub fn plan_style_series(lines: &[StyledLine], entries: &[Option<LineStyle>]) ->
     let mut per_entry: Vec<Vec<usize>> = vec![Vec::new(); entries.len()];
     let mut left: Vec<LeftLine> = given.iter().enumerate().filter(|(_, g)| g.is_none()).map(|(i, _)| LeftLine::Unmatched { line: i }).collect();
     for e in 0..entries.len() {
-        // the longest first: a piece alongside what the entry already has is not more of the same line
-        let mut mine: Vec<usize> = given.iter().enumerate().filter(|(_, g)| **g == Some(e)).map(|(i, _)| i).collect();
-        js::sort_by(&mut mine, |&a, &b| (lines[b].x_max - lines[b].x_min) - (lines[a].x_max - lines[a].x_min));
-        let mut kept: Vec<usize> = Vec::new();
-        for i in mine {
-            let l = &lines[i];
-            let alongside = kept.iter().any(|&k| js::min(l.x_max, lines[k].x_max) - js::max(l.x_min, lines[k].x_min) > END_TO_END);
-            if alongside {
-                left.push(LeftLine::Overlaps { line: i, entry: e });
-            } else {
-                kept.push(i);
-            }
-        }
-        js::sort_by(&mut kept, |&a, &b| lines[a].x_min - lines[b].x_min);
+        let mine: Vec<usize> = given.iter().enumerate().filter(|(_, g)| **g == Some(e)).map(|(i, _)| i).collect();
+        let extents: Vec<(f64, f64)> = lines.iter().map(|l| (l.x_min, l.x_max)).collect();
+        let (kept, alongside) = end_to_end(&extents, mine);
+        left.extend(alongside.into_iter().map(|line| LeftLine::Overlaps { line, entry: e }));
         per_entry[e] = kept;
     }
     js::sort_by(&mut left, |a, b| a.line() as f64 - b.line() as f64);

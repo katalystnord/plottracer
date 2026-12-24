@@ -125,6 +125,30 @@ pub fn join_lines(a: &[LinePoint], b: &[LinePoint]) -> Vec<LinePoint> {
     out
 }
 
+/// Two pieces of one line that is read along x: the left one, then the right one, each from its left end, and a
+/// straight step across the gap, marked bridged. `join_lines` meets the nearest ends in a curve, which is right for a
+/// person who sees what it does; unseen, it can turn a piece round or swing out where nothing is drawn. New in the
+/// Rust app.
+pub fn join_along_x(a: &[LinePoint], b: &[LinePoint]) -> Vec<LinePoint> {
+    let rightward = |p: &[LinePoint]| -> Vec<LinePoint> {
+        let turned = p.first().zip(p.last()).is_some_and(|(s, e)| s.x > e.x);
+        if turned { p.iter().rev().cloned().collect() } else { p.to_vec() }
+    };
+    let (mut out, mut next) = (rightward(a), rightward(b));
+    if out.first().zip(next.first()).is_some_and(|(p, q)| p.x > q.x) {
+        std::mem::swap(&mut out, &mut next);
+    }
+    if let Some((e, s)) = out.last().cloned().zip(next.first()) {
+        let steps = (js::hypot2(s.x - e.x, s.y - e.y) / THIN_STEP).floor();
+        for k in 1..steps as usize {
+            let t = k as f64 / steps;
+            out.push(LinePoint { x: e.x + (s.x - e.x) * t, y: e.y + (s.y - e.y) * t, role: Some(LinePointRole::Bridged), meta: None });
+        }
+    }
+    out.extend(next);
+    out
+}
+
 /// Where to put a moved point in a line: between the two consecutive points it sits closest to, so the line stays
 /// in drawn order; past either end it extends the line instead of threading the point inside.
 pub fn insertion_index(p: &[LinePoint], qx: f64, qy: f64) -> usize {

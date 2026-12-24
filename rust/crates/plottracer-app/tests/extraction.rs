@@ -10,6 +10,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 use plottracer_app::app::PlotTracerApp;
 use plottracer_app::extraction::{FigureReaders, RunKind};
+use plottracer_app::places::PlaceSort;
 use plottracer_app::raster::Raster;
 use plottracer_app::workspace::Workspace;
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
@@ -20,6 +21,7 @@ use plottracer_engine::canvas_view::image_to_screen;
 use plottracer_engine::data_area::DataArea;
 use plottracer_engine::image_edit::CropRect;
 use plottracer_engine::legend_read::OcrWord;
+use plottracer_engine::line_edits::LinePointRole;
 use plottracer_engine::ocr_words_to_ticks::TickReading;
 use plottracer_engine::picture_axes::Detection;
 use plottracer_engine::tool_mode::ToolMode;
@@ -287,6 +289,37 @@ fn auto_extract_reads_four_colors_by_their_legend_in_one_undo_step() {
     w.undo();
     w.undo();
     assert_eq!(names_and_counts(&w), [("Series 1".to_string(), 0)]);
+}
+
+#[test]
+fn a_line_read_in_pieces_is_one_series_where_the_legend_names_it() {
+    // the four curves with a strip gone from their middle, and in it an upright bar in the first one's ink
+    let mut img = Raster::open(&repo().join("samples/xy-multiseries-modulus.png")).unwrap();
+    let ink: [u8; 3] = [0x1f, 0x4e, 0x79];
+    for y in 150..600 {
+        for x in 430..530 {
+            let bar = (479..482).contains(&x) && (300..400).contains(&y);
+            img.rgba[(y * img.width + x) * 4..][..3].copy_from_slice(if bar { &ink } else { &[255; 3] });
+        }
+    }
+    let (mut w, t) = figure("xy-multiseries-modulus", "xy");
+    w.image = Some(Arc::new(img));
+    let word = |t, y: f64| (t, [818.0, y - 6.0, 872.0, y + 6.0]);
+    w.extraction.inputs.readers = Some(Arc::new(Told { words: vec![word("Blend A", 59.0), word("Blend B", 80.0), word("Blend C", 100.0), word("Blend D", 121.0)], ..Default::default() }));
+    w.mark_legend(DataArea { x: 772.0, y: 45.0, width: 107.0, height: 89.0 });
+    w.run_now(RunKind::AutoExtract);
+    let said = w.extraction.said.auto.clone().unwrap();
+    let names: Vec<String> = names_and_counts(&w).into_iter().map(|n| n.0).collect();
+    assert_eq!(names, ["Blend A", "Blend A 2", "Blend B", "Blend C", "Blend D"], "{said:?}");
+    assert!(said[0].starts_with("Blend A: 2 lines, ") && said[1].starts_with("Blend B: 1 line, "), "{said:?}");
+    for (i, at) in [0, 2, 3, 4].into_iter().enumerate() {
+        w.session.set_active_dataset(at);
+        assert!(worst(&w, t["series"][i]["points"].as_array().unwrap(), 3600.0) < 0.05, "{i}");
+        let across = w.session.get_line_points(at).unwrap().into_iter().filter(|p| p.x > 440.0 && p.x < 520.0).collect::<Vec<_>>();
+        assert!(across.len() > 10 && across.iter().all(|p| p.role == Some(LinePointRole::Bridged)), "the step is marked as not measured");
+    }
+    // no place says a line stops where it no longer does
+    assert!(!w.extraction.places.iter().any(|p| p.sort == PlaceSort::End && (p.at[0] - 480.0).abs() < 70.0 && w.place_text(p).contains("Blend B")), "{:?}", places(&w));
 }
 
 #[test]

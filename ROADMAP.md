@@ -79,9 +79,24 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       are read into their own series, 37.0% before
 - [x] **A legend's names read one by one**, each in the box the detector sees it in and with its own sample: 90.0% of the
       names on those bar charts exactly right (74.0% before), and 84.8% on 197 line charts (76.2% before)
-- [ ] Lines told apart by pattern alone (a plain and a dashed line in one color) measured on real figures
-- [ ] **Photographed, blurred and heavily compressed figures:** measure what they cost first. Super-resolution was
-      measured and dropped on 2026-11-07.
+- [x] **A line read in pieces is one series** where the legend names it, on the branch `legend-lines`: pieces of an ink
+      only one legend entry has are joined along x, with a straight step marked bridged across each gap; what runs
+      alongside or stands upright stays apart. On the line charts with a legend 78.1% of the drawn points are followed,
+      58.5% before
+- [x] Lines told apart by pattern alone (a plain and a dashed line in one color) measured on 38 published figures: 51%
+      of the lines are followed, 26% under their own name. With an ink each it is 73% and 58%
+- [ ] Lines in one ink given their own names: the 26% above is the weakest number of all
+- [x] **Photographed, blurred and heavily compressed figures** measured on 200 charts made worse on purpose
+      (`rust/benchmark/degrade.py`; the lines before their pieces were joined):
+
+      | | axis within 1% | points on lines | bars in their series |
+      |---|---|---|---|
+      | as published | 94.6% | 56.2% | 69.0% |
+      | half the resolution | 90.3% | 51.0% | 54.7% |
+      | blurred | 89.5% | 49.8% | 40.0% |
+      | JPEG at quality 10 | 84.4% | 47.4% | 57.5% |
+      | as a photograph (light, noise, no tilt) | 93.8% | 48.1% | 56.9% |
+- [ ] Bars on blurred figures: they lose the most (*suggested as the first thing to work on here*)
 
 ## Then: multi-graph
 

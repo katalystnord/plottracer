@@ -4904,6 +4904,15 @@ impl CalibrationSession {
     /// Joins two lines into the lower-indexed series; lines at different levels refuse. A given name gives way to
     /// the other line's typed name.
     pub fn join_lines(&mut self, index: i64, other: i64) -> Option<String> {
+        self.join_lines_by(index, other, crate::line_edits::join_lines)
+    }
+
+    /// Two pieces of one line that is read along x, by [`crate::line_edits::join_along_x`]. New in the Rust app.
+    pub fn join_pieces_along_x(&mut self, index: i64, other: i64) -> Option<String> {
+        self.join_lines_by(index, other, crate::line_edits::join_along_x)
+    }
+
+    fn join_lines_by(&mut self, index: i64, other: i64, join: impl Fn(&[LinePoint], &[LinePoint]) -> Vec<LinePoint>) -> Option<String> {
         if index == other {
             return Some("Pick a different line to join with.".into());
         }
@@ -4923,7 +4932,7 @@ impl CalibrationSession {
         }
         let (lo, hi) = (index.min(other) as usize, index.max(other) as usize);
         let level = la.or(lb);
-        self.write_line_points(lo, &crate::line_edits::join_lines(&a, &b));
+        self.write_line_points(lo, &join(&a, &b));
         if let Some(l) = level {
             if self.get_contour_level(lo as i64).is_none() {
                 self.set_contour_level(lo as i64, Some(l.value), l.source);

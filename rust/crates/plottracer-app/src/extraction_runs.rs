@@ -49,7 +49,7 @@ use plottracer_engine::line_edits::{thin_found_line, FoundRole, THIN_STEP};
 use plottracer_engine::marker_series::{self, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
 use plottracer_engine::picture_axes::{legend_from_detections, Detection, DETECTION_AT};
 use plottracer_engine::spider_trace_run::run_spider_trace;
-use plottracer_engine::style_series::{plan_style_series, LeftLine, StyledLine};
+use plottracer_engine::style_series::{pieces_of_one_line, plan_style_series, LeftLine, StyledLine};
 use plottracer_engine::tool_mode::{find_lines_kind, FindLinesKind};
 use plottracer_models::reader::Band;
 use std::sync::Arc;
@@ -958,6 +958,26 @@ impl Workspace {
         let plan = if group.len() > 1 { plan_style_series(&lines, &entry_styles) } else { None };
         let Some(plan) = plan else {
             // one entry, or entries the style cannot tell apart: every line of the ink is the first entry's
+            let mut into = into;
+            let mut joined = 0;
+            if group.len() == 1 && self.session.get_legend_region().is_some() {
+                // the legend names one line in this ink, so what was read in pieces is that line
+                let ends: Vec<[[f64; 2]; 2]> = line_sets
+                    .iter()
+                    .map(|i| {
+                        let p = i.and_then(|i| self.session.get_line_points(i as i64)).unwrap_or_default();
+                        p.first().zip(p.last()).map_or([[0.0; 2]; 2], |(a, b)| [[a.x, a.y], [b.x, b.y]])
+                    })
+                    .collect();
+                let mine = pieces_of_one_line(&ends);
+                if let Some(at) = self.join_pieces(run, &mut line_sets, &mine).filter(|_| mine.len() > 1) {
+                    into = at;
+                    joined = mine.len() - 1;
+                    self.markers_again(colour, &[at]);
+                    self.drop_closed_ends(&[]);
+                }
+            }
+            let extras: Vec<usize> = line_sets.iter().flatten().copied().filter(|&i| i != into).collect();
             for (k, &i) in extras.iter().enumerate() {
                 self.session.rename_dataset(i, &format!("{name} {}", k + 2));
                 self.session.set_dataset_color(i, colour);
@@ -965,7 +985,7 @@ impl Workspace {
             self.session.rename_dataset(into, name);
             self.session.set_dataset_color(into, colour);
             let all: Vec<usize> = std::iter::once(into).chain(extras).collect();
-            let counts = ReadCounts { points: self.points_in(&all) as f64, lines: Some(found.lines as f64), gaps: Some(found.gaps as f64), shapes: None };
+            let counts = ReadCounts { points: self.points_in(&all) as f64, lines: Some((found.lines - joined) as f64), gaps: Some((found.gaps + joined) as f64), shapes: None };
             run.said[entry] = Some(auto_extract_line(name, &counts));
             let measured = entry_styles.iter().flatten().count();
             for &e in shares {
@@ -1001,7 +1021,7 @@ impl Workspace {
         for (gi, &e) in group.iter().enumerate() {
             let nm = run.name(e);
             let mine = &plan.per_entry[gi];
-            let Some(&first) = mine.first() else {
+            if mine.is_empty() {
                 let why = if let Some(&(_, as_)) = plan.same_style_as.iter().find(|x| x.0 == gi) {
                     let other = run.name(group[as_]);
                     format!("{nm}: the same colour and the same line style as {other}, so the two cannot be told apart: what has that style was read into {other}. Move {nm}'s part to its own series in the series list.")
@@ -1012,20 +1032,8 @@ impl Workspace {
                 };
                 run.not_read(e, why);
                 continue;
-            };
-            // the pieces joined end to end, as Join with joins them; the lower-numbered one stays
-            let mut series = first;
-            for &piece in &mine[1..] {
-                let (Some(a), Some(b)) = (line_sets[series], line_sets[piece]) else { continue };
-                if self.session.join_lines(a as i64, b as i64).is_none() {
-                    if b < a {
-                        series = piece;
-                    }
-                    after_removal(&mut line_sets, a.max(b));
-                    after_removal(&mut run.into_of, a.max(b));
-                }
             }
-            let Some(at) = line_sets[series] else { continue };
+            let Some(at) = self.join_pieces(run, &mut line_sets, mine) else { continue };
             let refused = self.session.rename_dataset(at, &nm);
             self.session.set_dataset_color(at, colour);
             if let Some(refused) = refused {
@@ -1037,7 +1045,27 @@ impl Workspace {
         // the joined lines whole: a dashed one's pieces had too few markers each
         let whole: Vec<usize> = line_sets.iter().flatten().copied().collect();
         self.markers_again(colour, &whole);
-        // an end a join has closed is no place where a line stops, and a piece given to no entry is one place, not three
+        self.drop_closed_ends(&left_ids);
+    }
+
+    /// The pieces, in order along x, joined end to start, and the series they are then; the lower-numbered stays.
+    fn join_pieces(&mut self, run: &mut AutoRun, line_sets: &mut Vec<Option<usize>>, mine: &[usize]) -> Option<usize> {
+        let mut series = *mine.first()?;
+        for &piece in &mine[1..] {
+            let (Some(a), Some(b)) = (line_sets[series], line_sets[piece]) else { continue };
+            if self.session.join_pieces_along_x(a as i64, b as i64).is_none() {
+                if b < a {
+                    series = piece;
+                }
+                after_removal(line_sets, a.max(b));
+                after_removal(&mut run.into_of, a.max(b));
+            }
+        }
+        line_sets[series]
+    }
+
+    /// An end a join has closed is no place where a line stops, and a piece given to no entry is one place, not three.
+    fn drop_closed_ends(&mut self, left_ids: &[f64]) {
         let ends: Vec<(f64, f64)> = (0..self.session.series_count())
             .filter_map(|i| self.session.get_line_points(i as i64).filter(|p| !p.is_empty()))
             .flat_map(|p| [(p[0].x, p[0].y), (p[p.len() - 1].x, p[p.len() - 1].y)])
