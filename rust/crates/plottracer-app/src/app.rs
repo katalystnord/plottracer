@@ -23,6 +23,7 @@ pub struct PlotTracerApp {
     pub help_open: bool,
     pub page_drawings: crate::page_drawing::PageDrawings,
     pub suggesting: crate::suggestion::Suggesting,
+    pub(crate) reading_kinds: crate::error_bars_card::ReadingKinds,
     pub status_ring: crate::status_ring::StatusRing,
     pub agents: crate::mcp::Agents,
     #[cfg(target_os = "linux")]
@@ -143,6 +144,7 @@ impl eframe::App for PlotTracerApp {
         self.w.follow_calibration();
         self.follow_page_drawing(&ctx);
         self.follow_suggestion(&ctx);
+        self.read_error_kinds(&ctx);
         self.follow_reader(&ctx);
         let bar = |x, y| egui::Frame::new().fill(theme::BG_PANEL).inner_margin(egui::Margin::symmetric(x, y));
         let top = egui::Panel::top("top").show_separator_line(false).frame(bar(10, 5)).show(ui, |ui| self.top_bar(ui));

@@ -16,9 +16,53 @@ use plottracer_engine::calibration_session::{AbsentEnd, SeriesErrorFind};
 use plottracer_engine::error_relation::resolve_error_target;
 use plottracer_engine::tool_mode::ToolMode;
 
-/// The words a caption usually uses, offered and never picked: the kind is printed in the caption, and only the user
-/// can read it.
-const KINDS: [&str; 5] = ["SD", "SEM", "95% CI", "range", "IQR"];
+/// The words a caption usually uses and what they stand for, offered and never picked: how a bar looks does not say
+/// what it shows.
+const KINDS: [(&str, &str); 5] = [
+    ("SD", "standard deviation"),
+    ("SEM", "standard error of the mean"),
+    ("95% CI", "95% confidence interval"),
+    ("range", "lowest to highest value"),
+    ("IQR", "interquartile range, the middle half of the values"),
+];
+
+/// The kinds of error the figure's own words name, as (name, meaning).
+pub fn printed_kinds(text: &str) -> Vec<(String, String)> {
+    let split = |t: &str| -> Vec<String> { t.split(|c: char| !c.is_alphanumeric() && c != '%').filter(|w| !w.is_empty()).map(str::to_string).collect() };
+    // "95 %" is one word, and so are "S.D." and "inter-quartile"
+    let words = split(&text.replace(" %", "%").replace('%', "% ").replace("S.D.", "SD ").replace("S.E.M.", "SEM ").replace("S.E.", "SE ").replace("nter-quartile", "nterquartile"));
+    let low: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut add = |name: &str, means: &str| {
+        if !out.iter().any(|(n, _)| n == name) {
+            out.push((name.to_string(), means.to_string()));
+        }
+    };
+    for i in 0..words.len() {
+        let next = |k: usize| low.get(i + k).map_or("", String::as_str);
+        // the short ones as they are written: "se" and "sd" are also bits of other words
+        match words[i].as_str() {
+            "SD" => add("SD", KINDS[0].1),
+            "SEM" => add("SEM", KINDS[1].1),
+            "SE" => add("SE", "standard error"),
+            "IQR" => add("IQR", KINDS[4].1),
+            _ => {}
+        }
+        match low[i].as_str() {
+            "standard" if next(1).starts_with("deviation") => add("SD", KINDS[0].1),
+            "standard" if next(1).starts_with("error") && (next(2), next(3), next(4)) == ("of", "the", "mean") => add("SEM", KINDS[1].1),
+            "standard" if next(1).starts_with("error") => add("SE", "standard error"),
+            "interquartile" => add("IQR", KINDS[4].1),
+            w => {
+                let share = w.strip_suffix('%').filter(|n| n.parse::<u8>().is_ok_and(|n| (50..100).contains(&n)));
+                if let Some(n) = share.filter(|_| matches!(next(1), "ci" | "cis") || (next(1) == "confidence" && next(2).starts_with("interval"))) {
+                    add(&format!("{n}% CI"), &format!("{n}% confidence interval"));
+                }
+            }
+        }
+    }
+    out
+}
 
 /// How near a point a drag to its cap may start, in image pixels.
 const SNAP: f64 = 14.0;
@@ -32,11 +76,20 @@ pub struct ErrorBars {
     /// What Find error bars did, a line per series; true is a warning.
     pub found: Option<Vec<(String, bool)>>,
     pub open: bool,
+    /// The kinds of error the figure's own print names.
+    pub printed: Vec<(String, String)>,
+}
+
+/// The figure's print being read for the kind of its error bars, once for each picture.
+#[derive(Default)]
+pub struct ReadingKinds {
+    of: Option<std::sync::Weak<crate::raster::Raster>>,
+    asked: Option<plottracer_models::Asked>,
 }
 
 impl Default for ErrorBars {
     fn default() -> Self {
-        ErrorBars { target: None, base_name: String::new(), notice: None, found: None, open: true }
+        ErrorBars { target: None, base_name: String::new(), notice: None, found: None, open: true, printed: Vec::new() }
     }
 }
 
@@ -278,24 +331,69 @@ impl PlotTracerApp {
         }
     }
 
-    /// Free text, with the caption's usual words offered under it while it is empty or being typed.
+    /// While the card is up, read the figure's own words once: a title may say what its error bars show. No answer is
+    /// no more than a list without it.
+    pub(crate) fn read_error_kinds(&mut self, ctx: &egui::Context) {
+        let k = &mut self.reading_kinds;
+        let same = |of: &std::sync::Weak<crate::raster::Raster>, img: &Option<std::sync::Arc<crate::raster::Raster>>| img.as_ref().is_some_and(|i| std::ptr::eq(of.as_ptr(), std::sync::Arc::as_ptr(i)));
+        if k.of.as_ref().is_some_and(|of| !same(of, &self.w.image)) {
+            *k = ReadingKinds::default();
+            self.w.error_bars.printed.clear();
+        }
+        if let Some(answer) = k.asked.as_mut().and_then(|p| p.poll()) {
+            k.asked = None;
+            if let Ok(plottracer_models::Answer::Words(words)) = answer {
+                self.w.error_bars.printed = printed_kinds(&words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "));
+            }
+        }
+        if self.w.mode != ToolMode::ErrorBars || k.of.is_some() {
+            return;
+        }
+        let (Some(models), Some(img)) = (&self.suggesting.models, self.w.image.clone()) else { return };
+        k.of = Some(std::sync::Arc::downgrade(&img));
+        let size = (img.width, img.height);
+        let part = plottracer_engine::image_edit::CropRect { x: 0.0, y: 0.0, width: size.0 as f64, height: size.1 as f64 };
+        let wake = ctx.clone();
+        k.asked = Some(models.put(plottracer_models::Question::Words { part, whiten: false }, img, size, move || wake.request_repaint()));
+    }
+
+    /// Free text, and a list of the usual kinds with what each stands for; what the figure itself prints comes first.
     fn error_name_field(&mut self, ui: &mut Ui) {
         let e = &mut self.w.error_bars;
-        let r = crate::widgets::on_white(ui, theme::BORDER, |ui| ui.add(TextEdit::singleline(&mut e.base_name).hint_text(RichText::new("from the caption\u{2026}").size(theme::SMALL)).desired_width(f32::INFINITY).font(theme::font(theme::SMALL))));
+        let arrow = 28.0;
+        let r = crate::widgets::on_white(ui, theme::BORDER, |ui| {
+            let margin = egui::Margin { right: arrow as i8, ..egui::Margin::symmetric(4, 2) };
+            ui.add(TextEdit::singleline(&mut e.base_name).margin(margin).hint_text(RichText::new("from the caption\u{2026}").size(theme::SMALL)).desired_width(f32::INFINITY).font(theme::font(theme::SMALL)))
+        });
         name(ui, &r, "Name");
+        let at = egui::Rect::from_min_max(egui::pos2(r.rect.right() - arrow, r.rect.top()), r.rect.max);
+        let list_button = ui.interact(at, r.id.with("arrow"), Sense::click()).on_hover_cursor(egui::CursorIcon::Default);
+        list_button.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, "Kinds of error bars"));
+        crate::widgets::chevron(ui, at, ui.style().interact(&list_button), false);
+        if list_button.clicked() {
+            r.request_focus();
+        }
         let mut changed = r.changed();
-        let typed = e.base_name.to_lowercase();
-        let offers: Vec<&str> = KINDS.into_iter().filter(|k| k.to_lowercase().contains(&typed) && *k != e.base_name).collect();
+        let usual = KINDS.iter().map(|(n, m)| (n.to_string(), m.to_string())).filter(|(n, _)| !e.printed.iter().any(|(p, _)| p == n));
+        let offers: Vec<(String, String, bool)> = e.printed.iter().cloned().map(|(n, m)| (n, m, true)).chain(usual.map(|(n, m)| (n, m, false))).collect();
         let id = r.id.with("kinds");
         let over_list = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
-        let open = !offers.is_empty() && (r.has_focus() || over_list);
+        let open = r.has_focus() || list_button.clicked() || over_list;
         let list = Popup::from_response(&r).id(id).open(open).width(r.rect.width()).show(|ui| {
-            for k in &offers {
-                if ui.selectable_label(false, *k).clicked() {
-                    e.base_name = k.to_string();
+            for (kind, means, printed) in &offers {
+                let mut row = LayoutJob::default();
+                let mut put = |t: &str, font, color| row.append(t, 0.0, TextFormat { font_id: font, color, ..Default::default() });
+                put(kind, theme::bold(theme::SMALL), theme::TEXT);
+                put(&format!("  {means}"), theme::font(theme::SMALL), theme::TEXT_LEGEND);
+                if *printed {
+                    put("\nprinted in the figure", theme::font(theme::SMALL), theme::PRIMARY);
+                }
+                if ui.selectable_label(*kind == e.base_name, row).clicked() {
+                    e.base_name = kind.clone();
                     changed = true;
                 }
             }
+            hint(ui, "The figure\u{2019}s caption usually says which.");
         });
         // the press that picks one takes the focus from the field: the list stays while the pointer is on it
         let over = !changed && list.is_some_and(|l| l.response.contains_pointer());

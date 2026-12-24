@@ -8,6 +8,7 @@ mod driver;
 use egui::accesskit::Role;
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
+use plottracer_app::error_bars_card::printed_kinds;
 use plottracer_app::app::PlotTracerApp;
 use plottracer_app::extraction::{FigureReaders, RunKind};
 use plottracer_app::places::PlaceSort;
@@ -929,7 +930,7 @@ fn error_bars_are_found_and_a_cap_is_dragged_out_of_a_point() {
     h.get_by_role_and_label(Role::TextInput, "Name").click();
     h.run_steps(3);
     shot(&mut h, "ex-09-kinds");
-    press(&mut h, "SEM");
+    press(&mut h, "SEM  standard error of the mean");
     assert_eq!(h.state().w.error_bars.base_name, "SEM");
     press(&mut h, "Find error bars");
     shot(&mut h, "ex-10-error-bars-found");
@@ -1300,4 +1301,59 @@ fn bars_that_could_be_two_entries_or_are_none_are_listed() {
     is_series(&mut w, 0, 0);
     is_series(&mut w, 1, 1);
     assert!(places(&w).iter().any(|t| t.starts_with("6 bars, this one among them, are filled as no legend entry is")), "{:?}", places(&w));
+}
+
+#[test]
+fn a_name_already_given_still_shows_every_kind_of_error_bar_with_what_it_stands_for() {
+    let mut h = window("errorbar-failure-time-asymmetric", "xy");
+    h.state_mut().w.run_now(RunKind::AutoExtract);
+    h.run_steps(3);
+    press(&mut h, "Error bars (add to a traced series)");
+    h.state_mut().w.error_bars.base_name = "SD".into();
+    h.state_mut().w.error_bars.printed = printed_kinds("Time to failure vs. applied stress (95% CI)");
+    h.run_steps(3);
+    press(&mut h, "Kinds of error bars");
+    shot(&mut h, "ex-11-kinds-from-the-arrow");
+    for kind in ["SD  standard deviation", "SEM  standard error of the mean", "range  lowest to highest value"] {
+        h.get_by_role_and_label(Role::Button, kind);
+    }
+    press(&mut h, "95% CI  95% confidence interval\nprinted in the figure");
+    assert_eq!(h.state().w.error_bars.base_name, "95% CI");
+    assert!(h.query_by_role_and_label(Role::Button, "SD  standard deviation").is_none(), "picking one closes the list");
+}
+
+#[test]
+fn the_kind_of_error_a_figure_prints_is_recognized_and_other_words_are_not() {
+    let kinds = |t: &str| printed_kinds(t).into_iter().map(|k| k.0).collect::<Vec<_>>();
+    for (text, want) in [
+        ("Time to failure vs. applied stress (95% CI)", vec!["95% CI"]),
+        ("Coefficient on Yield (showing 90 % confidence intervals)", vec!["90% CI"]),
+        ("Mean abundance \u{b1} SE", vec!["SE"]),
+        ("Bias or SD of differences", vec!["SD"]),
+        ("Standard Deviation (N = 2, 3, 4)", vec!["SD"]),
+        ("mean \u{b1} S.D.", vec!["SD"]),
+        ("standard error of the mean", vec!["SEM"]),
+        ("Median(IQR) whiskers: inter-quartile range", vec!["IQR"]),
+        ("mean (SD), 95% CI", vec!["SD", "95% CI"]),
+        ("SeM- CusF, sem-5, Call Rate: 97.83%, Auto Confidence: 95.54, Range (km), 95% of cities", vec![]),
+    ] {
+        assert_eq!(kinds(text), want, "{text}");
+    }
+}
+
+/// The title of this figure says "(95% CI)": the card reads it by itself, and offers it first, picking nothing.
+#[test]
+fn the_error_bars_card_offers_the_kind_the_figure_prints() {
+    let mut h = window("errorbar-failure-time-asymmetric", "xy");
+    h.state_mut().use_models(plottracer_models::Models::new(plottracer_models::reader::ModelDirs::find(), None));
+    h.state_mut().w.mode = ToolMode::ErrorBars;
+    for _ in 0..600 {
+        h.run_steps(1);
+        if !h.state().w.error_bars.printed.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(h.state().w.error_bars.printed, [("95% CI".to_string(), "95% confidence interval".to_string())]);
+    assert_eq!(h.state().w.error_bars.base_name, "");
 }
