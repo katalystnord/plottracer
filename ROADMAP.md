@@ -43,7 +43,9 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 - [ ] A "Try it in your browser" button on the website (*suggested*)
 
 **Before the release**
-- [ ] The accuracy benchmark run on the Rust app, against the numbers on the accuracy page
+- [x] The accuracy benchmark run on the Rust app (`rust/benchmark/engine-shim`): on all 1,726 figures of the two corpora
+      the Rust readers and today's give the same answer, figure by figure. Lines 69.3% and 92.0%, scatter 93.6% and
+      60.8%, as on the accuracy page; bars with the detector 79.3% on the real figures, where the page says 79.5%
 - [ ] The manual and the website brought up to date
 - [ ] The license for 3.0: David leans strongly toward GPL-3.0, to come with the Rust release. AGPL-3.0 until he decides
 - [x] The Rust code compared with WebPlotDigitizer's: ours (`docs/cleanroom/review-2026-12-23.md`)

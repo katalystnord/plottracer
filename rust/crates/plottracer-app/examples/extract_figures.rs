@@ -42,21 +42,41 @@ fn read(job: &Value, models: &Models) -> Result<Value, String> {
     let mut app = plottracer_app::app::PlotTracerApp::default();
     app.use_models(models.clone());
     let w: &mut Workspace = &mut app.w;
-    w.change_type(job["config"].as_str().unwrap_or("xy"));
+    let config = job["config"].as_str().unwrap_or("xy");
+    w.change_type(config);
     w.open_image(Arc::new(img), "figure".into());
     w.canvas_size = (1200.0, 900.0);
     w.capture_figure();
+    if job["horizontal"] == true {
+        w.set_axes_option("isRotated", "true");
+    }
     let [x0, y0, x1, y1] = corners(&job["box"]).ok_or("no box")?;
-    for (x, y, v) in [(x0, y1, "0"), (x1, y1, "1"), (x0, y1, "0"), (x0, y0, "1")] {
+    // the plot box's own corners, for the scale; what is scored is where things were read, not their values
+    let on_x = config == "bar" && job["horizontal"] == true;
+    let ends: &[(f64, f64, &str)] = match config {
+        "bar" if on_x => &[(x0, y1, "0"), (x1, y1, "1")],
+        "bar" => &[(x0, y1, "0"), (x0, y0, "1")],
+        _ => &[(x0, y1, "0"), (x1, y1, "1"), (x0, y1, "0"), (x0, y0, "1")],
+    };
+    for (x, y, v) in ends {
         if w.session.get_pending_pixel().is_none() {
+            w.canvas_click(*x, *y);
+        }
+        w.value_inputs[0] = (*v).into();
+        w.confirm_value();
+    }
+    if let Some(c) = job["categories"].as_array() {
+        let c: Vec<f64> = c.iter().filter_map(Value::as_f64).collect();
+        for at in &c[..2] {
+            let (x, y) = if on_x { (x0, *at) } else { (*at, y1) };
             w.canvas_click(x, y);
         }
-        w.value_inputs[0] = v.into();
+        w.value_inputs[0] = c[2].to_string();
         w.confirm_value();
     }
     w.run_calibration();
     if !w.session.is_calibrated() {
-        return Err("not calibrated".into());
+        return Err(format!("not calibrated: {:?}, at {:?}", w.session.get_calibration_error(), w.session.get_current_step().map(|s| s.key)));
     }
     w.session.set_data_area(DataArea { x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
     if let Some([a, b, c, d]) = corners(&job["legend"]) {
