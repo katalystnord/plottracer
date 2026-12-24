@@ -42,6 +42,16 @@ fn a_raised_end_is_a_part_of_its_own_and_a_level_one_is_not() {
 }
 
 #[test]
+fn a_tick_mark_beside_a_ten_is_no_exponent() {
+    let (one, nought) = ([10, 10, 14, 22], [16, 10, 24, 22]);
+    for ground in [255, 0] {
+        for thick in [1, 2, 3] {
+            assert_eq!(parts(&print(ground, &[one, nought, [26, 13, 36, 13 + thick]])), None, "{thick} px");
+        }
+    }
+}
+
+#[test]
 fn only_a_ten_with_a_whole_number_is_a_power() {
     assert_eq!(power_text("10", "\u{2212}3").as_deref(), Some("10^-3"));
     assert_eq!(power_text("1 0", "+4").as_deref(), Some("10^4"));

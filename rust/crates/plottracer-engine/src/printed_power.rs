@@ -50,7 +50,9 @@ pub fn power_crops(src: Picture, label: &IBox) -> Option<(OcrCrop, OcrCrop)> {
             // "10" is wider than it is tall by a little; its exponent follows closely
             let near = ((power[0] - base[2]) as f64) < 0.6 * tall;
             let two_digits = ((base[2] - base[0]) as f64) > 0.8 * tall;
-            (tall >= 5.0 && raised && near && two_digits && high < 0.9 * tall).then(|| (alone(src, base, ground), alone(src, power, ground)))
+            // an exponent has a digit's height; the axis's tick mark beside a plain 10 has only a line's
+            let digit = high >= 0.35 * tall && high < 0.9 * tall;
+            (tall >= 5.0 && raised && near && two_digits && digit).then(|| (alone(src, base, ground), alone(src, power, ground)))
         })
     })
 }
