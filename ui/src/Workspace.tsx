@@ -1090,6 +1090,9 @@ export function Workspace() {
   const suggestOnLoadRef = useRef(false);
   /** Take a classifier answer (set below, where changeAxesType and resetDocument exist). */
   const takeSuggestionRef = useRef<((type: string | null, when: 'opened' | 'captured') => void) | null>(null);
+  /** The suggestion's own last switch of type: the session it left and the one it made. Axes being read meanwhile are
+   * placed on the new one, as the reader looks at the picture alone. */
+  const suggestionSwitchRef = useRef<{ from: typeof sessionRef.current; to: typeof sessionRef.current } | null>(null);
   /** The user picked a type for this image themselves: a suggestion never overrides that. */
   const typePickedByUserRef = useRef(false);
   // Multi-figure session (checkpoint 110, design §1/§8). `figuresRef` holds every
@@ -4226,6 +4229,7 @@ export function Workspace() {
       changeAxesType(type);
       typePickedByUserRef.current = false; // the suggestion's own switch is not the user's choice
     }
+    suggestionSwitchRef.current = { from: s, to: sessionRef.current };
     setGraphTypeSuggestion(type); // resetDocument drops the suggestion for a new document; this is its own
   };
   useEffect(() => {
@@ -5221,7 +5225,7 @@ export function Workspace() {
     const img = readingImage();
     if (!img) return;
     // the figure this read is for: a switch to another figure while the detector runs drops the result
-    const startedOn = sessionRef.current;
+    let startedOn = sessionRef.current;
     const kind = figureKindRef.current?.kind;
     const drawing = pageDrawingReadRef.current;
     let read: AxesFromLabels | null = null;
@@ -5259,6 +5263,9 @@ export function Workspace() {
     } finally {
       setAxisDetecting(false);
     }
+    // the suggested graph type came while the axes were read: they are for it, where its axes can be read so
+    const switched = suggestionSwitchRef.current;
+    if (switched?.from === startedOn && autoAxesAppliesTo(switched.to.getConfig(), switched.to.getSteps().map((st) => st.key))) startedOn = switched.to;
     if (sessionRef.current !== startedOn) return;
     // ⚑ The data area is set whatever the labels gave: it is where the plot is, not the scale (David, 2026-11-01).
     // One press is one undo step, the area and the points together.
