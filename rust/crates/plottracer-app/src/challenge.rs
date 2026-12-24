@@ -421,14 +421,7 @@ impl PlotTracerApp {
             p(ui, "You're racing the clock - and every error adds time. Miss a point, place it sloppily, or leave a curve half-traced and seconds pile on. **Lowest total time wins.**", theme::TEXT);
             p(ui, "Every figure is traced **by hand**, with Place points: the automatic tools are greyed for the round. It is a test of your eye and your aim. Ready?", theme::TEXT_LEGEND);
             ui.add_space(6.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if primary(ui, "Start the challenge") {
-                    answer = Some(true);
-                }
-                if ui.add(crate::widgets::quiet(egui::Button::new("Cancel")).min_size(vec2(0.0, 30.0))).clicked() {
-                    answer = Some(false);
-                }
-            });
+            answer = crate::widgets::answers(ui, Some("Start the challenge"));
         });
         match answer {
             Some(true) => self.w.begin_challenge(),

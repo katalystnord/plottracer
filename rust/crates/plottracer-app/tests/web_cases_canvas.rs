@@ -240,11 +240,11 @@ fn another_type_asks_before_unsaved_work_goes_even_after_a_canceled_export() {
     a.press("CSV (.csv)");
     a.settle();
     a.pick_type("XY", "Bar");
-    a.assert_says("You have unsaved work");
+    a.assert_says("Discard unsaved work?");
     a.press("Cancel");
     assert_eq!((a.w().config_id.as_str(), a.points().len()), ("xy", 1));
     a.pick_type("XY", "Bar");
-    a.press("OK");
+    a.say_yes();
     assert_eq!(a.w().config_id, "bar");
 }
 

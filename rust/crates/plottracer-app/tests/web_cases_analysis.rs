@@ -149,8 +149,8 @@ fn a_closed_curve_belongs_to_its_series_and_to_its_figure() {
     a.choose("Model", "Gaussian");
     a.fold();
     a.open_by("Open Image", &repo().join("samples/xy-stress-strain.png"));
-    if a.has("OK") {
-        a.press("OK");
+    if a.asked() {
+        a.say_yes();
         a.settle();
     }
     a.capture();

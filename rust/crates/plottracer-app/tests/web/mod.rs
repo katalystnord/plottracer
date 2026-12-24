@@ -23,7 +23,7 @@ impl App {
     pub fn web_over(kind: &str, file: &std::path::Path) -> App {
         let mut a = App::web_uncaptured(kind, file);
         a.press("Capture figure");
-        a.press("OK");
+        a.say_yes();
         assert!(a.w().figure_captured);
         a
     }
@@ -360,8 +360,8 @@ impl App {
     pub fn open_by(&mut self, button: &str, path: &std::path::Path) {
         self.0.state_mut().dialogs.answer_with(Some(path.to_path_buf()));
         self.press(button);
-        if self.has("Continue and discard it?") {
-            self.press("OK");
+        if self.asked() {
+            self.say_yes();
         }
         self.settle();
     }
@@ -373,7 +373,7 @@ impl App {
 
     pub fn capture(&mut self) {
         self.press("Capture figure");
-        self.press("OK");
+        self.say_yes();
         assert!(self.w().figure_captured);
     }
 

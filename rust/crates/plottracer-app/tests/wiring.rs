@@ -82,7 +82,7 @@ fn undo_of_a_type_puts_down_a_tool_the_other_type_has_not() {
     let mut a = App::web("Histogram");
     a.calibrate_only();
     a.pick_type("Histogram", "XY");
-    a.press("OK");
+    a.say_yes();
     assert!(a.calibrated(), "both types read the same axes");
     a.tool("Split a line");
     a.undo();
@@ -190,7 +190,7 @@ fn another_type_keeps_the_masks_and_drops_what_was_said_and_picked() {
     a.tap(250.0, 175.0);
     assert_eq!(a.w().selected.len(), 1);
     a.pick_type("XY", "Histogram");
-    a.press("OK");
+    a.say_yes();
     assert_eq!(a.w().config_id, "histogram");
     assert_eq!(a.w().session.get_not_data_regions().len(), masks);
     assert_eq!(a.w().error_bars.target, None);
@@ -200,7 +200,7 @@ fn another_type_keeps_the_masks_and_drops_what_was_said_and_picked() {
     a.trace("#123456", "1");
     assert!(a.w().extraction.said.info.is_some());
     a.pick_type("XY", "Contour");
-    a.press("OK");
+    a.say_yes();
     assert_eq!(a.w().extraction.said.info, None);
 }
 
@@ -213,7 +213,7 @@ fn clearing_and_joining_leave_nothing_picked() {
     a.pull((230.0, 100.0), (360.0, 200.0));
     a.assert_says("2 points selected");
     a.press("Clear all points in the active series");
-    a.press("OK");
+    a.say_yes();
     a.assert_silent("points selected");
     assert!(a.w().selected.is_empty());
     let mut a = App::web("Contour");
@@ -327,8 +327,8 @@ fn reset_asks_for_a_measurement_too_and_takes_it() {
     a.tap(600.0, 300.0);
     a.press("Calibrate");
     a.press("Reset calibration");
-    assert!(a.has("OK") && a.calibrated(), "a measurement is work");
-    a.press("OK");
+    assert!(a.asked() && a.calibrated(), "a measurement is work");
+    a.say_yes();
     assert!(!a.calibrated() && a.w().measures.list.is_empty());
 }
 
@@ -429,8 +429,8 @@ fn every_change_to_points_and_series_is_one_step() {
     a.tap(150.0, 230.0);
     one_step(&mut a, "a series deleted", |a| {
         a.press("Delete");
-        assert!(a.has("OK"), "a series of one point is asked about");
-        a.press("OK");
+        assert!(a.asked(), "a series of one point is asked about");
+        a.say_yes();
     });
 }
 
@@ -831,8 +831,8 @@ fn a_heatmap_s_calibration_reset_leaves_no_cells_and_undo_brings_them_back() {
     let was = cells(&a);
     a.press("Unfold calibration");
     a.press("Reset calibration");
-    if a.has("OK") {
-        a.press("OK");
+    if a.asked() {
+        a.say_yes();
     }
     assert!(!a.calibrated() && a.w().heatmap.cells.is_empty());
     a.undo();
@@ -2073,8 +2073,8 @@ fn removing_a_figure_asks_takes_that_one_and_is_unsaved_work() {
     let (mut a, at) = pair("wiring-remove");
     a.0.state_mut().w.request_remove_figure();
     a.0.run_steps(3);
-    assert!(a.has("OK"), "it is calibrated: that is work");
-    a.press("OK");
+    assert!(a.asked(), "it is calibrated: that is work");
+    a.say_yes();
     assert!(a.w().is_dirty() && !a.w().documents.figures.several());
     assert_eq!(a.points().len(), 1, "the second is gone, the first is in hand");
     a.save_to(&at);
@@ -2210,7 +2210,7 @@ fn a_figure_only_calibrated_is_not_removed_unasked() {
     a.calibrate_standard();
     a.0.state_mut().w.request_remove_figure();
     a.0.run_steps(2);
-    assert!(a.has("OK"));
+    assert!(a.asked());
 }
 
 #[test]
@@ -2383,8 +2383,8 @@ fn the_menu_over_a_point_works_on_that_point_and_that_series() {
     a.pick_series(1);
     a.right_click((500.0, 310.0));
     a.press("Delete series \u{201c}Series 2\u{201d}");
-    if a.has("OK") {
-        a.press("OK");
+    if a.asked() {
+        a.say_yes();
     }
     assert_eq!(counts(&a), [2]);
     assert_eq!(a.w().session.get_dataset_infos()[0].name, "Series 1");
@@ -2499,8 +2499,8 @@ fn a_change_of_type_lets_go_of_a_measurement_half_placed() {
     a.press("Distance");
     a.tap(500.0, 300.0);
     a.pick_type("XY", "Bar");
-    if a.has("OK") {
-        a.press("OK");
+    if a.asked() {
+        a.say_yes();
     }
     assert_eq!(a.w().config_id, "bar");
     assert!(a.w().ruler.pending.is_empty());
@@ -2947,7 +2947,7 @@ fn the_challenge_asks_before_it_takes_unsaved_work_and_its_rounds_have_nothing_t
     assert_eq!(a.points().len(), 2);
     a.press("Help (F1)");
     a.press("Take The Trace Challenge");
-    a.press("OK");
+    a.say_yes();
     a.press("Start the challenge");
     assert!(a.greyed("Undo (Ctrl+Z)"));
     // a round starts calibrated: its first point taken back leaves it so

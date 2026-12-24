@@ -55,7 +55,7 @@ fn open_capture_calibrate_and_place_a_point() {
     h.get_by_role_and_label(Role::Button, "Capture figure").click();
     h.run_steps(3);
     shot(&mut h, "03-question");
-    h.get_by_role_and_label(Role::Button, "OK").click();
+    driver::say_yes(&mut h);
     h.run_steps(3);
     assert!(h.state().w.figure_captured);
 

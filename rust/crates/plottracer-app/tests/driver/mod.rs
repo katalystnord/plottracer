@@ -72,7 +72,7 @@ impl App {
         a.0.run_steps(4);
         if kind != "XY" {
             // a type picked is a change like any other, so opening a figure asks about it
-            a.press("OK");
+            a.say_yes();
         }
         // a PDF's page is drawn off the drawing thread
         for _ in 0..500 {
@@ -84,7 +84,7 @@ impl App {
         }
         a.0.run_steps(3);
         a.press("Capture figure");
-        a.press("OK");
+        a.say_yes();
         assert!(a.w().figure_captured);
         a
     }
@@ -128,6 +128,15 @@ impl App {
         }
         self.0.event(egui::Event::ModifiersChanged(Modifiers::NONE));
         self.0.run_steps(3);
+    }
+
+    /// Agree to the question on screen, on the button named for what it does.
+    pub fn say_yes(&mut self) {
+        say_yes(&mut self.0);
+    }
+
+    pub fn asked(&self) -> bool {
+        self.w().confirm.is_some()
     }
 
     pub fn press(&mut self, name: &str) {
@@ -259,4 +268,11 @@ pub fn px(v: &Value) -> (f64, f64) {
 
 pub fn close(got: f64, want: f64, within: f64) {
     assert!((got - want).abs() <= within, "{got} is not {want} within {within}");
+}
+
+/// Agree to the question on screen, on the button named for what it does.
+pub fn say_yes(h: &mut Harness<'_, PlotTracerApp>) {
+    let yes = h.state().w.confirm.as_ref().expect("a question is up").words().2;
+    h.get_all_by_role_and_label(Role::Button, yes).last().unwrap().click();
+    h.run_steps(4);
 }

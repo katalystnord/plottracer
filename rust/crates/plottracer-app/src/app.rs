@@ -2,10 +2,9 @@
 
 use crate::canvas::Canvas;
 use crate::icons::Icons;
-use crate::widgets::ending_button;
-use crate::workspace::{Confirm, Workspace};
+use crate::workspace::Workspace;
 use crate::theme;
-use egui::{vec2, Align, Color32, Layout, Rect, RichText, Ui};
+use egui::{vec2, Color32, Rect, RichText, Ui};
 
 #[derive(Default)]
 pub struct PlotTracerApp {
@@ -59,29 +58,17 @@ impl PlotTracerApp {
 
     fn question(&mut self, ctx: &egui::Context) {
         let Some(q) = &self.w.confirm else { return };
-        let text = match q {
-            Confirm::Capture => "Capture the figure to work from.\n\nIs the ENTIRE figure - plot, axes, tick labels and title - clearly visible in the view? Zoom or pan first if any of it is off-screen or too small.\n\nThe captured figure becomes the image you calibrate and trace on.",
-            Confirm::ClearPoints => "Clear every point in the active series? This can be undone with Ctrl+Z.",
-            Confirm::ResetCalibration => "Reset calibration will also clear every data point, series and measurement - the values depend on the calibration. This can be undone with Ctrl+Z. Continue?",
-            Confirm::DeleteSeries { name, points, .. } => &format!("Delete series \"{name}\" and its {points} point{}? This can be undone with Ctrl+Z.", if *points == 1 { "" } else { "s" }),
-            Confirm::RemoveFigure => "Remove this figure? Its calibration, points and measurements will be discarded.",
-            Confirm::Discard(_) => crate::documents::UNSAVED_WORK,
-        };
+        let (title, text, yes) = q.words();
         let mut answer = None;
         let shown = egui::Modal::new(egui::Id::unique("question")).frame(theme::question_frame()).show(ctx, |ui| {
-            ui.set_max_width(440.0);
-            ui.label(RichText::new(text).size(14.0));
-            ui.add_space(20.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().button_padding = vec2(18.0, 7.0);
-                ui.spacing_mut().item_spacing.x = 8.0;
-                if ending_button(ui, "OK").clicked() {
-                    answer = Some(true);
-                }
-                if ui.button("Cancel").clicked() {
-                    answer = Some(false);
-                }
-            });
+            ui.set_width(400.0);
+            ui.spacing_mut().item_spacing.y = 10.0;
+            ui.label(RichText::new(title).font(theme::bold(16.0)));
+            for part in text.split("\n\n") {
+                ui.label(RichText::new(part).size(theme::REGULAR));
+            }
+            ui.add_space(8.0);
+            answer = crate::widgets::answers(ui, Some(yes));
         });
         if shown.should_close() && answer.is_none() {
             answer = Some(false);

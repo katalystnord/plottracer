@@ -264,8 +264,8 @@ fn an_answer_about_another_figure_is_dropped() {
     a.press(DETECT);
     a.press("XY");
     a.press("Bar");
-    if a.has("Continue and discard it?") {
-        a.press("OK");
+    if a.asked() {
+        a.say_yes();
     }
     fake.ready.store(true, Ordering::Relaxed);
     a.0.run_steps(3);

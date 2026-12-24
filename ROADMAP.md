@@ -31,6 +31,10 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       2026-12-24 it asks for 2.35, as the AppImage does. Not installed on an older system yet)
 
 **Gaps against today's app**
+- [x] The usual kinds of error bars listed with what they stand for, the one a figure prints first (David, 2026-12-24).
+      Not in today's app
+- [x] The questions over the window: a title, buttons named for what they do, and no taller than their words (David,
+      2026-12-24). Not in today's app
 - [ ] The models on a graphics card: written, never run. A measuring program is ready
 - [x] Fax TIFFs packed two-dimensionally or as Huffman codes (2026-12-24)
 - [x] Annotations in PDFs are drawn, and Hebrew and Arabic come out in reading order (2026-12-24)

@@ -71,8 +71,8 @@ fn every_type_asks_for_it_first_and_a_change_of_type_keeps_it() {
         a.calibrate_standard();
         let was = a.area();
         a.pick_type("XY", kind);
-        if a.has("Continue and discard it?") {
-            a.press("OK");
+        if a.asked() {
+            a.say_yes();
         }
         assert_eq!(a.w().config_id, id);
         assert!(same(a.area(), was));

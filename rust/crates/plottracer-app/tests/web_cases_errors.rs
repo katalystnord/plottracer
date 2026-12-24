@@ -156,8 +156,8 @@ fn a_change_of_type_keeps_what_both_types_share_and_can_be_undone() {
     let mut a = App::web("XY");
     a.calibrate_standard();
     a.pick_type("XY", "Histogram");
-    if a.has("OK") {
-        a.press("OK");
+    if a.asked() {
+        a.say_yes();
     }
     assert!(a.calibrated() && a.w().config_id == "histogram");
     let mut a = App::web("XY");
@@ -165,7 +165,7 @@ fn a_change_of_type_keeps_what_both_types_share_and_can_be_undone() {
     a.tap(200.0, 200.0);
     a.tap(300.0, 150.0);
     a.pick_type("XY", "Bar");
-    a.press("OK");
+    a.say_yes();
     assert!(!a.calibrated() && a.w().config_id == "bar" && a.points().is_empty());
     a.ctrl(Key::Z);
     assert!(a.calibrated() && a.w().config_id == "xy" && a.points().len() == 2);
@@ -195,12 +195,12 @@ fn reset_and_clear_ask_and_can_be_undone() {
     a.tap(400.0, 100.0);
     a.press("Clear all points in the active series");
     a.assert_says("every point in the active series");
-    a.press("OK");
+    a.say_yes();
     assert!(a.points().is_empty());
     a.ctrl(Key::Z);
     a.press("Reset calibration");
-    a.assert_says("clear every data point");
-    a.press("OK");
+    a.assert_says("clears every data point");
+    a.say_yes();
     assert!(a.points().is_empty() && !a.calibrated());
     a.ctrl(Key::Z);
     assert!(a.points().len() == 2 && a.calibrated());

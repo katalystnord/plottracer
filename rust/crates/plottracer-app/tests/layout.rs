@@ -79,8 +79,8 @@ fn a_questions_words_stand_clear_of_its_edge() {
     a.0.get_by_role_and_label(Role::Button, "Capture figure").click();
     a.0.run_steps(4);
     a.shot("question-1272");
-    let words = a.0.get_by_label_contains("Capture the figure to work from").rect();
-    let ok = button(&a, "OK");
+    let words = a.0.get_by_label_contains("Capture this figure?").rect();
+    let ok = button(&a, "Capture");
     let frame = a.0.ctx.memory(|m| m.area_rect(egui::Id::unique("question"))).expect("the question is up");
     for (what, room) in [("left", words.left() - frame.left()), ("top", words.top() - frame.top()), ("right", frame.right() - ok.right()), ("bottom", frame.bottom() - ok.bottom())] {
         assert!(room >= 20.0, "{what}: {room}");
@@ -120,7 +120,7 @@ fn a_table_with_nothing_in_it_says_how_to_start_inside_its_frame() {
     assert!(hint(&a).is_none(), "nothing is asked for before there are axes");
     open(&mut a, "samples/xy-stress-strain.png");
     a.press("Capture figure");
-    a.press("OK");
+    a.say_yes();
     let t = driver::truth("xy-stress-strain");
     let k = &t["calibration"]["anchors"];
     a.mark(driver::px(&k["y2"]), driver::px(&k["x2"]));
@@ -145,7 +145,7 @@ fn thin_lines_are_one_sharp_pixel_of_their_own_color_at_150_percent() {
     open(&mut a, "samples/scatter-crosslink-modulus.png");
     a.0.get_by_role_and_label(Role::Button, "Capture figure").click();
     a.0.run_steps(4);
-    a.0.get_by_role_and_label(Role::Button, "OK").click();
+    a.say_yes();
     a.0.run_steps(30);
     a.shot("at-150-percent");
     let auto = button(&a, "Automatic axis detection");
@@ -203,5 +203,33 @@ fn at_100_percent_each_pixel_on_screen_is_one_of_the_figures_own_in_a_window_of_
             picture.get_pixel((corner.0.round() + x as f64) as u32, (corner.1.round() + y as f64) as u32).0[..3] != img.rgba[i..i + 3]
         });
         assert_eq!(wrong.count(), 0, "pixels that are not the figure's at {width} x {height}");
+    }
+}
+
+/// The buttons end every question: a short one asked after a long one once kept the long one's height, empty below.
+#[test]
+fn every_question_is_as_tall_as_its_words_and_names_what_its_button_does() {
+    use plottracer_app::workspace::{AfterDiscard, Confirm};
+    let mut a = window(1272.0);
+    open(&mut a, "samples/xy-stress-strain.png");
+    let all = [
+        ("capture", Confirm::Capture),
+        ("discard", Confirm::Discard(Box::new(AfterDiscard::StartChallenge))),
+        ("reset", Confirm::ResetCalibration),
+        ("clear", Confirm::ClearPoints),
+        ("delete", Confirm::DeleteSeries { index: 0, name: "Series 1".into(), points: 7 }),
+        ("remove", Confirm::RemoveFigure),
+    ];
+    for (name, q) in all {
+        let yes = q.words().2;
+        a.0.state_mut().w.confirm = Some(q);
+        a.0.run_steps(6);
+        a.shot(&format!("question-{name}"));
+        let (yes, no) = (a.0.get_all_by_role_and_label(Role::Button, yes).last().unwrap().rect(), button(&a, "Cancel"));
+        let frame = a.0.ctx.memory(|m| m.area_rect(egui::Id::unique("question"))).unwrap();
+        assert!((20.0..=30.0).contains(&(frame.bottom() - yes.bottom())), "{name}: {} under the buttons", frame.bottom() - yes.bottom());
+        assert_eq!((yes.height(), yes.top()), (no.height(), no.top()), "{name}: the two buttons are alike");
+        a.0.state_mut().w.confirm = None;
+        a.0.run_steps(2);
     }
 }

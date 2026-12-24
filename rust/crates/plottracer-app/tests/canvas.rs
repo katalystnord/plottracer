@@ -114,7 +114,7 @@ fn calibrated() -> H {
     h.state_mut().w.request_open_image(Raster { rgba, width: w, height: hh }, "curve.png".into());
     h.run_steps(4);
     press(&mut h, "Capture figure");
-    press(&mut h, "OK");
+    driver::say_yes(&mut h);
     skip_data_area(&mut h);
     click(&mut h, 100.0, 500.0);
     value(&mut h, "0");

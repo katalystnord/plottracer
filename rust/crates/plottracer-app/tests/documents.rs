@@ -133,11 +133,11 @@ fn points(h: &Window) -> usize {
 /// A change by the person: every point of the series cleared.
 fn clear_points(h: &mut Window) {
     press(h, "Clear all points in the active series");
-    press(h, "OK");
+    driver::say_yes(h);
     assert!(h.state().w.is_dirty());
 }
 
-const LOSES: &str = "You have unsaved work (calibration and/or data points) that has not been saved or exported. Continue and discard it?";
+const LOSES: &str = "The calibration or data points of this figure have not been saved or exported.";
 
 #[test]
 fn a_project_opens_through_its_button_and_saves_through_its_key() {
@@ -243,7 +243,7 @@ fn unsaved_work_is_asked_about_before_another_document_opens() {
     settle(&mut h);
     assert_eq!(points(&h), 0, "nothing opened");
     chord(&mut h, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::O);
-    press(&mut h, "OK");
+    driver::say_yes(&mut h);
     settle(&mut h);
     assert_eq!(points(&h), 3);
     assert!(!h.state().w.is_dirty());
@@ -267,7 +267,7 @@ fn closing_the_window_asks_about_unsaved_work() {
     clear_points(&mut h);
     assert!(!close(&mut h));
     h.get_by_label(LOSES);
-    h.get_by_role_and_label(Role::Button, "OK").click();
+    h.get_by_role_and_label(Role::Button, "Discard work").click();
     let mut closed = false;
     for _ in 0..4 {
         h.step();
@@ -311,8 +311,8 @@ fn several_figures_are_stepped_through_named_removed_and_saved() {
 
     press(&mut h, "Previous figure");
     press(&mut h, "\u{2715} Remove");
-    h.get_by_label("Remove this figure? Its calibration, points and measurements will be discarded.");
-    press(&mut h, "OK");
+    h.get_by_label("Remove this figure?");
+    driver::say_yes(&mut h);
     h.get_by_label("Figure 2 of 2");
 
     let to = d.join("saved.zip");
@@ -334,7 +334,7 @@ fn a_removed_or_renamed_figure_is_unsaved_work() {
     h.run_steps(3);
     assert!(!h.state().w.is_dirty());
     press(&mut h, "\u{2715} Remove");
-    press(&mut h, "OK");
+    driver::say_yes(&mut h);
     h.get_by_label("Figure 2 of 2");
     assert!(h.state().w.is_dirty(), "the file still has the removed figure");
 
@@ -362,7 +362,7 @@ fn a_new_figure_waits_beside_the_first_with_its_own_page() {
     h.get_by_label("paper.pdf \u{b7} p.1");
     h.get_by_role_and_label(Role::Button, "+ Extract another graph");
     press(&mut h, "Capture figure");
-    press(&mut h, "OK");
+    driver::say_yes(&mut h);
     assert!(h.state().w.is_dirty() || h.state().w.figure_captured);
     h.state_mut().w.commit();
     h.state_mut().w.another_figure(picture("bar-tensile-strength.png"), page(2));

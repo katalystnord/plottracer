@@ -248,7 +248,7 @@ fn a_series_is_named_colored_and_deleted_after_a_question() {
     h.run_steps(3);
     assert_eq!(h.state().w.session.get_dataset_infos().len(), 2);
     h.get_by_label_contains("and its 3 points?");
-    h.get_by_role_and_label(Role::Button, "OK").click();
+    driver::say_yes(&mut h);
     h.run_steps(3);
     assert_eq!(h.state().w.session.get_dataset_infos().len(), 1);
 }

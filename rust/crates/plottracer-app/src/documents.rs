@@ -41,7 +41,7 @@ use web_time::Instant;
 pub const IMAGE_EXTENSIONS: [&str; 10] = ["png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "pdf", "tif", "tiff"];
 pub(crate) const SUPPORTED_IMAGE_FORMATS: &str = "PNG, JPG, GIF, BMP, WEBP, SVG, PDF, TIFF";
 
-pub const UNSAVED_WORK: &str = "You have unsaved work (calibration and/or data points) that has not been saved or exported. Continue and discard it?";
+pub const UNSAVED_WORK: &str = "The calibration or data points of this figure have not been saved or exported.";
 
 pub(crate) fn cannot_open(name: &str) -> String {
     let what = if name.is_empty() { "that file".to_string() } else { format!("\"{name}\"") };
@@ -863,9 +863,7 @@ impl PlotTracerApp {
                     }
                 }
             });
-            if ui.button("Cancel").clicked() {
-                close = true;
-            }
+            close = crate::widgets::answers(ui, None).is_some();
         });
         if let Some(i) = chosen {
             self.w.ask_for(Wanted::ForeignFigure(i));

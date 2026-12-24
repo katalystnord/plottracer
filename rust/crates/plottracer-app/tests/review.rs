@@ -111,8 +111,8 @@ fn r3_a_map_measures_up_from_the_pictures_foot_after_an_undo_across_types() {
     a.tap(200.0, 200.0);
     let was = a.row(0);
     a.pick_type("Map", "XY");
-    if a.has("OK") {
-        a.press("OK");
+    if a.asked() {
+        a.say_yes();
     }
     a.undo();
     assert!(a.calibrated());

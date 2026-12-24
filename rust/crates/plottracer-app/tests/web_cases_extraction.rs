@@ -310,8 +310,8 @@ fn a_series_is_added_and_named_on_the_card_and_each_keeps_its_points() {
     // the active series deleted: what was picked in it is no longer picked, and Del takes nothing
     a.pick_series(1);
     a.press("Delete");
-    if a.has("OK") {
-        a.press("OK");
+    if a.asked() {
+        a.say_yes();
     }
     assert_eq!(names(&a), want[..1]);
     assert!(!a.shows("Delete"));

@@ -71,6 +71,30 @@ pub enum Confirm {
     Discard(Box<AfterDiscard>),
 }
 
+impl Confirm {
+    /// The question, what it means, and the name of the button that agrees.
+    pub fn words(&self) -> (String, &'static str, &'static str) {
+        match self {
+            Confirm::Capture => (
+                "Capture this figure?".into(),
+                "The plot, its axes, tick labels and title should all be clearly visible. If any of it is off-screen or too small, cancel and zoom or pan first.\n\nThe captured figure becomes the image you calibrate and trace on.",
+                "Capture",
+            ),
+            Confirm::ClearPoints => ("Clear every point in the active series?".into(), "This can be undone with Ctrl+Z.", "Clear points"),
+            Confirm::ResetCalibration => (
+                "Reset the calibration?".into(),
+                "This also clears every data point, series and measurement, as the values depend on the calibration. It can be undone with Ctrl+Z.",
+                "Reset",
+            ),
+            Confirm::DeleteSeries { name, points, .. } => {
+                (format!("Delete series \"{name}\" and its {points} point{}?", if *points == 1 { "" } else { "s" }), "This can be undone with Ctrl+Z.", "Delete series")
+            }
+            Confirm::RemoveFigure => ("Remove this figure?".into(), "Its calibration, points and measurements will be discarded.", "Remove figure"),
+            Confirm::Discard(_) => ("Discard unsaved work?".into(), crate::documents::UNSAVED_WORK, "Discard work"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum AfterDiscard {
     /// One of the file actions (`documents.rs`).

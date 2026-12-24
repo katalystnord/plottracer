@@ -58,14 +58,14 @@ fn open(h: &mut Window, path: &Path) {
 
 fn capture(h: &mut Window) {
     press(h, "Capture figure");
-    press(h, "OK");
+    driver::say_yes(h);
 }
 
 fn enabled(h: &Window, label: &str) -> bool {
     !h.get_by_role_and_label(Role::Button, label).accesskit_node().is_disabled()
 }
 
-const LOSES: &str = "You have unsaved work (calibration and/or data points) that has not been saved or exported. Continue and discard it?";
+const LOSES: &str = "The calibration or data points of this figure have not been saved or exported.";
 
 #[test]
 fn a_pdf_opens_at_its_first_page_and_its_pages_are_turned_in_the_bottom_bar() {
@@ -98,7 +98,7 @@ fn a_pdf_opens_at_its_first_page_and_its_pages_are_turned_in_the_bottom_bar() {
     settle(&mut h);
     h.get_by_label("Page 3 / 3");
     press(&mut h, "Previous PDF page");
-    press(&mut h, "OK");
+    driver::say_yes(&mut h);
     settle(&mut h);
     h.get_by_label("Page 2 / 3");
     assert!(!h.state().w.figure_captured && !h.state().w.is_dirty());

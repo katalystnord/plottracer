@@ -86,7 +86,7 @@ pub fn open_example(h: &mut App, name: &str) {
 
 pub fn capture(h: &mut App) {
     press(h, "Capture figure");
-    press(h, "OK");
+    driver::say_yes(h);
 }
 
 /// Two known values on each axis, clicked on the figure and typed.

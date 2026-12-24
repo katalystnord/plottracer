@@ -145,10 +145,11 @@ impl PlotTracerApp {
                     }
                 });
             });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                apply = ui.button("Apply names").clicked();
-                cancel |= ui.button("Cancel").clicked();
-            });
+            match crate::widgets::answers(ui, Some("Apply names")) {
+                Some(true) => apply = true,
+                Some(false) => cancel = true,
+                None => {}
+            }
         });
         if apply {
             if let Some(c) = self.w.calib.checking.clone() {

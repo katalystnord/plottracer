@@ -85,6 +85,29 @@ pub fn ending_button(ui: &mut Ui, label: &str) -> Response {
     ui.add(egui::Button::new(text).fill(theme::PRIMARY).stroke(theme::line(theme::PRIMARY)).corner_radius(theme::RADIUS))
 }
 
+/// How a window over the app is answered: `yes`, named for what it does, where there is something to agree to, and
+/// Cancel, side by side at its lower right. The row has a height of its own: one that fills what is left would keep
+/// the window as tall as it once was.
+pub fn answers(ui: &mut Ui, yes: Option<&str>) -> Option<bool> {
+    const TALL: f32 = 32.0;
+    let mut answer = None;
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), TALL), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.spacing_mut().button_padding.x = 16.0;
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let size = vec2(88.0, TALL);
+        if let Some(yes) = yes {
+            let text = RichText::new(yes).font(theme::bold(theme::REGULAR)).color(Color32::WHITE);
+            if ui.add(egui::Button::new(text).fill(theme::PRIMARY).stroke(theme::line(theme::PRIMARY)).corner_radius(theme::RADIUS).min_size(size)).clicked() {
+                answer = Some(true);
+            }
+        }
+        if ui.add(quiet(egui::Button::new("Cancel")).min_size(size)).clicked() {
+            answer = Some(false);
+        }
+    });
+    answer
+}
+
 /// A button as wide as it is told, its words in the middle.
 pub fn wide_button(ui: &mut Ui, enabled: bool, size: egui::Vec2, button: egui::Button) -> Response {
     ui.add_enabled_ui(enabled, |ui| ui.add_sized(size, button)).inner
