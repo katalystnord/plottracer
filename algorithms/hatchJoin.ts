@@ -145,15 +145,25 @@ export function joinAcrossHatch(
   const out: Blob[] = [];
   let joined = 0;
 
-  /** Everything reachable from `seed` by overlapping boxes - a DIAGONAL hatch. */
+  /**
+   * Everything reachable from `seed` by overlapping boxes - a DIAGONAL hatch.
+   *
+   * The same set whichever of its members is the seed, so each blob is looked at
+   * ONCE (`seen`). A white bar's colour is the page and the inside of every
+   * letter, and starting a refused set over from each of its thousands of
+   * members took minutes: the app stood still.
+   */
+  const seen = new Set<number>();
   const overlapCluster = (seedIndex: number): number[] => {
+    seen.add(seedIndex);
     const members = [seedIndex];
     const queue = [seedIndex];
     while (queue.length) {
       const cur = blobs[queue.pop()!]!;
       blobs.forEach((b, k) => {
-        if (taken.has(k) || members.includes(k)) return;
+        if (seen.has(k)) return;
         if (!overlapsSubstantially(cur, b)) return;
+        seen.add(k);
         members.push(k);
         queue.push(k);
       });
@@ -205,7 +215,7 @@ export function joinAcrossHatch(
   // boxes overlap almost entirely. Neither rule sees the other's case, and both
   // describe something two separate bars cannot do.
   blobs.forEach((_, i) => {
-    if (taken.has(i)) return;
+    if (seen.has(i)) return;
     const cluster = overlapCluster(i);
     if (cluster.length < 2) return;
     const parts = cluster.map((k) => blobs[k]!);
