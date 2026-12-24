@@ -77,6 +77,9 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       gives each bar to the legend entry filled as it is, by tone, strength of pattern and its direction. A bar that
       could be two entries', or is none's, is a place to check. On 200 real bar charts with a legend 73.4% of the bars
       are read into their own series, 37.0% before
+- [ ] *Suggested, from walking the web version cold:* a spider or ternary chart opens as XY, as neither model knows
+      them, and axis detection then only says that no points could be fixed. It could ask whether the graph type is
+      right. And "Keep only the markers" is pressed once per series: one press could take all the listed ones
 - [x] What Auto-extract read as bars and floats (error-bar caps, brackets, the paper between two gridlines) is left out
       and listed: a bar stands on the baseline or in a stack. On the same 200 charts 88.8% of what is read as a bar is
       one (85.2% before), 75 charts come out without a fault (67), and 3 real bars of 4,329 are lost

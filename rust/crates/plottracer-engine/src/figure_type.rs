@@ -1,8 +1,8 @@
 //! Rust port of `engine/figureType.ts`: the graph type suggestion, fused from two image classifiers (Docling's
 //! DocumentFigureClassifier, and PlotTracer's own fine-tune saying chart / heatmap / other).
 //!
-//! The suggestion is an OFFER (tenet 9): the Graph type card highlights it and the user always clicks a type
-//! themselves. Nothing here selects anything.
+//! The app switches to the suggestion when a figure is opened, unless the user picked a type for it; the Graph type
+//! card highlights it. Neither model knows a spider, ternary or polar chart, so those get no type of their own.
 
 use plottracer_core::algorithms::find_lines::geom::js;
 
