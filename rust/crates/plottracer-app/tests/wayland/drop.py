@@ -7,7 +7,8 @@ runtime folder and a home folder of its own, a GTK window to drag from, and the 
 PTW_X11=1 before it runs the app under X11 instead (Xwayland), where winit reports the drops, up to the first one.
 
 FOLDER takes the pictures and the logs. Nothing here reaches the screen, the clipboard or the settings of whoever runs
-it. Needs GNOME Shell 50, GTK 4 for Python, and dbus-run-session.
+it, and no graphics card is within its reach: everything is drawn in software. Needs GNOME Shell 50, GTK 4 for Python,
+dbus-run-session, bubblewrap and Mesa's software drivers.
 """
 import json
 import os
@@ -44,10 +45,13 @@ def outside(binary, out):
         env = {k: v for k, v in os.environ.items() if k in ("PTW_X11", "PATH", "LANG", "USER", "LOGNAME", "SHELL")}
         env |= {"HOME": home, "XDG_RUNTIME_DIR": run, "GSETTINGS_BACKEND": "keyfile", "XDG_CONFIG_HOME": home + "/.config", "XDG_SESSION_TYPE": "wayland",
                 "XDG_CURRENT_DESKTOP": "GNOME", "GTK_A11Y": "none", "NO_AT_BRIDGE": "1", "PTW_INSIDE": "1", "XDG_DATA_HOME": home + "/.local/share",
-                "GSK_RENDERER": "cairo"}
+                "GSK_RENDERER": "cairo", "LIBGL_ALWAYS_SOFTWARE": "1", "PLOTTRACER_ORT": "cpu",
+                "VK_DRIVER_FILES": "/usr/share/vulkan/icd.d/lvp_icd.json"}
         # a bus of its own stands in for the system's too: the shell inside must not speak to logind
         me = ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__), os.path.abspath(binary), os.path.abspath(out)]
-        return subprocess.run(["dbus-run-session", "--", "sh", "-c", 'DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" exec "$@"', "sh", *me], env=env).returncode
+        # a /dev without graphics cards, and processes of its own: what GNOME's file manager starts would outlive the test
+        apart = ["bwrap", "--dev-bind", "/", "/", "--dev", "/dev", "--unshare-pid", "--proc", "/proc", "--die-with-parent"]
+        return subprocess.run([*apart, "dbus-run-session", "--", "sh", "-c", 'DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" exec "$@"', "sh", *me], env=env).returncode
     finally:
         shutil.rmtree(home, ignore_errors=True)
 
@@ -275,8 +279,11 @@ def walk(rig):
         drag(rig)
         rig.until("the drop to end", lambda: rig.log(s.name).count("drag ends copy") == before + 1)
         rig.picture(f"05-dropped-{turn}")
-        rig.click(913, 570)  # OK: the new name was unsaved work, which a dropped figure asks about
+        shaded = rig.pixel(*figure)
+        rig.click(861, 588)  # "Discard work": the new name was unsaved work, which a dropped figure asks about
         rig.fidget()
+        time.sleep(0.5)
+        step("the question about unsaved work is answered", rig.pixel(*figure) != shaded)
         step(f"a drop after the clipboard was used, turn {turn}")
     s.close()
 
@@ -340,6 +347,8 @@ def walk(rig):
 
 if __name__ == "__main__":
     if os.environ.get("PTW_INSIDE"):
+        if os.path.exists("/dev/dri") or any(n.startswith("nvidia") for n in os.listdir("/dev")):
+            raise SystemExit("FAILED: a graphics card is within reach")
         inside(*sys.argv[1:3])
     else:
         sys.exit(outside(*sys.argv[1:3]))
