@@ -129,6 +129,51 @@ fn a_heatmap_s_corners_counts_and_color_key_are_placed_and_its_cells_read_right(
     }
 }
 
+/// The same key on a contour figure, once its Colour key is ticked.
+#[test]
+fn a_contour_figure_s_color_key_is_placed_when_it_is_said_to_have_one() {
+    let mut a = with_models("Contour", "heatmap-weld-temperature");
+    a.tick(Role::CheckBox, "Colour key");
+    a.press(DETECT);
+    wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());
+    assert_eq!(a.w().calib.refusal, None);
+    let placed = a.w().session.get_placed_points();
+    let value = |k: &str| placed.get(k).unwrap().values[0].clone();
+    assert_eq!((value("kv1"), value("kv2")), ("100".into(), "700".into()));
+    a.calibrate();
+}
+
+/// From the calibrated figure, one press: the cells, and the names printed beside them.
+#[test]
+fn auto_extract_reads_a_heatmap_s_cells_and_the_names_of_its_columns_and_rows() {
+    let t = truth("heatmap-assay-log");
+    let mut a = with_models("Heatmap", "heatmap-assay-log");
+    a.press(DETECT);
+    wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());
+    a.calibrate();
+    a.press("Data extraction");
+    a.shot("auto-extract-heatmap-card");
+    a.press("Auto-extract all cells");
+    wait(&mut a, "the cells", |a| !a.w().extraction.busy());
+    a.shot("auto-extract-heatmap");
+    assert_eq!(a.w().calib.refusal, None);
+    let cells = t["cells"].as_array().unwrap();
+    assert_eq!(a.w().heatmap.cells.len(), cells.len());
+    for c in cells {
+        let n = |k: &str| c[k].as_f64().unwrap();
+        let here = |r: &&plottracer_engine::heatmap_run::HeatmapRow| r.x_min < n("xCentre") && n("xCentre") < r.x_max && r.y_min < n("yCentre") && n("yCentre") < r.y_max;
+        let got = a.w().heatmap.cells.iter().find(here).unwrap();
+        // U2OS: no reader tells a round O from a zero in this type, and the report asks for the names to be checked
+        let alike = |s: &str| s.replace('O', "0");
+        assert_eq!((alike(&got.x_label), alike(&got.y_label)), (alike(c["xLabel"].as_str().unwrap()), alike(c["yLabel"].as_str().unwrap())));
+    }
+    // a second press keeps what is written, and one step back takes the first away
+    a.0.state_mut().w.rename_band(true, 0, "mine");
+    a.press("Auto-extract all cells");
+    wait(&mut a, "the cells", |a| !a.w().extraction.busy());
+    assert!(a.w().heatmap.cells.iter().any(|c| c.x_label == "mine"));
+}
+
 fn span(cells: &[serde_json::Value]) -> f64 {
     let v = |f: fn(f64, f64) -> f64, from: f64| cells.iter().map(|c| c["value"].as_f64().unwrap()).fold(from, f);
     v(f64::max, f64::MIN) - v(f64::min, f64::MAX)

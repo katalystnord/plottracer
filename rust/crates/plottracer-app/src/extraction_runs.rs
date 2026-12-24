@@ -3,6 +3,7 @@
 //! takes a finished run over as one undo step.
 
 use crate::extraction::{as_box, bars_from_boxes, FigureDrawing};
+use crate::calibration::LabelTarget;
 use crate::format::rgb_to_hex;
 use crate::places::{append_places, LinePlace, ListedBy, PlaceSort};
 use crate::raster::Raster;
@@ -27,6 +28,7 @@ use plottracer_engine::auto_extract::{
     auto_extract_footer, auto_extract_line, auto_extract_not_read, entries_from_bars, entries_from_inks, error_bars_seen_text, plan_auto_extract, AreaRect, AutoExtractStep, AutoExtractTool,
     ErrorBarsSeen, ReadCounts, ReadInto, ScoredBox,
 };
+use plottracer_engine::axis_detection::{category_label_row, CategorySide};
 use plottracer_engine::axes_type_configs::{option_bool, AutoExtractKind, ExportShape};
 use plottracer_engine::bar_detect_run::{partition_swatch_suspects, run_bar_detect, BarDetectBaseline, BarDetectCategories};
 use plottracer_engine::bars_from_drawing::bars_from_drawing;
@@ -37,14 +39,17 @@ use plottracer_engine::color_trace_report::{
 };
 use plottracer_engine::color_trace_run::run_color_trace;
 use plottracer_engine::contour_label::LabelRead;
+use plottracer_engine::data_area::DataArea;
+use plottracer_engine::heatmap_run::AxisKind;
 use plottracer_engine::image_edit::CropRect;
 use plottracer_engine::legend_read::{read_legend_from_drawing, read_legend_from_pixels, LegendEntry};
 use plottracer_engine::line_edits::{thin_found_line, FoundRole, THIN_STEP};
 use plottracer_engine::marker_series::{self, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
-use plottracer_engine::picture_axes::legend_from_detections;
+use plottracer_engine::picture_axes::{legend_from_detections, DETECTION_AT};
 use plottracer_engine::spider_trace_run::run_spider_trace;
 use plottracer_engine::style_series::{plan_style_series, LeftLine, StyledLine};
 use plottracer_engine::tool_mode::{find_lines_kind, FindLinesKind};
+use plottracer_models::reader::Band;
 use std::sync::Arc;
 
 /// What a run says where nothing on this machine can read the picture.
@@ -530,7 +535,12 @@ impl Workspace {
                 }
                 return Ok(bare(entries));
             }
-            let area = self.session.get_data_area().ok_or("Mark the data area or the legend first (Calibration) - with no legend, Auto-extract reads the inks inside the data area.")?;
+            // the inks inside the data area; a spider's own web says where it is
+            let area = self.session.get_data_area().or_else(|| {
+                let web = self.search_region().filter(|_| matches!(self.session.get_axes(), Some(AnyAxes::Spider(_))))?;
+                Some(DataArea { x: web.x, y: web.y, width: web.width, height: web.height })
+            });
+            let area = area.ok_or("Mark the data area or the legend first (Calibration) - with no legend, Auto-extract reads the inks inside the data area.")?;
             let inks = entries_from_inks(&seen.rgba, seen.width, seen.height, AreaRect { x: area.x, y: area.y, width: area.width, height: area.height });
             if inks.is_empty() {
                 return Err("No series ink was found in the data area, and no legend is marked - pick a colour with Find lines or Colour trace, or mark the legend (Legend, 3).".into());
@@ -596,6 +606,56 @@ impl Workspace {
         Ok(())
     }
 
+    /// A heatmap's record in one press: the grid the figure draws, where there is none yet, the names printed beside
+    /// its columns and rows, where none is written yet, and every cell's value off the color key.
+    pub(crate) fn auto_extract_cells(&mut self) -> bool {
+        self.extraction.said.auto = None;
+        self.restore_heatmap();
+        let found = self.shown_grid().is_some() || self.find_grid();
+        if !found || !self.read_cells() {
+            let why = self.heatmap.error.clone().or_else(|| self.heatmap.note.as_ref().map(|n| n.0.clone()));
+            self.extraction.said.refusal = Some(why.unwrap_or_else(|| "No grid was found on this figure.".into()));
+            return false;
+        }
+        let (columns, rows) = self.shown_grid().map_or((0, 0), |g| (g.x_dividers.len() - 1, g.y_dividers.len() - 1));
+        let mut said = vec![format!("{columns} \u{d7} {rows} grid"), self.heatmap.summary.clone()];
+        let kinds = self.heatmap_kinds();
+        for (target, wanted, noun, bands) in [(LabelTarget::Columns, kinds.x == AxisKind::Category, "Columns", columns), (LabelTarget::Rows, kinds.y == AxisKind::Category, "Rows", rows)] {
+            let written = if target == LabelTarget::Columns { &self.heatmap.labels.x } else { &self.heatmap.labels.y };
+            if !wanted || written.iter().any(|n| !n.is_empty()) {
+                continue;
+            }
+            said.push(match self.printed_names(target) {
+                Ok(names) => {
+                    self.name_bands(target == LabelTarget::Columns, &names);
+                    format!("{noun}: {} of {bands} names read - check them in the Cells table", names.len())
+                }
+                Err(why) => format!("{noun}: {why}"),
+            });
+        }
+        self.extraction.said.auto = Some(said);
+        true
+    }
+
+    /// The names printed beside the columns or the rows, each with the band it names.
+    fn printed_names(&self, target: LabelTarget) -> Result<Vec<(usize, String)>, String> {
+        const NONE: &str = "no names were found beside them; Read names, on the calibration card, reads them from a box you drag";
+        let columns = target == LabelTarget::Columns;
+        let (img, readers) = (self.reading_image().ok_or(NONE)?, self.extraction.inputs.readers.as_ref().ok_or(NO_READER)?);
+        let edge = |t: LabelTarget| self.label_frame(t).ok_or(NONE);
+        let ((across, _, bottom), (up, _, left)) = (edge(LabelTarget::Columns)?, edge(LabelTarget::Rows)?);
+        let span = |v: Vec<f64>| (v.iter().copied().fold(f64::INFINITY, f64::min), v.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+        let ((x0, x1), (y0, _)) = (span(across.iter().map(|p| p.0).collect()), span(up.iter().map(|p| p.1).collect()));
+        let frame = DataArea { x: left, y: y0, width: x1 - x0, height: bottom - y0 };
+        let labels: Vec<Box> = readers.elements(&img)?.iter().filter(|d| d.score >= DETECTION_AT && matches!(d.cls.as_str(), "x_tick_label" | "y_tick_label")).map(|d| d.r#box).collect();
+        let row = category_label_row(&labels, &frame, if columns { CategorySide::Bottom } else { CategorySide::Left }).ok_or(NONE)?;
+        let (dividers, along, axis_at) = edge(target)?;
+        let rect = CropRect { x: row.x, y: row.y, width: row.width, height: row.height };
+        let read = readers.names(&img, Band { rect, dividers, along, axis_at, angle_radians: None })?;
+        let names: Vec<(usize, String)> = read.into_iter().map(|n| (n.category_index, js::trim(&n.text).to_string())).filter(|n| !n.1.is_empty()).collect();
+        if names.is_empty() { Err(NONE.into()) } else { Ok(names) }
+    }
+
     fn points_in(&self, series: &[usize]) -> usize {
         let infos = self.session.get_dataset_infos();
         series.iter().map(|&i| infos.get(i).map_or(0, |d| d.point_count)).sum()
@@ -645,6 +705,12 @@ impl Workspace {
                 self.trace_color(&hex, tool == AutoExtractTool::Points, Some(&bars));
                 run.bars = bars;
                 let points = self.points_in(&[into]);
+                let along_axes = self.session.get_config().auto_extract_kind == Some(AutoExtractKind::AlongAxes);
+                if points == 0 && along_axes && run.into_of[n].is_none() && run.entries[entry].name.is_empty() {
+                    // an ink nobody named that crosses no axis is the web's own, or its axes' names: no series
+                    self.session.remove_dataset(into as i64);
+                    return;
+                }
                 if points == 0 {
                     return run.not_read(entry, format!("{name}: {}", self.extraction.said.info.clone().unwrap_or_default()));
                 }

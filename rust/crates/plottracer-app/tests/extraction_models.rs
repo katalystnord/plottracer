@@ -35,7 +35,10 @@ fn open(path: &str, config: &str, area: [f64; 4]) -> Workspace {
     w.canvas_size = (1600.0, 1200.0);
     w.fit();
     w.capture_figure();
-    w.session.set_data_area(DataArea { x: area[0], y: area[1], width: area[2] - area[0], height: area[3] - area[1] });
+    // a spider is searched inside its own web
+    if area != [0.0; 4] {
+        w.session.set_data_area(DataArea { x: area[0], y: area[1], width: area[2] - area[0], height: area[3] - area[1] });
+    }
     w.commit();
     w
 }
@@ -219,4 +222,41 @@ fn a_contours_printed_labels_are_read_and_offered() {
     read.sort_by(f64::total_cmp);
     let printed = [3.0, 4.0, 5.0, 5.0, 6.0, 6.0, 7.0];
     assert!(read.len() >= 5 && read.iter().all(|v| printed.contains(v)), "{read:?} {said}");
+}
+
+#[test]
+fn a_spider_s_series_are_read_with_its_legend_marked_and_without() {
+    let t = json("samples/spider-material-profile.truth.json");
+    let series = t["series"].as_array().unwrap();
+    for marked in [true, false] {
+        let mut w = open("samples/spider-material-profile.png", "spider", [0.0; 4]);
+        let anchors = &t["calibration"]["anchors"];
+        while w.session.get_repeat_count() < 6 && w.session.add_repeat() {}
+        while let Some(step) = w.session.get_current_step() {
+            let a = &anchors[&step.key];
+            w.canvas_click(a["px"].as_f64().unwrap(), a["py"].as_f64().unwrap());
+            for (i, f) in step.value_fields.iter().enumerate() {
+                w.value_inputs[i] = if f.key == "name" { a["name"].as_str().unwrap_or("").into() } else { a["value"].to_string() };
+            }
+            w.confirm_value();
+        }
+        w.run_calibration();
+        if marked {
+            mark(&mut w, [667.0, 617.0, 797.0, 680.0]);
+        }
+        let said = auto_extract(&mut w);
+        assert_eq!(w.session.series_count(), 3, "marked: {marked}, {said:?}");
+        for s in series {
+            let points = s["points"].as_array().unwrap();
+            let want: Vec<f64> = points.iter().zip(t["axes"].as_array().unwrap()).map(|(p, a)| p["value"].as_f64().unwrap() / a["max"].as_f64().unwrap()).collect();
+            let like = |i: usize| {
+                let got = w.session.get_tuple_rows(Some(i))[0].cells.clone();
+                got.len() == want.len() && got.iter().zip(&want).zip(t["axes"].as_array().unwrap()).all(|((g, w), a)| g.is_some_and(|g| (g / a["max"].as_f64().unwrap() - w).abs() < 0.02))
+            };
+            let i = (0..3).find(|&i| like(i)).unwrap_or_else(|| panic!("marked: {marked}, no series reads {}: {:?}", s["name"], (0..3).map(|i| w.session.get_tuple_rows(Some(i))[0].cells.clone()).collect::<Vec<_>>()));
+            if marked {
+                assert_eq!(names(&w)[i], s["name"].as_str().unwrap());
+            }
+        }
+    }
 }

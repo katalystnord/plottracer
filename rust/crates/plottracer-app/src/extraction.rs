@@ -20,6 +20,9 @@ use plottracer_core::algorithms::sample_pixel::{sample_ink_rgb, sample_pixel_rgb
 use plottracer_core::algorithms::spider_trace::SpiderTraceOptions;
 use plottracer_core::model::math_functions::js;
 use plottracer_core::model::plot_data_axes::AnyAxes;
+use plottracer_engine::auto_extract::auto_extract_all_greyed;
+use plottracer_engine::ocr_words_to_ticks::TickReading;
+use plottracer_models::reader::Band;
 use plottracer_engine::axes_type_configs::option_bool;
 use plottracer_engine::calibration_session::{CalibrationSession, SessionSnapshot};
 use plottracer_engine::canvas_click_route::{index_of_placed_point, EyedropperTarget};
@@ -48,6 +51,8 @@ pub trait FigureReaders: Send + Sync {
     fn bars(&self, img: &Raster) -> Result<Vec<DetectedBarProposal>, String>;
     /// The words in a part of the picture, in the picture's own pixels. `whiten_color` takes colored ink away first.
     fn words(&self, img: &Raster, part: &CropRect, whiten_color: bool) -> Result<Vec<OcrWord>, String>;
+    /// The names in a row of printed labels, each with the band it stands at.
+    fn names(&self, img: &Raster, band: Band) -> Result<Vec<TickReading>, String>;
     /// One contour label, upright and cleaned, with the confidence as 0 to 1.
     fn label(&self, crop: &Raster) -> Result<RawRead, String>;
 }
@@ -400,6 +405,7 @@ impl Workspace {
             }
             RunKind::FindLines => self.find_lines(None, &Default::default()).found.is_some(),
             RunKind::FindOne(at) => self.find_lines(None, &crate::extraction_runs::FindOptions { at: Some(*at), ..Default::default() }).found.is_some(),
+            RunKind::AutoExtract if self.is_heatmap() => self.auto_extract_cells(),
             RunKind::AutoExtract => self.auto_extract(),
             RunKind::DetectLegend => self.detect_legend(),
         }
@@ -415,6 +421,9 @@ impl Workspace {
         if f.changed {
             self.extraction.places = f.places;
             self.session.restore_state(&f.session);
+            if self.is_heatmap() {
+                self.restore_heatmap();
+            }
             self.clear_selection();
             self.commit();
             self.extraction.applied = Some(self.stamp());
@@ -430,6 +439,15 @@ impl Workspace {
     }
 
     // ---------------------------------------------------------------- where the readers look
+
+    /// Why Auto-extract is grayed on this figure, or None when it applies.
+    pub fn auto_extract_greyed(&self) -> Option<&'static str> {
+        let by_hand = self.challenge.by_hand();
+        if self.is_heatmap() && !by_hand {
+            return None;
+        }
+        auto_extract_all_greyed(&self.session.auto_extract_config(), by_hand)
+    }
 
     /// Every automatic tool searches the data area; with none marked, a spider's web, else the whole figure (None).
     pub fn search_region(&self) -> Option<FilterRegion> {

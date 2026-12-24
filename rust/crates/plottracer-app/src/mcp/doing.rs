@@ -19,7 +19,6 @@ use plottracer_core::algorithms::nonlinear_fit::FIT_MODELS;
 use plottracer_core::algorithms::sample_pixel::{sample_ink_rgb, PixelSource};
 use plottracer_core::model::math_functions::js;
 use plottracer_core::model::measurement_values::RecordedMeasureTool;
-use plottracer_engine::auto_extract::auto_extract_all_greyed;
 use plottracer_engine::contour_level::ContourLevelSource;
 use plottracer_engine::export_capability::ExportTarget;
 use plottracer_engine::curve_fit_panel::{curve_fit_report, run_curve_fit, set_curve_fit_state, RunCurveFitOptions, POLYNOMIAL};
@@ -334,7 +333,7 @@ impl PlotTracerApp {
         }
         // refused with the card's own reason, before anything runs
         let greyed = match card_tool(name) {
-            _ if name == "auto_extract" => auto_extract_all_greyed(&self.w.session.auto_extract_config(), by_hand).map(str::to_string),
+            _ if name == "auto_extract" => self.w.auto_extract_greyed().map(str::to_string),
             Some(m) => data_extraction_tool_greyed(m, &self.w.session.tool_mode_config(), by_hand),
             None => None,
         };

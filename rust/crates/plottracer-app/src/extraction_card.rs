@@ -14,7 +14,6 @@ use crate::workspace::Workspace;
 use egui::{vec2, Button, Color32, DragValue, Id, Margin, RichText, Sense, Stroke, StrokeKind, TextEdit, TextureHandle, TextureOptions, Ui};
 use plottracer_core::algorithms::color_filter::{color_filter, mask_to_rgba, ColorFilterMode};
 use plottracer_core::algorithms::grid_removal::hex_to_rgb;
-use plottracer_engine::auto_extract::auto_extract_all_greyed;
 use plottracer_engine::axes_type_configs::{option_bool, AutoExtractKind};
 use plottracer_engine::canvas_click_route::EyedropperTarget;
 use plottracer_engine::color_trace_report::{format_count, swatch_hold_back_offer};
@@ -189,10 +188,16 @@ impl PlotTracerApp {
     }
 
     fn auto_extract_part(&mut self, ui: &mut Ui) {
-        let greyed = auto_extract_all_greyed(&self.w.session.auto_extract_config(), self.w.challenge.by_hand()).map(|g| if self.w.challenge.by_hand() { plottracer_engine::tool_mode::BY_HAND_REASON } else { g });
+        let greyed = self.w.auto_extract_greyed();
+        let cells = self.w.is_heatmap();
         let half = (ui.available_width() - 4.0) / 2.0;
         let reading = self.w.extraction.run.as_ref().is_some_and(|r| r.kind == RunKind::AutoExtract);
-        let label = if reading { "Reading the series\u{2026}" } else { "Auto-extract all series" };
+        let label = match (reading, cells) {
+            (true, true) => "Reading the cells\u{2026}",
+            (true, false) => "Reading the series\u{2026}",
+            (false, true) => "Auto-extract all cells",
+            (false, false) => "Auto-extract all series",
+        };
         ui.scope(|ui| {
             ui.spacing_mut().button_padding.x = 2.0;
             let r = auto_button(ui, greyed.is_none() && !self.w.extraction.busy(), vec2(half, 24.0), RichText::new(label).size(theme::SMALL));
@@ -204,7 +209,7 @@ impl PlotTracerApp {
                 self.w.ask_run(RunKind::AutoExtract);
             }
         });
-        wrapped(ui, "Reads every series the legend names, each with the tool that suits it.");
+        wrapped(ui, if cells { "Reads the grid, the names beside it, and every cell off the colour key." } else { "Reads every series the legend names, each with the tool that suits it." });
         if let Some(said) = &self.w.extraction.said.auto {
             ui.scope(|ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;

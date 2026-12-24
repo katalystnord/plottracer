@@ -11,7 +11,7 @@ use crate::rail::RailTool;
 use crate::workspace::Workspace;
 use plottracer_core::model::math_functions::js;
 use plottracer_core::model::plot_data_axes::AnyAxes;
-use plottracer_engine::auto_extract::{auto_extract_all_greyed, shapes_counted};
+use plottracer_engine::auto_extract::shapes_counted;
 use plottracer_engine::axes_type_configs::{all_axes_type_configs, AxesKind, ExportShape};
 use plottracer_engine::calibration_session::CalibrationSession;
 use plottracer_engine::curve_fit_panel::{format_curve_fit_equation, get_curve_fit_state};
@@ -169,7 +169,7 @@ impl PlotTracerApp {
             // the automatic tools are on the Data extraction card, so they are that entry's choices
             if tool == RailTool::DataExtraction && t.greyed.is_none() {
                 let (config, by_hand) = (self.w.session.tool_mode_config(), self.w.challenge.by_hand());
-                let all = auto_extract_all_greyed(&self.w.session.auto_extract_config(), by_hand).map(str::to_string);
+                let all = self.w.auto_extract_greyed().map(str::to_string);
                 let rest = DATA_EXTRACTION_TOOLS.iter().map(|&m| (data_extraction_label(m).unwrap_or_default(), data_extraction_tool_greyed(m, &config, by_hand)));
                 for (name, why) in std::iter::once(("Auto-extract all series", all)).chain(rest) {
                     match why {

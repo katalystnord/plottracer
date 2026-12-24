@@ -140,7 +140,7 @@ impl PlotTracerApp {
                 self.agent_step("Marked the legend");
                 text(legend_is(&box_text(&r))).into()
             }
-            Card::AutoExtract => self.agent_run(|app| app.w.set_mode(ToolMode::Extract), RunKind::AutoExtract, "Auto-extracted all series".into(), |app, _| {
+            Card::AutoExtract => self.agent_run(|app| app.w.set_mode(ToolMode::Extract), RunKind::AutoExtract, if self.w.is_heatmap() { "Auto-extracted all cells" } else { "Auto-extracted all series" }.into(), |app, _| {
                 let Some(said) = app.w.extraction.said.auto.clone() else { return app.said_or("Auto-extract read nothing.") };
                 let places = match app.w.extraction.places.len() {
                     0 => String::new(),

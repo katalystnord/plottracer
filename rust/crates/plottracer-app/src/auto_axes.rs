@@ -201,7 +201,7 @@ fn joined(all: [Option<String>; 2]) -> Option<String> {
 
 impl Workspace {
     /// The marks that split a row of labels, which way they run, and where the axis stands across it.
-    fn label_frame(&self, target: LabelTarget) -> Option<(Vec<(f64, f64)>, Along, f64)> {
+    pub(crate) fn label_frame(&self, target: LabelTarget) -> Option<(Vec<(f64, f64)>, Along, f64)> {
         if target != LabelTarget::Category {
             let (dividers, x) = self.band_frame(target == LabelTarget::Columns)?;
             let at = dividers.first().map(|d| if x { d.1 } else { d.0 })?;

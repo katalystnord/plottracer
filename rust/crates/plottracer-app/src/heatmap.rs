@@ -64,7 +64,7 @@ pub struct EditingName {
 pub struct Heatmap {
     pub params: Option<HeatmapGridParams>,
     /// The names in READING order (left to right, top to bottom), as typed.
-    labels: HeatmapLabels,
+    pub(crate) labels: HeatmapLabels,
     readings: HeatmapCellReadings,
     pub cells: Vec<HeatmapRow>,
     pub summary: String,
@@ -531,7 +531,7 @@ impl Workspace {
     // ---------------------------------------------------------------- the cells
 
     /// Read every cell. True when there is something to show for it.
-    fn read_cells(&mut self) -> bool {
+    pub(crate) fn read_cells(&mut self) -> bool {
         self.heatmap.error = None;
         let (Some(img), Some(_)) = (self.reading_image(), self.heatmap_bounds()) else {
             self.heatmap.error = Some("Finish the calibration first - the cells are read through it.".into());

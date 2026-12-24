@@ -21,8 +21,10 @@ use plottracer_engine::canvas_view::image_to_screen;
 use plottracer_engine::data_area::DataArea;
 use plottracer_engine::image_edit::CropRect;
 use plottracer_engine::legend_read::OcrWord;
+use plottracer_engine::ocr_words_to_ticks::TickReading;
 use plottracer_engine::picture_axes::Detection;
 use plottracer_engine::tool_mode::ToolMode;
+use plottracer_models::reader::Band;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -106,6 +108,9 @@ impl FigureReaders for Told {
     fn words(&self, _: &Raster, _: &CropRect, whiten: bool) -> Result<Vec<OcrWord>, String> {
         assert!(whiten, "colored ink is taken away before the legend is read");
         Ok(self.words.iter().map(|(t, b)| OcrWord { text: t.to_string(), bbox: IBox { x0: b[0], y0: b[1], x1: b[2], y1: b[3] } }).collect())
+    }
+    fn names(&self, _: &Raster, _: Band) -> Result<Vec<TickReading>, String> {
+        Ok(vec![])
     }
     fn label(&self, _: &Raster) -> Result<RawRead, String> {
         let n = self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -693,6 +698,9 @@ fn the_find_lines_card_runs_and_lists_what_it_was_unsure_of() {
 fn the_ring_fills_as_the_labels_are_read() {
     struct Slow;
     impl FigureReaders for Slow {
+        fn names(&self, _: &Raster, _: Band) -> Result<Vec<TickReading>, String> {
+            Ok(vec![])
+        }
         fn elements(&self, _: &Raster) -> Result<Vec<Detection>, String> {
             Err(String::new())
         }

@@ -13,7 +13,9 @@ use plottracer_core::algorithms::detected_bars::DetectedBarProposal;
 use plottracer_core::algorithms::find_lines::labels::RawRead;
 use plottracer_engine::image_edit::CropRect;
 use plottracer_engine::legend_read::OcrWord;
+use plottracer_engine::ocr_words_to_ticks::TickReading;
 use plottracer_engine::picture_axes::Detection;
+use plottracer_models::reader::Band;
 use plottracer_models::{Answer, Models, Question};
 use std::sync::Arc;
 
@@ -54,6 +56,11 @@ impl FigureReaders for ModelReader {
     fn words(&self, img: &Raster, part: &CropRect, whiten_color: bool) -> Result<Vec<OcrWord>, String> {
         let Answer::Words(words) = self.wait(Question::Words { part: *part, whiten: whiten_color }, img)? else { return Err(OTHER.into()) };
         Ok(words)
+    }
+
+    fn names(&self, img: &Raster, band: Band) -> Result<Vec<TickReading>, String> {
+        let Answer::Names(read) = self.wait(Question::Names(band), img)? else { return Err(OTHER.into()) };
+        Ok(read.proposals)
     }
 
     fn label(&self, crop: &Raster) -> Result<RawRead, String> {
