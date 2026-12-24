@@ -53,3 +53,21 @@ fn what_is_no_tiff_or_no_page_is_refused() {
         }
     }
 }
+
+/// Every way a fax page is packed, against the same page unpacked (written with Pillow, that is libtiff, from one
+/// picture).
+#[test]
+fn a_fax_page_is_the_same_however_it_is_packed() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../golden/data/tiff-fax");
+    let page = |name: &str| TiffFile::open(std::fs::read(dir.join(name)).unwrap()).unwrap().picture(1).map(|p| p.rgba);
+    let plain = page("raw.tif").unwrap();
+    let mut wrong = Vec::new();
+    for name in ["group3", "group3-aligned", "group3-2d", "group3-2d-aligned", "group3-2d-turned", "huffman", "huffman-strips"] {
+        match page(&format!("{name}.tif")) {
+            Ok(rgba) if rgba == plain => {}
+            Ok(rgba) => wrong.push(format!("{name}: {} samples differ", rgba.iter().zip(&plain).filter(|(a, b)| a != b).count())),
+            Err(e) => wrong.push(format!("{name}: {e}")),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

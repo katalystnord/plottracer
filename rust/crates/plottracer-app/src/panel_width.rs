@@ -1,6 +1,7 @@
 //! The data panel's width, remembered between sessions (`ui/src/panelWidth.ts`). A width the user dragged always
 //! wins; until then the panel opens at a width that fits the graph type's table.
 
+use crate::settings::{read_text, write_text};
 use plottracer_engine::axes_type_configs::OutputPanel;
 use std::path::Path;
 
@@ -26,7 +27,7 @@ pub fn default_for(panel: Option<OutputPanel>) -> f32 {
 
 /// The width the user chose, or None if they never have. Damage reads as never chosen.
 pub fn read(dir: &Path) -> Option<f32> {
-    parse(&std::fs::read_to_string(dir.join(FILE)).ok()?)
+    parse(&read_text(dir, FILE)?)
 }
 
 fn parse(text: &str) -> Option<f32> {
@@ -35,7 +36,7 @@ fn parse(text: &str) -> Option<f32> {
 
 /// Remember a width. Where nothing can be written, this session's choice is just not kept.
 pub fn write(dir: &Path, width: f32) {
-    let _ = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(dir.join(FILE), clamp(width).to_string()));
+    write_text(dir, FILE, &clamp(width).to_string());
 }
 
 #[cfg(test)]

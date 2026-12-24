@@ -13,7 +13,7 @@ use plottracer_core::algorithms::sample_pixel::{sample_ink_rgb, PixelSource};
 use plottracer_engine::calibration_session::{DataPointClickResult, OverlayUi};
 use plottracer_engine::canvas_click_route::index_of_placed_point;
 use plottracer_engine::canvas_overlays::MarkerKind;
-use plottracer_engine::canvas_view::{fit_to_container, is_click, pan_by, zoom_at, zoom_by_factor, CLICK_DRAG_THRESHOLD_PX, DEFAULT_VIEW_LIMITS};
+use plottracer_engine::canvas_view::{fit_to_container, is_click, pan_by, zoom_at, zoom_by_factor, ViewState, CLICK_DRAG_THRESHOLD_PX, DEFAULT_VIEW_LIMITS};
 use plottracer_engine::category_tick_overlay::category_tick_index_from_id;
 use plottracer_engine::data_area::{Corner, DataArea};
 use plottracer_engine::region_handles::{data_area_corner_from_id, data_area_corner_markers, region_corner_from_id, region_corner_markers, RegionColors, RegionCorner};
@@ -64,6 +64,8 @@ pub struct Canvas {
     space: bool,
     candles_read: Option<(u64, u64)>,
     scene: Option<Scene>,
+    /// The view as it is shown, on whole pixels, and as it would be without that.
+    exact: Option<(ViewState, ViewState)>,
 }
 
 impl Canvas {
@@ -81,6 +83,19 @@ impl Canvas {
             self.space = ui.memory(|m| m.focused().is_none());
         }
         self.space &= down;
+    }
+
+    /// Move the view the part of a screen pixel that puts the figure's corner on a whole one. Halfway between two, the
+    /// card would pick a side anew along every edge. Before the pointer is read, so that a click takes the pixel it shows.
+    fn on_whole_pixels(&mut self, w: &mut Workspace, origin: Pos2, per_point: f32) {
+        if self.exact.is_some_and(|(shown, _)| shown == w.view) {
+            return;
+        }
+        let n = f64::from(per_point);
+        let snap = |offset: f64, from: f32| ((f64::from(from) + offset) * n).round() / n - f64::from(from);
+        let exact = w.view;
+        w.view = ViewState { offset_x: snap(exact.offset_x, origin.x), offset_y: snap(exact.offset_y, origin.y), ..exact };
+        self.exact = Some((w.view, exact));
     }
 
     pub fn show(&mut self, ui: &mut Ui, w: &mut Workspace, sharp: Option<(egui::TextureId, Rect)>) -> Rect {
@@ -101,6 +116,7 @@ impl Canvas {
             w.fit();
             w.fit_pending = false;
         }
+        self.on_whole_pixels(w, rect.min, ui.ctx().pixels_per_point());
         w.follow_mode();
         // a candle's direction is read off the figure whenever its body may have moved
         if self.candles_read != Some((w.session.revision(), w.image_revision)) {
@@ -109,8 +125,13 @@ impl Canvas {
         }
         self.pointer(ui, &resp, rect, w);
         if self.press.is_none() || !w.canvas.dragging_shape {
+            // from the exact view: the parts of a pixel would add up, and the point under the pointer drift
+            if let Some((_, exact)) = self.exact.filter(|(shown, _)| *shown == w.view) {
+                w.view = exact;
+            }
             wheel(ui, &resp, rect, w);
         }
+        self.on_whole_pixels(w, rect.min, ui.ctx().pixels_per_point());
 
         if self.texture.as_ref().is_none_or(|(rev, _)| *rev != w.image_revision) {
             self.texture = Some((w.image_revision, tiles(ui.ctx(), &img)));
@@ -787,7 +808,7 @@ impl Workspace {
             return;
         }
         let scale = self.view.scale.max(min_scale).min(DEFAULT_VIEW_LIMITS.max_scale);
-        self.view = plottracer_engine::canvas_view::ViewState { scale, offset_x: self.canvas_size.0 / 2.0 - x * scale, offset_y: self.canvas_size.1 / 2.0 - y * scale };
+        self.view = ViewState { scale, offset_x: self.canvas_size.0 / 2.0 - x * scale, offset_y: self.canvas_size.1 / 2.0 - y * scale };
         self.canvas.adjusted = true;
     }
 

@@ -3122,8 +3122,8 @@ dependencies = [
 name = "plottracer-pdf"
 version = "0.1.0"
 dependencies = [
- "fax",
  "hayro",
+ "hayro-ccitt",
  "hayro-font",
  "plottracer-core",
  "plottracer-engine",

@@ -1,7 +1,7 @@
 //! A TIFF as a document of pages, a scan being often one of many (`ui/src/tiffRender.ts`). Opening it reads only
 //! where the pages are; a page is unpacked when it is asked for. The colors are made as utif2's `toRGBA8` makes them.
 
-use fax::decoder::{pels, DecodeStatus, Group3Decoder};
+use hayro_ccitt::{DecodeSettings, EncodingMode};
 use std::io::Cursor;
 use tiff::decoder::{Decoder, DecodingResult, Limits};
 use tiff::tags::Tag;
@@ -68,8 +68,8 @@ impl TiffFile {
             };
         }
         let map = d.find_tag_unsigned_vec::<u16>(Tag::ColorMap).map_err(said)?;
-        let (data, planes) = if d.find_tag_unsigned::<u16>(Tag::Compression).map_err(said)? == Some(FAX_3) {
-            (DecodingResult::U8(fax_rows(&mut d, file, width, height, whites_first)?), 1)
+        let (data, planes) = if let Some(packed @ (HUFFMAN | FAX_3)) = d.find_tag_unsigned::<u16>(Tag::Compression).map_err(said)? {
+            (DecodingResult::U8(fax_rows(&mut d, file, packed, (width, height), whites_first)?), 1)
         } else {
             let mut data = DecodingResult::U8(Vec::new());
             let layout = d.read_image_to_buffer(&mut data).map_err(said)?;
@@ -114,6 +114,7 @@ impl TiffFile {
 }
 
 const PALETTE: u16 = 3;
+const HUFFMAN: u16 = 2;
 const FAX_3: u16 = 3;
 
 /// A number of the file's own, in its own byte order.
@@ -199,37 +200,56 @@ fn as_gray(file: &[u8], d: &mut Decoder<Page<'_>>) -> Option<Vec<u8>> {
     Some(copy)
 }
 
-/// A page packed as a fax is sent (Group 3, each row by itself), which the decoder does not know.
-fn fax_rows(d: &mut Decoder<Page<'_>>, file: &[u8], width: usize, height: usize, whites_first: bool) -> Result<Vec<u8>, String> {
+/// A page packed as a fax is sent (Group 3, or its codes alone), which the decoder does not know.
+fn fax_rows(d: &mut Decoder<Page<'_>>, file: &[u8], packed: u16, (width, height): (usize, usize), whites_first: bool) -> Result<Vec<u8>, String> {
     let said = |e: tiff::TiffError| e.to_string();
-    if d.find_tag_unsigned::<u32>(Tag::Unknown(T4_OPTIONS)).map_err(said)?.unwrap_or(0) & 1 != 0 {
-        return Err("This kind of fax page cannot be read.".into());
-    }
+    let from_the_row_above = packed == FAX_3 && d.find_tag_unsigned::<u32>(Tag::Unknown(T4_OPTIONS)).map_err(said)?.unwrap_or(0) & 1 != 0;
     let turned = d.find_tag_unsigned::<u16>(Tag::FillOrder).map_err(said)? == Some(2);
     let starts = d.get_tag_u64_vec(Tag::StripOffsets).map_err(said)?;
     let lengths = d.get_tag_u64_vec(Tag::StripByteCounts).map_err(said)?;
     let rows = d.find_tag_unsigned::<u32>(Tag::RowsPerStrip).map_err(said)?.map_or(height, |r| r as usize).max(1);
-    let across = u16::try_from(width).map_err(|_| "The page is too wide.")?;
+    let columns = u32::try_from(width).map_err(|_| "The page is too wide.")?;
     let row = width.div_ceil(8);
     // white, until a row says otherwise
     let mut out = vec![if whites_first { 0xff } else { 0 }; row * height];
-    for (i, (start, len)) in starts.iter().zip(&lengths).enumerate() {
+    for ((start, len), strip_rows) in starts.iter().zip(&lengths).zip(out.chunks_mut(row * rows)) {
         let (start, len) = (*start as usize, *len as usize);
         let Some(strip) = file.get(start..start.saturating_add(len).min(file.len())) else { continue };
-        let bits = strip.iter().map(|b| Ok::<u8, std::convert::Infallible>(if turned { b.reverse_bits() } else { *b }));
-        let Ok(mut lines) = Group3Decoder::new(bits) else { continue };
-        for y in i * rows..((i + 1) * rows).min(height) {
-            let more = lines.advance();
-            // the last row of a strip may end without the mark that ends the others
-            for (x, _) in pels(lines.transitions(), across).enumerate().filter(|(_, c)| *c == fax::Color::Black) {
-                out[y * row + x / 8] ^= 0x80 >> (x % 8);
-            }
-            if !matches!(more, Ok(DecodeStatus::Incomplete)) {
-                break;
+        let strip = if turned { strip.iter().map(|b| b.reverse_bits()).collect() } else { strip.to_vec() };
+        let settings = DecodeSettings {
+            columns,
+            rows: (strip_rows.len() / row) as u32,
+            end_of_block: packed == FAX_3,
+            end_of_line: packed == FAX_3,
+            // the codes alone have no mark between rows: each starts on a byte of its own
+            rows_are_byte_aligned: packed == HUFFMAN,
+            encoding: if from_the_row_above { EncodingMode::Group3_2D } else { EncodingMode::Group3_1D },
+            strict: false,
+            cancel: None,
+        };
+        // of a damaged strip, the rows before the damage
+        let _ = hayro_ccitt::decode(&strip, &mut FaxRows { left: strip_rows.chunks_mut(row), width }, &settings);
+    }
+    Ok(out)
+}
+
+/// The rows of a strip still to be filled.
+struct FaxRows<'a> {
+    left: std::slice::ChunksMut<'a, u8>,
+    width: usize,
+}
+
+impl hayro_ccitt::Decoder for FaxRows<'_> {
+    fn push_row(&mut self, changes: &[u32]) {
+        let Some(row) = self.left.next() else { return };
+        // white to the first change, black to the second, and so on
+        for black in changes.chunks(2) {
+            let to = black.get(1).map_or(self.width, |c| *c as usize).min(self.width);
+            for x in black[0] as usize..to {
+                row[x / 8] ^= 0x80 >> (x % 8);
             }
         }
     }
-    Ok(out)
 }
 
 const T4_OPTIONS: u16 = 292;

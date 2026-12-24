@@ -3,7 +3,6 @@
 //! what was set there holds here.
 
 use crate::app::PlotTracerApp;
-use crate::dialogs::write_whole;
 use crate::panel;
 use crate::theme;
 use crate::widgets::{checkbox, name, radio};
@@ -295,16 +294,33 @@ pub fn config_dir() -> Option<PathBuf> {
     base.map(|b| b.join("plottracer-rust"))
 }
 
-/// A JSON file of the app's own; None where it is missing or unreadable.
-pub fn read_own(dir: &Path, file: &str) -> Option<Value> {
-    serde_json::from_slice(&std::fs::read(dir.join(file)).ok()?).ok()
+/// A small file of the app's own; None where it is missing or unreadable. In a browser it is kept with the page.
+pub fn read_text(dir: &Path, file: &str) -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    return crate::web::remembered(&dir.join(file));
+    #[cfg(not(target_arch = "wasm32"))]
+    std::fs::read_to_string(dir.join(file)).ok()
 }
 
 /// Write one. A failed write means this session's change is not kept; it never stops the change taking effect.
+pub fn write_text(dir: &Path, file: &str, text: &str) {
+    #[cfg(target_arch = "wasm32")]
+    crate::web::remember(&dir.join(file), text);
+    #[cfg(not(target_arch = "wasm32"))]
+    if std::fs::create_dir_all(dir).is_ok() {
+        let _ = crate::dialogs::write_whole(&dir.join(file), text.as_bytes());
+    }
+}
+
+/// A JSON file of the app's own; None where it is missing or unreadable.
+pub fn read_own(dir: &Path, file: &str) -> Option<Value> {
+    serde_json::from_str(&read_text(dir, file)?).ok()
+}
+
 pub fn write_own(dir: Option<&Path>, file: &str, v: &Value) {
     let Some(dir) = dir else { return };
-    if let (Ok(()), Ok(text)) = (std::fs::create_dir_all(dir), serde_json::to_string_pretty(v)) {
-        let _ = write_whole(&dir.join(file), text.as_bytes());
+    if let Ok(text) = serde_json::to_string_pretty(v) {
+        write_text(dir, file, &text);
     }
 }
 

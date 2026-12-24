@@ -180,3 +180,28 @@ fn thin_lines_are_one_sharp_pixel_of_their_own_color_at_150_percent() {
     one(&across(plain.left() + 20.0, plain.top(), (0.0, 1.0)), "767676", ["ffffff", "efefef"], "a plain button");
     one(&across(list.left() + 60.0, list.top(), (0.0, 1.0)), "cad3dd", ["f5f6f7", "ffffff"], "the list of series");
 }
+
+/// In a window of odd size the figure's middle falls between two pixels, and the card then picks a side anew along
+/// every edge: a bar's top came out dashed (seen in Firefox, 2026-12-24).
+#[test]
+fn at_100_percent_each_pixel_on_screen_is_one_of_the_figures_own_in_a_window_of_any_size() {
+    for (width, height) in [(1200.0, 900.0), (1201.0, 900.0), (1200.0, 901.0), (1201.0, 901.0)] {
+        let mut h = Harness::builder().with_size(vec2(width, height)).with_step_dt(1.0 / 60.0).wgpu_setup(gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
+        h.run_steps(5);
+        let mut a = App(h);
+        open(&mut a, "samples/bar-grouped-viability.png");
+        a.0.state_mut().w.zoom_to(1.0);
+        a.0.run_steps(5);
+        let (view, from) = (a.w().view, a.0.state().canvas_origin());
+        let corner = (f64::from(from.x) + view.offset_x, f64::from(from.y) + view.offset_y);
+        assert!([corner.0, corner.1].iter().all(|c| (c - c.round()).abs() < 1e-3), "the figure starts at {corner:?} at {width} x {height}");
+        let picture = a.0.render().expect("a picture");
+        let img = a.w().image.clone().expect("a figure");
+        // around the first pair of bars, clear of the tools and the banner
+        let wrong = (560..600).flat_map(|y| (130..260).map(move |x| (x, y))).filter(|&(x, y)| {
+            let i = (y * img.width + x) * 4;
+            picture.get_pixel((corner.0.round() + x as f64) as u32, (corner.1.round() + y as f64) as u32).0[..3] != img.rgba[i..i + 3]
+        });
+        assert_eq!(wrong.count(), 0, "pixels that are not the figure's at {width} x {height}");
+    }
+}

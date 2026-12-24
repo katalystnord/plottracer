@@ -17,6 +17,7 @@ fn main() {
             .start(canvas.clone(), eframe::WebOptions::default(), Box::new(|cc| {
                 plottracer_app::web::take_pastes(cc.egui_ctx.clone());
                 let mut app = plottracer_app::app::PlotTracerApp::new(cc);
+                app.use_config_dir(plottracer_app::web::OWN_FILES.into());
                 app.use_models(plottracer_models::Models);
                 let ctx = cc.egui_ctx.clone();
                 plottracer_models::Models.redraw_with(move || ctx.request_repaint());

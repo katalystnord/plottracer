@@ -33,6 +33,25 @@ pub fn take(path: &Path) -> std::io::Result<Vec<u8>> {
     FILES.with_borrow_mut(|f| f.remove(path)).ok_or_else(|| ErrorKind::NotFound.into())
 }
 
+/// Where the app's own small files (settings, panel width, best scores) are kept between visits, in this browser only.
+pub const OWN_FILES: &str = "/plottracer";
+
+fn storage() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok()?
+}
+
+/// A small file written on this visit or an earlier one.
+pub fn remembered(path: &Path) -> Option<String> {
+    storage()?.get_item(path.to_str()?).ok()?
+}
+
+/// Keep one. A browser that keeps nothing (a private window, storage refused) forgets it with the page.
+pub fn remember(path: &Path, text: &str) {
+    if let (Some(s), Some(key)) = (storage(), path.to_str()) {
+        let _ = s.set_item(key, text);
+    }
+}
+
 /// Let the browser draw and answer for a while.
 pub async fn pause(ms: i32) {
     let wait = js_sys::Promise::new(&mut |done, _| {

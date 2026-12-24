@@ -24,19 +24,20 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 
 **Runs everywhere today's app does**
 - [x] Linux: AppImage, `.deb`
-- [ ] Windows: never built or run
+- [ ] Windows: type-checks without an error (2026-12-24); never linked or run
 - [ ] macOS: never built or run (after the Rust conversion is done; David, 2026-12-22)
 - [ ] On the apt server under the name `plottracer`, as an ordinary update
 
 **Gaps against today's app**
 - [ ] The models on a graphics card: written, never run. A measuring program is ready
-- [ ] Three forms of TIFF, annotations in PDFs, right-to-left text
+- [x] Fax TIFFs packed two-dimensionally or as Huffman codes (2026-12-24)
+- [ ] Annotations in PDFs, right-to-left text
 - [ ] A real agent program connected to the agents' server
 - [ ] Speed and memory of both apps measured on a quiet computer
 
 **The web version**
-- [ ] Remembers settings between visits
-- [ ] Tried in Firefox and Safari
+- [x] Remembers settings, the panel's width and the best scores between visits (2026-12-24)
+- [ ] Tried in Safari. Firefox 162: runs; the settings, opening a figure and capturing it tried on 2026-12-24
 - [ ] Somewhere to live: a host that takes a 106 MB file and sends the two headers for several threads
 - [ ] A "Try it in your browser" button on the website (*suggested*)
 
