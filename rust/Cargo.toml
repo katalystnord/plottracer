@@ -6,9 +6,8 @@ exclude = ["vendor"]
 [workspace.package]
 version = "3.0.0-dev"
 edition = "2021"
-license = "AGPL-3.0-only"
-# beast's system rustc is 1.93; other house projects pin to it too
-rust-version = "1.93"
+license = "GPL-3.0-only"
+rust-version = "1.96"
 
 [profile.test]
 opt-level = 2

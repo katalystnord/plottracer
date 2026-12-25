@@ -22,4 +22,4 @@ cd rust && cargo test                                                  # replay 
 
 Images are read from the PNGs in the repository on both sides; the generator records the path, not the pixels.
 
-The system rustc on beast is 1.93 (`rust-version` in Cargo.toml), as the house's other Rust projects use.
+Needs Rust 1.96 or newer (`rust-version` in Cargo.toml), which egui 0.38 and its text layout ask for.

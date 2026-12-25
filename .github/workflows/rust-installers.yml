@@ -22,15 +22,22 @@ jobs:
         shell: bash
       - run: command -v makensis || test -x "/c/Program Files (x86)/NSIS/makensis.exe" || choco install nsis -y --no-progress
         shell: bash
-      - name: Tests
-        shell: bash
-        run: cd rust && cargo test --release --workspace --no-fail-fast
-        env: { PLOTTRACER_ORT: cpu }
       - run: rust/packaging/build-windows.sh
         shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: windows, path: rust/dist/*.exe, retention-days: 1 }
+  windows-tests:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.96.1 --profile minimal && rustup default 1.96.1
+        shell: bash
+      - name: Tests
+        shell: bash
+        run: cd rust && cargo test --release --workspace --no-fail-fast
+        env: { PLOTTRACER_ORT: cpu }
   mac:
     runs-on: macos-26-intel
     timeout-minutes: 90

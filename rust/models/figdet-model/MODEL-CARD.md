@@ -9,7 +9,7 @@ The file `ui/figdet-model/detector.onnx` (in the app: `resources/app/ui/figdet-m
 - **Architecture and starting weights:** RF-DETR Nano by Roboflow, Apache-2.0
   (<https://github.com/roboflow/rf-detr>), fine-tuned by Katalyst Nord.
 - **sha256:** `3e0ddfaec9766965db030d73fe6d1be0be8f13d2bf9c903dd9db3aa5a2bbfaa3`
-- **Licence of these weights:** AGPL-3.0, as part of PlotTracer.
+- **Licence of these weights:** GPL-3.0, as part of PlotTracer.
 
 ## Training data
 

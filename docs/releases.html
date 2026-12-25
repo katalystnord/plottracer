@@ -75,6 +75,18 @@
     </div>
       <article class="rel">
         <div class="rel-head">
+          <span class="rel-ver data">2.9.8</span>
+          <span class="rel-when">2026-12</span>
+        </div>
+        <div class="rel-body">
+          <h2>A slow reading no longer closes the program</h2>
+          <p class="rel-lede">One fix, for every version since 2.9.0. A reading of the figure is given up on after 30 seconds, and stopping it could take PlotTracer down with unsaved work. Now it is refused with a message and the next one works. Quitting while a figure is being read ends cleanly too.</p>
+          <p class="rel-more"><a href="https://github.com/katalystnord/plottracer/releases/tag/v2.9.8">Full release notes for 2.9.8</a></p>
+        </div>
+      </article>
+
+      <article class="rel">
+        <div class="rel-head">
           <span class="rel-ver data">2.9.7</span>
           <span class="rel-when">2026-12</span>
         </div>
@@ -352,10 +364,10 @@
       <p>An actively-developed, cross-platform desktop digitizer for scientific figures.
          Built by Katalyst Nord, Stockholm.</p>
       <p class="attrib" style="margin-top:14px;">
-        Distributed under the AGPL-3.0. PlotTracer started from the open-source
-        WebPlotDigitizer by Ankit Rohatgi; some algorithms are clean-room
+        Distributed under the GPL-3.0. Some algorithms are clean-room
         reimplementations of Engauge Digitizer ideas. It also reads
-        StarryDigitizer projects (MATO Tomoya, MIT) - the format only.
+        WebPlotDigitizer (Ankit Rohatgi, AGPL-3.0) and StarryDigitizer
+        (MATO Tomoya, MIT) projects - the formats only.
         Acknowledged with thanks.
       </p>
     </div>

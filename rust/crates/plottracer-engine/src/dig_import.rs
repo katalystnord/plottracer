@@ -1,6 +1,6 @@
 //! Rust port of `engine/digImport.ts`: read an Engauge Digitizer project (`.dig`).
 //!
-//! Clean-room: Engauge Digitizer is GPL-2.0, which is not compatible with our AGPL-3.0, so this was written from the
+//! Clean-room: Engauge Digitizer is GPL-2.0, which is not compatible with our GPL-3.0, so this was written from the
 //! file format (the structure of real `.dig` documents, read as data) and never from Engauge's C++. The test
 //! fixtures are ours for the same reason. Reading many formats puts PlotTracer downstream of the whole field, so
 //! nothing here has, or may grow, a matching writer.

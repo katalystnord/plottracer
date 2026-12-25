@@ -313,7 +313,7 @@ while every instrument reports green.
 - **Name / token:** PlotTracer / `plottracer`
 - **What it is:** a cross-platform (Linux / macOS / Windows) Electron desktop app
   that extracts numerical data from the figures in scientific papers.
-- **Licence:** AGPL-3.0.
+- **License:** GPL-3.0 from 3.0 on (David, 2026-12-25); 2.9.x is AGPL-3.0.
 - **Lineage & attribution:** started from **WebPlotDigitizer** by Ankit
   Rohatgi (AGPL-3.0). ⚑ Its code was rewritten clean-room in 2026-12
   (`docs/cleanroom/`) and, at David's request (2026-12-21), its credit was removed
@@ -429,7 +429,7 @@ npm test            # builds ui/, then runs the full vitest suite (unit + e2e)
 
 ## Key constraints
 
-- **AGPL-3.0 compatibility** for all code. The Engauge-derived algorithms are
+- **GPL-3.0 compatibility** for all code. The Engauge-derived algorithms are
   clean-room - keep implementation and any reference reading clearly separated.
 - **No cloud dependency.** The app must work fully offline; a user's figures never
   leave their machine.

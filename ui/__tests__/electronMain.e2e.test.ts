@@ -525,4 +525,20 @@ describe('ui/electron-main.cjs - the first button on a clean open', () => {
       await app.close();
     }
   }, 30000);
+
+  // Quitting ended the reader's thread by force, which aborts the process when the model runtime is computing (2.9.8).
+  it('quits cleanly while a figure is being read', async () => {
+    const png = fs.readFileSync(SAMPLE_IMAGE).toString('base64');
+    for (const ms of [300, 900, 1500]) {
+      const { app, page } = await launchProductionApp();
+      const child = app.process();
+      const ended = new Promise<[number | null, string | null]>((resolve) => child.once('exit', (code, signal) => resolve([code, signal])));
+      await page.evaluate((b64) => {
+        void (window as unknown as { electronAPI: { detectChartElements(b: string): Promise<unknown> } }).electronAPI.detectChartElements(b64);
+      }, png);
+      await page.waitForTimeout(ms);
+      await app.evaluate(({ app: a }) => a.quit()).catch(() => undefined);
+      expect(await ended, `quit ${ms} ms into the read`).toEqual([0, null]);
+    }
+  }, 120000);
 });

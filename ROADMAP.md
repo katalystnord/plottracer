@@ -72,7 +72,7 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       60.8%, as on the accuracy page; bars with the detector 79.3% on the real figures, where the page says 79.5%
 - [ ] The manual and the website brought up to date
       (2.9.3 to 2.9.6 drafted for the website's release page, on the branch `website-2.9.6`; David reads them first)
-- [ ] The license for 3.0: David leans strongly toward GPL-3.0, to come with the Rust release. AGPL-3.0 until he decides
+- [x] The license for 3.0: GPL-3.0 (David, 2026-12-25). 2.9 stays AGPL-3.0
 - [x] The Rust code compared with WebPlotDigitizer's: ours (`docs/cleanroom/review-2026-12-23.md`)
 - [x] The recognizable names left over from it replaced in the Rust (2026-12-24)
 - [ ] What outside contributors agree to, before the first contribution is accepted (*suggested*)

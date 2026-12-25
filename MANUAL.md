@@ -960,6 +960,6 @@ takes them down; a pan or a zoom leaves them up.
 
 ---
 
-*PlotTracer is free and open source (AGPL-3.0) and fully offline. PlotTracer itself
+*PlotTracer is free and open source (GPL-3.0) and fully offline. PlotTracer itself
 sends nothing anywhere; if you connect a cloud AI agent, what the agent looks at goes
 to its provider.*

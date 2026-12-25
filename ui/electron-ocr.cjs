@@ -28,20 +28,37 @@ const { Worker } = require('worker_threads')
  * ⚠️⚑⚑ A READER THAT NEVER ANSWERS MUST BECOME A REFUSAL. The Tesseract worker
  * once hung for ever on a missing module (v2.4); the bound stays because the next
  * dead engine should be a sentence on screen, not a control that never comes back.
- * With the engine in a thread, running out of time now really stops the read.
+ * Running out of time answers at once; the thread is then let go (`letGo`).
  */
 const READ_TIMEOUT_MS = 30000
 
 let worker = null
 let nextId = 1
 const pending = new Map()
+// threads told to stop that have not ended yet, each with the promise of its end
+const leaving = new Map()
+
+/**
+ * Tell a thread to stop, and give the promise of its end.
+ *
+ * ⚠️⚑⚑ NEVER `terminate()` IT. The native model runtime computes inside one call into C++; ending the thread during
+ * that call makes the call's return throw where nothing can catch it, and the whole process aborts, unsaved work
+ * included (2.9.8: 10 of 30 stopped reads). So the thread is asked, and ends itself between two calls.
+ */
+function letGo(w) {
+  if (!leaving.has(w)) {
+    leaving.set(w, new Promise((resolve) => w.once('exit', resolve)).then(() => void leaving.delete(w)))
+    w.postMessage({ kind: 'stop' })
+  }
+  return leaving.get(w)
+}
 
 function dropWorker(reason) {
   const w = worker
   worker = null
   for (const [, settle] of pending) settle({ error: reason })
   pending.clear()
-  if (w) void w.terminate()
+  if (w) void letGo(w)
 }
 
 // Where the model runtime keeps its GPU-trial marker (electron-ort.cjs): the app's own folder. Outside Electron (a
@@ -64,7 +81,10 @@ function getWorker() {
     settle(error !== undefined ? { error: `Could not read the text: ${error}` } : answer)
   })
   // ⚑ A thread that dies takes its reads with it as refusals, never as silence.
-  w.on('error', (e) => dropWorker(`Could not read the text: ${e && e.message ? e.message : String(e)}`))
+  // Only its own: one that was let go must not take down the reads of the thread that follows it.
+  w.on('error', (e) => {
+    if (worker === w) dropWorker(`Could not read the text: ${e && e.message ? e.message : String(e)}`)
+  })
   w.on('exit', () => {
     if (worker === w) dropWorker('Could not read the text: the reader stopped unexpectedly.')
   })
@@ -93,7 +113,7 @@ function readText(pngBase64, timeoutMs = READ_TIMEOUT_MS, options = {}) {
     })
     timer = setTimeout(() => {
       if (!pending.has(id)) return
-      // ⚑ The thread is ended, so a later attempt starts a fresh one.
+      // ⚑ The thread is let go, so a later attempt starts a fresh one.
       dropWorker(
         `The text reader did not answer within ${Math.round(timeoutMs / 1000)} seconds, so it was stopped. Try again, and if it keeps happening the OCR engine did not start.`
       )
@@ -165,12 +185,20 @@ function detectChartElements(pngBase64, timeoutMs = READ_TIMEOUT_MS, options = {
   })
 }
 
-/** Let the reader's thread go when the app is quitting. */
+/** Whether a reader's thread is still there, so that quitting has something to wait for. */
+function ocrRunning() {
+  return worker !== null || leaving.size > 0
+}
+
+/** Let the reader's thread go when the app is quitting; done when every thread has ended. */
 async function shutdownOcr() {
   const w = worker
   worker = null
   pending.clear()
-  if (w) await w.terminate()
+  if (w) void letGo(w)
+  // unref'd, a thread keeps nothing waiting; here it must
+  for (const l of leaving.keys()) l.ref()
+  await Promise.all(leaving.values())
 }
 
-module.exports = { readText, classifyFigure, detectChartElements, shutdownOcr }
+module.exports = { readText, classifyFigure, detectChartElements, ocrRunning, shutdownOcr }

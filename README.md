@@ -1,6 +1,6 @@
 # PlotTracer
 
-[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 
 A fully offline, cross-platform desktop application for extracting quantitative data from charts and graphs. Load a figure, calibrate the axes, place or auto-trace points, export to CSV / JSON / Excel / LaTeX / MATLAB / Python / R - no account, no internet connection, no browser required.
 
@@ -203,7 +203,7 @@ Finding a chart's parts (plot area, ticks, labels, titles, legend, color key, ba
 bundled: **RF-DETR Nano** by Roboflow (Apache-2.0), fine-tuned by us. It was trained on charts from our own generator
 and on the **CHART-Info ICPR 2022** PMC training split: figures from CC BY articles in PubMed Central, with annotations
 by the CHART-Info organizers under CC BY-NC-SA 4.0 (<https://chartinfo.github.io/>). The weights are part of
-PlotTracer, under the AGPL; they contain no copy of the training figures or annotations. Its model card is
+PlotTracer, under the GPL; they contain no copy of the training figures or annotations. Its model card is
 [`rust/models/figdet-model/MODEL-CARD.md`](rust/models/figdet-model/MODEL-CARD.md).
 
 > RF-DETR - Copyright (c) Roboflow
@@ -216,7 +216,7 @@ PlotTracer, under the AGPL; they contain no copy of the training figures or anno
 
 Issues and pull requests are welcome. Please note:
 
-- All contributions must be **AGPL-3.0 compatible**.
+- All contributions must be **GPL-3.0 compatible**.
 - The Engauge-derived algorithms must remain **clean-room** rewrites - do not copy GPL-2.0 C++ source.
 - PlotTracer records what a figure *shows* and derives values from the calibration; it does not invent or interpret data. Features that would fabricate precision or infer values the pixels don't carry are out of scope by design.
 
@@ -224,4 +224,4 @@ Issues and pull requests are welcome. Please note:
 
 ## License
 
-GNU Affero General Public License v3.0 - see [LICENSE](LICENSE) for the full text.
+GNU General Public License v3.0 - see [LICENSE](LICENSE) for the full text.

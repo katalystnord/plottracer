@@ -1,4 +1,4 @@
-PlotTracer's Rust crates (rust/crates/) are licensed AGPL-3.0, as PlotTracer is.
+PlotTracer's Rust crates (rust/crates/) are licensed GPL-3.0, as PlotTracer is.
 
 They include code from these third-party sources, kept under their own terms:
 

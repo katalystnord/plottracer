@@ -50,4 +50,4 @@ On 2026-12-22 at 23:22 seven builds at once closed the terminal everybody ran in
 
 No em or en dashes anywhere. American spelling. No panic a user can cause: errors are said on screen, with the warning
 triangle (`widgets::warning_line`). Slow work runs off the drawing thread. No third-party credit in About; libraries
-copied from are credited in `rust/NOTICE`. A new dependency must be AGPL-compatible: say which and why.
+copied from are credited in `rust/NOTICE`. A new dependency must be GPL-compatible: say which and why.

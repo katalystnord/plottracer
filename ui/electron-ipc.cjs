@@ -164,10 +164,15 @@ function registerIpcHandlers(ipcMain, dialog, getMainWindow) {
   registerSettingsHandlers(ipcMain, userData, (value) => { void agents.apply(value) })
   require('electron').app.whenReady().then(() => agents.apply(readSettingsFile(userData())))
 
-  require('electron').app.on('will-quit', () => {
+  // ⚑ Quitting waits for the reader: ending the process while the model runtime computes is the same crash as ending
+  // its thread (`letGo` in electron-ocr.cjs). The windows are gone by now, so nothing on screen waits.
+  const { app } = require('electron')
+  app.on('will-quit', (event) => {
     void agents.stop()
-    const { shutdownOcr } = require('./electron-ocr.cjs')
-    void shutdownOcr()
+    const { ocrRunning, shutdownOcr } = require('./electron-ocr.cjs')
+    if (!ocrRunning()) return
+    event.preventDefault()
+    void shutdownOcr().then(() => app.quit())
   })
 }
 
