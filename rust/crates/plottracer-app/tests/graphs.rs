@@ -259,3 +259,27 @@ fn a_new_graph_is_given_its_type_without_a_question() {
     a.0.state_mut().w.request_type("pie");
     assert!(a.asked());
 }
+
+/// Case 23: a second Y axis over the same X is in the table at common X values, whichever graph is in hand.
+#[test]
+fn one_table_at_common_x_values_holds_the_graphs_on_one_x_axis() {
+    use plottracer_engine::common_x::XValues;
+    let mut a = two_y_axes();
+    let csv = ExportTarget::Table(TableFormat::Csv);
+    a.0.state_mut().w.export_all = true;
+    a.0.state_mut().w.export_x = XValues::EverySeries;
+    let table = exported(&mut a, csv);
+    let mut lines = table.lines();
+    assert_eq!(lines.next().unwrap(), "X,Graph 1: Series 1 Y,Graph 2: Series 1 Y", "{table}");
+    let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').collect()).collect();
+    assert!(rows.len() == 3 && !rows[0][1].is_empty() && rows[0][2].is_empty() && rows[1][1].is_empty() && !rows[1][2].is_empty(), "{table}");
+    a.0.state_mut().w.switch_to_graph(0);
+    a.0.state_mut().w.export_x = XValues::EverySeries;
+    assert_eq!(exported(&mut a, csv), table);
+    // of one graph alone when that is what is asked for
+    a.0.state_mut().w.export_all = false;
+    assert_eq!(exported(&mut a, csv).lines().next().unwrap(), "X,Series 1 Y");
+    a.0.state_mut().w.export_all = true;
+    a.press("Export");
+    a.shot("graphs-common-x");
+}

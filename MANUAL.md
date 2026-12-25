@@ -897,7 +897,8 @@ every series together, at those of the active series, or at an even step you typ
 Between two recorded points Y is read off the straight line that joins them in the
 figure, so along a log axis' own scale; past a series' ends the cell is blank. A
 series that goes back in X, a loop, has no single Y at an X: the menu names it and
-leaves it out. That table is not the record, so exporting it does not count as
+leaves it out. With several graphs on the figure, those on the same X axis are in the
+table too, each on its own Y axis; one with another X axis is named and left out. That table is not the record, so exporting it does not count as
 saving your work.
 
 **The format menu says what each format will not carry, before you pick one.** No

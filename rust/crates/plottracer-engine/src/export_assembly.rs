@@ -7,7 +7,7 @@
 //! Seam: the calibration session is not ported yet. [`ExportSession`] is the part of it an export reads;
 //! `calibration_session` will implement it.
 
-use crate::common_x::{at_common_x, common_x_section, CommonX, XValues};
+use crate::common_x::{common_x_section, CommonX, OnAxes};
 use crate::contour_level::ContourLevel;
 use crate::csv_export::{
     measurements_json,
@@ -136,27 +136,20 @@ pub fn export_holds_all_work(session: &dyn ExportSession, scope: ExportScope, fi
     !others || (scope == ExportScope::All && session.export_shape() != ExportShape::Bins)
 }
 
-/// The exported series at common X values, for `ExportAssemblyInput::common_x`; None where the export is of the points
-/// as recorded.
-pub fn common_x_of(session: &dyn ExportSession, axes: &AnyAxes, config_id: &str, scope: ExportScope, precision: PrecisionMode, wanted: XValues) -> Option<Result<CommonX, String>> {
+/// The exported series of an XY graph with their rows as recorded, for `at_common_x`, and each one's index in the
+/// session.
+pub fn rows_on_axes<'a>(session: &dyn ExportSession, axes: &'a AnyAxes, config_id: &str, scope: ExportScope, precision: PrecisionMode) -> Option<(OnAxes<'a>, Vec<usize>)> {
     let AnyAxes::XY(axes) = axes else { return None };
-    if wanted == XValues::Recorded || config_id != "xy" {
+    if config_id != "xy" {
         return None;
     }
     let active = session.active_dataset_index();
     let infos: Vec<DatasetInfo> = session.dataset_infos().into_iter().filter(|i| scope == ExportScope::All || i.index == active).collect();
-    let rows: Vec<SeriesForCsv> = infos
+    let rows = infos
         .iter()
         .map(|i| SeriesForCsv { name: i.name.clone(), rows: session.export_rows(i.index, precision), relation: session.error_relation(i.index), ..Default::default() })
         .collect();
-    let wanted = match wanted {
-        XValues::Series(index) => match infos.iter().position(|i| i.index == index) {
-            Some(at) => XValues::Series(at),
-            None => return Some(Err("The series whose X values were asked for is not among those exported.".into())),
-        },
-        w => w,
-    };
-    Some(at_common_x(axes, &rows, wanted, precision))
+    Some((OnAxes { axes, rows }, infos.iter().map(|i| i.index).collect()))
 }
 
 /// The JSON export: pixel-free series objects, each carrying whatever derived blocks it owns.

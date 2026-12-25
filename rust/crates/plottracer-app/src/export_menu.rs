@@ -17,11 +17,11 @@ use plottracer_core::model::plot_data_axes::AnyAxes;
 use plottracer_core::model::math_functions::js;
 use plottracer_core::model::measurement_values::{measurement_value, MeasureContext, MeasureTool, PixelToData};
 use plottracer_engine::axes_type_configs::option_bool;
-use plottracer_engine::common_x::{go_back, usual_step, CommonX, XValues};
+use plottracer_engine::common_x::{apart_note, at_common_x, go_back, same_x_axis, usual_step, CommonX, OnAxes, XValues};
 use plottracer_engine::colour_measure::colour_measure_reading;
 use plottracer_engine::csv_export::{HeatmapExportCell, HeatmapKeyExport, HeatmapValueSource, MeasurementCsvRow};
 use plottracer_engine::curve_fit_panel::get_curve_fit_state;
-use plottracer_engine::export_assembly::{build_export_json, build_export_sections, common_x_of, ExportAssemblyInput, ExportScope};
+use plottracer_engine::export_assembly::{build_export_json, build_export_sections, rows_on_axes, ExportAssemblyInput, ExportScope};
 use plottracer_engine::export_capability::{export_omission_note, format_limitation_note, ExportContent, ExportTarget};
 use plottracer_engine::export_naming::{export_base_name, export_filter_name, NamedExportFormat};
 use plottracer_engine::geometry_panel::get_geometry_state;
@@ -212,10 +212,51 @@ impl Workspace {
         self.session.all_series().iter().all(|s| s.get_count() == 0) && self.measures.is_empty() && self.heatmap.cells.is_empty()
     }
 
-    /// The series at common X values, when the menu asks for that.
+    /// The series at common X values, when the menu asks for that: those of every graph of the figure on this X axis,
+    /// each read on its own Y axis.
     pub(crate) fn common_x(&self, precision: PrecisionMode) -> Option<Result<CommonX, String>> {
+        if self.export_x == XValues::Recorded {
+            return None;
+        }
         let scope = if self.export_all { ExportScope::All } else { ExportScope::Active };
-        common_x_of(&*self.session, self.session.get_axes()?, &self.config_id, scope, precision, self.export_x)
+        let in_hand = rows_on_axes(&*self.session, self.session.get_axes()?, &self.config_id, scope, precision)?;
+        let mut wanted = self.export_x;
+        if let XValues::Series(index) = wanted {
+            match in_hand.1.iter().position(|i| *i == index) {
+                Some(at) => wanted = XValues::Series(at),
+                None => return Some(Err("The series whose X values were asked for is not among those exported.".into())),
+            }
+        }
+        if !self.graphs.several() || !self.export_all {
+            return Some(at_common_x(&[in_hand.0], wanted, precision));
+        }
+        let height = self.image.as_ref().map_or(0, |i| i.height);
+        let sessions: Vec<_> = self.graphs.list.iter().map(|g| (&g.name, g.waiting.as_ref().map(|w| (w.session(height), &w.config_id)))).collect();
+        let x_axis = in_hand.0.axes;
+        let mut in_hand = Some(in_hand.0);
+        let (mut on_it, mut names, mut apart) = (Vec::new(), Vec::new(), Vec::new());
+        for (name, waiting) in &sessions {
+            let graph = match waiting {
+                None => in_hand.take(),
+                Some((s, kind)) => s.get_axes().and_then(|a| rows_on_axes(s, a, kind, scope, precision)).map(|g| g.0).filter(|g| same_x_axis(x_axis, g)),
+            };
+            let Some(graph) = graph else {
+                apart.push(name.to_string());
+                continue;
+            };
+            if let (None, XValues::Series(at)) = (waiting, wanted) {
+                wanted = XValues::Series(at + on_it.iter().map(|g: &OnAxes| g.rows.len()).sum::<usize>());
+            }
+            on_it.push(graph);
+            names.push(name.as_str());
+        }
+        if on_it.len() > 1 {
+            // as the graphs' own tables are titled
+            for (g, name) in on_it.iter_mut().zip(names) {
+                g.rows.iter_mut().for_each(|s| s.name = format!("{name}: {}", s.name));
+            }
+        }
+        Some(at_common_x(&on_it, wanted, precision).map(|c| CommonX { apart, ..c }))
     }
 
     /// The X axis, where rows at common X values mean something, and how far the points go along it.
@@ -274,8 +315,8 @@ impl Workspace {
                 if !c.left_out.is_empty() {
                     crate::widgets::warning_line(ui, icons, &format!("{} in X and so has no single Y at an X. Not in this table.", go_back(&c.left_out)));
                 }
-                if self.graphs.several() {
-                    ui.add(egui::Label::new(small(&format!("Only \u{201c}{}\u{201d}: the X values of another graph can be of another quantity.", self.graphs.active_name().unwrap_or_default()))).wrap());
+                if let Some(note) = apart_note(&c) {
+                    ui.add(egui::Label::new(small(&note)).wrap());
                 }
                 let others = self.session.all_series().iter().filter(|s| s.get_count() > 0).count();
                 if !self.export_all && others > 1 {

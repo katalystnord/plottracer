@@ -22,7 +22,7 @@ use plottracer_core::model::math_functions::js;
 use plottracer_core::model::measurement_values::RecordedMeasureTool;
 use plottracer_engine::graphs::SharedAxes;
 use plottracer_engine::contour_level::ContourLevelSource;
-use plottracer_engine::common_x::{go_back, CommonX, XValues};
+use plottracer_engine::common_x::{apart_note, go_back, CommonX, XValues};
 use plottracer_engine::export_capability::ExportTarget;
 use plottracer_engine::curve_fit_panel::{curve_fit_report, run_curve_fit, set_curve_fit_state, RunCurveFitOptions, POLYNOMIAL};
 use plottracer_engine::geometry_panel::{geometry_summary, run_geometry, set_geometry_state, GeometryState};
@@ -981,9 +981,11 @@ impl Call<'_> {
         let rows_at = self.rows_at()?;
         let content = self.app.agent_export(target, !one, rows_at)?;
         let common = if rows_at == XValues::Recorded { String::new() } else {
-            let left_out = self.app.agent_common_x(!one, rows_at).map(|c| c.left_out).unwrap_or_default();
+            let made = self.app.agent_common_x(!one, rows_at);
+            let apart = made.as_ref().and_then(apart_note).map(|n| format!(" {n}")).unwrap_or_default();
+            let left_out = made.map(|c| c.left_out).unwrap_or_default();
             let left = if left_out.is_empty() { String::new() } else { format!(" {} in X and so has no single Y at an X: not in this table.", go_back(&left_out)) };
-            format!(" One table at common X values: between two recorded points Y is read off the straight line joining them, and it is blank past a series' ends. It is not the recorded points themselves.{left}")
+            format!(" One table at common X values: between two recorded points Y is read off the straight line joining them, and it is blank past a series' ends. It is not the recorded points themselves.{left}{apart}")
         };
         let now = &self.app.settings.now;
         let shaped = format!(

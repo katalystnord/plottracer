@@ -6,7 +6,8 @@ use crate::dialogs::write_whole;
 use crate::documents::{read_file, stem, Door};
 use crate::export_menu::file_kind;
 use crate::extraction::RunKind;
-use plottracer_engine::common_x::XValues;
+use plottracer_core::model::export_precision::PrecisionMode;
+use plottracer_engine::common_x::{apart_note, go_back, XValues};
 use plottracer_engine::export_capability::ExportTarget;
 use plottracer_models::Models;
 use std::collections::HashSet;
@@ -331,9 +332,12 @@ impl Run<'_> {
                 if app.w.x_axis().is_none() {
                     return Err(of("--x-values needs an XY graph with points on it.".into()));
                 }
-                if app.w.graphs.several() {
-                    let name = app.w.graphs.active_name().unwrap_or_default().to_string();
-                    self.say(file, &of(format!("only the graph \"{name}\" is in the table at common X values.")));
+                let common = app.w.common_x(PrecisionMode::Auto).and_then(Result::ok);
+                if let Some(c) = &common {
+                    let back = (!c.left_out.is_empty()).then(|| format!("{} in X and so has no single Y at an X: not in the table.", go_back(&c.left_out)));
+                    for note in apart_note(c).into_iter().chain(back) {
+                        self.say(file, &of(note));
+                    }
                 }
             }
             let text = app.w.render_export(target, self.wish.full_precision, self.wish.decimal_comma).map_err(of)?;

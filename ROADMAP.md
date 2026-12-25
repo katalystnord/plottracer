@@ -174,7 +174,7 @@ cases: `docs/v3.2-graphs-cases.md` (*suggested by Claude, for David to try and c
 - [x] Undo, crop and rotate, projects, exports, and the agents' tools cover all graphs of a figure
 - [x] Another program's project with several axis sets opens whole
 - [x] Automatic axis detection of a Y axis at the right
-- [ ] Rows at common X values over graphs that share their X axis
+- [x] Rows at common X values over graphs that share their X axis
 
 ## Later, in this order
 

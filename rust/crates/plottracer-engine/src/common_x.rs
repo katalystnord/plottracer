@@ -34,6 +34,8 @@ pub struct CommonX {
     pub series: Vec<SeriesForCsv>,
     /// The names of those that go back in X and so have several.
     pub left_out: Vec<String>,
+    /// The graphs of the figure whose X axis is another one, or that have none: they are not in this table.
+    pub apart: Vec<String>,
 }
 
 /// The X axis as a place along it: pixels along it from data, straight whatever its scale.
@@ -118,19 +120,35 @@ pub fn usual_step(axes: &XYAxes, low: f64, high: f64) -> f64 {
     clean([5.0, 2.0, 1.0].into_iter().map(|k| k * ten).find(|s| span / s >= 10.0).unwrap_or(ten))
 }
 
-/// `rows`: the exported series as recorded. `wanted` names a series by its place among them.
-pub fn at_common_x(axes: &XYAxes, rows: &[SeriesForCsv], wanted: XValues, precision: PrecisionMode) -> Result<CommonX, String> {
-    let any = AnyAxes::XY(axes.clone());
+/// The exported series of one graph, as recorded, and the axes they are read on.
+pub struct OnAxes<'a> {
+    pub axes: &'a XYAxes,
+    pub rows: Vec<SeriesForCsv>,
+}
+
+/// Whether two graphs of a figure have one X axis: it reads the same, within half a pixel, wherever the second has a
+/// point.
+pub fn same_x_axis(a: &XYAxes, b: &OnAxes) -> bool {
+    let (one, two) = (Along::of(a), Along::of(b.axes));
+    let x = |axes: &XYAxes, r: &ExportRow| axes.pixel_to_data(r.px, r.py).first().copied().unwrap_or(f64::NAN);
+    one.log == two.log && a.is_date(0) == b.axes.is_date(0) && b.rows.iter().flat_map(|s| &s.rows).all(|r| (one.place(x(a, r)) - one.place(x(b.axes, r))).abs() <= 0.5)
+}
+
+/// `graphs`: those with one X axis. `wanted` names a series by its place among all of theirs.
+pub fn at_common_x(graphs: &[OnAxes], wanted: XValues, precision: PrecisionMode) -> Result<CommonX, String> {
+    let Some(axes) = graphs.first().map(|g| g.axes) else { return Err("There are no points to export yet.".into()) };
+    let any: Vec<AnyAxes> = graphs.iter().map(|g| AnyAxes::XY(g.axes.clone())).collect();
+    let rows: Vec<(usize, &SeriesForCsv)> = graphs.iter().enumerate().flat_map(|(g, o)| o.rows.iter().map(move |s| (g, s))).collect();
     let scale = Along::of(axes);
     let place = |r: &ExportRow| {
         let along = scale.place(axes.pixel_to_data(r.px, r.py).first().copied().unwrap_or(f64::NAN));
         along.is_finite().then_some(At { along, px: r.px, py: r.py })
     };
-    let points: Vec<Vec<At>> = rows.iter().map(|s| s.rows.iter().filter_map(place).collect()).collect();
+    let points: Vec<Vec<At>> = rows.iter().map(|(_, s)| s.rows.iter().filter_map(place).collect()).collect();
     let (mut lines, mut left_out) = (Vec::new(), Vec::new());
-    for (s, p) in rows.iter().zip(&points).filter(|(_, p)| !p.is_empty()) {
+    for ((g, s), p) in rows.iter().zip(&points).filter(|(_, p)| !p.is_empty()) {
         match as_function(p) {
-            Some(f) => lines.push((s, f)),
+            Some(f) => lines.push(((*g, *s), f)),
             None => left_out.push(s.name.clone()),
         }
     }
@@ -180,7 +198,7 @@ pub fn at_common_x(axes: &XYAxes, rows: &[SeriesForCsv], wanted: XValues, precis
     }
     let (ox, oy) = (lines[0].1[0].px, lines[0].1[0].py);
     let y_there = axes.pixel_to_data(ox, oy).get(1).copied().unwrap_or(f64::NAN);
-    let read = |px: f64, py: f64, d: usize| value_at_pixel(&any, &PixelPoint { x: px, y: py, metadata: PixelMetadata::default() }, precision, &MonthNames::ENGLISH).into_iter().nth(d).unwrap_or(ExportValue::Null);
+    let read = |g: usize, px: f64, py: f64, d: usize| value_at_pixel(&any[g], &PixelPoint { x: px, y: py, metadata: PixelMetadata::default() }, precision, &MonthNames::ENGLISH).into_iter().nth(d).unwrap_or(ExportValue::Null);
     let xs: Vec<ExportValue> = stops
         .iter()
         .map(|&(along, value)| match value {
@@ -190,27 +208,34 @@ pub fn at_common_x(axes: &XYAxes, rows: &[SeriesForCsv], wanted: XValues, precis
             },
             None => {
                 let (px, py) = axes.data_to_pixel(scale.unscaled(along * scale.per_px), y_there);
-                read(px, py, 0)
+                read(0, px, py, 0)
             }
         })
         .collect();
     let series = lines
         .into_iter()
-        .map(|(s, line)| SeriesForCsv {
+        .map(|((g, s), line)| SeriesForCsv {
             name: s.name.clone(),
             relation: s.relation.clone(),
             rows: stops
                 .iter()
                 .zip(&xs)
                 .map(|(&(along, _), x)| match pixel_at(&line, along) {
-                    Some((px, py, own)) => ExportRow { px, py, values: vec![x.clone(), read(px, py, 1)], role: (!own).then_some(PointRole::Interpolated), supplied: None },
+                    Some((px, py, own)) => ExportRow { px, py, values: vec![x.clone(), read(g, px, py, 1)], role: (!own).then_some(PointRole::Interpolated), supplied: None },
                     None => ExportRow { px: f64::NAN, py: f64::NAN, values: vec![x.clone(), ExportValue::Null], role: None, supplied: None },
                 })
                 .collect(),
             ..Default::default()
         })
         .collect();
-    Ok(CommonX { series, left_out })
+    Ok(CommonX { series, left_out, apart: Vec::new() })
+}
+
+/// Why some graphs of the figure are not in the table; None when all are.
+pub fn apart_note(c: &CommonX) -> Option<String> {
+    let quoted: Vec<String> = c.apart.iter().map(|n| format!("\u{201c}{n}\u{201d}")).collect();
+    let (last, rest) = quoted.split_last()?;
+    Some(if rest.is_empty() { format!("{last} does not have this X axis, so it is not in this table.") } else { format!("{} and {last} do not have this X axis, so they are not in this table.", rest.join(", ")) })
 }
 
 /// "“Loop” goes back", "“A” and “B” go back".
