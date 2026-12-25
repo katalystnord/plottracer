@@ -1,0 +1,6 @@
+{
+  "name": "plottracer-web",
+  "private": true,
+  "description": "What the web version takes from npm: the runtime its models read with",
+  "dependencies": { "onnxruntime-web": "1.31.1" }
+}

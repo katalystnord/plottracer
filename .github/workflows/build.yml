@@ -1,185 +1,164 @@
-name: Build desktop binaries
+name: Build PlotTracer
 
-# Produces the PlotTracer installers on each platform's own runner - the only way
-# to get a real macOS .dmg / Windows .exe (they can't be cross-built on Linux).
-# Run it by hand from the Actions tab (workflow_dispatch), or automatically when a
-# version tag is pushed. On a tag push it also PUBLISHES a GitHub Release with the
-# installers attached (the `release` job) so the website's Download links work; a
-# hand run just leaves the artifacts on the run.
+# Tests PlotTracer and builds it for Linux, Windows, the Mac and the web, each on its own system, and starts the
+# Windows and Mac programs there. On every push that touches the program, by hand, and on a version tag, which also
+# publishes the release: its text is release-notes/<tag>.md, and a tag with a hyphen (v3.0.0-rc.1) is a pre-release.
+# PlotTracer 2.x is built in github.com/katalystnord/plottracer-ts.
 on:
   workflow_dispatch:
   push:
-    tags:
-      - 'v*'
+    branches: [rust-core, master]
+    paths: ['rust/**', '.github/workflows/build.yml']
+    tags: ['v*']
 
-# A newer run for the same ref supersedes an in-flight one.
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  RUST: 1.96.1
+  # rust/capped keeps a build within the memory of a desktop in use; a machine of GitHub's does nothing else
+  CAPPED_HELD: 1
+
 jobs:
-  # ⚑ THE DURABLE HALF OF THE TYPECHECK GATE. Until v2.1.0 this workflow ran
-  # `npm ci` and the packager and NOTHING else - no typecheck, no lint, no tests
-  # - so a commit that did not compile could be built, tagged and PUBLISHED. It
-  # nearly was: `vite build` strips types rather than checking them, exactly as
-  # vitest does, so nothing in the pipeline would have said a word.
-  # tools/git-hooks/pre-commit is the fast local half; this is the half that
-  # survives a fresh clone and `git commit --no-verify`.
-  check:
-    name: Typecheck and lint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci
-      # ⚑ The half that survives a fresh clone and `--no-verify`, for the style
-      # rule as well as the types. See tools/no-em-dashes.sh for why it exists.
-      - run: ./tools/no-em-dashes.sh
-      - run: npm run typecheck
-      - run: npm run lint
-
-  # ⚑⚑ A SEPARATE JOB, AND THAT IS THE WHOLE POINT. This used to be the last
-  # step of `check`, after lint - so on 2026-08-26 one unused variable exited 1
-  # and the board did not execute in CI for a day, while the commit that
-  # introduced the lint error asserted "lint 0 errors" in its own message. A
-  # style failure must not be able to hide the state of the tests. Steps
-  # fail-fast within a job; jobs do not, so as a job it always runs and both
-  # verdicts are visible at once. `build` needs BOTH, so nothing ships past
-  # either.
-  #
-  # ⚑⚑ UNTIL 2026-08-17 THIS PIPELINE NEVER RAN A TEST. A tag could be pushed,
-  # built and PUBLISHED with the whole board unexecuted anywhere but the
-  # maintainer's own machine. 3,900-odd tests in about a minute is the cheapest
-  # gate this project has ever been offered - which is why it is worth making
-  # sure it actually runs. See feedback_check_the_instrument_ran: a check that
-  # never ran reports nothing, and nothing looks like success from a distance.
-  #
-  # ⚑ Unit only, and NOT because the rest does not matter: the e2e suites drive
-  # a real Electron app on a virtual display and take ~22 minutes. Running them
-  # here would trade a fast trustworthy gate for a slow flaky one. **So this
-  # proves the pure layers, not the app** - his hands on the built package
-  # remain the only instrument pointing outward, and the local `npm test`
-  # remains the only one that drives the real thing.
-  #
-  # ⚑ The split is `vitest.unit.config.ts`, which excludes by the pattern
-  # `*.e2e.test.ts` rather than by a list - and `e2eContainment.test.ts`
-  # enforces that every Electron-launching file is named that way, so a new one
-  # cannot escape the pattern the way it would escape a list.
-  test:
-    name: Unit tests
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci
-      - run: npm run test:unit
-
-  build:
-    needs: [check, test]
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
+  tests:
+    name: Tests, ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            name: Linux
-            dist: linux
-          # An Intel machine, packaging for Apple chips: 2.9.1 and 2.9.2 went out without a Mac installer because
-          # GitHub had no Apple-chip machine free, and a job nobody takes holds up the whole release.
-          - os: macos-26-intel
-            name: macOS
-            dist: mac
-          - os: windows-latest
-            name: Windows
-            dist: win
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
-        with:
-          # The new app's build only needs ui/ + core/engine/algorithms + build/icons;
-          # the repository holds no Git LFS assets, so skip LFS for speed.
-          lfs: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci
-      # The models too large for git (the chart-element detector, 110 MB), from the models release, each checked
-      # against its sha256 in scripts/models.json. A failed download or a different file fails the job here:
-      # electron-builder would skip a missing file silently and ship the app without its detector.
-      - name: Fetch models
-        run: npm run models
-      # ui:dist:<platform> runs ui:build then electron-builder for that OS
-      # (build/electron-builder-ui.yml). mac/win are unsigned for now.
-      - name: Build ${{ matrix.name }} installer
-        run: npm run ui:dist:${{ matrix.dist }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: plottracer-${{ matrix.dist }}
-          path: |
-            dist-ui/*.AppImage
-            dist-ui/*.deb
-            dist-ui/*.dmg
-            dist-ui/*.zip
-            dist-ui/*.exe
-          if-no-files-found: error
-          # ⚑ 1 day, not 14. These artifacts exist only to ferry the installers
-          # from the three matrix jobs to the release job, which runs minutes later
-          # in the same workflow. ARTIFACTS count against the account's storage
-          # quota; RELEASE ASSETS on a public repo do not - so keeping ~500 MB of
-          # them alive for a fortnight after they have already been attached to the
-          # release was paying storage for a copy nobody reads. A hand-run
-          # (workflow_dispatch) build publishes no release, so its artifacts are the
-          # only output - one day is still enough to download them.
-          retention-days: 1
+      - run: ./tools/no-em-dashes.sh
+        if: runner.os == 'Linux'
+      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
+      # a graphics card in software, for the tests that draw
+      - run: sudo apt-get update -q && sudo apt-get install -yq mesa-vulkan-drivers libxkbcommon-dev libwayland-dev
+        if: runner.os == 'Linux'
+      - run: cd rust && cargo test --release --workspace --no-fail-fast
+        env: { PLOTTRACER_ORT: cpu }
 
-  # On a version-tag push, gather every platform's installer and publish a public
-  # GitHub Release with them attached - this is what the website's Download links
-  # point at. A hand (workflow_dispatch) run skips this and just leaves artifacts.
-  # A tag with a hyphen (v1.0.0-rc.3) is marked a pre-release; a clean tag (v1.0.0)
-  # is a full release and becomes "Latest".
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
+      - run: sudo apt-get update -q && sudo apt-get install -yq libxkbcommon-dev libwayland-dev libvulkan1 squashfs-tools
+      - run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml | head -1)
+          rust/packaging/build-deb.sh "${v/-/\~}"
+          rust/packaging/build-appimage.sh "$v"
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: "rust/dist/*.deb\nrust/dist/*.AppImage", if-no-files-found: error, retention-days: 1 }
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
+      - run: command -v makensis || test -x "/c/Program Files (x86)/NSIS/makensis.exe" || choco install nsis -y --no-progress
+      - run: rust/packaging/build-windows.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: rust/dist/*.exe, if-no-files-found: error, retention-days: 1 }
+      - name: Install it, start it, look at it, remove it
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem rust/dist/*.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $key = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -like 'PlotTracer*'
+          $key | Format-List DisplayName, InstallLocation, UninstallString
+          $exe = Get-ChildItem $env:LOCALAPPDATA -Recurse -Filter plottracer.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          $p = Start-Process $exe.FullName -ArgumentList (Resolve-Path samples/xy-multiseries-modulus.png) -PassThru -RedirectStandardError err.txt
+          Start-Sleep 25
+          Get-Content err.txt
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $pic = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($pic).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $pic.Save("$pwd/shot.png")
+          if ($p.HasExited) { throw "PlotTracer ended by itself: $($p.ExitCode)" }
+          Stop-Process $p; Start-Sleep 2
+          Start-Process ($key.UninstallString.Trim('"')) -ArgumentList '/S' -Wait; Start-Sleep 5
+          if (Test-Path $exe.FullName) { throw 'the uninstaller left the program' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows-shot, path: shot.png, retention-days: 1 }
+
+  mac:
+    name: Mac
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST && rustup target add aarch64-apple-darwin
+      - run: rust/packaging/build-mac.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: rust/dist/*.dmg, if-no-files-found: error, retention-days: 1 }
+
+  # The program for Apple chips is made on an Intel Mac and has to be started on an Apple one. The release does not
+  # wait for it: GitHub had no such machine free for 2.9.1 and 2.9.2, which went out without a Mac version for it.
+  mac-start:
+    name: Mac, started
+    needs: mac
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: mac }
+      - run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/pt plottracer_*.dmg
+          cp -R /tmp/pt/PlotTracer.app /tmp/PlotTracer.app
+          codesign --verify --deep /tmp/PlotTracer.app
+          /tmp/PlotTracer.app/Contents/MacOS/plottracer & pid=$!
+          sleep 20; kill -0 $pid && screencapture -x /tmp/shot.png; kill $pid
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mac-shot, path: /tmp/shot.png, retention-days: 1 }
+
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST && rustup target add wasm32-unknown-unknown
+      - run: |
+          v=$(grep -A1 '^name = "wasm-bindgen"$' rust/Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$v/wasm-bindgen-$v-x86_64-unknown-linux-musl.tar.gz" | tar xz -C "$RUNNER_TEMP" --strip-components 1
+          WASM_BINDGEN=$RUNNER_TEMP/wasm-bindgen rust/web/build.sh
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml | head -1)
+          cd rust/dist && mv web "plottracer-web-$v" && zip -qr "plottracer-web-$v.zip" "plottracer-web-$v"
+      - uses: actions/upload-artifact@v4
+        with: { name: web, path: rust/dist/*.zip, if-no-files-found: error, retention-days: 1 }
+
   release:
-    name: Publish release
-    needs: build
+    name: Publish the release
+    needs: [tests, linux, windows, mac, web]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    permissions: { contents: write }
     steps:
-      # Needed for `body_path` below -- this job otherwise never checks out the
-      # repo, so the notes file would not exist in its workspace and the page
-      # would publish bare again, which is the defect it exists to fix.
       - uses: actions/checkout@v4
-      - name: Download all installers
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts }
+      - uses: softprops/action-gh-release@v2
         with:
           files: |
-            artifacts/**/*.AppImage
-            artifacts/**/*.deb
-            artifacts/**/*.dmg
-            artifacts/**/*.zip
-            artifacts/**/*.exe
+            artifacts/linux/*
+            artifacts/windows/*
+            artifacts/mac/*
+            artifacts/web/*
           fail_on_unmatched_files: true
           prerelease: ${{ contains(github.ref_name, '-') }}
-          # ⚑ THE RELEASE PAGE IS THE DOWNLOAD PAGE, and until v2.1 it carried
-          # nothing but the auto-generated changelog link. Notes written into the
-          # tag annotation are visible only to `git tag -n`; this action does not
-          # read them, so v2.0.0, v2.0.1 and v2.0.2 all published BARE and had to
-          # be backfilled by hand. It mattered most for v2.0.2, whose whole reason
-          # to exist was to tell people their asymmetric error bars might be filed
-          # against the wrong point -- a warning published nowhere.
-          # `release-notes/<tag>.md` is now the source, and `generate_release_notes`
-          # stays on because softprops APPENDS the changelog to a supplied body
-          # rather than replacing it.
           body_path: release-notes/${{ github.ref_name }}.md
-          generate_release_notes: true
+          generate_release_notes: false

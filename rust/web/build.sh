@@ -8,7 +8,7 @@
 #   Cross-Origin-Embedder-Policy: require-corp
 # with every file, as serve.py does. Without them all works, on one thread.
 #
-# The models (42 MB) and their runtime come from models/ and the repository's node_modules/ (`npm ci`); a browser fetches
+# The models (42 MB) and their runtime come from models/ and npm (web/package.json); a browser fetches
 # each when it is first needed, and keeps it.
 #
 # Needs `rustup target add wasm32-unknown-unknown` and the wasm-bindgen of Cargo.lock's version (WASM_BINDGEN).
@@ -20,7 +20,8 @@ rm -rf dist/web
 mkdir -p dist/web
 "$bindgen" --target web --no-typescript --out-dir dist/web target/wasm32-unknown-unknown/release/plottracer.wasm
 cp web/index.html web/ort.mjs web/models.js dist/web/
-runtime=../node_modules/onnxruntime-web
+[ -d web/node_modules/onnxruntime-web ] || (cd web && npm ci --ignore-scripts --no-audit --no-fund)
+runtime=web/node_modules/onnxruntime-web
 mkdir -p dist/web/ort dist/web/models
 cp "$runtime"/dist/ort-wasm-simd-threaded.{mjs,wasm} dist/web/ort/
 cp models/NOTICE dist/web/models/
