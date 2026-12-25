@@ -6,7 +6,7 @@ A fully offline, cross-platform desktop application for extracting quantitative 
 
 ![PlotTracer screenshot](docs/assets/shot-hero.png)
 
-> **New: [3.0.0-rc.1](https://plottracer.com/3.0-rc1.html), the trial version of PlotTracer 3.0.** Rebuilt in Rust, a quarter of the size, and it reads more of the figure by itself. The version to rely on until 3.0 is finished is [2.9.8](https://github.com/katalystnord/plottracer/releases/tag/v2.9.8).
+> **New: [3.0.0-rc.1](https://plottracer.com/3.0-rc1.html), the release candidate of PlotTracer 3.0.** Rebuilt in Rust, a quarter of the size, and it reads more of the figure by itself. The version to rely on until 3.0 is finished is [2.9.8](https://github.com/katalystnord/plottracer/releases/tag/v2.9.8).
 
 ---
 
@@ -94,7 +94,7 @@ No account required, no data sent to any server, and no dependency on any compan
 
 Installers for **Linux** (AppImage + `.deb`), **Windows** (`.exe`), and **macOS** (`.dmg`, for Apple chips) are on the [releases page](https://github.com/katalystnord/plottracer/releases):
 
-- **[3.0.0-rc.1](https://github.com/katalystnord/plottracer/releases/tag/v3.0.0-rc.1)**, the trial version of 3.0
+- **[3.0.0-rc.1](https://github.com/katalystnord/plottracer/releases/tag/v3.0.0-rc.1)**, the release candidate of 3.0
 - **[2.9.8](https://github.com/katalystnord/plottracer/releases/tag/v2.9.8)**, the stable version, and the last of PlotTracer 2. Its code is in [plottracer-ts](https://github.com/katalystnord/plottracer-ts).
 
 > The mac and Windows builds are currently **unsigned** - on first launch macOS Gatekeeper needs a right-click → *Open*, and Windows SmartScreen a *More info → Run anyway*. Code-signing is a planned follow-up.
