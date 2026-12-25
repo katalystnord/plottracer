@@ -273,3 +273,21 @@ fn a_candle_takes_four_marks_by_name_and_its_direction_from_the_figure() {
     let why = a.0.state().rail_refusal(plottracer_app::rail::RailTool::ErrorBars).unwrap();
     assert!(why.contains("four measured values"), "{why}");
 }
+
+/// Its Open and Close were exchanged at every look, so a figure saved and opened again was another one.
+#[test]
+fn a_candle_that_closed_where_it_opened_is_never_turned() {
+    let mut a = App::web("Candlestick");
+    a.calibrate_bars(4);
+    for (x, y) in [(300.0, 370.0), (300.0, 320.0), (340.0, 320.0), (300.0, 280.0)] {
+        a.tap(x, y);
+    }
+    let tuple = |a: &App| a.w().session.get_dataset().tuples_snapshot()[0].clone();
+    let was = tuple(&a);
+    let img = a.w().image.clone().unwrap();
+    let s = &mut a.0.state_mut().w.session;
+    // whichever way the figure's color says it went
+    let turned = [false, true].map(|flipped| s.read_candle_directions(&img.rgba, img.width, img.height, Some(flipped)));
+    assert_eq!(turned, [0, 0]);
+    assert_eq!(tuple(&a), was);
+}

@@ -2785,6 +2785,11 @@ fn a_cell_picked_in_a_column_taken_back_is_picked_no_more() {
     a.press("Unfold calibration");
     a.press("+ Column boundary");
     a.press("Fold calibration");
+    // in a wide font the sixth column has to be scrolled to
+    let table = a.0.get_by_label_contains("Cell C2 R1:").rect().center();
+    a.0.hover_at(table);
+    a.0.event(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(-600.0, 0.0), modifiers: egui::Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel });
+    a.0.run_steps(30);
     let at = a.0.get_by_label_contains("Cell C6 R1:").rect().center();
     a.press_at(at, 1);
     assert_eq!(a.w().heatmap.picked, ["5,0"]);

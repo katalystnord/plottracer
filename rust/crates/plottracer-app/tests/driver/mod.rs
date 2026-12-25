@@ -192,10 +192,15 @@ impl App {
     pub fn clear_of_the_card(&mut self) {
         let v = self.w().view;
         let img = self.w().image.as_ref().unwrap();
-        let at = self.screen(img.width as f64 / 2.0, img.height as f64 - 4.0);
+        let (at, img_top) = (self.screen(img.width as f64 / 2.0, img.height as f64 - 4.0), img.height as f64 * 0.04);
         self.0.hover_at(at);
         self.0.step();
-        while self.w().view.scale > v.scale * 0.62 {
+        // how tall the card is depends on the desktop's font
+        let covered = |a: &App| {
+            let card = a.0.ctx.memory(|m| m.area_rect(egui::Id::unique("calibration"))).map_or(0.0, |r| r.bottom() + 4.0);
+            a.w().view.scale > v.scale * 0.5 && a.screen(0.0, img_top).y < card
+        };
+        while self.w().view.scale > v.scale * 0.62 || covered(self) {
             self.0.event(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -30.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel });
             self.0.run_steps(12);
         }

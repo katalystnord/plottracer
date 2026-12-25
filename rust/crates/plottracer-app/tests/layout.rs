@@ -89,14 +89,18 @@ fn a_questions_words_stand_clear_of_its_edge() {
 
 #[test]
 fn in_a_narrow_window_the_bottom_bar_keeps_the_pager_clear_of_the_tip() {
-    let mut a = window(1000.0);
+    for width in [1000.0, 900.0] {
+    let mut a = window(width);
     open(&mut a, "samples/multipage-figures.pdf");
-    let words = ["for shortcuts", "Page 1 / 3", "source PDF included", "Not calibrated"];
+    let words = ["Page 1 / 3", "source PDF included", "Not calibrated"];
     let mut all: Vec<_> = words.iter().map(|w| (*w, a.0.get_by_label_contains(w).rect())).collect();
+    // the sign for the key tips is there where the font leaves it room
+    all.extend(a.0.query_by_label_contains("for shortcuts").map(|n| ("for shortcuts", n.rect())));
     for b in ["Previous PDF page", "Next PDF page", "+ Extract another graph"] {
         all.push((b, button(&a, b)));
     }
-    apart(&all, Rect::from_min_size(egui::Pos2::ZERO, vec2(1000.0, 940.0)));
+    apart(&all, Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 940.0)));
+    }
 }
 
 #[test]

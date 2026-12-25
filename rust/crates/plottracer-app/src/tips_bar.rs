@@ -70,7 +70,13 @@ impl PlotTracerApp {
             let v = self.w.view;
             let place = format!("scale: {:.3}, offset: ({:.1}, {:.1})", v.scale, v.offset_x, v.offset_y);
             let place_width = 12.0 + ui.painter().layout_no_wrap(place.clone(), theme::font(theme::REGULAR), theme::TEXT_LEGEND).size().x;
-            let mut room = ui.available_width() - ui.data(|d| d.get_temp::<f32>(kept)).unwrap_or(0.0);
+            let (state, hint) = ui.data(|d| d.get_temp::<(f32, f32)>(kept)).unwrap_or_default();
+            let mut room = ui.available_width() - state;
+            // in a window too narrow for both, the sign for the key tips makes way for the page buttons
+            let has_hint = room - hint >= 20.0;
+            if has_hint {
+                room -= hint;
+            }
             // where both do not fit, where the picture stands is the first to go: nothing is done with it
             let has_place = room - place_width >= LEAST_TIP;
             if has_place {
@@ -93,12 +99,16 @@ impl PlotTracerApp {
                 }
             });
             let from = ui.cursor().left();
-            self.alt_hint(ui);
+            if has_hint {
+                self.alt_hint(ui);
+            }
+            let hint = if has_hint { ui.cursor().left() - from } else { hint };
+            let from = ui.cursor().left();
             if let Some(stale) = self.w.geometry_stale() {
                 ui.add_space(12.0);
                 warning_line(ui, &mut self.icons, &stale);
             }
-            let hints = ui.cursor().left() - from;
+            let stale = ui.cursor().left() - from;
             let end = ui.max_rect().right();
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
@@ -115,7 +125,7 @@ impl PlotTracerApp {
                 self.document_status(ui);
                 self.pager(ui);
                 let state = end - ui.cursor().right() - if has_place { place_width } else { 0.0 };
-                ui.data_mut(|d| d.insert_temp(kept, hints + state + 12.0));
+                ui.data_mut(|d| d.insert_temp(kept, (stale + state + 12.0, hint)));
             });
         });
     }

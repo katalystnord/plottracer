@@ -4504,18 +4504,19 @@ impl CalibrationSession {
         }
         let Some(t) = tuple_at(d, tuple_index) else { return false };
         let (Some(open), Some(close)) = (slot_of(t, 1), slot_of(t, 2)) else { return false };
-        if self.is_candle_rising(open, close) == rising {
+        // one whose Open and Close are the same went neither way, and exchanging them would never settle
+        if self.candle_rises(open, close).is_none_or(|r| r == rising) {
             return false;
         }
         self.get_dataset_mut().swap_tuple_slots(tuple_index, 1, 2);
         true
     }
 
-    fn is_candle_rising(&self, open: i64, close: i64) -> bool {
+    fn candle_rises(&self, open: i64, close: i64) -> Option<bool> {
         let d = self.get_dataset();
-        let (Some(o), Some(c)) = (d.get_pixel(open), d.get_pixel(close)) else { return false };
-        let (Some(ov), Some(cv)) = (self.read0(o.x, o.y), self.read0(c.x, c.y)) else { return false };
-        ov.is_finite() && cv.is_finite() && cv > ov
+        let (o, c) = (d.get_pixel(open)?, d.get_pixel(close)?);
+        let (ov, cv) = (self.read0(o.x, o.y)?, self.read0(c.x, c.y)?);
+        (ov.is_finite() && cv.is_finite() && cv != ov).then_some(cv > ov)
     }
 
     pub fn set_candles_flipped(&mut self, flipped: bool) -> bool {

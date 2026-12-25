@@ -51,7 +51,10 @@ pub fn enc(x: f64) -> Value {
     }
 }
 
+/// Exact on Linux where a test asks for that. Elsewhere `powf` is another library's, a last bit off, which a curve fit makes more
+/// of: nine digits have to be the same.
 fn close(a: f64, b: f64, rel: f64) -> bool {
+    let rel = if cfg!(target_os = "linux") { rel } else { rel.max(1e-8) };
     if a.is_nan() && b.is_nan() {
         return true;
     }
