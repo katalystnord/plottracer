@@ -80,7 +80,7 @@ function createWindow() {
   // Confirm unsaved work before the window closes / Cmd+Q -- the one destructive
   // door that used to bypass the renderer's dirty-guard (audit B1). See
   // electron-close-guard.cjs.
-  attachCloseGuard(ipcMain, mainWindow)
+  attachCloseGuard(ipcMain, mainWindow, process.platform === 'darwin' ? app : null)
 }
 
 app.whenReady().then(() => {

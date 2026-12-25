@@ -91,7 +91,9 @@ jobs:
           - os: ubuntu-latest
             name: Linux
             dist: linux
-          - os: macos-latest
+          # An Intel machine, packaging for Apple chips: 2.9.1 and 2.9.2 went out without a Mac installer because
+          # GitHub had no Apple-chip machine free, and a job nobody takes holds up the whole release.
+          - os: macos-26-intel
             name: macOS
             dist: mac
           - os: windows-latest

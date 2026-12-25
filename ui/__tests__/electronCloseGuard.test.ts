@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 // it with require so its module.exports resolves cleanly under vitest's ESM.
 const require = createRequire(import.meta.url);
 const { attachCloseGuard } = require('../electron-close-guard.cjs') as {
-  attachCloseGuard: (ipcMain: unknown, win: unknown) => void;
+  attachCloseGuard: (ipcMain: unknown, win: unknown, app?: unknown) => void;
 };
 
 /**
@@ -135,5 +135,55 @@ describe('attachCloseGuard - the confirm-on-close state machine', () => {
 
     ipcMain.emit('app:close-response', {}, true);
     expect(win.close).not.toHaveBeenCalled();
+  });
+
+  // A Mac's app outlives its window: Cmd+Q asked, closed the window, and left PlotTracer running in the Dock
+  // (found on GitHub's Macs, 2026-12-25).
+  describe('on a Mac, where the app is given', () => {
+    const setup = () => {
+      const ipcMain = makeIpcMain();
+      const win = makeWin();
+      const app = { ...makeIpcMain(), quit: vi.fn() };
+      attachCloseGuard(ipcMain, win, app);
+      ipcMain.emit('app:close-guard-ready');
+      return { ipcMain, win, app };
+    };
+
+    it('an approved Cmd+Q quits the program, not only its window', () => {
+      const { ipcMain, win, app } = setup();
+      app.emit('before-quit');
+      win.fire('close', closeEvent());
+      ipcMain.emit('app:close-response', {}, true);
+      expect(app.quit).toHaveBeenCalledTimes(1);
+      const e = closeEvent();
+      win.fire('close', e); // the quit closes the window, unasked this time
+      expect(e.preventDefault).not.toHaveBeenCalled();
+    });
+
+    it('closing the window by its button leaves the program running', () => {
+      const { ipcMain, win, app } = setup();
+      win.fire('close', closeEvent());
+      ipcMain.emit('app:close-response', {}, true);
+      expect(win.close).toHaveBeenCalledTimes(1);
+      expect(app.quit).not.toHaveBeenCalled();
+    });
+
+    it('a Cmd+Q the user takes back is forgotten: closing the window later does not quit', () => {
+      const { ipcMain, win, app } = setup();
+      app.emit('before-quit');
+      win.fire('close', closeEvent());
+      ipcMain.emit('app:close-response', {}, false);
+      win.fire('close', closeEvent());
+      ipcMain.emit('app:close-response', {}, true);
+      expect(app.quit).not.toHaveBeenCalled();
+      expect(win.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops its listener on the program with the window', () => {
+      const { win, app } = setup();
+      expect(app.count('before-quit')).toBe(1);
+      win.fire('closed');
+      expect(app.count('before-quit')).toBe(0);
+    });
   });
 });
