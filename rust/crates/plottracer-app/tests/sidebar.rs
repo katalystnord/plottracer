@@ -21,7 +21,10 @@ fn repo() -> PathBuf {
 fn shot(h: &mut App, name: &str) {
     let out = repo().join("rust/target/screenshots");
     std::fs::create_dir_all(&out).unwrap();
-    h.render().unwrap().save(out.join(format!("sidebar-{name}.png"))).unwrap();
+    // to look at: a graphics card in software can take too long over it
+    if let Ok(picture) = h.render() {
+        picture.save(out.join(format!("sidebar-{name}.png"))).unwrap();
+    }
 }
 
 fn truth(sample: &str) -> Value {

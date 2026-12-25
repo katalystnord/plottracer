@@ -692,7 +692,10 @@ fn a_document_changed_during_a_run_keeps_the_change() {
 fn shot(h: &mut Harness<'_, PlotTracerApp>, name: &str) {
     let out = repo().join("rust/target/screenshots");
     std::fs::create_dir_all(&out).unwrap();
-    h.render().unwrap().save(out.join(format!("{name}.png"))).unwrap();
+    // to look at: a graphics card in software can take too long over it
+    if let Ok(picture) = h.render() {
+        picture.save(out.join(format!("{name}.png"))).unwrap();
+    }
 }
 
 fn on_screen(h: &Harness<'_, PlotTracerApp>, x: f64, y: f64) -> egui::Pos2 {

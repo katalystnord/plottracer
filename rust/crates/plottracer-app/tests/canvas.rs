@@ -23,7 +23,10 @@ fn repo() -> PathBuf {
 fn shot(h: &mut H, name: &str) {
     let out = repo().join("rust/target/screenshots");
     std::fs::create_dir_all(&out).unwrap();
-    h.render().unwrap().save(out.join(format!("canvas-{name}.png"))).unwrap();
+    // to look at: a graphics card in software can take too long over it
+    if let Ok(picture) = h.render() {
+        picture.save(out.join(format!("canvas-{name}.png"))).unwrap();
+    }
 }
 
 fn at(h: &H, x: f64, y: f64) -> Pos2 {

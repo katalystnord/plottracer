@@ -45,7 +45,8 @@ impl Drop for App {
     fn drop(&mut self) {
         if std::thread::panicking() {
             let at = std::thread::current().name().unwrap_or("walk").to_string();
-            self.shot(&format!("failed-{at}"));
+            // a panic that got out of here would end every other test with it
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.shot(&format!("failed-{at}"))));
         }
     }
 }
@@ -101,7 +102,11 @@ impl App {
     pub fn shot(&mut self, name: &str) {
         let out = repo().join("rust/target/screenshots");
         std::fs::create_dir_all(&out).unwrap();
-        self.0.render().unwrap().save(out.join(format!("{name}.png"))).unwrap();
+        // for a person to look at, never what a test is about: a graphics card in software can take too long over it
+        match self.0.render() {
+            Ok(picture) => picture.save(out.join(format!("{name}.png"))).unwrap(),
+            Err(e) => eprintln!("no picture {name}: {e}"),
+        }
     }
 
     fn button(&self, name: &str) -> Pos2 {

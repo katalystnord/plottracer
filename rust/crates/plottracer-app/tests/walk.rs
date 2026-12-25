@@ -16,7 +16,10 @@ fn repo() -> PathBuf {
 fn shot(h: &mut Harness<'_, PlotTracerApp>, name: &str) {
     let out = repo().join("rust/target/screenshots");
     std::fs::create_dir_all(&out).unwrap();
-    h.render().unwrap().save(out.join(format!("{name}.png"))).unwrap();
+    // to look at: a graphics card in software can take too long over it
+    if let Ok(picture) = h.render() {
+        picture.save(out.join(format!("{name}.png"))).unwrap();
+    }
 }
 
 fn click_figure(h: &mut Harness<'_, PlotTracerApp>, x: f64, y: f64) {
