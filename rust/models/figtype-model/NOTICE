@@ -13,9 +13,14 @@ docling.onnx is DocumentFigureClassifier v2.5 from the Docling project, unchange
   (revision f859dfbff5c9916cd996942d4b0db7fa25808220, model.onnx,
   sha256 27ffc48c27ae4e12c99b6f6de0dd730005245e47b70dd0c1339e62cbac3ec4c0)
 
-own.onnx is Katalyst Nord AB's fine-tune of the same model (EfficientNet-B0), trained on figures
-PlotTracer generates itself, to say whether a figure is a chart, a heatmap or neither. It is part of
-PlotTracer and is distributed under PlotTracer's licence (AGPL-3.0); the model it was fine-tuned from
-remains under the MIT License above. It is reproduced by plottracer-ref research/v2.7-figclass
-(setup.sh, gen.py, train.py --scheme gate, export.py).
-  sha256 2c56f4e7a55beec75ad02350d93923af19b7dfd989af6ed38d075662c461159b
+own.onnx is Katalyst Nord AB's fine-tune of the same model (EfficientNet-B0). It says whether a figure is a
+chart, a heatmap, a spider, ternary, polar or contour chart, or none of them, and is not the one in today's app. It
+was trained on figures PlotTracer generates itself, on the figures of CHART-Info (ICPR 2022, train split; its
+annotations are CC BY-NC-SA 4.0), and on 1,227 figures from open-access papers (CC BY or CC0), each picked by eye.
+No figure is in it or beside it. It is part of PlotTracer and is distributed under PlotTracer's licence (AGPL-3.0);
+the model it was fine-tuned from remains under the MIT License above. plottracer-ref research/v3.0-graph-types holds
+the training scripts and sources.json, the list of those papers.
+
+Its weights are stored in 8 bits (../tools/pack.py). Measured with docling.onnx on figures from papers it was not
+trained on: 433 of 536 checked by hand are given the right type or rightly none, and 29 a wrong one; of 2,141 figures
+of CHART-Info's test split 1,911 and 69. Today's app's model gives 332 and 94, and 1,839 and 107.

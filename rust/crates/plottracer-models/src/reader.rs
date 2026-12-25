@@ -6,7 +6,7 @@ use crate::picture::Picture;
 use crate::runtime::{Gpu, Model, Place, Stop, CANCELLED, OUT_OF_TIME};
 use crate::{figdet, figtype};
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
-use plottracer_engine::figure_type::suggest_graph_type;
+use plottracer_engine::figure_type::{suggest_graph_type, OWN};
 use plottracer_engine::heatmap_axes::{key_crops, key_from_labels};
 use plottracer_engine::image_edit::CropRect;
 use plottracer_engine::label_calibration::AxesFromLabels;
@@ -225,7 +225,7 @@ impl Reader {
     /// The graph type to suggest for a figure, or None: a figure may have none worth suggesting.
     pub fn suggest_type(&mut self, img: &Picture, stop: &Stop) -> Result<Option<&'static str>, String> {
         let (own, docling) = self.classify(img, stop)?;
-        Ok(suggest_graph_type(&own, &docling).type_id)
+        Ok(suggest_graph_type(&OWN, &own, &docling).type_id)
     }
 
     /// The axes of a picture from its labels: the detector finds the plot area and the tick labels, each label's crop

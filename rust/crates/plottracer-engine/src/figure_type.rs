@@ -1,8 +1,9 @@
 //! Rust port of `engine/figureType.ts`: the graph type suggestion, fused from two image classifiers (Docling's
-//! DocumentFigureClassifier, and PlotTracer's own fine-tune saying chart / heatmap / other).
+//! DocumentFigureClassifier, and PlotTracer's own fine-tune, which knows the types Docling's does not).
 //!
 //! The app switches to the suggestion when a figure is opened, unless the user picked a type for it; the Graph type
-//! card highlights it. Neither model knows a spider, ternary or polar chart, so those get no type of their own.
+//! card highlights it. Today's app's own model says chart, heatmap or other; ours also spider, ternary, polar and
+//! contour (2026-12-25).
 
 use plottracer_core::algorithms::find_lines::geom::js;
 
@@ -14,8 +15,17 @@ pub const DOCLING_LABELS: [&str; 26] = [
     "scatter_plot", "chemistry_structure", "topographical_map", "crossword_puzzle", "box_plot",
 ];
 
-/// PlotTracer's own model's labels, in its output order.
-pub const OWN_LABELS: [&str; 3] = ["chart", "heatmap", "other"];
+/// A model of our own: its labels in its output order, each with the shift its score gets. The labels are graph type
+/// ids, besides "chart" (one of Docling's five) and "other" (none we read).
+pub struct OwnModel(pub &'static [(&'static str, f64)]);
+
+/// The one in `rust/models`. Its shifts were chosen on real figures it was neither trained nor tested on, so that no type
+/// is found less often than with today's app's.
+pub const OWN: OwnModel =
+    OwnModel(&[("chart", 2.0), ("heatmap", 1.0), ("spider", 0.0), ("ternary", 0.0), ("polar", 0.0), ("contour", 0.0), ("other", 0.0)]);
+
+/// Today's app's.
+pub const TODAYS: OwnModel = OwnModel(&[("chart", 0.0), ("heatmap", -1.5), ("other", -3.0)]);
 
 /// Docling's chart labels as PlotTracer's graph types; its other labels are not charts we read.
 fn docling_to_type(label: &str) -> Option<&'static str> {
@@ -29,9 +39,6 @@ fn docling_to_type(label: &str) -> Option<&'static str> {
     }
 }
 
-/// Fixed shifts on the own model's logits, chosen on a held-out calibration half and kept as measured.
-const SHIFT_OTHER: f64 = -3.0;
-const SHIFT_HEATMAP: f64 = -1.5;
 /// The suggestion cutoff (David's 70%).
 pub const SUGGEST_AT: f64 = 0.7;
 
@@ -50,19 +57,14 @@ fn softmax(logits: &[f64]) -> Vec<f64> {
     e.iter().map(|&v| v / s).collect()
 }
 
-/// Fuse the two models: the own model decides heatmap / not a chart we read / a chart, and Docling divides "a
-/// chart" among xy, bar, box plot, pie and map. Logit lists shorter than the label lists read the missing entries
-/// as NaN, as the TypeScript's out-of-range reads do.
-pub fn suggest_graph_type(own_logits: &[f64], docling_logits: &[f64]) -> GraphTypeSuggestion {
-    let mut own = own_logits.to_vec();
-    if own.len() < 3 {
-        own.resize(3, f64::NAN);
-    }
-    own[2] += SHIFT_OTHER;
-    own[1] += SHIFT_HEATMAP;
-    let p_own = softmax(&own);
-    let heat = p_own[1];
-    let other = p_own[2];
+/// Fuse the two models: the own model decides on the types only it knows, on "not a chart we read" and on "a chart", and
+/// Docling divides "a chart" among xy, bar, box plot, pie and map. Logit lists shorter than the label lists read the
+/// missing entries as NaN, as the TypeScript's out-of-range reads do.
+pub fn suggest_graph_type(model: &OwnModel, own_logits: &[f64], docling_logits: &[f64]) -> GraphTypeSuggestion {
+    let shifted: Vec<f64> = model.0.iter().enumerate().map(|(i, (_, by))| own_logits.get(i).copied().unwrap_or(f64::NAN) + by).collect();
+    let p_own = softmax(&shifted);
+    let said = |label: &str| model.0.iter().position(|(l, _)| *l == label).map_or(0.0, |i| p_own[i]);
+    let other = said("other");
     let p_doc = softmax(docling_logits);
     // xy, bar, boxplot, pie, map: the TypeScript's insertion order, which decides ties
     let types = ["xy", "bar", "boxplot", "pie", "map"];
@@ -76,10 +78,10 @@ pub fn suggest_graph_type(own_logits: &[f64], docling_logits: &[f64]) -> GraphTy
     let sum0 = five.iter().fold(0.0, |a, &b| a + b);
     // `|| 1`: zero and NaN both fall back
     let sum = if sum0 == 0.0 || sum0.is_nan() { 1.0 } else { sum0 };
-    let mut p: Vec<(&'static str, f64)> = vec![("heatmap", heat)];
-    for (k, t) in types.iter().enumerate() {
-        p.push((t, ((1.0 - heat - other) * five[k]) / sum));
-    }
+    let mut p: Vec<(&'static str, f64)> = model.0.iter().zip(&p_own).filter(|((l, _), _)| !matches!(*l, "chart" | "other")).map(|((l, _), v)| (*l, *v)).collect();
+    // what is left for a chart, as the TypeScript has it: one less the rest
+    let chart = p.iter().fold(1.0, |a, (_, v)| a - v) - other;
+    p.extend(types.iter().zip(five).map(|(t, v)| (*t, chart * v / sum)));
     let (best, conf) = p.iter().skip(1).fold(p[0], |a, &b| if b.1 > a.1 { b } else { a });
     GraphTypeSuggestion { type_id: if conf >= SUGGEST_AT && conf > other { Some(best) } else { None }, confidence: conf }
 }

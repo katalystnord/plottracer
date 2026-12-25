@@ -93,7 +93,7 @@ fn the_models_answer_as_in_todays_app() {
                     Ok(match what.as_str() {
                         "suggest" => {
                             let (own, docling) = r.classify(&p, stop)?;
-                            let s = plottracer_engine::figure_type::suggest_graph_type(&own, &docling);
+                            let s = plottracer_engine::figure_type::suggest_graph_type(&plottracer_engine::figure_type::TODAYS, &own, &docling);
                             json!({ "own": own, "docling": docling, "type": s.type_id })
                         }
                         "detect" => Value::Array(r.detect_elements(&p, stop)?.iter().filter(|d| d.score >= 0.1).map(|d| json!({ "cls": d.cls, "box": boxed(&d.r#box), "score": d.score })).collect()),

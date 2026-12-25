@@ -110,22 +110,23 @@ fn a_histogram_s_axes_are_detected_from_its_picture() {
 }
 
 #[test]
-fn a_new_picture_brings_its_own_suggestion_and_a_spider_chart_none() {
+fn a_new_picture_brings_its_own_suggestion_and_a_whole_window_none() {
     let mut a = App::web_empty();
     with_models(&mut a);
     let mut n = 0;
     let mut open = |a: &mut App, file: &str| {
-        a.open_by("Open Image", &repo().join(format!("samples/{file}.png")));
+        a.open_by("Open Image", &repo().join(file));
         n += 1;
         a.until("the classifiers", |a| a.w().suggestion.answered >= n);
         (a.w().suggestion.shown.clone(), a.w().config_id.clone())
     };
     let bar = (Some("bar".to_string()), "bar".to_string());
-    assert_eq!(open(&mut a, "bar-tensile-strength"), bar);
+    assert_eq!(open(&mut a, "samples/bar-tensile-strength.png"), bar);
     let pie = (Some("pie".to_string()), "pie".to_string());
-    assert_eq!(open(&mut a, "pie-filler-composition"), pie);
-    let spider = std::fs::read_dir(repo().join("samples")).unwrap().filter_map(|f| f.ok()?.file_name().into_string().ok()).find(|f| f.starts_with("spider") && f.ends_with(".png")).unwrap();
-    assert_eq!(open(&mut a, spider.trim_end_matches(".png")), (None, "pie".to_string()), "nothing named, and the type stays");
+    assert_eq!(open(&mut a, "samples/pie-filler-composition.png"), pie);
+    let spider = (Some("spider".to_string()), "spider".to_string());
+    assert_eq!(open(&mut a, "samples/spider-material-profile.png"), spider);
+    assert_eq!(open(&mut a, "docs/assets/shot-bar.png"), (None, "spider".to_string()), "nothing named, and the type stays");
 }
 
 /// The answer comes some time after the picture: what the person did meanwhile stands.

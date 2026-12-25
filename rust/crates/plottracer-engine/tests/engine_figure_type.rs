@@ -12,9 +12,32 @@ fn matches_the_typescript() {
     // exact: V8's exp (find_lines::geom::js) and the same summation order
     replay("engine_figure_type", 0.0, |c| match c.fn_name.as_str() {
         "suggestGraphType" => {
-            let s = suggest_graph_type(&nums(&c.input[0]), &nums(&c.input[1]));
+            let s = suggest_graph_type(&TODAYS, &nums(&c.input[0]), &nums(&c.input[1]));
             Some(json!({ "type": s.type_id, "confidence": enc(s.confidence) }))
         }
         _ => None,
     });
+}
+
+#[test]
+fn a_type_only_our_own_model_knows_is_suggested_over_any_chart() {
+    let mut docling = vec![0.0; DOCLING_LABELS.len()];
+    docling[4] = 9.0; // a line chart, says Docling
+    for (i, (label, _)) in OWN.0.iter().enumerate() {
+        let mut own = vec![0.0; OWN.0.len()];
+        own[i] = 9.0;
+        let want = match *label {
+            "chart" => Some("xy"),
+            "other" => None,
+            l => Some(l),
+        };
+        assert_eq!(suggest_graph_type(&OWN, &own, &docling).type_id, want, "{label}");
+    }
+}
+
+#[test]
+fn every_type_it_can_suggest_is_one_the_app_has() {
+    for (label, _) in OWN.0.iter().filter(|(l, _)| !matches!(*l, "chart" | "other")) {
+        assert!(plottracer_engine::axes_type_configs::config_by_id(label).is_some(), "{label}");
+    }
 }
