@@ -5,7 +5,7 @@
 //! once that answer is out, the same input is run twice on the GPU, and the GPU is kept only if its second, warm run
 //! clearly beats the CPU and gives the CPU's answer. A GPU that fails later, as one can after the computer has slept, is
 //! left for the CPU, which answers the same request. A marker file stands while that trial runs: if a driver takes the program down with it, the
-//! next start finds the marker and stays off the GPU.
+//! next start finds the marker and stays off the GPU, until another version is installed.
 //!
 //! Without the `gpu` feature there is no GPU code in the program and every model stays on the CPU.
 
@@ -212,6 +212,9 @@ pub enum Place {
     Measured,
 }
 
+/// What the trial's marker holds.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// What every model of the program shares about the GPU.
 #[derive(Clone)]
 pub struct Gpu {
@@ -227,7 +230,8 @@ impl Gpu {
 
     fn given(on: bool, state_dir: Option<&Path>) -> Gpu {
         let marker = state_dir.map(|d| d.join("gpu-trial-running"));
-        let died = marker.as_ref().is_none_or(|m| m.exists());
+        // one an earlier version left says nothing about this one: each version tries once more
+        let died = marker.as_ref().is_none_or(|m| std::fs::read_to_string(m).map_or(m.exists(), |by| by == VERSION));
         Gpu { off: Arc::new(AtomicBool::new(!on || died)), marker }
     }
 
@@ -320,7 +324,7 @@ impl Model {
         }
         // the marker stands from before the driver is touched: creating the session can take the program down too
         // (its folder is the settings', which a first start does not have yet)
-        let put = |m: &PathBuf| std::fs::create_dir_all(m.parent().unwrap_or(m)).and_then(|()| std::fs::write(m, ""));
+        let put = |m: &PathBuf| std::fs::create_dir_all(m.parent().unwrap_or(m)).and_then(|()| std::fs::write(m, VERSION));
         if self.gpu.marker.as_ref().is_some_and(|m| put(m).is_err()) {
             return;
         }
@@ -487,8 +491,10 @@ mod tests {
     #[test]
     fn a_marker_left_behind_keeps_the_gpu_off() {
         let d = dir("died");
-        std::fs::write(d.join("gpu-trial-running"), "").unwrap();
+        std::fs::write(d.join("gpu-trial-running"), VERSION).unwrap();
         assert!(Gpu::given(true, Some(&d)).is_off());
+        std::fs::write(d.join("gpu-trial-running"), "").unwrap();
+        assert!(!Gpu::given(true, Some(&d)).is_off(), "another version's: this one tries for itself");
         assert!(Gpu::given(true, None).is_off(), "nowhere to put the marker");
     }
 

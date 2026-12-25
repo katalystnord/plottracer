@@ -35,6 +35,10 @@ fn main() {
     });
 }
 
+/// How long the models may take to give the graphics card back once the program is done.
+#[cfg(not(target_arch = "wasm32"))]
+const CLOSES_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
+
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
     let file = std::env::args_os().nth(1);
@@ -44,7 +48,9 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default().with_icon(icon).with_title("PlotTracer").with_app_id("io.katalystnord.plottracer").with_inner_size([1440.0, 940.0]).with_min_inner_size([900.0, 600.0]),
         ..Default::default()
     };
-    eframe::run_native(
+    let models = plottracer_models::Models::new(plottracer_models::reader::ModelDirs::find(), plottracer_app::settings::config_dir());
+    let of_the_window = models.clone();
+    let ended = eframe::run_native(
         "PlotTracer",
         options,
         Box::new(move |cc| {
@@ -52,11 +58,13 @@ fn main() -> eframe::Result {
             if let Some(dir) = plottracer_app::settings::config_dir() {
                 app.use_config_dir(dir);
             }
-            app.use_models(plottracer_models::Models::new(plottracer_models::reader::ModelDirs::find(), plottracer_app::settings::config_dir()));
+            app.use_models(of_the_window);
             if let Some(f) = file {
                 app.open_path(std::path::Path::new(&f));
             }
             Ok(Box::new(app))
         }),
-    )
+    );
+    models.close(CLOSES_WITHIN);
+    ended
 }
