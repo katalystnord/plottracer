@@ -187,10 +187,10 @@ fn a_colour_that_is_no_colour_is_refused_by_name() {
     let (mut w, _) = figure("scatter-crosslink-modulus", "xy");
     w.type_color("teal".into());
     w.run_now(RunKind::Trace);
-    assert_eq!(w.extraction.said.info.as_deref(), Some("\"teal\" is not a colour - type a hex value such as #1f77b4, or use the eyedropper to pick the curve's own ink off the figure."));
+    assert_eq!(w.extraction.said.info.as_deref(), Some("\"teal\" is not a color - type a hex value such as #1f77b4, or use the eyedropper to pick the curve's own ink off the figure."));
     assert!(w.session.get_data_points().is_empty());
     w.run_now(RunKind::FindLines);
-    assert_eq!(w.extraction.said.summary.as_deref(), Some("Pick the lines\u{2019} colour first (Pick from image takes it off the figure)."));
+    assert_eq!(w.extraction.said.summary.as_deref(), Some("Pick the lines\u{2019} color first (Pick from image takes it off the figure)."));
 }
 
 #[test]
@@ -583,7 +583,7 @@ fn a_colour_key_gives_each_line_found_its_level() {
     w.pick_trace_color(EyedropperTarget::Trace, a("x1", "px") + (m[0].as_f64().unwrap() - a("x1", "value")) * sx, a("y1", "py") + (m[1].as_f64().unwrap() - a("y1", "value")) * sy);
     w.run_now(RunKind::FindLines);
     let said = w.extraction.said.summary.clone().unwrap();
-    assert!(said.contains("levels read off the colour key on "), "{said}");
+    assert!(said.contains("levels read off the color key on "), "{said}");
     let all: Vec<_> = (0..w.session.series_count()).map(|i| w.session.get_contour_level(i as i64).map(|l| l.value)).collect();
     let level = w.session.get_contour_level(w.session.get_active_dataset_index() as i64).unwrap_or_else(|| panic!("{all:?} {said} active {}", w.session.get_active_dataset_index()));
     // one pixel of this key is 0.037
@@ -785,9 +785,9 @@ fn a_color_is_picked_off_the_figure_and_traced() {
     press(&mut h, "Data extraction");
     let greyed = h.get_by_role_and_label(Role::Button, "Find lines");
     assert!(greyed.accesskit_node().is_disabled());
-    press(&mut h, "Colour trace");
+    press(&mut h, "Color trace");
     press(&mut h, "Pick from image");
-    h.get_by_label("Pipette armed - click the curve on the image to sample the colour to trace");
+    h.get_by_label("Pipette armed - click the curve on the image to sample the color to trace");
     shot(&mut h, "ex-04a-armed");
     press(&mut h, "Cancel");
     assert!(h.state().w.eyedropper.is_none());

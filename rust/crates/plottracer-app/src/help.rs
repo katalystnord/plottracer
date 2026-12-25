@@ -14,10 +14,9 @@ use plottracer_engine::trace_challenge::{rounds_per_game, DEFAULT_GRADE_PLAN};
 pub const MANUAL_URL: &str = "https://github.com/katalystnord/plottracer/blob/master/MANUAL.md";
 const MANUAL_TIP: &str = "Open the full manual in your browser - every chart type, every export format, and what each tool refuses";
 
-/// The app's version, from the one place it is written down.
+/// The app's version, from the one place it is written down: rust/Cargo.toml.
 pub fn version() -> String {
-    let package: serde_json::Value = serde_json::from_str(include_str!("../../../../package.json")).unwrap_or_default();
-    package["version"].as_str().unwrap_or(env!("CARGO_PKG_VERSION")).to_string()
+    env!("CARGO_PKG_VERSION").into()
 }
 
 /// The six steps, in the order they happen.
@@ -25,7 +24,7 @@ const WORKFLOW: [(&str, &str); 6] = [
     ("Open a figure", "An image, or a page from a PDF."),
     ("Pick the graph type", "XY, bar, pie, spider\u{2026} the type decides what a datum IS."),
     ("Calibrate", "Click the prompted points and type their known values."),
-    ("Extract the data", "Pick a tool in Data extraction: place points by hand, or find a series by its colour."),
+    ("Extract the data", "Pick a tool in Data extraction: place points by hand, or find a series by its color."),
     ("Correct", "Drag, nudge, delete. Nothing is committed until you export."),
     ("Export", "CSV, XLSX, ODS, JSON, LaTeX, MATLAB, Python, R - or save the project."),
 ];

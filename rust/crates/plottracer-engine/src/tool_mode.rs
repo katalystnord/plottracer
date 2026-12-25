@@ -131,7 +131,7 @@ pub const BY_HAND_REASON: &str = "The Trace Challenge is traced by hand.";
 pub fn data_extraction_label(m: ToolMode) -> Option<&'static str> {
     match m {
         T::FindLines => Some("Find lines"),
-        T::ColorTrace => Some("Colour trace"),
+        T::ColorTrace => Some("Color trace"),
         T::SegmentFill => Some("Fill a region"),
         T::Interpolate => Some("Follow guide points"),
         T::PlacePoint => Some("Place points"),
@@ -159,10 +159,10 @@ pub fn data_extraction_tool_greyed(m: ToolMode, config: &ToolModeConfig, by_hand
     let noun = config.tuple_noun.as_deref().unwrap_or("bar");
     Some(match config.auto_extract_kind.unwrap_or(AutoExtractKind::Curve) {
         AutoExtractKind::BoundingBox => format!(
-            "A {noun} is recorded by its ends, and a fill or a guide curve gives a shape\u{2019}s middle. Colour trace reads every {noun} of one colour whole; Place points marks one by hand."
+            "A {noun} is recorded by its ends, and a fill or a guide curve gives a shape\u{2019}s middle. Color trace reads every {noun} of one color whole; Place points marks one by hand."
         ),
         AutoExtractKind::AlongAxes => format!(
-            "A {noun} is read where it crosses each spoke, and a fill or a guide curve does not follow the spokes. Colour trace reads a colour once per spoke; Place points marks the crossings by hand."
+            "A {noun} is read where it crosses each spoke, and a fill or a guide curve does not follow the spokes. Color trace reads a color once per spoke; Place points marks the crossings by hand."
         ),
         _ => config.auto_extract_refusal.clone().unwrap_or_default(),
     })

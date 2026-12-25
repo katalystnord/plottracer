@@ -381,7 +381,7 @@ impl PlotTracerApp {
             "use_category_names" => c.card(Card::UseCategoryNames),
             "colour_trace" => {
                 let given = c.args.text("colour").filter(|t| is_color(t)).map(str::to_lowercase);
-                let color = given.or_else(|| c.app.w.ink_at(c.args.xy("at")?)).ok_or("Give the colour as #rrggbb, or at: a figure pixel on the ink to take it from.")?;
+                let color = given.or_else(|| c.app.w.ink_at(c.args.xy("at")?)).ok_or("Give the color as #rrggbb, or at: a figure pixel on the ink to take it from.")?;
                 let scattered = c.args.text("shape") == Some("scatter");
                 c.card(Card::ColorTrace { color, scattered })
             }
@@ -753,13 +753,13 @@ impl Call<'_> {
     fn find_lines(self) -> Done {
         let given = self.args.text("colour");
         if given.is_some_and(|c| !is_color(c)) {
-            return Err("colour has to be #rrggbb.".into());
+            return Err("color has to be #rrggbb.".into());
         }
         let at = self.at("at");
         if self.args.get("at").is_some() && at.is_none() {
             return Err("at has to be a figure pixel {x, y} inside the figure.".into());
         }
-        let color = given.map(str::to_lowercase).or_else(|| self.app.w.ink_at(at?)).ok_or("Give the lines' colour as #rrggbb, or at: a figure pixel on a line to take it from.")?;
+        let color = given.map(str::to_lowercase).or_else(|| self.app.w.ink_at(at?)).ok_or("Give the lines' color as #rrggbb, or at: a figure pixel on a line to take it from.")?;
         let one = self.args.is_true("this_line_only");
         if one && at.is_none() {
             return Err("this_line_only needs at: a figure pixel on the line to find.".into());
@@ -785,7 +785,7 @@ impl Call<'_> {
                             stamp,
                             match at {
                                 Some((x, y)) => format!("Found the line at ({}, {})", num(js::round(x)), num(js::round(y))),
-                                None => format!("Found lines of colour {color}"),
+                                None => format!("Found lines of color {color}"),
                             },
                         );
                         let places: Vec<String> = app
@@ -863,7 +863,7 @@ impl Call<'_> {
     }
 
     fn measure(self) -> Done {
-        let Some(kind) = self.args.text("kind").and_then(RecordedMeasureTool::parse) else { return Err("kind has to be one of distance, angle, area, slope, colour.".into()) };
+        let Some(kind) = self.args.text("kind").and_then(RecordedMeasureTool::parse) else { return Err("kind has to be one of distance, angle, area, slope, color.".into()) };
         let none = Vec::new();
         let pts = self.inside(self.args.get("points").and_then(Value::as_array).unwrap_or(&none), "measured")?;
         let (enough, why) = match kind {
@@ -871,7 +871,7 @@ impl Call<'_> {
             RecordedMeasureTool::Angle => (pts.len() == 3, "An angle takes 3 pixels: the vertex, then the two arms."),
             RecordedMeasureTool::Area => (pts.len() >= 3, AREA_NEEDS_THREE),
             RecordedMeasureTool::Slope => (pts.len() == 2, "A slope takes 2 pixels: two points on the line."),
-            RecordedMeasureTool::Color => (pts.len() == 1, "A colour takes 1 pixel."),
+            RecordedMeasureTool::Color => (pts.len() == 1, "A color takes 1 pixel."),
         };
         if !enough {
             return Err(why.into());

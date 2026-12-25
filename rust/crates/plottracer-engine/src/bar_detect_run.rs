@@ -73,9 +73,9 @@ pub struct BarDetectCategories {
 
 const MIN_MATCHED_PIXELS: usize = 3;
 
-pub const NO_MATCH: &str = "No pixels matched that colour. Repick the bar colour, or raise the tolerance.";
-pub const NO_BARS: &str = "No bars of that size were found. Lower the minimum blob size, or adjust the colour / tolerance.";
-pub const NONE_INSIDE: &str = "No bars of that colour were found inside the data area. Check the colour, or move the data area\u{2019}s corners on the calibration card.";
+pub const NO_MATCH: &str = "No pixels matched that color. Repick the bar color, or raise the tolerance.";
+pub const NO_BARS: &str = "No bars of that size were found. Lower the minimum blob size, or adjust the color / tolerance.";
+pub const NONE_INSIDE: &str = "No bars of that color were found inside the data area. Check the color, or move the data area\u{2019}s corners on the calibration card.";
 
 /// Which boxes look like a legend SWATCH rather than a bar. Both readings must say so: it does not reach the
 /// baseline (its near end is further than the tolerance), and it is small (its category extent under half the

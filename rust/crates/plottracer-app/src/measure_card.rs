@@ -25,7 +25,7 @@ const TOOLS: [(T, Icon, &str); 5] = [
     (T::Area, Icon::MeasureArea, "Area - Click the polygon corners, then Finish (or Enter) to close."),
     (T::Slope, Icon::MeasureSlope, "Slope - Click two points \u{2192} slope of the line in the axes' units."),
     // the app's one eyedropper: the same picture for the same act everywhere
-    (T::Color, Icon::Eyedropper, "Colour - Click a pixel to read its colour - and its value, where a colour key is calibrated."),
+    (T::Color, Icon::Eyedropper, "Color - Click a pixel to read its color - and its value, where a color key is calibrated."),
 ];
 const SET_SCALE: &str = "Set scale - click two points a known distance apart, then type the real distance + unit.";
 
@@ -137,8 +137,8 @@ impl PlotTracerApp {
                 MeasureReference::Chart => ("Ref: ", "chart axes".to_string()),
                 MeasureReference::Scale(s) => ("Scale: ", s),
                 MeasureReference::Degrees => ("Measured in ", "degrees".to_string()),
-                MeasureReference::ColorKey => ("Read against the ", "colour key".to_string()),
-                MeasureReference::ColorOnly => ("Colour only (no colour key calibrated)", String::new()),
+                MeasureReference::ColorKey => ("Read against the ", "color key".to_string()),
+                MeasureReference::ColorOnly => ("Color only (no color key calibrated)", String::new()),
                 MeasureReference::NoScale => ("Pixels - set a scale for a real length", String::new()),
                 MeasureReference::NoXyAxes => ("Pixels - a slope reads against calibrated XY axes", String::new()),
             };

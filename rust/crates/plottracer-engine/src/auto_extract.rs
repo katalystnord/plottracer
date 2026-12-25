@@ -85,7 +85,7 @@ pub fn auto_extract_tools(config: &AutoExtractConfig) -> Vec<AutoExtractTool> {
 }
 
 /// Why [Auto-extract all series] is grayed on a type no card tool reads by color, as its hover says it.
-pub const AUTO_EXTRACT_ALL_GREYED: &str = "No tool on this card reads a series of this graph type by its colour.";
+pub const AUTO_EXTRACT_ALL_GREYED: &str = "No tool on this card reads a series of this graph type by its color.";
 
 /// Why [Auto-extract all series] is grayed, or None when it applies (the card's hover and an agent both read this).
 pub fn auto_extract_all_greyed(config: &AutoExtractConfig, by_hand: bool) -> Option<&'static str> {
@@ -165,7 +165,7 @@ pub fn plan_auto_extract(config: &AutoExtractConfig, entries: &[LegendEntry], se
             if name.is_empty() {
                 name = next_free(&mut taken);
             }
-            let skip = format!("No colour was found beside “{name}” in the legend, so it was not read. Pick its colour from the figure with Find lines or Colour trace.");
+            let skip = format!("No color was found beside “{name}” in the legend, so it was not read. Pick its color from the figure with Find lines or Color trace.");
             steps.push(AutoExtractStep::Skip { entry: i, name, skip });
             continue;
         };
@@ -184,7 +184,7 @@ pub fn plan_auto_extract(config: &AutoExtractConfig, entries: &[LegendEntry], se
             if name.is_empty() {
                 name = next_free(&mut taken);
             }
-            let skip = format!("Same colour as {first_name}, so colour cannot tell them apart: its data was all read into {first_name}. Move each to its own series in the series list.");
+            let skip = format!("Same color as {first_name}, so color cannot tell them apart: its data was all read into {first_name}. Move each to its own series in the series list.");
             steps.push(AutoExtractStep::Skip { entry: i, name, skip });
             continue;
         }

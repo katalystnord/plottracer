@@ -23,7 +23,7 @@ const LINE: f32 = 17.0;
 const PAD: f32 = 8.0;
 const TALLEST: f32 = 320.0;
 const TINY: f32 = theme::SMALL;
-const VALUE_TIP: &str = "Double-click to edit - moves this cell along the colour key";
+const VALUE_TIP: &str = "Double-click to edit - moves this cell along the color key";
 
 fn num(v: f64, digits: usize) -> String {
     js_to_precision(v, digits)
@@ -75,7 +75,7 @@ impl PlotTracerApp {
         }
         if let Some(moved) = self.w.heatmap_axis_moved() {
             let grid = "The axes have moved since this grid was recorded, so the grid moved with them. Detect the grid again if it no longer lines up with the figure.";
-            let key = "The colour key has moved since these cells were read, so their values came through a key that is no longer the one on the figure. Read the cells again.";
+            let key = "The color key has moved since these cells were read, so their values came through a key that is no longer the one on the figure. Read the cells again.";
             match moved {
                 AxisMovedKind::Spatial => indented(ui, grid),
                 AxisMovedKind::Key => indented(ui, key),
@@ -563,7 +563,7 @@ fn picked_line(ui: &mut Ui, w: &mut Workspace, cells: &[HeatmapRow], acts: &mut 
         ui.label(small("value"));
         cell_value(ui, w, c, Place::Picked, theme::TEXT, acts);
         if c.source == CellSource::User {
-            let r = ui.button(RichText::new("Reset to key").size(TINY)).on_hover_text("Discard this reading and take the number the colour key gives");
+            let r = ui.button(RichText::new("Reset to key").size(TINY)).on_hover_text("Discard this reading and take the number the color key gives");
             name(ui, &r, "Reset to key");
             if r.clicked() {
                 acts.push(Box::new(move |w| w.reset_cell(col, row)));

@@ -190,7 +190,7 @@ pub struct ConventionLabels {
     pub edge: &'static str,
 }
 
-pub const CONVENTION_LABELS: ConventionLabels = ConventionLabels { centred: "Centres", edge: "Boundaries" };
+pub const CONVENTION_LABELS: ConventionLabels = ConventionLabels { centred: "Centers", edge: "Boundaries" };
 
 impl ConventionLabels {
     pub fn of(&self, c: TickConvention) -> &'static str {
@@ -216,7 +216,7 @@ pub fn category_tick_detection_message(found: f64, expected: f64, applied: bool)
         };
     }
     format!(
-        "Found {f} {} just outside the axis, but this axis needs {}. Nothing was moved - check the number of categories in the calibration, and whether the figure prints its ticks at the category centres or at the boundaries between them.",
+        "Found {f} {} just outside the axis, but this axis needs {}. Nothing was moved - check the number of categories in the calibration, and whether the figure prints its ticks at the category centers or at the boundaries between them.",
         if found == 1.0 { "mark" } else { "marks" },
         js::number_to_string(expected)
     )

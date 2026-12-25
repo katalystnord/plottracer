@@ -629,7 +629,7 @@ fn much(a: &mut App) {
         a.tap(x, y);
     }
     a.press("Finish");
-    a.press("Colour");
+    a.press("Color");
     a.tap(420.0, 330.0);
     a.press("Legend: mark it, detect it, or mask an area");
     a.press("Mask an area");
@@ -1010,7 +1010,7 @@ fn every_change_to_the_categories_is_one_step() {
     a.calibrate_bars(4);
     a.press("Unfold calibration");
     one_step(&mut a, "the ticks' meaning", |a| a.tick(Role::RadioButton, "Boundaries"));
-    one_step(&mut a, "the ticks' meaning again", |a| a.tick(Role::RadioButton, "Centres"));
+    one_step(&mut a, "the ticks' meaning again", |a| a.tick(Role::RadioButton, "Centers"));
     one_step(&mut a, "the categories marked", |a| a.press("Mark categories"));
     a.press("Unfold calibration");
     one_step(&mut a, "the count of the second end", |a| {
@@ -1052,10 +1052,10 @@ fn a_choice_under_one_turned_off_goes_back_to_its_default() {
     let centred = |a: &App| a.w().session.get_options().get("yTicksCentred").cloned().unwrap_or_default();
     assert_eq!(centred(&a), "false");
     near(&mut a, "Y axis", "Categories");
-    near(&mut a, "Y axis", "Centres");
+    near(&mut a, "Y axis", "Centers");
     assert_eq!(centred(&a), "true");
     near(&mut a, "Y axis", "Values");
-    assert_eq!(centred(&a), "false", "no greyed control holds a hidden answer");
+    assert_eq!(centred(&a), "false", "no grayed control holds a hidden answer");
 }
 
 #[test]
@@ -1109,7 +1109,7 @@ fn names_offered_stand_under_their_ticks_until_they_are_taken() {
     let read = NamesRead { target: plottracer_app::calibration::LabelTarget::Category, band, names, degrees: 0.0, measured: 0.0, slider: 0.0, notice: None };
     a.0.state_mut().w.calib.name_offer = Some(read);
     a.0.run_steps(3);
-    let offered = a.w().canvas.offered_names.clone().expect("in grey under the ticks");
+    let offered = a.w().canvas.offered_names.clone().expect("in gray under the ticks");
     assert_eq!(offered.iter().map(|n| n.clone().unwrap()).collect::<Vec<_>>(), ["Flax", "Hemp", "Jute", "Sisal"]);
     let read = a.w().calib.name_offer.clone().unwrap();
     one_step(&mut a, "the names taken", |a| a.0.state_mut().w.use_names(&read));
@@ -1153,7 +1153,7 @@ fn levels_are_read_off_the_color_key_at_calibrate_and_a_typed_one_stays() {
     }
     a.type_in("Level", "7");
     a.press("Unfold calibration");
-    a.tick(Role::CheckBox, "Colour key");
+    a.tick(Role::CheckBox, "Color key");
     a.step("k1", (761.0, 39.5), &[]);
     a.step("k2", (790.8, 636.7), &[]);
     a.step("kv1", (775.9, 636.72), &["14"]);
@@ -1171,7 +1171,7 @@ fn levels_are_read_off_the_color_key_at_calibrate_and_a_typed_one_stays() {
     a.type_in("Level", "");
     assert_eq!(level(&a, 0), None);
     a.tool("Find lines");
-    one_step(&mut a, "levels read off the key", |a| a.press("Read levels from the colour key"));
+    one_step(&mut a, "levels read off the key", |a| a.press("Read levels from the color key"));
     close(level(&a, 0).unwrap(), (14.0f64 * 34.0).sqrt(), 0.1);
 }
 
@@ -2002,7 +2002,7 @@ fn a_color_is_read_against_the_key_as_it_is_now() {
     a.press("Read cells");
     let c = a.w().cell(1, 1).unwrap().clone();
     a.press("Measure");
-    a.press("Colour");
+    a.press("Color");
     let h = a.w().grid_handles().1;
     let at = |id: &str| h.iter().find(|m| m.id == id).map(|m| (m.x, m.y)).unwrap();
     a.click((at("hmx:1").0 + at("hmx:2").0) / 2.0, (at("hmy:1").1 + at("hmy:2").1) / 2.0);
@@ -2149,7 +2149,7 @@ fn a_data_area_that_is_not_the_axes_own_is_saved_and_a_color_with_its_three_numb
     a.press("Data area");
     a.pull((80.0, 80.0), (420.0, 270.0));
     a.press("Measure");
-    a.press("Colour");
+    a.press("Color");
     let i = a.w().image.clone().unwrap();
     let k = (0..i.width * i.height).find(|k| k / i.width > 300 && { let c = &i.rgba[k * 4..]; c[0] != c[1] && c[1] != c[2] }).unwrap();
     let at_ink = a.of((k % i.width) as f64, (k / i.width) as f64);
@@ -2478,7 +2478,7 @@ fn a_key_told_to_be_logarithmic_reads_the_color_between_its_values_as_one() {
     // halfway between the two printed values, 100 and 200
     let (v1, v2) = (px(&k["kv1"]), px(&k["kv2"]));
     a.press("Measure");
-    a.press("Colour");
+    a.press("Color");
     a.click((v1.0 + v2.0) / 2.0, (px(&k["k1"]).1 + px(&k["k2"]).1) / 2.0);
     let read = |a: &App| a.w().measure_views()[0].note.clone().unwrap_or_default().trim_matches(['[', ']']).parse::<f64>().unwrap_or(f64::NAN);
     close(read(&a), 150.0, 2.0);
@@ -2538,11 +2538,11 @@ fn every_reading_off_the_picture_is_one_step() {
     let p = on_ink(&a, 450);
     one_step(&mut a, "a region filled", |a| {
         a.tool("Fill a region");
-        a.set("Colour distance threshold", "60");
+        a.set("Color distance threshold", "60");
         a.click(p.0, p.1);
     });
     let mut a = curve();
-    a.tool("Colour trace");
+    a.tool("Color trace");
     one_step(&mut a, "a color picked for an empty series", |a| {
         a.press("Pick from image");
         a.click(p.0, p.1);
@@ -2611,7 +2611,7 @@ fn scattered_points_are_read_one_for_each_marker_where_a_curve_is_the_rule() {
     a.tap(tl.0 + 600.0, br.1);
     a.say("20");
     a.calibrate();
-    a.tool("Colour trace");
+    a.tool("Color trace");
     a.choose("Shape", "Scattered points");
     a.trace("#1f4e79", "60");
     assert!((24..=28).contains(&a.points().len()), "{}", a.points().len());
@@ -2636,7 +2636,7 @@ fn bars_held_back_and_added_are_one_step() {
 fn the_picture_beside_a_picked_color_is_of_the_place_it_was_picked() {
     let mut a = curve();
     let p = on_ink(&a, 700);
-    a.tool("Colour trace");
+    a.tool("Color trace");
     a.press("Pick from image");
     a.click(p.0, p.1);
     let c = a.w().color_crop().unwrap();
@@ -2650,11 +2650,11 @@ fn the_picture_beside_a_picked_color_is_of_the_place_it_was_picked() {
 fn what_a_tool_had_to_say_goes_when_another_tool_is_taken() {
     let mut a = curve();
     a.tool("Fill a region");
-    a.set("Colour distance threshold", "1");
+    a.set("Color distance threshold", "1");
     a.click(5.0, 5.0);
     assert!(a.w().extraction.fill_error.is_some());
-    a.tool("Colour trace");
-    a.type_in("Colour", "#00ff00");
+    a.tool("Color trace");
+    a.type_in("Color", "#00ff00");
     a.set("Tolerance", "5");
     a.press("Trace");
     a.until("the trace", |a| !a.w().extraction.busy());

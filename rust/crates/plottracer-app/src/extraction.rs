@@ -627,7 +627,7 @@ impl Workspace {
             .collect();
         let say = |e: &mut Extraction, t: String| e.said.fill_notice = Some(t);
         if inputs.iter().filter(|i| i.read.is_some()).count() < 2 {
-            return say(&mut self.extraction, "Set at least two levels first - on neighbouring lines - so the step between lines is known.".into());
+            return say(&mut self.extraction, "Set at least two levels first - on neighboring lines - so the step between lines is known.".into());
         }
         let field = match infer_levels_in_scale(&inputs, w, h, option_bool(self.session.get_options(), "isLogLevel"), 3) {
             Ok(f) => f,
@@ -663,14 +663,14 @@ impl Workspace {
     /// Give every line the level its color has on the figure's color key.
     pub fn levels_from_key(&mut self) {
         self.extraction.said.fill_notice = Some(match self.read_levels_from_key() {
-            None => "The colour key is not calibrated yet - place its two corners and two labelled ticks (Calibration card).".into(),
+            None => "The color key is not calibrated yet - place its two corners and two labeled ticks (Calibration card).".into(),
             Some((set, off)) => {
                 let s = |n: usize| if n == 1 { "" } else { "s" };
                 let rest = match off {
                     0 => String::new(),
                     n => format!("; {n} line{} not on the key - type {}", s(n), if n == 1 { "its level" } else { "their levels" }),
                 };
-                format!("{set} level{} read off the colour key{rest}.", s(set))
+                format!("{set} level{} read off the color key{rest}.", s(set))
             }
         });
         self.commit();
@@ -697,7 +697,7 @@ impl Workspace {
 
 fn what_ran(kind: &RunKind) -> &'static str {
     match kind {
-        RunKind::Trace => "Colour trace",
+        RunKind::Trace => "Color trace",
         RunKind::FindLines | RunKind::FindOne(_) => "Find lines",
         RunKind::AutoExtract => "Auto-extract",
         RunKind::DetectLegend => "Auto detect legend",

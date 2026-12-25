@@ -440,7 +440,7 @@ fn a_contour_figure_reads_its_levels_from_the_color_key_once_it_has_one() {
     close(got[1], y, 0.01);
     a.press("Unfold calibration");
     // the key's own steps come with the option
-    a.tick(Role::CheckBox, "Colour key");
+    a.tick(Role::CheckBox, "Color key");
     assert_eq!(a.w().session.get_current_step().map(|s| s.key).as_deref(), Some("k1"));
 }
 

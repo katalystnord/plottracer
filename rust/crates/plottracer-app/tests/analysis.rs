@@ -52,7 +52,7 @@ fn measure_a_slope_a_distance_an_area_and_a_color() {
     }
     shot(&mut h, "measure-area-open");
     press(&mut h, "Finish");
-    press(&mut h, "Colour");
+    press(&mut h, "Color");
     click_figure(&mut h, 700.0, 500.0);
     assert_eq!(h.state().w.measures.list.len(), 4);
 

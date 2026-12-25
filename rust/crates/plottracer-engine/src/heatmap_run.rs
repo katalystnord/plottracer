@@ -70,7 +70,7 @@ fn first_value(p: &PlacedCalibPoint) -> f64 {
 /// image, so the load path goes through the same refusals as the click path.
 pub fn build_color_scale(placed: &Placed, image: &SourceImage, is_log: bool) -> Result<ColorScale, String> {
     if KEY_STEPS.iter().any(|k| !placed.contains_key(*k)) {
-        return Err("The colour key is not calibrated yet - place its two ends and two labelled ticks.".into());
+        return Err("The color key is not calibrated yet - place its two ends and two labeled ticks.".into());
     }
     let (k1, k2, kv1, kv2) = (&placed["k1"], &placed["k2"], &placed["kv1"], &placed["kv2"]);
     let Some((from, to, thickness)) = strip_from_corners(pt(k1.px, k1.py), pt(k2.px, k2.py)) else {
@@ -83,15 +83,15 @@ pub fn build_color_scale(placed: &Placed, image: &SourceImage, is_log: bool) -> 
         log: is_log,
     };
     match check_color_scale(&scale) {
-        Some(ColorScaleRefusal::TickNotANumber) => Err("The colour key’s two labelled values must both be numbers.".into()),
+        Some(ColorScaleRefusal::TickNotANumber) => Err("The color key’s two labeled values must both be numbers.".into()),
         Some(ColorScaleRefusal::TicksEqualValue) => {
-            Err("The colour key’s two labelled ticks have the same value - they must differ, or every cell reads the same number.".into())
+            Err("The color key’s two labeled ticks have the same value - they must differ, or every cell reads the same number.".into())
         }
         Some(ColorScaleRefusal::TicksCoincide) => {
-            Err("The colour key’s two labelled ticks are at the same place along the strip - click two different positions on it.".into())
+            Err("The color key’s two labeled ticks are at the same place along the strip - click two different positions on it.".into())
         }
         Some(ColorScaleRefusal::LogNeedsPositive) => {
-            Err("A log colour scale cannot pass through zero or go negative - enter positive values (e.g. 1 and 100).".into())
+            Err("A log color scale cannot pass through zero or go negative - enter positive values (e.g. 1 and 100).".into())
         }
         None => Ok(scale),
     }
@@ -595,12 +595,12 @@ pub fn set_cell_reading(readings: &HeatmapCellReadings, scale: &ColorScale, col:
     }
     match position_at_value(scale, parsed) {
         Some(t) if !(0.0..=1.0).contains(&t) => Err(
-            "The colour key does not reach that value - it runs between the two corners you marked, and there is no ink beyond them to read a colour from.".into(),
+            "The color key does not reach that value - it runs between the two corners you marked, and there is no ink beyond them to read a color from.".into(),
         ),
         None => Err(if scale.log {
-            "A log colour key has no zero and no negative side - enter a positive number."
+            "A log color key has no zero and no negative side - enter a positive number."
         } else {
-            "The colour key cannot place that value."
+            "The color key cannot place that value."
         }
         .into()),
         Some(t) => Ok(with_reading(readings, cell_key(col, row), t)),
@@ -612,11 +612,11 @@ pub fn set_cell_reading(readings: &HeatmapCellReadings, scale: &ColorScale, col:
 /// the key's own ends is not.
 pub fn set_cell_reading_at(readings: &HeatmapCellReadings, col: usize, row: usize, t: f64) -> Result<HeatmapCellReadings, String> {
     if !t.is_finite() {
-        return Err("That is not a position on the colour key.".into());
+        return Err("That is not a position on the color key.".into());
     }
     if !is_position_on_key(t) {
         return Err(
-            "That is past the end of the colour key - the key runs between the two corners you marked, and there is no ink beyond them to read a colour from.".into(),
+            "That is past the end of the color key - the key runs between the two corners you marked, and there is no ink beyond them to read a color from.".into(),
         );
     }
     Ok(with_reading(readings, cell_key(col, row), t))
@@ -974,7 +974,7 @@ fn warning_for(cell: &HeatmapCellReading, mine: bool) -> String {
     }
     let mut parts: Vec<String> = Vec::new();
     if !mine && cell.value.is_none() {
-        parts.push("No value - this colour is not on the calibrated range".into());
+        parts.push("No value - this color is not on the calibrated range".into());
     }
     if cell.uniformity < UNIFORMITY_WORTH_REPORTING {
         parts.push(format!("{}% of the cell", v8::num_to_string(v8::round(cell.uniformity * 100.0))));

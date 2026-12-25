@@ -133,7 +133,7 @@ fn a_heatmap_s_corners_counts_and_color_key_are_placed_and_its_cells_read_right(
 #[test]
 fn a_contour_figure_s_color_key_is_placed_when_it_is_said_to_have_one() {
     let mut a = with_models("Contour", "heatmap-weld-temperature");
-    a.tick(Role::CheckBox, "Colour key");
+    a.tick(Role::CheckBox, "Color key");
     a.press(DETECT);
     wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());
     assert_eq!(a.w().calib.refusal, None);

@@ -602,7 +602,7 @@ pub fn heatmap_cells_section(cells: &[HeatmapExportCell], rounder: &ValueRounder
 /// The colour key's extent as its own small section: a fact about the figure, not about any one cell.
 pub fn heatmap_key_section(key: &HeatmapKeyExport, round_value: KeyValueRounder) -> TableSection {
     TableSection {
-        title: Some("Colour key".into()),
+        title: Some("Color key".into()),
         header: vec![text("key from"), text("key to"), text("log")],
         rows: vec![vec![Cell::Num(round_value.round(key.from)), Cell::Num(round_value.round(key.to)), text(if key.log { "yes" } else { "" })]],
     }

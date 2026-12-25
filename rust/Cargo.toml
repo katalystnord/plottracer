@@ -4,6 +4,7 @@ members = ["crates/plottracer-core", "crates/plottracer-engine", "crates/plottra
 exclude = ["vendor"]
 
 [workspace.package]
+version = "3.0.0-dev"
 edition = "2021"
 license = "AGPL-3.0-only"
 # beast's system rustc is 1.93; other house projects pin to it too

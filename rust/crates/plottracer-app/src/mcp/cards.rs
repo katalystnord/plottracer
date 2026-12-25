@@ -159,7 +159,7 @@ impl PlotTracerApp {
                         app.w.extraction.inputs.scattered = scattered;
                     }
                 };
-                self.agent_run(begin, RunKind::Trace, format!("Colour-traced {color}"), move |app, did| {
+                self.agent_run(begin, RunKind::Trace, format!("Color-traced {color}"), move |app, did| {
                     app.w.extraction.inputs.scattered = theirs;
                     let said = app.w.extraction.said.info.clone().filter(|s| !s.is_empty()).or_else(|| app.agents.tip.take());
                     if did {

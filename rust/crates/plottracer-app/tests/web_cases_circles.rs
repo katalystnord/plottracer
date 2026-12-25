@@ -126,7 +126,7 @@ fn an_axis_is_renamed_in_the_table_and_everywhere() {
 #[test]
 fn a_color_nowhere_on_the_figure_leaves_no_profile() {
     let mut a = three();
-    a.tool("Colour trace");
+    a.tool("Color trace");
     assert!(a.greyed("Fill a region") && a.greyed("Follow guide points"));
     assert_eq!(a.count(Role::ComboBox, "Shape"), 0);
     a.assert_says("one value per axis");

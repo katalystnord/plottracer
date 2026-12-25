@@ -54,12 +54,12 @@ fn a_game_is_played_by_hand_and_the_tools_come_back_after_it() {
     a.press("Help (F1)");
     a.press("Take The Trace Challenge");
     a.press("Start the challenge");
-    for t in ["Auto-extract all series", "Find lines", "Colour trace", "Fill a region", "Follow guide points"] {
+    for t in ["Auto-extract all series", "Find lines", "Color trace", "Fill a region", "Follow guide points"] {
         assert!(a.greyed(t), "{t}");
     }
     let mut a = App::web("XY");
     a.calibrate_standard();
-    for t in ["Auto-extract all series", "Find lines", "Colour trace", "Fill a region", "Follow guide points"] {
+    for t in ["Auto-extract all series", "Find lines", "Color trace", "Fill a region", "Follow guide points"] {
         assert!(!a.greyed(t), "{t}");
     }
 }

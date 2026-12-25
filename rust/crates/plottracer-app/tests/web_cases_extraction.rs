@@ -32,7 +32,7 @@ fn bars() -> App {
     a.mark((px(&k["p1"]).0, px(&k["p2"]).1), (far, px(&k["p1"]).1));
     a.walk_anchors(&t);
     a.calibrate();
-    a.tool("Colour trace");
+    a.tool("Color trace");
     a
 }
 
@@ -44,7 +44,7 @@ fn color(a: &App) -> [f64; 3] {
 fn every_bar_is_read_by_its_own_color_and_the_series_wears_it() {
     let t = truth("bar-tensile-strength");
     let mut a = bars();
-    a.type_in("Colour", INK);
+    a.type_in("Color", INK);
     a.set("Tolerance", "60");
     a.set("Min bar \u{2300}", "30");
     a.press("Trace");
@@ -83,7 +83,7 @@ fn a_picked_color_is_on_an_empty_series_before_any_trace() {
 fn a_mask_hides_the_ink_from_the_trace_and_not_from_the_pipette() {
     let mut a = curve();
     let picks = |a: &mut App| {
-        a.tool("Colour trace");
+        a.tool("Color trace");
         a.press("Pick from image");
         a.click(450.0, 212.0);
         a.w().extraction.inputs.color.clone()
@@ -91,7 +91,7 @@ fn a_mask_hides_the_ink_from_the_trace_and_not_from_the_pipette() {
     // the curve's own ink at this column
     let ink = picks(&mut a);
     let run = |a: &mut App| {
-        a.type_in("Colour", INK);
+        a.type_in("Color", INK);
         a.set("Tolerance", "60");
         a.press("Trace");
         a.until("the trace", |a| !a.w().extraction.busy());
@@ -105,7 +105,7 @@ fn a_mask_hides_the_ink_from_the_trace_and_not_from_the_pipette() {
     a.pull(p, q);
     assert_eq!(picks(&mut a), ink);
     run(&mut a);
-    a.assert_says("No pixels matched that colour");
+    a.assert_says("No pixels matched that color");
     assert!(a.points().is_empty());
 }
 
@@ -114,7 +114,7 @@ fn a_filled_curve_is_joined_in_runs_with_the_threshold_in_the_box() {
     let mut a = curve();
     a.tool("Fill a region");
     a.assert_says("hreshold");
-    a.set("Colour distance threshold", "60");
+    a.set("Color distance threshold", "60");
     let y = (100..600).find(|&y| { let i = a.w().image.clone().unwrap(); let at = (y * i.width + 450) * 4; i.rgba[at] < 60 && i.rgba[at + 2] > 90 }).unwrap();
     a.click(450.0, y as f64 + 1.0);
     let n = a.points().len();
@@ -213,10 +213,10 @@ fn matched(a: &App) -> usize {
 #[test]
 fn the_matching_pixels_follow_the_tolerance_and_the_data_area() {
     let mut a = curve();
-    a.tool("Colour trace");
+    a.tool("Color trace");
     a.tap(600.0, 400.0);
     assert!(a.points().is_empty(), "a plain click records nothing");
-    a.type_in("Colour", INK);
+    a.type_in("Color", INK);
     a.set("Tolerance", "160");
     let wide = matched(&a);
     a.set("Tolerance", "20");
@@ -230,7 +230,7 @@ fn the_matching_pixels_follow_the_tolerance_and_the_data_area() {
     let (p, q) = (at(&a, 885.0, 39.0), at(&a, 500.0, 300.0));
     a.pull(p, q);
     a.calibrate();
-    a.tool("Colour trace");
+    a.tool("Color trace");
     assert!(matched(&a) < narrow);
     a.press("Data extraction");
     a.assert_silent("px highlighted");
@@ -239,7 +239,7 @@ fn the_matching_pixels_follow_the_tolerance_and_the_data_area() {
 #[test]
 fn a_press_through_the_armed_pipette_s_words_reaches_the_figure() {
     let mut a = curve();
-    a.tool("Colour trace");
+    a.tool("Color trace");
     a.press("Pick from image");
     let words = a.label_at("Pipette armed");
     a.press_at(words, 1);
@@ -250,13 +250,13 @@ fn a_press_through_the_armed_pipette_s_words_reaches_the_figure() {
 #[test]
 fn a_picked_color_shows_where_it_was_picked_and_a_typed_one_does_not() {
     let mut a = curve();
-    a.tool("Colour trace");
+    a.tool("Color trace");
     assert!(a.w().color_crop().is_none());
     a.press("Pick from image");
     a.click(400.0, 300.0);
     a.0.run_steps(2);
     assert!(a.w().color_crop().is_some());
-    a.type_in("Colour", "#ff0000");
+    a.type_in("Color", "#ff0000");
     a.0.run_steps(2);
     assert!(a.w().color_crop().is_none());
 }
@@ -274,11 +274,11 @@ fn the_card_reads_from_the_top_in_todays_order() {
     assert!(ys.windows(2).all(|p| p[1] > p[0] - 1.0), "{ys:?}");
     // one color for the two tools that read one, and none for the others
     a.tool("Find lines");
-    a.type_in("Colour", INK);
-    a.press("Colour trace");
-    assert_eq!((a.count(Role::TextInput, "Colour"), a.w().extraction.inputs.color.as_str()), (1, INK));
+    a.type_in("Color", INK);
+    a.press("Color trace");
+    assert_eq!((a.count(Role::TextInput, "Color"), a.w().extraction.inputs.color.as_str()), (1, INK));
     a.press("Place points");
-    assert_eq!(a.count(Role::TextInput, "Colour"), 0);
+    assert_eq!(a.count(Role::TextInput, "Color"), 0);
 }
 
 #[test]

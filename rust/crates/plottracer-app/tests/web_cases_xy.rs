@@ -67,7 +67,7 @@ fn a_moved_handle_loses_the_calibration_and_the_table_waits_greyed() {
     assert!(a.w().session.shows_last_calibration());
     a.assert_row(0, &[5.0, 5.0]);
     a.open_cell("Series 1 Y", 0);
-    assert!(a.0.state().sidebar_state.editing.is_none(), "a greyed value is not typed over");
+    assert!(a.0.state().sidebar_state.editing.is_none(), "a grayed value is not typed over");
     a.calibrate();
     assert!(!a.w().session.shows_last_calibration());
     a.assert_row(0, &[5.0, 3.0]);
@@ -138,7 +138,7 @@ fn calibrate_picks_no_tool_and_the_card_opens_with_none_picked() {
     a.tap(250.0, 175.0);
     assert_eq!(a.rows(), 0);
     a.press("Data extraction");
-    for t in ["Find lines", "Colour trace", "Fill a region", "Follow guide points", "Place points", "Split a line"] {
+    for t in ["Find lines", "Color trace", "Fill a region", "Follow guide points", "Place points", "Split a line"] {
         assert!(a.shows(t) && !a.greyed(t), "{t}");
     }
     assert_eq!(a.mode(), ToolMode::Extract);

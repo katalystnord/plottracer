@@ -428,8 +428,8 @@ impl App {
     }
 
     pub fn trace(&mut self, color: &str, tolerance: &str) {
-        self.tool("Colour trace");
-        self.type_in("Colour", color);
+        self.tool("Color trace");
+        self.type_in("Color", color);
         self.set("Tolerance", tolerance);
         self.press("Trace");
         self.until("the trace", |a| !a.w().extraction.busy());

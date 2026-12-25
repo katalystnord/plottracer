@@ -153,17 +153,17 @@ pub fn spider_trace_report(readings: &[ReportedReading], placed: usize, matched:
     let mut parts = vec![format!("Read {placed} of {} {}.", readings.len(), if readings.len() == 1 { "axis" } else { "axes" })];
     if !ambiguous.is_empty() {
         parts.push(format!(
-            "{}: the colour crosses that ray more than once, so nothing was recorded - place {} yourself.",
+            "{}: the color crosses that ray more than once, so nothing was recorded - place {} yourself.",
             named(&ambiguous),
             it_them(ambiguous.len())
         ));
     }
     if !missing.is_empty() {
-        parts.push(format!("Nothing of that colour crosses {}.", named(&missing)));
+        parts.push(format!("Nothing of that color crosses {}.", named(&missing)));
     }
     if !clipped.is_empty() {
         parts.push(format!(
-            "{}: the colour runs past the end of that axis, so nothing was recorded - check the axis's known point, or place {} yourself.",
+            "{}: the color runs past the end of that axis, so nothing was recorded - check the axis's known point, or place {} yourself.",
             named(&clipped),
             it_them(clipped.len())
         ));

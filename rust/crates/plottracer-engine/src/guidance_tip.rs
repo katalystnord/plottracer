@@ -180,8 +180,8 @@ pub fn guidance_tip_base(input: &GuidanceTipInput) -> String {
     }
     match i.eyedropper {
         Some(Eyedropper::FindOne) => return "Find this line: click the line on the image - only that line is found and added.".into(),
-        Some(Eyedropper::Grid) => return "Eyedropper: click a gridline on the image to sample its colour.".into(),
-        Some(Eyedropper::Series) => return "Eyedropper: click the series’ curve on the image to take its colour.".into(),
+        Some(Eyedropper::Grid) => return "Eyedropper: click a gridline on the image to sample its color.".into(),
+        Some(Eyedropper::Series) => return "Eyedropper: click the series’ curve on the image to take its color.".into(),
         _ => {}
     }
     if mode == ToolMode::ImageEdit {
@@ -221,9 +221,9 @@ pub fn guidance_tip_base(input: &GuidanceTipInput) -> String {
             // says which half it can give before the click: a color always, a value only where a key exists
             Some(GuidanceMeasureTool::Colour) => {
                 return if i.has_colour_key {
-                    "Colour - click a pixel to read its colour and its value on the key."
+                    "Color - click a pixel to read its color and its value on the key."
                 } else {
-                    "Colour - click a pixel to read its colour (no colour key calibrated, so there is no value to give)."
+                    "Color - click a pixel to read its color (no color key calibrated, so there is no value to give)."
                 }
                 .into();
             }
@@ -349,12 +349,12 @@ pub fn guidance_tip_base(input: &GuidanceTipInput) -> String {
                 if config.id == "heatmap" {
                     return if i.heatmap_has_cells {
                         if i.heatmap_cell_picked {
-                            "Drag the picked cell’s marker along the colour key to set its value, or type over the value itself; right-click it to go back to the key’s number."
+                            "Drag the picked cell’s marker along the color key to set its value, or type over the value itself; right-click it to go back to the key’s number."
                         } else {
                             "Type over a cell’s value to record what you can see; right-click it to go back to the key’s number. Drag a handle beside the figure to move a boundary."
                         }
                     } else if i.heatmap_has_grid {
-                        "Press Read cells to record every cell through the colour key. Drag a handle beside the figure to move a boundary, or click a cell to inspect it."
+                        "Press Read cells to record every cell through the color key. Drag a handle beside the figure to move a boundary, or click a cell to inspect it."
                     } else {
                         "Use the Heatmap card to detect the grid and read the cells - a heatmap’s values come from its grid, not from clicking the figure."
                     }
@@ -372,9 +372,9 @@ pub fn guidance_tip_base(input: &GuidanceTipInput) -> String {
             // on a spider or a bar the trace does a different job, and the tip says so
             ToolMode::ColorTrace => {
                 return match config.auto_extract_kind {
-                    Some("along-axes") => "Colour trace - pick the series’ colour (or take it from the image with the pipette), set the tolerance, then press Trace: it reads one value per axis, where the colour crosses each ray. An axis it can’t read is left for you to place.".to_string(),
-                    Some("bounding-box") => format!("Colour trace - pick a {tuple_noun} colour (or take it from the image with the pipette), set the tolerance, then press Trace: it finds every {tuple_noun} of that colour and records its own bounding box. Drag a box on the image to limit the trace to it; a plain click does nothing."),
-                    _ => "Colour trace - pick the series’ colour (or take it from the image with the pipette), set the tolerance, then press Trace. Drag a box on the image to limit the trace to it; a plain click does nothing.".to_string(),
+                    Some("along-axes") => "Color trace - pick the series’ color (or take it from the image with the pipette), set the tolerance, then press Trace: it reads one value per axis, where the color crosses each ray. An axis it can’t read is left for you to place.".to_string(),
+                    Some("bounding-box") => format!("Color trace - pick a {tuple_noun} color (or take it from the image with the pipette), set the tolerance, then press Trace: it finds every {tuple_noun} of that color and records its own bounding box. Drag a box on the image to limit the trace to it; a plain click does nothing."),
+                    _ => "Color trace - pick the series’ color (or take it from the image with the pipette), set the tolerance, then press Trace. Drag a box on the image to limit the trace to it; a plain click does nothing.".to_string(),
                 };
             }
             ToolMode::Interpolate => {
@@ -397,7 +397,7 @@ pub fn guidance_tip_base(input: &GuidanceTipInput) -> String {
             ToolMode::Extract => return "Data extraction - pick a tool in the card. A click on the figure adds nothing until one is picked.".into(),
             ToolMode::Cut => return "Cut - click a line where it should be cut: it becomes two lines there. A closed line opens at the cut.".into(),
             ToolMode::FindLines => {
-                return "Find lines - pick the lines’ colour (or take it from the image with the pipette), then press Find lines: every line of that colour becomes its own line. A plain click does nothing.".into();
+                return "Find lines - pick the lines’ color (or take it from the image with the pipette), then press Find lines: every line of that color becomes its own line. A plain click does nothing.".into();
             }
             // without this branch a calibrated chart in this mode fell through to the uncalibrated fallback
             ToolMode::ErrorBars => {
@@ -440,15 +440,15 @@ pub fn no_points_hint(mode: ToolMode, config: &GuidanceConfig, heatmap_has_grid:
     // true in every mode: a heatmap's cells are never placed by hand; and it stops naming work already done
     if config.id == "heatmap" {
         return if heatmap_has_grid {
-            "No cells yet - press Read cells to record every cell through the colour key. Drag a boundary handle first if the grid needs adjusting."
+            "No cells yet - press Read cells to record every cell through the color key. Drag a boundary handle first if the grid needs adjusting."
         } else {
             "No points yet - a heatmap is read from its grid: use the Heatmap card to detect the grid, then Read cells."
         }
         .into();
     }
     match mode {
-        ToolMode::ColorTrace => return "No points yet - pick the series’ colour, then press Trace. A plain click on the image does nothing here.".into(),
-        ToolMode::FindLines => return "No lines yet - pick the lines’ colour, then press Find lines. A plain click on the image does nothing here.".into(),
+        ToolMode::ColorTrace => return "No points yet - pick the series’ color, then press Trace. A plain click on the image does nothing here.".into(),
+        ToolMode::FindLines => return "No lines yet - pick the lines’ color, then press Find lines. A plain click on the image does nothing here.".into(),
         ToolMode::SegmentFill => return "No points yet - click the curve on the image to flood-fill it.".into(),
         ToolMode::Interpolate => return "No points yet - click a few guide points along one curve.".into(),
         _ => {}

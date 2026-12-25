@@ -104,11 +104,11 @@ Each fix: golden data regenerated, the Rust replay seen failing, the fix ported,
 
 ```sh
 rust/capped cargo test -p plottracer-app        # every heavy command goes through rust/capped (one at a time, own limit)
-rust/packaging/build-deb.sh                     # rust/dist/plottracer-rust_<version>_amd64.deb
+rust/packaging/build-deb.sh                     # rust/dist/plottracer_<version>_amd64.deb
 ```
 
-- **The package is a preview** of its own name, installed beside today's PlotTracer, with its own settings folder
-  (`~/.config/plottracer-rust`). It needs the C library of the system it was built on or newer (brick: 2.43).
+- **The package is `plottracer`** (since 2026-12-25), version from `rust/Cargo.toml`; it takes the place of PlotTracer 2 and
+  uses its settings folder. The previews before it were called `plottracer-rust`.
 - **`rust/packaging/build-appimage.sh`** makes the same app as one file that runs without installing, on glibc 2.35 or
   newer (started in an Ubuntu 22.04 system folder: figure, PDF, capture, automatic axis detection).
 - **`rust/vendor/smithay-clipboard`** is a changed copy: winit 0.30 has no file drop on Wayland. Remove it once egui

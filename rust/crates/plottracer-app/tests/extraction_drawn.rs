@@ -140,7 +140,7 @@ fn drawn_error_bars_are_never_read_as_data_and_are_said_to_be_there() {
     pick(&mut w, ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0));
     let said = find(&mut w);
     assert!(said.starts_with("Read from the figure\u{2019}s drawing: 2 lines found"), "{said}");
-    let bars = "6 error bars in this colour are not read: they are not data. To capture them, use Error bars (add to a traced series).";
+    let bars = "6 error bars in this color are not read: they are not data. To capture them, use Error bars (add to a traced series).";
     assert!(places(&w).contains(bars), "{}", places(&w));
     w.undo();
     pick(&mut w, a);
@@ -176,7 +176,7 @@ fn auto_extract_on_two_solid_series_in_one_ink_reads_the_color_once() {
     let (mut w, t) = drawn("lines-legend");
     let said = auto_extract(&mut w, &t);
     assert_eq!(said[..2], ["series 1: 2 lines, 160 points", "series 2: not read, see Places to check"]);
-    assert!(places(&w).contains("series 2: the same colour and the same line style as series 1, so neither can tell them apart"), "{}", places(&w));
+    assert!(places(&w).contains("series 2: the same color and the same line style as series 1, so neither can tell them apart"), "{}", places(&w));
     let read = |w: &Workspace| list(w).into_iter().filter(|n| n.ends_with("(80)")).collect::<Vec<_>>();
     assert_eq!(read(&w), ["series 1 (80)", "series 1 2 (80)"]);
     let once = list(&w);

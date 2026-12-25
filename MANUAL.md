@@ -57,8 +57,9 @@ by reading two similar names. The types are **XY** (linear/log/date), **Contour*
 After **Capture figure**, PlotTracer reads the captured figure in the background and
 may **suggest** a graph type: that type's card in the picker is outlined green with
 **Suggested** under its name. It is only a suggestion; the graph type does not change
-until you pick one. It can suggest XY, Bar, Box plot, Pie, Map and Heatmap, and says
-nothing when it is not sure or when the figure is of a type it cannot name.
+until you pick one. It can suggest XY, Bar, Box plot, Pie, Map, Heatmap, Spider,
+Ternary, Polar and Contour, and says nothing when it is not sure or when the figure
+is of a type it cannot name. Polar and contour figures are the ones it misses most.
 
 The picker is grouped by what the data **is**, not by what the chart looks like:
 Bar, Span chart and Stacked bar share a row because all three measure an extent
@@ -80,19 +81,19 @@ and never cuts the record. Its four square grips can be dragged while the card i
 open. (Measured: with no data area, Find lines took the labels, title and axes for
 lines on every bundled figure tried.)
 
-**Then the calibration points, on labelled tick marks.** For XY, two X points and
-two Y points: click a labelled tick mark on the X axis and enter the number printed
+**Then the calibration points, on labeled tick marks.** For XY, two X points and
+two Y points: click a labeled tick mark on the X axis and enter the number printed
 there, then a second one with a different number, and the same for Y. **Common
 origin** shares one point between X1 and Y1 when the corner where the axes meet is
-labelled on both. A **category axis** (Bar, Stacked bar, Line with categories, Box
+labeled on both. A **category axis** (Bar, Stacked bar, Line with categories, Box
 plot, Candlestick, Span chart) is calibrated on two tick marks too: **Cat 1** where
 the first category's tick mark meets the axis line, **Cat n** where the last one's
 does, then how many categories the figure has. A bar's value is its end away from 0
 on the value axis; only where that axis has no 0 (a log axis, or one that starts
 above 0) is the line the bars stand on measured at Cat 1. In the **Categories** stage after Calibrate you say whether the
-figure draws its ticks at the categories' centres (the default) or between them;
+figure draws its ticks at the categories' centers (the default) or between them;
 the tick marks move on screen to show which, and Cat 1 and Cat n stay where you
-clicked them. While you calibrate, the card names this stage last, in grey
+clicked them. While you calibrate, the card names this stage last, in gray
 ("Categories: next, after Calibrate"). Calibrate opens the card straight into it:
 the heading reads **Calibrated ✓**, the count ("5 categories") and **Mark
 categories**, the button that finishes the step, where **Calibrate** stood; under
@@ -106,10 +107,14 @@ grid's size ("5 × 5 cells") and **Read cells**, and its rows are **Grid**,
 and **Detect grid** or **Overlay even grid** makes one.
 
 **[Automatic axis detection]**, just under the card's header, does the same walk
-for you on XY, Contour, Histogram and the bar family: it sets the data area to the plot's
-frame and places every point it can read, each on a labelled tick with the number
+for you on XY, Contour, Histogram, Heatmap and the bar family: it sets the data area to the plot's
+frame and places every point it can read, each on a labeled tick with the number
 printed there (on a bar chart, Cat 1 and Cat n where the first and last category
-labels are centred, with the count). A drawn PDF figure is read from its own text
+labels are centered, with the count). On a **Heatmap** it places the outer corners,
+says whether each axis holds values or categories and how many columns and rows there
+are, and finds the color key with two of its printed values; a count it cannot see
+in the cells is left for you. On a **Contour** figure it finds the color key as well,
+once **Color key** is ticked. A drawn PDF figure is read from its own text
 and drawing; a picture by a chart-element detector and the OCR, offline. Check the
 points, move any of them or retype a number, place a missing one by clicking its
 chip and then the figure, and press **Calibrate**. On a bar chart, Calibrate then
@@ -126,11 +131,11 @@ figure or change the graph type.
 You can click any point's chip and then the figure at any time to place or move
 it. **Any change to the calibration loses it** - a moved point, even a one-pixel
 nudge, an edited value, an option such as Log X - and **Calibrate** sets it again.
-While the figure is not calibrated the data table keeps its rows and greys out
+While the figure is not calibrated the data table keeps its rows and grays out
 the values.
 
 **Spider / radar charts** work differently, because the number of axes belongs to
-the figure rather than to the tool. You click the **centre** and give the value
+the figure rather than to the tool. You click the **center** and give the value
 every axis starts from (0 unless the chart says otherwise), then for each spoke you
 click one point of known value on it and type that value and the axis's name - one
 click supplies the ray's direction *and* its scale. Use **+ Add axis** for as many
@@ -145,11 +150,11 @@ reads one row per axis and one column per series. Click the point on the image,
 then type the axis value it represents. Log and date axes are options on the card.
 When every reference is placed, press **Calibrate**. The card shows **Calibrated ✓**.
 
-**Pie and donut charts** are calibrated from the **outline**, not from the centre.
+**Pie and donut charts** are calibrated from the **outline**, not from the center.
 Click three or more points around the rim - three fit a circle exactly, five or more
 fit an ellipse and let the app tell you how well the rim really is one - and the
-centre is worked out from them. Nothing asks you to click the middle, because a
-donut has no middle to click. The fitted rim and a crosshair at the fitted centre
+center is worked out from them. Nothing asks you to click the middle, because a
+donut has no middle to click. The fitted rim and a crosshair at the fitted center
 are drawn back over the figure, so you can see whether the fit landed before you
 record anything.
 
@@ -183,17 +188,17 @@ ring for you, because only the figure knows whether it should: a half-pie does n
 **Exploded slices** - a wedge pulled out of the pie - use the **Exploded slice**
 button in the bottom-right of the canvas. It folds out three steps: click the
 slice's own **tip**, then its two edges. The reading is then taken about *that* tip
-rather than the pie's centre, which is the whole of what explosion needs, since
+rather than the pie's center, which is the whole of what explosion needs, since
 sliding a wedge sideways does not turn it. This matters more than it looks:
-measured against the shared centre instead, a 27% slice reads about 23% - and the
+measured against the shared center instead, a 27% slice reads about 23% - and the
 figure still adds up to 100, so the error is invisible. The button arms **one**
-slice; the next sector goes back to the pie's centre.
+slice; the next sector goes back to the pie's center.
 
-**Polar charts** are calibrated from the centre and two known points, and the card
+**Polar charts** are calibrated from the center and two known points, and the card
 asks one question about the figure first: **Shape - Circular, or Tilted or
 squashed.**
 
-Leave it on **Circular** for an ordinary polar plot. Click the centre, then two
+Leave it on **Circular** for an ordinary polar plot. Click the center, then two
 points along one spoke whose radii you know, and give each its value. That is the
 whole walk.
 
@@ -201,7 +206,7 @@ Choose **Tilted or squashed** when the figure's rings are ellipses rather than
 circles - a chart rescaled to fit a column, printed from a squashed layout, or
 photographed off a page. The walk then asks for two more things, because those are
 what the shape costs: P2's **angle** as well as its radius, placed at a *different*
-angle from P1, and the **radial value at the centre** (usually 0, and printed on
+angle from P1, and the **radial value at the center** (usually 0, and printed on
 most figures). Two points at different angles are exactly enough to measure the
 frame the figure was drawn in, so radii and angles are then read through the
 figure's own shape rather than through an assumed circle. On a test figure
@@ -225,25 +230,29 @@ triangle with no area has no interior for a composition to sit in.
 legend. **Auto detect legend** finds it for you (if it finds nothing, the bottom bar
 says so). **Mask an area**: drag a box over anything else that is not data - text,
 arrows, an inset, a reference line. The legend and a masked area are rectangles
-laid over the figure, shaded in two colours: the picture stays as it was, every
+laid over the figure, shaded in two colors: the picture stays as it was, every
 reader leaves them out, and their corners can be moved while the card is open. A
 marked legend is masked by itself. What is read from the legend (each entry's name
-and the colour beside it) is used to name series and by the automatic extraction;
+and the color beside it) is used to name series and by the automatic extraction;
 only the legend's corners are shown.
 
 ## 5. Extract the data
 
 **Data extraction** (`4`) is one card for every way to get points. When it opens
 no tool is picked; pick the one that suits the figure (a tool that does not apply to
-the graph type is greyed).
+the graph type is grayed).
 
 - **Auto-extract all series** reads every series the legend names, each with the
   tool that suits it, into a series of that name: a line in the legend with Find
-  lines, a marker with Colour trace's Scattered points, a bar with the type's own
+  lines, a marker with Color trace's Scattered points, a bar with the type's own
   shapes. Series drawn in **one ink** are told apart by their **line style**: the
   ink is read once, each line's pattern of dashes and gaps is measured and matched
   to the legend sample it looks like (solid, dashed, dash-dot, dotted, or any other
-  pattern), and the pieces of each series are joined into one line. Scatter series
+  pattern), and the pieces of each series are joined into one line. A line that is
+  alone in its color is one series too: its pieces are joined, each gap marked
+  **bridged**. **Bars** in one color are told apart by their **pattern**: a plain and
+  a hatched bar each go to the legend entry filled the same way, and a bar that could
+  be two entries', or is none's, is a place to check. Scatter series
   in one ink are told apart by their **markers**: each marker goes to the entry
   whose legend marker it looks like, markers drawn over each other are taken apart
   into one point each, and an entry whose markers look nearly as much like another
@@ -255,46 +264,49 @@ the graph type is greyed).
   under **Places to check**. One **Undo** takes the whole read back. Pressed again,
   it replaces what it found before.
   **With no legend marked**, the series are what the figure draws inside the data
-  area: on a bar chart, each bar colour; on a line or scatter chart, each ink,
+  area: on a bar chart, each bar color; on a line or scatter chart, each ink,
   read as a line where it runs in one long piece and as points where it is many
   small markers, into Series 1, Series 2 and on, the most ink first. An ink's
   lighter edge pixels are part of it, and ink that stays in one small corner (a
   legend inside the plot, an annotation) is not a series. Series drawn in one ink
-  come out as one series; mark the legend to have them told apart.
+  come out as one series; mark the legend to have them told apart. On a **Spider**
+  chart the figure's own web is searched, with no legend needed.
+  On a **Heatmap** it reads the grid, the names beside it and every cell off the color
+  key, as one Undo step; a name you already wrote is kept.
 - **Find individual series**: the **Series** row picks the series to read into
   (rename it in place, or **+ Add** one). Then:
-  - **Find lines** (XY and Contour) - every line of the picked colour becomes its
-    **own** line, even where same-colour lines cross, touch, run together or are
-    cut by their own labels, and each gets its own colour on screen. A gap the
+  - **Find lines** (XY and Contour) - every line of the picked color becomes its
+    **own** line, even where same-color lines cross, touch, run together or are
+    cut by their own labels, and each gets its own color on screen. A gap the
     figure drew no ink in (a label, a dash, a crossing) is filled by a fair
     interpolation between the line's ends, marked **bridged**; a **dotted** line is
     read as a line, its dots measured and the spaces between them bridged; a stretch two curves
     share is recorded in **both**, marked **shared**; a spectrum's narrow peaks are
     read through their tips. Where it is unsure it does **not** guess: it leaves
     the pieces apart and lists the place under **Places to check**, including a
-    line that stops inside the plot while more of its colour lies ahead. **Find
+    line that stops inside the plot while more of its color lies ahead. **Find
     this line** takes just the line you click. On a **Contour** figure it also
     reads each line's label: *"The label reads 0.4"* is offered beside the line's
     **Level**, and **Use** makes it the level (exported as `Level from: label`).
     **Fill in the other levels** fills unset lines in equal steps from the ones you
     set, and says so if the levels are uneven. Pressing Find lines again replaces
     the lines the last press found (a line you renamed is kept).
-  - **Colour trace** - every pixel of the picked colour inside the data area, in
+  - **Color trace** - every pixel of the picked color inside the data area, in
     one pass; on XY and Contour it reads markers (one point per marker, and markers
     drawn over each other taken apart into one point each), where Find lines reads
     the lines. On Polar, Ternary, Map and the circular chart recorder,
     where Find lines does not run, its **Shape** choice reads a curve or scattered
-    points. The series then **takes that colour**.
+    points. The series then **takes that color**.
   - **Fill a region** - click one point on a solid curve; it spreads along the
     connected ink inside the data area.
   - **Follow guide points** - for monochrome, dashed or overlapping curves that
-    colour cannot separate: click a few guide points along one line and a spline
+    color cannot separate: click a few guide points along one line and a spline
     fills the rest. The guide points are your record; the fill is marked as derived.
 - **Trace by hand: Place points** - click along the curve. A zoom loupe follows the
   cursor for precision. This is the reliable default and works on anything.
 - **Split a line** - click a line where it should become two.
 
-The colour Find lines and Colour trace read is shown at the bottom of the card,
+The color Find lines and Color trace read is shown at the bottom of the card,
 beside a small crop of the figure where it was picked, with **Pick from image**.
 Every automatic tool shows you what it captured, and one Undo takes it back.
 
@@ -307,20 +319,20 @@ instead: Bar means measured from a baseline, so a bar that never reaches one
 reports a note rather than a plain reading. A plain click places one corner and leaves the bar half-captured -
 its row shows a dash until you place the other.
 
-**Colour trace also works on Bar, Histogram and Span chart**, for the
+**Color trace also works on Bar, Histogram and Span chart**, for the
 same reason: the blob's own *bounding box* is its two ends, so nothing is
-averaged or centroided away. It is greyed out for **Box plot**, **Candlestick**,
+averaged or centroided away. It is grayed out for **Box plot**, **Candlestick**,
 **Heatmap**, **Line** (categorical X) and **Pie / Donut** - a box's five
 letter-values, a candle's four, a matrix and a categorical point are none of them
 a bounding box - so those are placed by hand with the loupe.
 
 **Bars are found whole by the chart-element detector.** On a picture (not a figure
-drawn in a PDF, which is read from its drawing), Colour trace and Auto-extract ask
+drawn in a PDF, which is read from its drawing), Color trace and Auto-extract ask
 the detector, offline, where the bars are. Where it is sure of any bar, each of its
-boxes is one bar, placed once with the detector's edges, and it goes to the colour
-that fills most of it: a hatched bar, which the colour read would find in pieces,
-is placed whole, and a box mostly of another colour, or outside the data area, is
-not placed. Where the detector is sure of no bar, the bars are read by colour alone,
+boxes is one bar, placed once with the detector's edges, and it goes to the color
+that fills most of it: a hatched bar, which the color read would find in pieces,
+is placed whole, and a box mostly of another color, or outside the data area, is
+not placed. Where the detector is sure of no bar, the bars are read by color alone,
 as before. The first press on a figure loads the detector and can take a few
 seconds.
 
@@ -369,20 +381,20 @@ by value rather than by which corner you pressed first.
 ⚠️ The candlestick prompts name PLACES rather than *open* and *close* on purpose,
 because which body edge is the open depends on whether the period rose or fell,
 and that is not something a click can say. PlotTracer reads it off the figure
-instead, by sampling each body's colour and grouping the candles into the two
+instead, by sampling each body's color and grouping the candles into the two
 appearances the figure draws, and says what it found on a card at the bottom of
 the canvas - *"Read from the figure: 5 rising, 3 falling"*. If it has them the
-wrong way round, tick **Swap which colour rises** on that card and every candle
-changes at once. A figure drawn in a single colour has no direction to read, so
+wrong way round, tick **Swap which color rises** on that card and every candle
+changes at once. A figure drawn in a single color has no direction to read, so
 every candle is reported rising.
 
-**Spider charts trace along their own axes.** **Colour trace** is the
+**Spider charts trace along their own axes.** **Color trace** is the
 only mechanism offered there, and it does a different job: it walks each calibrated
-ray outward and records the value where the series' colour crosses it - one reading
-per axis, filed into that axis's own row. Where a ray crosses the colour more than
+ray outward and records the value where the series' color crosses it - one reading
+per axis, filed into that axis's own row. Where a ray crosses the color more than
 once (a grid ring in a similar ink, a second series, a filled polygon's far edge) it
 records **nothing** on that axis and names it in the message, because the crossing it
-should read is exactly what is in doubt. The same applies where the colour runs past
+should read is exactly what is in doubt. The same applies where the color runs past
 the end of an axis: there is no measured crossing, only the point where the search
 stopped, so nothing is recorded and the message says which axis and what to check
 (usually a known point calibrated on an inner ring). Those axes stay empty and the
@@ -400,6 +412,9 @@ next. A reading you placed by hand is never overwritten.
 - **Join with** (series panel) - joins the active line to another at their
   nearest ends; the gap is bridged and marked as bridged. Two lines with
   different levels are refused.
+- **Keep only the markers** (under a line in Places to check) - where a line has
+  markers drawn on it, the list says how many were found. This makes the middles of
+  the markers the line's points and drops the points between them.
 - **Move N selected to** (Data points header) - moves the points you selected
   with **Select** onto another line, in order along it.
 - Two curves swapped at a crossing: **Split** both there, then **Join** the right
@@ -412,7 +427,7 @@ next. A reading you placed by hand is never overwritten.
 - Edit a value directly in the right-panel table, on **every** graph type.
   Typing a number MOVES the datum to match it rather than overwriting the
   reading: on a spider it slides along that axis's own ray, on a heatmap it moves
-  along the colour key, so the marker and the number can never disagree. A value
+  along the color key, so the marker and the number can never disagree. A value
   you typed reads in `[square brackets]` wherever it appears.
 - **The Eraser** (rail) erases what it touches. Click a point to erase it; drag a
   box to erase every point inside it, in every series, on every graph type (a bar,
@@ -441,7 +456,7 @@ next. A reading you placed by hand is never overwritten.
   the calibration: Cat 1, Cat n and how many there are. So every series' readings
   line up by category, whatever order you capture them in and whatever a series
   skips; the table shows a row for every category before you capture anything; a
-  run of touching same-coloured bars can be split at the category boundaries; and
+  run of touching same-colored bars can be split at the category boundaries; and
   if two bars of one series land in the same category, the table says so underneath
   rather than quietly showing one of them. If the figure's ticks are not evenly
   spaced, **Find the figure's own ticks** on the **Ticks at** row looks just outside
@@ -457,23 +472,23 @@ next. A reading you placed by hand is never overwritten.
     deliberately keeps inert so a click can never land on the wrong series;
   - **click an empty cell** (`-`) to aim the next capture at that axis. The cell is
     highlighted and the status line names it, so with two gaps you can fill either,
-    in any order - useful after erasing a reading, or where the colour trace
+    in any order - useful after erasing a reading, or where the color trace
     refused an axis;
   - **click an axis name** to type it as the figure prints it. The name is optional
     - an axis whose label is illegible is still a real axis, and an unnamed one
     reads as `-` and exports positionally as `Axis 3`.
-- **Grid Removal** (top bar) pipettes a colour and wipes every pixel within a
+- **Grid Removal** (top bar) pipettes a color and wipes every pixel within a
   tolerance of it - useful when gridlines run through the curve you are tracing.
-  It knows nothing about charts, only about colour, which is why it also strips a
+  It knows nothing about charts, only about color, which is why it also strips a
   **spider chart's web** while leaving the spokes you aim along: the bundled radar
-  example draws its rings a lighter grey than its rays. That separation belongs to
-  the *figure*, not to the tool - plenty of radar charts draw both in one grey, and
+  example draws its rings a lighter gray than its rays. That separation belongs to
+  the *figure*, not to the tool - plenty of radar charts draw both in one gray, and
   there the rays go too. Check the rays survived before you trace, and undo if not.
 - **Mask an area** (Legend, `3`) lays a rectangle over anything that is not data.
   It is also the answer to a **legend drawn inside the plot box** (Mark legend
   masks it by itself): a legend's swatches are the series' own ink at roughly the
-  series' own size, so no colour filter can tell them from the data they describe.
-  A masked area is left out by every reader at once - Find lines, the colour trace,
+  series' own size, so no color filter can tell them from the data they describe.
+  A masked area is left out by every reader at once - Find lines, the color trace,
   the bar and scatter detection, Fill a region and the label reader - and Find
   lines carries a line across it. The picture itself is not changed.
 - **Undo/redo** (`Ctrl+Z` / `Ctrl+Shift+Z`) covers everything, including image edits.
@@ -481,7 +496,7 @@ next. A reading you placed by hand is never overwritten.
 ## 7. Multiple series and figures
 
 - **+ Add** (right panel) starts another series on the same calibration - each
-  named and colour-coded, captured side by side.
+  named and color-coded, captured side by side.
 - **Extract another graph** re-enters a multi-page source (e.g. a paper's PDF) as
   a fresh figure. Flip between figures with the ◀ ▶ arrows by the calibration card;
   each keeps its own image, calibration, series, and graph type.
@@ -497,7 +512,9 @@ whichever series they belong to.
   already; an error bar hangs off a data point.
 - **Name** - what this uncertainty is called on the figure: `SD`, `95% CI`,
   `SEM`. The card shows what it becomes - two **columns** on the series you are
-  already capturing, **SD upper** and **SD lower**. That name is the only
+  already capturing, **SD upper** and **SD lower**. The arrow in the field lists the
+  usual kinds with what each stands for, and one the figure itself prints comes
+  first; none is picked for you, since the caption usually says which it is. That name is the only
   meaning PlotTracer records; it never decides what your bars represent.
 
 **Capture.** Drag from a data point out to its cap.
@@ -556,7 +573,7 @@ The **ruler** tool (`7`) opens a Measure card: **distance, angle, area, slope** 
 in the chart's own units, or a scale you set from any known length on the image.
 Measurements are a separate collection from your series data.
 
-## 10. Analyse (optional)
+## 10. Analyze (optional)
 
 Open **Curve fit** from the tool rail to fit a model through a traced series.
 
@@ -598,7 +615,7 @@ never overwritten by the model drawn through them.
 ## 11. Heatmaps
 
 A heatmap is a **matrix**, not a set of points, so nothing on it is clicked as a
-data point. You calibrate the two axes and the colour key, put a **grid** over
+data point. You calibrate the two axes and the color key, put a **grid** over
 the cells, and PlotTracer reads every cell through the key.
 
 ### Three clicks describe the frame
@@ -623,7 +640,7 @@ with no extra work, because three points describe a parallelogram just as
 happily as a rectangle. The one arrangement that cannot work is three clicks in a
 **straight line**; that is refused, saying so.
 
-*Where the prompt says "the outer edge" or "the centre" of a band, it is telling
+*Where the prompt says "the outer edge" or "the center" of a band, it is telling
 you what your figure's own tick marks show - see the tick convention below.*
 
 ### Is each axis a category or a value?
@@ -657,15 +674,15 @@ come from.
 - **A value axis is asked neither.** Its marks are coordinates that fall where
   they fall, its boundaries are in the ink where Detect grid can read them, and
   your two clicks are taken as the extent exactly as you typed them. The
-  convention row greys out there, so you can see the question exists and see
+  convention row grays out there, so you can see the question exists and see
   that this axis is not being asked it.
 
-### The colour key
+### The color key
 
-Four more clicks. Two say **where the coloured strip is** - click where it
+Four more clicks. Two say **where the colored strip is** - click where it
 begins and where it ends, *along its length*. Two more say **what it is worth**:
 click a **printed tick** on the key and type the number printed there, then a
-second one. You do not have to hit the coloured band for those two - clicking
+second one. You do not have to hit the colored band for those two - clicking
 the tick mark or its label below the bar works, because only the position along
 the key is read.
 
@@ -674,7 +691,7 @@ and maximum" is a guess, and on a real figure it is wrong by a measurable amount
 the ramp starts where the ink starts, while the printed numbers sit wherever the
 figure's tick machinery put them.
 
-Tick **Log colour scale** if the key is logarithmic - reading a log key as
+Tick **Log color scale** if the key is logarithmic - reading a log key as
 linear is wrong by a factor, not by a rounding.
 
 ### The grid
@@ -684,7 +701,7 @@ adjustable - published heatmaps have rows of unequal height and columns of
 unequal width.
 
 - **Detect grid** finds the boundaries in the figure's own ink (drawn rules, or
-  the colour discontinuities of a continuous field) and *proposes* them. Enter
+  the color discontinuities of a continuous field) and *proposes* them. Enter
   **Columns** / **Rows** first if you know the counts and detection will check
   itself against them - and if it finds fewer boundaries than it needs it
   **says so and places nothing**, rather than filling in a plausible grid whose
@@ -692,14 +709,14 @@ unequal width.
 - On a **category axis** the count you declared has already placed the
   boundaries, so there is usually nothing to detect.
 - **Drag any handle** beside the figure to move a boundary; a boundary will not
-  cross its neighbour. **+ Column boundary** / **+ Row boundary** adds one in
+  cross its neighbor. **+ Column boundary** / **+ Row boundary** adds one in
   the middle of the widest cell - which is where a missed one usually belongs -
   and clicking a handle offers to **Remove** that boundary.
 
 ### Names
 
 Only an axis you declared as **Categories** takes names. A value axis's cells
-are identified by their measured coordinates, so its half of this is greyed out
+are identified by their measured coordinates, so its half of this is grayed out
 and says why.
 
 Two ways in, and they are the two every other category chart offers:
@@ -718,21 +735,21 @@ and the unnamed bands keep their measured coordinates.
 ### Reading the cells
 
 **Read cells**, on the card's heading, ends the Grid stage: it reads every cell
-through the colour key, fills the Cells panel and folds the card to **Calibrated ✓**
+through the color key, fills the Cells panel and folds the card to **Calibrated ✓**
 and how many cells were read (*35 cells read ✓*). Unfold it to move a boundary or
 type names in bulk, and **Read cells** is offered again. (You never have to reopen
 it just to name a column - click the column's header in the matrix.)
 
-In a heatmap the colour *is* the value, so a
+In a heatmap the color *is* the value, so a
 wrong cell has no other symptom - no gap in a trace, no misplaced point - and
 every cell therefore reports its own evidence beside its number:
 
 | | |
 |---|---|
-| **range** | the values this colour cannot be told apart from |
-| colour offset | how far the cell's colour sat off the key's ramp |
-| *n*% of the cell | how much of the cell was actually the colour that was read |
-| at the key's limit | the colour is the key's extreme, so the figure may have **clipped** the value |
+| **range** | the values this color cannot be told apart from |
+| color offset | how far the cell's color sat off the key's ramp |
+| *n*% of the cell | how much of the cell was actually the color that was read |
+| at the key's limit | the color is the key's extreme, so the figure may have **clipped** the value |
 
 The Cells panel says how many need a look, above the matrix. **A clipped cell is
 exact, uniform and wrong** - the figure stopped containing the number - and
@@ -746,41 +763,41 @@ square it was read from.
 
 **You are not the only instrument looking at the figure, and neither are we.** A
 hatched cell, an asterisk printed over the fill, a label bleeding into the
-colour, a texture the sampler averages away - your eye reads all of those better
-than a colour sampler does, and sometimes it is the only thing that can.
+color, a texture the sampler averages away - your eye reads all of those better
+than a color sampler does, and sometimes it is the only thing that can.
 
 So **pick the cell and type the number you can see** - into the value on the line
 above the matrix, or into the value column of the Table view. (In the matrix
 itself a cell *is* its value, so clicking one picks it rather than opening an
 editor.) The cell
-moves *along the colour key*: what is recorded is a position on that third axis,
+moves *along the color key*: what is recorded is a position on that third axis,
 exactly as a data point's position is recorded on the X and Y axes. Recalibrate
 the key afterwards and your cell moves with it, together with every other cell in
-the matrix - it can never drift into quietly disagreeing with its neighbours.
+the matrix - it can never drift into quietly disagreeing with its neighbors.
 
 Every value therefore says which instrument read it, in the table and in the
 file:
 
 | | |
 |---|---|
-| **tinted with the figure's own colour** | read from the colour key |
+| **tinted with the figure's own color** | read from the color key |
 | **`[59]`**, in square brackets, no tint | read by you |
 
 The tint makes the matrix a miniature of the figure - a shadowed column shows as
 a darker band beside numbers that look perfectly reasonable - and a corrected
 cell reads as a hole in that pattern. The brackets are the convention from
 scholarly editing, where `[x]` means *editorially supplied*; they are also the
-half that survives a copy-paste into a spreadsheet, where the colour does not.
+half that survives a copy-paste into a spreadsheet, where the color does not.
 
 **Right-click a cell** to switch it back to **Use number from key**, or to edit
 your own value again. A value you typed is a measurement, not an override: the
 export names its source in a `value source` column rather than hiding the
-difference, because a number read from a colour ramp and one read by eye go wrong
+difference, because a number read from a color ramp and one read by eye go wrong
 in opposite ways.
 
-*A cell you read yourself carries no `range`, no colour offset and no clipping
-flag - those describe inverting a colour, and none of them is true of a reading
-taken by eye. How much of the cell was one flat colour is still reported: that is
+*A cell you read yourself carries no `range`, no color offset and no clipping
+flag - those describe inverting a color, and none of them is true of a reading
+taken by eye. How much of the cell was one flat color is still reported: that is
 a fact about the ink, and usually the reason you looked twice.*
 
 ### What PlotTracer will not do here
@@ -794,18 +811,18 @@ a fact about the ink, and usually the reason you looked twice.*
   means nothing. **This one is on you to spot** - which is why the card says, while
   you calibrate, that the Grid stage needs a rectangular grid of cells.
 - **A key drawn as a handful of discrete bands** (significance levels, cluster
-  IDs, land cover) is **refused, and says why**. A colour on such a key
+  IDs, land cover) is **refused, and says why**. A color on such a key
   identifies a band - a range - and not a value; the number that could be
   reported is the middle of that range, which is not in the figure.
-- **Monochrome keys work**, and cost precision rather than accuracy: greys sit
-  closer together than a colour ramp's steps, so the reported range is wider.
-  Note that on a grey key a black or white **cell border** is itself a colour on
-  the ramp, so a border caught in a cell will not show up as a colour offset -
+- **Monochrome keys work**, and cost precision rather than accuracy: grays sit
+  closer together than a color ramp's steps, so the reported range is wider.
+  Note that on a gray key a black or white **cell border** is itself a color on
+  the ramp, so a border caught in a cell will not show up as a color offset -
   the *% of the cell* figure is what catches it.
 - **A regular hatch or stipple over the cells is a known limitation.** A pattern
   covering up to about a third of a cell is read correctly and flagged, but a
   dense regular pattern can line up with the sampling grid and be read as if it
-  were the cell's own colour. If your figure is hatched, check the flagged cells
+  were the cell's own color. If your figure is hatched, check the flagged cells
   against the key by eye and type in what you read - see *Correcting a cell*
   above.
 
@@ -815,7 +832,7 @@ Cells export in two shapes, both written: **one row per cell** - `x min`,
 `x max`, `y min`, `y max`, `x centre`, `y centre`, `value`, `value source` plus
 the evidence columns - and the **matrix** view for readers that want a 2-D array with
 coordinate vectors. Both are written because real consumers need each: some
-plotting libraries require *n+1* edges and refuse centres, others take centres.
+plotting libraries require *n+1* edges and refuse centers, others take centers.
 Where an axis is categorical the header says `(category index)` and the names
 travel in their own column.
 
@@ -851,23 +868,23 @@ afterwards and the brackets go: the number came off the pixels again.
 it. There is no "re-read this point", because a point's position is a reading the
 figure never held: your click, or the tracer's, and once a typed value moves the datum
 the pixels cannot say where it used to be. A heatmap cell is the exception, and for a
-reason - its ink never moves, so it can always be handed back to the colour key. In the file
+reason - its ink never moves, so it can always be handed back to the color key. In the file
 the same fact rides in its own `<column> source` column (`user` or `pixel`), which
 appears only for a series you actually typed into.
 
-**The Colour tool is a second opinion, on every graph type.** It sits with the
+**The Color tool is a second opinion, on every graph type.** It sits with the
 ruler under **Measure**: click any pixel and the Measurements panel records what
 that ink actually is - a swatch and its hex code - independently of whatever the
-active graph type derived from it. Use it to check a bar's colour against a
+active graph type derived from it. Use it to check a bar's color against a
 legend, to tell two series apart where a trace merged them, or to read a point a
 heatmap's grid does not cover.
-Where the figure has a **calibrated colour key**, the row also carries the value
+Where the figure has a **calibrated color key**, the row also carries the value
 that key gives: `#440154 · 12.57`. That is the ruler's own rule one dimension
-over - a distance reads in pixels until you set a scale, a colour reads as a
-colour until a key exists. If the key answers one colour in two places, which a
+over - a distance reads in pixels until you set a scale, a color reads as a
+color until a key exists. If the key answers one color in two places, which a
 diverging key genuinely does, the row says so instead of picking one: an
-ambiguous reading is not a number until you resolve it. Colour measurements copy
-and export like any other, with the colour in its own column.
+ambiguous reading is not a number until you resolve it. Color measurements copy
+and export like any other, with the color in its own column.
 
 **Guide-point traces carry a `role` column.** If a series was traced with **Follow
 guide points**, its export gains a `role` telling you where each number came from:
@@ -884,20 +901,20 @@ exactly, and any number traces back to its figure.
 **Open Project** also reads projects written by other digitizers - currently
 WebPlotDigitizer `.tar` archives, Engauge Digitizer `.dig` files, and StarryDigitizer
 `.zip` projects. There is no separate command for any of them: the format is
-recognised from the file's own bytes, never its name, so you open a project the same
-way whatever wrote it, and a file no filter recognises is refused with the list of
+recognized from the file's own bytes, never its name, so you open a project the same
+way whatever wrote it, and a file no filter recognizes is refused with the list of
 the ones that do work.
 
 A project written by another tool can hold several figures on one image - several
 coordinate systems, several axis sets. PlotTracer lists all of them and asks
 which to open, whichever tool wrote the file, and shows the ones it cannot open
-yet greyed out with the reason rather than hiding them. Opening one figure at a
+yet grayed out with the reason rather than hiding them. Opening one figure at a
 time is deliberate: open the project again to take another.
 
 This is a **one-way** road. PlotTracer reads those formats but does not write them -
 a third of what it records (spider spokes and their per-axis scales, point roles,
 box-plot tuples, measurement blocks) has nowhere to go in any of them, so offering
-an export back would promise a round trip it could not honour.
+an export back would promise a round trip it could not honor.
 
 ## 13. The Trace Challenge
 
@@ -908,7 +925,7 @@ time, and the lowest total time wins.
 
 **It is traced by hand.** It tests your eye and your aim, so during a round the
 Data extraction card offers **Place points** (and **Split a line** where lines are
-the record). The automatic tools stay in their places, greyed, saying *"The Trace
+the record). The automatic tools stay in their places, grayed, saying *"The Trace
 Challenge is traced by hand."*, and Auto-extract refuses for the round.
 
 ## 14. Working with an AI agent

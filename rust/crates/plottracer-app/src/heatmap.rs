@@ -627,7 +627,7 @@ impl Workspace {
         }
         let scale = self.reading_image().and_then(|img| self.color_scale(&img).ok());
         let Some(scale) = scale else {
-            self.heatmap.value_error = Some("The colour key cannot be read, so there is no scale to place that value on - recalibrate the key first.".into());
+            self.heatmap.value_error = Some("The color key cannot be read, so there is no scale to place that value on - recalibrate the key first.".into());
             return;
         };
         match run::set_cell_reading(&self.heatmap.readings, &scale, e.col, e.row, &e.text) {

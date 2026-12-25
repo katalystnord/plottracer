@@ -291,7 +291,7 @@ pub fn candlestick_slot_notice(config_id: &str, datasets: &[Dataset]) -> Option<
     }
     let (which, those, hold) = one_or_many(wrong);
     Some(format!(
-        "This file says it is a candlestick chart, but {which} not carry the four marks a candle is made of ({}). {those} will show the marks {hold} but no candle overlay, and no direction can be read from the figure's colour. The readings themselves are untouched.",
+        "This file says it is a candlestick chart, but {which} not carry the four marks a candle is made of ({}). {those} will show the marks {hold} but no candle overlay, and no direction can be read from the figure's color. The readings themselves are untouched.",
         CANDLESTICK_SLOTS.join(", ")
     ))
 }

@@ -78,7 +78,7 @@ pub fn key_from_labels(dets: &[Detection], crops: &[LabelCrop], reads: &[Vec<Cro
     let drawing = PlacedDrawing { shapes, text: texts.iter().map(|t| t.r#box).collect(), px_per_pt };
     let read = read_axes_from_labels(&drawing, &texts, src.width as f64, src.height as f64);
     let axis = if across { &read.x } else { &read.y };
-    let Some((a, b)) = ends(axis) else { return Some(Err("The numbers along the colour key could not be read.".into())) };
+    let Some((a, b)) = ends(axis) else { return Some(Err("The numbers along the color key could not be read.".into())) };
     let (mx, my) = middle(&strip);
     let on = |tick: [f64; 2]| if across { (tick[0], my) } else { (mx, tick[1]) };
     let at = |p: &crate::label_calibration::LabelPair| {
@@ -142,7 +142,7 @@ fn paper_of(src: Picture) -> Rgb {
 
 /// The strip beside a row of labels: the nearest run of like lines whose colors make a ramp.
 fn find_strip(src: Picture, row: &[IBox], across: bool) -> Result<IBox, &'static str> {
-    const NONE: &str = "The colour key\u{2019}s strip was not found beside its numbers.";
+    const NONE: &str = "The color key\u{2019}s strip was not found beside its numbers.";
     let (w, h) = (src.width as i64, src.height as i64);
     let pixel = |x: i64, y: i64| -> Option<Rgb> {
         (x >= 0 && y >= 0 && x < w && y < h).then(|| {

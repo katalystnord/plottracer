@@ -40,7 +40,7 @@ impl GridRemoval {
 /// While the eyedropper is armed for the grid, a click on the figure takes its color there.
 pub fn pick_gesture(w: &Workspace) -> Option<Gesture> {
     let armed = w.eyedropper == Some(EyedropperTarget::Grid) && w.image.is_some();
-    armed.then(|| Gesture::new(GestureKind::Pick { done: Workspace::pick_grid_color }).hint("Pipette armed - click a gridline on the image to sample its colour", |w| w.eyedropper = None))
+    armed.then(|| Gesture::new(GestureKind::Pick { done: Workspace::pick_grid_color }).hint("Pipette armed - click a gridline on the image to sample its color", |w| w.eyedropper = None))
 }
 
 impl Workspace {
@@ -61,7 +61,7 @@ impl Workspace {
         };
         let Some(rgb) = hex_to_rgb(&self.grid_removal.color) else {
             self.grid_removal.error = Some(format!(
-                "\"{}\" is not a colour - type a hex value such as #e6e6e6, or use the eyedropper to pick the gridline colour off the figure.",
+                "\"{}\" is not a color - type a hex value such as #e6e6e6, or use the eyedropper to pick the gridline color off the figure.",
                 self.grid_removal.color
             ));
             return;
@@ -188,9 +188,9 @@ mod tests {
     #[test]
     fn a_word_that_is_no_color_is_refused() {
         let mut w = gridded();
-        w.grid_removal.color = "grey".into();
+        w.grid_removal.color = "gray".into();
         w.start_grid_removal(|| {});
-        assert!(w.grid_removal.error.as_deref().is_some_and(|e| e.starts_with("\"grey\" is not a colour")));
+        assert!(w.grid_removal.error.as_deref().is_some_and(|e| e.starts_with("\"gray\" is not a color")));
         assert!(!w.grid_removal.is_working());
     }
 

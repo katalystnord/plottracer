@@ -77,8 +77,8 @@ pub const SPECS: [Spec; 14] = [
     Spec {
         key: "colourTolerance",
         group: "Starting values",
-        label: "By colour tolerance",
-        explains: "What Auto-extract \u{25b8} By colour starts at. Changing it on the card changes it until the app closes.",
+        label: "By color tolerance",
+        explains: "What Auto-extract \u{25b8} By color starts at. Changing it on the card changes it until the app closes.",
         under: None,
         kind: BYTE,
     },
@@ -102,7 +102,7 @@ pub const SPECS: [Spec; 14] = [
         key: "pointsPerTrace",
         group: "Starting values",
         label: "Points per traced curve",
-        explains: "The most points a By colour trace or a Flood fill records, spread evenly along the curve.",
+        explains: "The most points a By color trace or a Flood fill records, spread evenly along the curve.",
         under: None,
         kind: Kind::Number { min: 10.0, max: 5000.0, whole: true },
     },
@@ -280,8 +280,7 @@ impl Settings {
     }
 }
 
-/// The folder the app keeps its own files in. While this app is a preview beside the Electron one it has its own, so
-/// that neither writes over the other's settings, scores or agent token; the Electron app's is "plottracer".
+/// The folder the app keeps its own files in: the one PlotTracer 2 used, so the settings and the agent token carry over.
 pub fn config_dir() -> Option<PathBuf> {
     let var = |k: &str| std::env::var_os(k).map(PathBuf::from).filter(|p| p.is_absolute());
     let base = if cfg!(windows) {
@@ -291,7 +290,7 @@ pub fn config_dir() -> Option<PathBuf> {
     } else {
         var("XDG_CONFIG_HOME").or_else(|| var("HOME").map(|h| h.join(".config")))
     };
-    base.map(|b| b.join("plottracer-rust"))
+    base.map(|b| b.join("plottracer"))
 }
 
 /// A small file of the app's own; None where it is missing or unreadable. In a browser it is kept with the page.

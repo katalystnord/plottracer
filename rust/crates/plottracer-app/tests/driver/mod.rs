@@ -61,7 +61,12 @@ impl App {
     }
 
     pub fn opened(kind: &str, file: &std::path::Path) -> App {
-        let mut h = Harness::builder().with_size(vec2(1440.0, 940.0)).with_step_dt(1.0 / 60.0).wgpu_setup(gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
+        App::opened_at(kind, file, 1.0)
+    }
+
+    /// The same on a screen with this many pixels to a point.
+    pub fn opened_at(kind: &str, file: &std::path::Path, pixels: f32) -> App {
+        let mut h = Harness::builder().with_size(vec2(1440.0, 940.0)).with_pixels_per_point(pixels).with_step_dt(1.0 / 60.0).wgpu_setup(gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
         h.run_steps(3);
         let mut a = App(h);
         if kind != "XY" {

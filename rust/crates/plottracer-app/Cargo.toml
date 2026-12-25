@@ -1,6 +1,6 @@
 [package]
 name = "plottracer-app"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
@@ -54,3 +54,7 @@ smithay-clipboard = "0.7.3"
 
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["eframe", "wgpu"] }
+
+# the program file's icon and version on Windows (MIT)
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

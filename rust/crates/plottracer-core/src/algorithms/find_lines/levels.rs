@@ -236,7 +236,7 @@ pub fn infer_levels(lines: &[LevelInput], w: usize, h: usize, min_transects: usi
         let s = step.unwrap();
         let mut other: Vec<f64> = distinct(diffs.iter().copied()).into_iter().filter(|d| (d - s).abs() > 1e-9).collect();
         js::sort_numbers(&mut other);
-        uneven = Some(format!("neighbouring levels differ by {} in some places and {} in others", js::num_to_string(s), join(&other)));
+        uneven = Some(format!("neighboring levels differ by {} in some places and {} in others", js::num_to_string(s), join(&other)));
         step = None;
     }
     if truthy(step) {
@@ -299,7 +299,7 @@ pub fn infer_levels(lines: &[LevelInput], w: usize, h: usize, min_transects: usi
                 }
             }
             if disagree >= 2 && agree == 0 {
-                refuse(&mut out, &lev, k, "it disagrees with every read neighbour".into());
+                refuse(&mut out, &lev, k, "it disagrees with every read neighbor".into());
             }
         }
         lev = refresh(&out);

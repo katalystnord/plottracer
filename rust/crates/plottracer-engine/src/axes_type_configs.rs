@@ -874,10 +874,10 @@ fn xy_common_origin() -> CommonOrigin {
 
 fn xy_steps() -> Vec<CalibStepInfo> {
     vec![
-        step("x1", "X1", "#e0a458", "Click a labelled tick mark on the X axis and enter the number printed there - with Common origin ticked, the corner labelled on both axes, which Y1 then shares", vec![vf("x1", "X", ValueSlot::Dx)]),
-        step("x2", "X2", "#e0a458", "Click a second labelled tick mark on the X axis, with a different number, and enter it", vec![vf("x2", "X", ValueSlot::Dx)]),
-        step("y1", "Y1", "#5fb4e0", "Click a labelled tick mark on the Y axis and enter the number printed there", vec![vf("y1", "Y", ValueSlot::Dy)]),
-        step("y2", "Y2", "#5fb4e0", "Click a second labelled tick mark on the Y axis, with a different number, and enter it", vec![vf("y2", "Y", ValueSlot::Dy)]),
+        step("x1", "X1", "#e0a458", "Click a labeled tick mark on the X axis and enter the number printed there - with Common origin ticked, the corner labeled on both axes, which Y1 then shares", vec![vf("x1", "X", ValueSlot::Dx)]),
+        step("x2", "X2", "#e0a458", "Click a second labeled tick mark on the X axis, with a different number, and enter it", vec![vf("x2", "X", ValueSlot::Dx)]),
+        step("y1", "Y1", "#5fb4e0", "Click a labeled tick mark on the Y axis and enter the number printed there", vec![vf("y1", "Y", ValueSlot::Dy)]),
+        step("y2", "Y2", "#5fb4e0", "Click a second labeled tick mark on the Y axis, with a different number, and enter it", vec![vf("y2", "Y", ValueSlot::Dy)]),
     ]
 }
 
@@ -912,7 +912,7 @@ pub fn xy_axes_config() -> AxesTypeConfig {
 pub fn contour_axes_config() -> AxesTypeConfig {
     let mut options = xy_options();
     options.push(checkbox("isLogLevel", "Log level", false));
-    options.push(checkbox("hasColourKey", "Colour key", false));
+    options.push(checkbox("hasColourKey", "Color key", false));
     AxesTypeConfig {
         graph_type: GraphType::Contour,
         id: "contour",
@@ -956,7 +956,7 @@ pub fn heatmap_axes_config() -> AxesTypeConfig {
         calibration_dimensions: Some(3),
         value_labels: vec!["X", "Y"],
         auto_extract_kind: Some(AutoExtractKind::None),
-        auto_extract_refusal: Some("Auto-extract looks for a curve or a blob; a heatmap cell\u{2019}s value is its colour. Detect or place the grid, then Read cells."),
+        auto_extract_refusal: Some("Auto-extract looks for a curve or a blob; a heatmap cell\u{2019}s value is its color. Detect or place the grid, then Read cells."),
         options: Some(vec![
             choice("xIsCategory", "", "false", kinds).group("X axis"),
             checkbox("isLogX", "Log", false).group("X axis"),
@@ -964,8 +964,8 @@ pub fn heatmap_axes_config() -> AxesTypeConfig {
             checkbox("isLogY", "Log", false).group("Y axis"),
             choice("xTicksCentred", "ticks at", "false", conventions).active_when("xIsCategory").group("X axis").new_row(),
             choice("yTicksCentred", "ticks at", "false", conventions).active_when("yIsCategory").group("Y axis").new_row(),
-            choice("keyIsCategory", "", "false", kinds).group("Colour key"),
-            checkbox("isLogValue", "Log", false).group("Colour key"),
+            choice("keyIsCategory", "", "false", kinds).group("Color key"),
+            checkbox("isLogValue", "Log", false).group("Color key"),
             checkbox("skipRotation", "Skip rotation", false),
         ]),
         common_origin: Some(xy_common_origin()),
@@ -981,10 +981,10 @@ pub fn heatmap_axes_config() -> AxesTypeConfig {
             step("x2", "Cn \u{d7} R1", "#e0a458", "Click where the LAST column meets the FIRST row, then enter its X value and how many COLUMNS the figure has", vec![vf("x2", "X", ValueSlot::Dx), vf("x2n", "Columns", ValueSlot::Dz)]),
             step("y1", "C1 \u{d7} R1 (Y)", "#5fb4e0", "The same corner again - enter the Y value where the FIRST column meets the FIRST row", vec![vf("y1", "Y", ValueSlot::Dy)]),
             step("y2", "C1 \u{d7} Rn", "#5fb4e0", "Click where the FIRST column meets the LAST row, then enter its Y value and how many ROWS the figure has", vec![vf("y2", "Y", ValueSlot::Dy), vf("y2n", "Rows", ValueSlot::Dz)]),
-            step("k1", "Key corner", "#a87fd4", "Drag across the colour key from one corner to the opposite one - or click one corner now and the other next", vec![]).label_below(),
-            step("k2", "Opposite corner", "#a87fd4", "Click the OPPOSITE corner of the colour key", vec![]).label_below(),
-            step("kv1", "Key value 1", "#d47fa8", "Click a labelled tick on the colour key and enter the number printed there", vec![vf("kv1", "Value", ValueSlot::Dy)]),
-            step("kv2", "Key value 2", "#d47fa8", "Click a second labelled tick on the colour key and enter its number", vec![vf("kv2", "Value", ValueSlot::Dy)]),
+            step("k1", "Key corner", "#a87fd4", "Drag across the color key from one corner to the opposite one - or click one corner now and the other next", vec![]).label_below(),
+            step("k2", "Opposite corner", "#a87fd4", "Click the OPPOSITE corner of the color key", vec![]).label_below(),
+            step("kv1", "Key value 1", "#d47fa8", "Click a labeled tick on the color key and enter the number printed there", vec![vf("kv1", "Value", ValueSlot::Dy)]),
+            step("kv2", "Key value 2", "#d47fa8", "Click a second labeled tick on the color key and enter its number", vec![vf("kv2", "Value", ValueSlot::Dy)]),
         ],
         ..base(GraphType::Heatmap, "heatmap", "Heatmap", AxesKind::Xy)
     }
@@ -992,8 +992,8 @@ pub fn heatmap_axes_config() -> AxesTypeConfig {
 
 fn bar_steps() -> Vec<CalibStepInfo> {
     vec![
-        step("p1", "P1", "#e0a458", "Click a labelled tick mark on the value axis and enter the number printed there", vec![vf("p1", "value", ValueSlot::Dy)]),
-        step("p2", "P2", "#5fb4e0", "Click a second labelled tick mark on the value axis, with a different number, and enter it", vec![vf("p2", "value", ValueSlot::Dy)]),
+        step("p1", "P1", "#e0a458", "Click a labeled tick mark on the value axis and enter the number printed there", vec![vf("p1", "value", ValueSlot::Dy)]),
+        step("p2", "P2", "#5fb4e0", "Click a second labeled tick mark on the value axis, with a different number, and enter it", vec![vf("p2", "value", ValueSlot::Dy)]),
         step("c1", "Cat 1", "#7c3aed", "Click where the FIRST category's tick mark meets the axis line", vec![]),
         step("c2", "Cat n", "#7c3aed", "Click where the LAST category's tick mark meets the axis line, then enter how many CATEGORIES the figure has", vec![vf("c2n", "Categories", ValueSlot::Dz)]),
     ]
@@ -1061,8 +1061,8 @@ pub fn categorical_line_config() -> AxesTypeConfig {
         }),
         options: Some(vec![checkbox("isLog", "Log scale (value)", false)]),
         fixed_steps: vec![
-            step("v1", "V1", "#e0a458", "Click a labelled tick mark on the Y axis and enter the number printed there", vec![vf("v1", "value", ValueSlot::Dy)]),
-            step("v2", "V2", "#5fb4e0", "Click a second labelled tick mark on the Y axis, with a different number, and enter it", vec![vf("v2", "value", ValueSlot::Dy)]),
+            step("v1", "V1", "#e0a458", "Click a labeled tick mark on the Y axis and enter the number printed there", vec![vf("v1", "value", ValueSlot::Dy)]),
+            step("v2", "V2", "#5fb4e0", "Click a second labeled tick mark on the Y axis, with a different number, and enter it", vec![vf("v2", "value", ValueSlot::Dy)]),
             step("c1", "Cat 1", "#7c3aed", "Click where the FIRST category's tick mark meets the axis line", vec![]),
             step("c2", "Cat n", "#7c3aed", "Click where the LAST category's tick mark meets the axis line, then enter how many CATEGORIES the figure has", vec![vf("c2n", "Categories", ValueSlot::Dz)]),
         ],
@@ -1074,7 +1074,7 @@ pub fn box_plot_axes_config() -> AxesTypeConfig {
     AxesTypeConfig {
         export_shape: Some(ExportShape::Tuples),
         auto_extract_kind: Some(AutoExtractKind::None),
-        auto_extract_refusal: Some("Auto-extract can\u{2019}t find a box\u{2019}s five values from its colour - place its Whisker Lo/Q1/Median/Q3/Whisker Hi points by hand."),
+        auto_extract_refusal: Some("Auto-extract can\u{2019}t find a box\u{2019}s five values from its color - place its Whisker Lo/Q1/Median/Q3/Whisker Hi points by hand."),
         slots_ordered_by_value: Some(true),
         default_slots: Some(BOX_PLOT_SLOTS.to_vec()),
         error_bars_refusal: Some("A box plot already reports its own spread: it has five measured values (Whisker Lo, Q1, Median, Q3, Whisker Hi), so there is no single value for an error bar to be measured from."),
@@ -1224,7 +1224,7 @@ pub fn spider_axes_config() -> AxesTypeConfig {
         tuple_noun: Some("profile"),
         tuple_members: Some(TupleMembers::Independent),
         options: Some(vec![checkbox("isLogRadial", "Log axes", false)]),
-        fixed_steps: vec![step("origin", "Centre", "#5fb47a", "Click the centre of the spider chart, then enter the value every axis starts from", vec![vf("centre", "Value", ValueSlot::Dy).default_value("0")])],
+        fixed_steps: vec![step("origin", "Center", "#5fb47a", "Click the center of the spider chart, then enter the value every axis starts from", vec![vf("centre", "Value", ValueSlot::Dy).default_value("0")])],
         repeating_step: Some(RepeatingStepInfo {
             noun: "axis",
             noun_plural: "axes",
@@ -1407,12 +1407,12 @@ fn contour_check_values(cal: &Calibration, options: &StrMap) -> Option<String> {
     let k = &HEATMAP_KEY_POINTS;
     if let (Some(k1), Some(k2)) = (cal.get_point(k.strip_from), cal.get_point(k.strip_to)) {
         if (k1.px - k2.px).abs() < 3.0 || (k1.py - k2.py).abs() < 3.0 {
-            return Some("The colour key\u{2019}s two corners must be OPPOSITE corners of the bar - click one corner, then the one diagonally across from it.".to_string());
+            return Some("The color key\u{2019}s two corners must be OPPOSITE corners of the bar - click one corner, then the one diagonally across from it.".to_string());
         }
     }
     if let (Some(t1), Some(t2)) = (cal.get_point(k.tick_a), cal.get_point(k.tick_b)) {
         if v8::hypot2(t1.px - t2.px, t1.py - t2.py) < 3.0 {
-            return Some("The colour key\u{2019}s two labelled ticks are at the same place - click two different ticks on the key.".to_string());
+            return Some("The color key\u{2019}s two labeled ticks are at the same place - click two different ticks on the key.".to_string());
         }
     }
     let a = slot_float(cal, k.tick_a, ValueSlot::Dy);
@@ -1421,7 +1421,7 @@ fn contour_check_values(cal: &Calibration, options: &StrMap) -> Option<String> {
         return None;
     }
     if a == b {
-        return Some("The colour key\u{2019}s two labelled ticks have the same level - they must differ, or every line reads the same level.".to_string());
+        return Some("The color key\u{2019}s two labeled ticks have the same level - they must differ, or every line reads the same level.".to_string());
     }
     if option_bool(options, "isLogLevel") && (a <= 0.0 || b <= 0.0) {
         return Some("A log level axis cannot pass through zero or go negative - enter positive levels on the key (e.g. 1 and 100).".to_string());
@@ -1457,7 +1457,7 @@ fn heatmap_check_values(cal: &Calibration, options: &StrMap) -> Option<String> {
         let n = js::parse_float(&raw);
         if is_integer(n) && n < 2.0 {
             return Some(format!(
-                "Ticks at band centres need at least two {noun} - with one, both clicks would be the same centre. Click the outer edges instead, or say how many {noun} the figure really has."
+                "Ticks at band centers need at least two {noun} - with one, both clicks would be the same center. Click the outer edges instead, or say how many {noun} the figure really has."
             ));
         }
     }
@@ -1476,8 +1476,8 @@ fn heatmap_check_values(cal: &Calibration, options: &StrMap) -> Option<String> {
         return None;
     }
     match check_color_scale_values(a, b, option_bool(options, "isLogValue")) {
-        Some(ColorScaleRefusal::TicksEqualValue) => Some("The colour key\u{2019}s two labelled ticks have the same value - they must differ, or the key has no scale and every cell in the figure reads the same number.".to_string()),
-        Some(ColorScaleRefusal::LogNeedsPositive) => Some("A log colour scale cannot pass through zero or go negative - enter positive values (e.g. 1 and 100).".to_string()),
+        Some(ColorScaleRefusal::TicksEqualValue) => Some("The color key\u{2019}s two labeled ticks have the same value - they must differ, or the key has no scale and every cell in the figure reads the same number.".to_string()),
+        Some(ColorScaleRefusal::LogNeedsPositive) => Some("A log color scale cannot pass through zero or go negative - enter positive values (e.g. 1 and 100).".to_string()),
         _ => None,
     }
 }
@@ -1506,16 +1506,16 @@ fn polar_check_values(cal: &Calibration, options: &StrMap, clock: &Clock) -> Opt
         let to_rad = if option_bool(options, "isDegrees") { std::f64::consts::PI / 180.0 } else { 1.0 };
         let spread = v8::sin((theta2 - theta1) * to_rad).abs();
         if spread < MIN_READABLE_SINE {
-            return Some("P1 and P2 are on the same line through the centre - give P2 a different angle, or set Shape to Circular.".to_string());
+            return Some("P1 and P2 are on the same line through the center - give P2 a different angle, or set Shape to Circular.".to_string());
         }
         let centre_raw = js::trim(&cal_text(slot_of(cal, 0, ValueSlot::Dx).as_ref())).to_string();
         if !centre_raw.is_empty() && !js::string_to_number(&centre_raw).is_finite() {
-            return Some("The radial value at the centre must be a number - it is usually 0.".to_string());
+            return Some("The radial value at the center must be a number - it is usually 0.".to_string());
         }
         if option_bool(options, "isLogR") {
             let centre = if centre_raw.is_empty() { 0.0 } else { js::string_to_number(&centre_raw) };
             if !(centre > 0.0) {
-                return Some("On a log radial axis the value at the centre must be greater than zero - a log radial scale never reaches 0, so enter the value printed at the innermost ring.".to_string());
+                return Some("On a log radial axis the value at the center must be greater than zero - a log radial scale never reaches 0, so enter the value printed at the innermost ring.".to_string());
             }
         }
     }
@@ -1580,7 +1580,7 @@ fn heatmap_steps_for_options(steps: &[CalibStepInfo], options: &StrMap) -> Vec<C
         let noun = if is_x(axis) { "column" } else { "row" };
         let which = if last { "LAST" } else { "FIRST" };
         let centred = option_bool(options, if is_x(axis) { "xTicksCentred" } else { "yTicksCentred" });
-        if centred { format!("the CENTRE of the {which} {noun}") } else { format!("the outer EDGE of the {which} {noun}") }
+        if centred { format!("the CENTER of the {which} {noun}") } else { format!("the outer EDGE of the {which} {noun}") }
     };
     let categorical = |axis: char| option_bool(options, if is_x(axis) { "xIsCategory" } else { "yIsCategory" });
     let asks = |axis: char, last: bool| -> String {
@@ -1629,9 +1629,9 @@ fn heatmap_steps_for_options(steps: &[CalibStepInfo], options: &StrMap) -> Vec<C
             if option_bool(options, "isLogValue") && (st.key == "kv1" || st.key == "kv2") {
                 let mut out = st.clone();
                 out.prompt = if st.key == "kv1" {
-                    "Click a LABELLED tick on the colour key - e.g. 10\u{b9} - and enter the number printed there. A log key never reaches zero, so the strip\u{2019}s ends usually carry no usable number.".to_string()
+                    "Click a LABELED tick on the color key - e.g. 10\u{b9} - and enter the number printed there. A log key never reaches zero, so the strip\u{2019}s ends usually carry no usable number.".to_string()
                 } else {
-                    "Click a SECOND labelled tick on the colour key and enter its number. Both must be positive: a log scale cannot pass through zero.".to_string()
+                    "Click a SECOND labeled tick on the color key and enter its number. Both must be positive: a log scale cannot pass through zero.".to_string()
                 };
                 return out;
             }
@@ -1650,11 +1650,11 @@ fn polar_steps_for_options(steps: &[CalibStepInfo], options: &StrMap) -> Vec<Cal
             let mut out = st.clone();
             if st.key == "origin" {
                 out.prompt = if option_bool(options, "isLogR") {
-                    "Click the centre of the plot, and enter the radial value there - on a log radial axis it must be greater than zero, so read the innermost ring".to_string()
+                    "Click the center of the plot, and enter the radial value there - on a log radial axis it must be greater than zero, so read the innermost ring".to_string()
                 } else {
-                    "Click the centre of the plot, and enter the radial value there (usually 0)".to_string()
+                    "Click the center of the plot, and enter the radial value there (usually 0)".to_string()
                 };
-                out.value_fields = vec![vf("r0", "r at centre", ValueSlot::Dx)];
+                out.value_fields = vec![vf("r0", "r at center", ValueSlot::Dx)];
             } else if st.key == "p2" {
                 out.prompt = "Click a second point with known r and \u{3b8}, at a DIFFERENT angle from P1 - the two angles are what measure the figure\u{2019}s shape".to_string();
                 out.value_fields = vec![vf("r2", "r", ValueSlot::Dx), vf("theta2", "\u{3b8}", ValueSlot::Dy)];
@@ -1670,10 +1670,10 @@ fn contour_steps_for_options(steps: &[CalibStepInfo], options: &StrMap) -> Vec<C
         return out;
     }
     out.extend([
-        step("k1", "Key corner", "#a87fd4", "Click one corner of the colour key", vec![]).label_below(),
-        step("k2", "Opposite corner", "#a87fd4", "Click the OPPOSITE corner of the colour key", vec![]).label_below(),
-        step("kv1", "Key value 1", "#d47fa8", "Click a labelled tick on the colour key and enter the level printed there", vec![vf("kv1", "Level", ValueSlot::Dy)]),
-        step("kv2", "Key value 2", "#d47fa8", "Click a second labelled tick on the colour key and enter its level", vec![vf("kv2", "Level", ValueSlot::Dy)]),
+        step("k1", "Key corner", "#a87fd4", "Click one corner of the color key", vec![]).label_below(),
+        step("k2", "Opposite corner", "#a87fd4", "Click the OPPOSITE corner of the color key", vec![]).label_below(),
+        step("kv1", "Key value 1", "#d47fa8", "Click a labeled tick on the color key and enter the level printed there", vec![vf("kv1", "Level", ValueSlot::Dy)]),
+        step("kv2", "Key value 2", "#d47fa8", "Click a second labeled tick on the color key and enter its level", vec![vf("kv2", "Level", ValueSlot::Dy)]),
     ]);
     out
 }
@@ -1913,9 +1913,9 @@ impl AxesTypeConfig {
                 let mut axes = SpiderAxes::new();
                 if !axes.calibrate(cal, log) {
                     return Err(if log {
-                        "Calibration failed - on log axes every value, the centre included, must be a positive number, and each axis needs a value different from the centre."
+                        "Calibration failed - on log axes every value, the center included, must be a positive number, and each axis needs a value different from the center."
                     } else {
-                        "Calibration failed - check each axis has a numeric value different from the centre value, and that no axis point sits on the centre."
+                        "Calibration failed - check each axis has a numeric value different from the center value, and that no axis point sits on the center."
                     }
                     .to_string());
                 }

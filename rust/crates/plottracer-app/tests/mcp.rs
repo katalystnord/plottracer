@@ -659,13 +659,13 @@ fn a_line_chart_greys_the_curve_tools_in_the_cards_words() {
     app.press("Calibrate");
     let lines_only = "Only where lines are the record (XY, Contour).";
     let reason = "Auto-extract has nothing to trace here - each category is one click, not a curve or a blob. Place points by hand.";
-    let by_colour = "No tool on this card reads a series of this graph type by its colour.";
+    let by_colour = "No tool on this card reads a series of this graph type by its color.";
     for (tool, args, why) in [("find_lines", json!({ "colour": "#000000" }), lines_only), ("colour_trace", json!({ "colour": "#000000" }), reason), ("auto_extract", json!({}), by_colour)] {
         let r = call(&mut app, &c, tool, args);
         assert_eq!((r.refused, r.text.as_str()), (true, why), "{tool}");
     }
     let state = call(&mut app, &c, "get_state", json!({})).text;
-    let says = format!("whose card offers Place points, and greys Auto-extract all series (\"{by_colour}\"), Find lines (\"{lines_only}\"), Colour trace (\"{reason}\")");
+    let says = format!("whose card offers Place points, and grays Auto-extract all series (\"{by_colour}\"), Find lines (\"{lines_only}\"), Color trace (\"{reason}\")");
     assert!(state.contains(&says), "{state}");
 }
 

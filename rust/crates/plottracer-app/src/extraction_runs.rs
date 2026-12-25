@@ -191,7 +191,7 @@ impl Workspace {
         let Some(img) = img else { return false };
         let Some(target) = hex_to_rgb(hex).map(|c| c.map(f64::from)) else {
             self.extraction.said.info =
-                Some(format!("\"{hex}\" is not a colour - type a hex value such as #1f77b4, or use the eyedropper to pick the curve's own ink off the figure."));
+                Some(format!("\"{hex}\" is not a color - type a hex value such as #1f77b4, or use the eyedropper to pick the curve's own ink off the figure."));
             return false;
         };
         let read = match kind {
@@ -327,7 +327,7 @@ impl Workspace {
             let bars_said = match bars {
                 0 => String::new(),
                 n => format!(
-                    " {n} error bar{} in this colour {} not read: they are not data. To capture them, use Error bars (add to a traced series).",
+                    " {n} error bar{} in this color {} not read: they are not data. To capture them, use Error bars (add to a traced series).",
                     s(n),
                     if n == 1 { "is" } else { "are" }
                 ),
@@ -370,7 +370,7 @@ impl Workspace {
         };
         let hex = hex.map_or_else(|| self.extraction.inputs.color.clone(), str::to_string);
         let Some(target) = hex_to_rgb(&hex).map(|c| c.map(f64::from)) else {
-            return Err("Pick the lines\u{2019} colour first (Pick from image takes it off the figure).".into());
+            return Err("Pick the lines\u{2019} color first (Pick from image takes it off the figure).".into());
         };
         self.extraction.tell("Finding lines\u{2026}".into(), None);
         let area = self.session.get_data_area();
@@ -387,7 +387,7 @@ impl Workspace {
         });
         if res.lines.is_empty() {
             let place = if area.is_some() { "inside the data area" } else { "on the figure" };
-            return Err(format!("No line of that colour was found {place}. Repick the colour from a line."));
+            return Err(format!("No line of that color was found {place}. Repick the color from a line."));
         }
         if let Some(at) = o.at {
             let (mut best, mut near) = (None, 8.0);
@@ -497,7 +497,7 @@ impl Workspace {
         };
         match from_key {
             Some((set, off)) => {
-                t += &format!("; levels read off the colour key on {set} line{}", s(set));
+                t += &format!("; levels read off the color key on {set} line{}", s(set));
                 if off > 0 {
                     t += &format!(", {off} not on the key");
                 }
@@ -590,12 +590,12 @@ impl Workspace {
             let seen = self.reading_image().ok_or("Load an image first.")?;
             if self.session.get_config().auto_extract_kind == Some(AutoExtractKind::BoundingBox) {
                 let bars = if self.drawing().is_some() { None } else { self.bars_on_figure() };
-                let bars = bars.ok_or("The bar detector could not run on this figure, and no legend is marked - pick each bar colour with Colour trace, or mark the legend (Legend, 3).")?;
+                let bars = bars.ok_or("The bar detector could not run on this figure, and no legend is marked - pick each bar color with Color trace, or mark the legend (Legend, 3).")?;
                 let bars: Vec<ScoredBox> = bars.iter().map(|b| ScoredBox { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, score: Some(b.score) }).collect();
                 let area = self.search_region().map(|r| AreaRect { x: r.x, y: r.y, width: r.width, height: r.height });
                 let entries = entries_from_bars(&bars, &seen.rgba, seen.width, seen.height, area);
                 if entries.is_empty() {
-                    return Err("No bars were found on this figure, and no legend is marked - pick each bar colour with Colour trace, or mark the legend (Legend, 3).".into());
+                    return Err("No bars were found on this figure, and no legend is marked - pick each bar color with Color trace, or mark the legend (Legend, 3).".into());
                 }
                 return Ok(bare(entries));
             }
@@ -607,7 +607,7 @@ impl Workspace {
             let area = area.ok_or("Mark the data area or the legend first (Calibration) - with no legend, Auto-extract reads the inks inside the data area.")?;
             let inks = entries_from_inks(&seen.rgba, seen.width, seen.height, AreaRect { x: area.x, y: area.y, width: area.width, height: area.height });
             if inks.is_empty() {
-                return Err("No series ink was found in the data area, and no legend is marked - pick a colour with Find lines or Colour trace, or mark the legend (Legend, 3).".into());
+                return Err("No series ink was found in the data area, and no legend is marked - pick a color with Find lines or Color trace, or mark the legend (Legend, 3).".into());
             }
             return Ok(inks.into_iter().map(|i| (i.entry, i.error_bars)).unzip());
         };
@@ -691,7 +691,7 @@ impl Workspace {
         said.push(auto_extract_footer(run.any_places));
         self.extraction.said.auto = Some(said);
         if !run.read_any {
-            self.extraction.said.refusal = Some("No series could be read: none of the legend\u{2019}s colours was found inside the data area.".into());
+            self.extraction.said.refusal = Some("No series could be read: none of the legend\u{2019}s colors was found inside the data area.".into());
         }
         Ok(())
     }
@@ -733,13 +733,13 @@ impl Workspace {
             of_one.iter().for_each(|f| self.session.drop_tuple(f.2 as i64));
             let (name, points) = (run.name(entry), self.points_in(&[series]));
             if points == 0 {
-                run.not_read(entry, format!("{name}: nothing of its colour stands on the baseline or in a stack, so no bar was read. Pick its colour from the figure with Colour trace."));
+                run.not_read(entry, format!("{name}: nothing of its color stands on the baseline or in a stack, so no bar was read. Pick its color from the figure with Color trace."));
                 continue;
             }
             run.said[entry] = Some(auto_extract_line(&name, &ReadCounts { points: points as f64, lines: None, gaps: None, shapes: self.shapes_in(series) }));
             let text = match of_one.len() {
-                1 => format!("A shape here in {name}\u{2019}s colour was left out: it stands neither on the baseline nor in a stack. If it is a bar, pick {name} in the series list and drag a box over it with Place points."),
-                n => format!("{n} shapes in {name}\u{2019}s colour, this one among them, were left out: they stand neither on the baseline nor in a stack. If one is a bar, pick {name} in the series list and drag a box over it with Place points."),
+                1 => format!("A shape here in {name}\u{2019}s color was left out: it stands neither on the baseline nor in a stack. If it is a bar, pick {name} in the series list and drag a box over it with Place points."),
+                n => format!("{n} shapes in {name}\u{2019}s color, this one among them, were left out: they stand neither on the baseline nor in a stack. If one is a bar, pick {name} in the series list and drag a box over it with Place points."),
             };
             run.places.push(LinePlace::new(PlaceSort::Shape, [(first.start.x + first.end.x) / 2.0, (first.start.y + first.end.y) / 2.0], text));
             run.any_places = true;
@@ -942,7 +942,7 @@ impl Workspace {
         for (n, bars) in read.bars.iter().enumerate() {
             let name = run.name(n);
             if bars.is_empty() {
-                run.not_read(n, format!("{name}: no bar on the figure is filled as its legend sample is. Pick its colour from the figure with Colour trace."));
+                run.not_read(n, format!("{name}: no bar on the figure is filled as its legend sample is. Pick its color from the figure with Color trace."));
                 continue;
             }
             // a white bar shows its points in the ink of its outline
@@ -966,7 +966,7 @@ impl Workspace {
         if let Some(first) = read.nobodys.first() {
             let one = read.nobodys.len() == 1;
             let text = format!(
-                "{} filled as no legend entry is, so {} given to none. If {} data, pick {} colour with Colour trace into a series of {} own.",
+                "{} filled as no legend entry is, so {} given to none. If {} data, pick {} color with Color trace into a series of {} own.",
                 count(read.nobodys.len(), "bar here is", "bars, this one among them, are"),
                 if one { "it was" } else { "they were" },
                 if one { "it is" } else { "they are" },
@@ -1064,9 +1064,9 @@ impl Workspace {
             for &e in shares {
                 let nm = run.name(e);
                 let why = if measured < group.len() {
-                    format!("{nm}: the same colour as {name}, and the line styles could not be measured in the legend, so they cannot be told apart: its data was all read into {name}. Move each to its own series in the series list.")
+                    format!("{nm}: the same color as {name}, and the line styles could not be measured in the legend, so they cannot be told apart: its data was all read into {name}. Move each to its own series in the series list.")
                 } else {
-                    format!("{nm}: the same colour and the same line style as {name}, so neither can tell them apart: its data was all read into {name}. Move each to its own series in the series list.")
+                    format!("{nm}: the same color and the same line style as {name}, so neither can tell them apart: its data was all read into {name}. Move each to its own series in the series list.")
                 };
                 run.not_read(e, why);
             }
@@ -1097,11 +1097,11 @@ impl Workspace {
             if mine.is_empty() {
                 let why = if let Some(&(_, as_)) = plan.same_style_as.iter().find(|x| x.0 == gi) {
                     let other = run.name(group[as_]);
-                    format!("{nm}: the same colour and the same line style as {other}, so the two cannot be told apart: what has that style was read into {other}. Move {nm}'s part to its own series in the series list.")
+                    format!("{nm}: the same color and the same line style as {other}, so the two cannot be told apart: what has that style was read into {other}. Move {nm}'s part to its own series in the series list.")
                 } else if run.entries[e].sample_box.is_none() || entry_styles[gi].is_none() {
-                    format!("{nm}: its line style could not be measured in the legend, so no line was given to it. Pick its colour with Find lines and give the line it finds the name {nm}.")
+                    format!("{nm}: its line style could not be measured in the legend, so no line was given to it. Pick its color with Find lines and give the line it finds the name {nm}.")
                 } else {
-                    format!("{nm}: no line of this colour has its line style, so it was not read. Pick its colour with Find lines and give the line it finds the name {nm}.")
+                    format!("{nm}: no line of this color has its line style, so it was not read. Pick its color with Find lines and give the line it finds the name {nm}.")
                 };
                 run.not_read(e, why);
                 continue;
@@ -1230,10 +1230,10 @@ impl Workspace {
             for (k, &e) in shares.iter().enumerate() {
                 let nm = run.name(e);
                 let why = match plan.as_ref().filter(|p| p.unmeasured.is_empty()) {
-                    None => format!("{nm}: the same colour as {name}, and the markers could not be measured in the legend, so they cannot be told apart: its data was all read into {name}. Move each to its own series in the series list."),
+                    None => format!("{nm}: the same color as {name}, and the markers could not be measured in the legend, so they cannot be told apart: its data was all read into {name}. Move each to its own series in the series list."),
                     Some(p) => {
                         let other = p.same_marker_as.iter().find(|x| x.0 == k + 1).map_or(0, |x| x.1);
-                        format!("{nm}: the same colour and the same marker as {}, so neither can tell them apart: its data was all read into {name}. Move each to its own series in the series list.", names[other])
+                        format!("{nm}: the same color and the same marker as {}, so neither can tell them apart: its data was all read into {name}. Move each to its own series in the series list.", names[other])
                     }
                 };
                 run.not_read(e, why);
@@ -1251,11 +1251,11 @@ impl Workspace {
             if got.points == 0 {
                 let why = if let Some(&(_, other)) = plan.same_marker_as.iter().find(|x| x.0 == gi) {
                     let other = &names[other];
-                    format!("{nm}: the same colour and the same marker as {other}, so the two cannot be told apart: what has that marker was read into {other}. Move {nm}'s part to its own series in the series list.")
+                    format!("{nm}: the same color and the same marker as {other}, so the two cannot be told apart: what has that marker was read into {other}. Move {nm}'s part to its own series in the series list.")
                 } else if plan.unmeasured.contains(&gi) {
-                    format!("{nm}: its marker could not be measured in the legend, so no markers were given to it: they are in the other series of this colour. Select them there and move them with Move selected to.")
+                    format!("{nm}: its marker could not be measured in the legend, so no markers were given to it: they are in the other series of this color. Select them there and move them with Move selected to.")
                 } else {
-                    format!("{nm}: no marker of this colour is like its legend marker, so it was not read.")
+                    format!("{nm}: no marker of this color is like its legend marker, so it was not read.")
                 };
                 run.not_read(e, why);
                 continue;
@@ -1362,7 +1362,7 @@ fn said_place(p: &Place, ids: Vec<f64>) -> LinePlace {
     let with = |names: &str| if names.is_empty() { String::new() } else { format!(" ({names})") };
     match (p.kind, p.bars) {
         (PlaceKind::Errorbars, Some(n)) if n > 0 => LinePlace::about(PlaceSort::ErrorBars, p.at, ids, move |_| {
-            format!("{n} error bar{} in this colour {} not read: they are not data. To capture them, use Error bars (add to a traced series).", s(n), if n == 1 { "is" } else { "are" })
+            format!("{n} error bar{} in this color {} not read: they are not data. To capture them, use Error bars (add to a traced series).", s(n), if n == 1 { "is" } else { "are" })
         }),
         (PlaceKind::Bridge, ..) => LinePlace::about(PlaceSort::Bridge, p.at, ids, move |names| format!("Lines meet here and were joined across it{} - check each carries on the right way.", with(names))),
         (PlaceKind::Split, ..) => LinePlace::about(PlaceSort::Split, p.at, ids, move |names| {

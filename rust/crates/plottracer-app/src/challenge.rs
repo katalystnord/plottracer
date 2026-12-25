@@ -92,7 +92,7 @@ static POOL: [Round; 13] = [
         "bar-stacked-cost",
         "Trace just the bottom segment of each bar - Materials. Drag each from the top of that segment down to the baseline."
     ),
-    round!("spider", Spider, Easy, true, "spider-material-profile", "Place one point on each axis of the Chitosan film profile - see the legend for its colour."),
+    round!("spider", Spider, Easy, true, "spider-material-profile", "Place one point on each axis of the Chitosan film profile - see the legend for its color."),
     round!(
         "pie",
         Pie,
@@ -419,7 +419,7 @@ impl PlotTracerApp {
             };
             p(ui, &format!("You'll get **{count}** figures, each already calibrated. For each one, read the instruction, **trace it by placing points**, then hit **Done**."), theme::TEXT);
             p(ui, "You're racing the clock - and every error adds time. Miss a point, place it sloppily, or leave a curve half-traced and seconds pile on. **Lowest total time wins.**", theme::TEXT);
-            p(ui, "Every figure is traced **by hand**, with Place points: the automatic tools are greyed for the round. It is a test of your eye and your aim. Ready?", theme::TEXT_LEGEND);
+            p(ui, "Every figure is traced **by hand**, with Place points: the automatic tools are grayed for the round. It is a test of your eye and your aim. Ready?", theme::TEXT_LEGEND);
             ui.add_space(6.0);
             answer = crate::widgets::answers(ui, Some("Start the challenge"));
         });

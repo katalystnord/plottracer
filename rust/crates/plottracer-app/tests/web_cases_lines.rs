@@ -103,7 +103,7 @@ fn a_drawn_bar_chart_is_read_from_its_rectangles_and_a_bar_off_the_baseline_is_s
     }
     a.calibrate();
     let h = |i: usize| n(&t["series"][0]["heights"][i]);
-    a.tool("Colour trace");
+    a.tool("Color trace");
     a.press("Pick from image");
     let on = img(from + half, n(&v0[1]) + (n(&v1[1]) - n(&v0[1])) * h(0) / n(&v1[0]) / 2.0);
     a.click(on.0, on.1);

@@ -86,9 +86,9 @@ fn number(ui: &mut Ui, label: &str, v: &mut f64, range: std::ops::RangeInclusive
 /// The color picks of this card and of the series panel, while one is armed.
 pub fn pick_gesture(w: &Workspace) -> Option<Gesture> {
     let (says, done): (_, fn(&mut Workspace, f64, f64)) = match w.eyedropper? {
-        EyedropperTarget::Trace => ("Pipette armed - click the curve on the image to sample the colour to trace", |w, x, y| w.pick_trace_color(EyedropperTarget::Trace, x, y)),
+        EyedropperTarget::Trace => ("Pipette armed - click the curve on the image to sample the color to trace", |w, x, y| w.pick_trace_color(EyedropperTarget::Trace, x, y)),
         EyedropperTarget::FindOne => ("Find this line - click the line to find on the image; only that line is added", |w, x, y| w.pick_trace_color(EyedropperTarget::FindOne, x, y)),
-        EyedropperTarget::Series => ("Pipette armed - click the series\u{2019} curve on the image to take its colour", Workspace::pick_series_color),
+        EyedropperTarget::Series => ("Pipette armed - click the series\u{2019} curve on the image to take its color", Workspace::pick_series_color),
         EyedropperTarget::Grid => return None,
     };
     Some(Gesture::new(GestureKind::Pick { done }).hint(says, |w| w.eyedropper = None))
@@ -209,7 +209,7 @@ impl PlotTracerApp {
                 self.w.ask_run(RunKind::AutoExtract);
             }
         });
-        wrapped(ui, if cells { "Reads the grid, the names beside it, and every cell off the colour key." } else { "Reads every series the legend names, each with the tool that suits it." });
+        wrapped(ui, if cells { "Reads the grid, the names beside it, and every cell off the color key." } else { "Reads every series the legend names, each with the tool that suits it." });
         if let Some(said) = &self.w.extraction.said.auto {
             ui.scope(|ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;
@@ -289,8 +289,8 @@ impl PlotTracerApp {
         }
         if mode == ToolMode::SegmentFill {
             ui.horizontal(|ui| {
-                ui.label(small("Colour distance threshold:"));
-                number(ui, "Colour distance threshold", &mut self.w.extraction.inputs.fill_threshold, 1.0..=255.0);
+                ui.label(small("Color distance threshold:"));
+                number(ui, "Color distance threshold", &mut self.w.extraction.inputs.fill_threshold, 1.0..=255.0);
             });
             if let Some(e) = self.w.extraction.fill_error.clone() {
                 warning_line(ui, &mut self.icons, &e);
@@ -310,17 +310,17 @@ impl PlotTracerApp {
     fn color_part(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            ui.label(small("Colour:"));
+            ui.label(small("Color:"));
             let mut typed = self.w.extraction.inputs.color.clone();
             swatch(ui, 22.0, hex_to_rgb(&typed).map(|c| Color32::from_rgb(c[0], c[1], c[2])));
             let r = ui.add(TextEdit::singleline(&mut typed).desired_width(70.0));
-            name(ui, &r, "Colour");
+            name(ui, &r, "Color");
             if r.changed() {
                 self.w.type_color(typed);
             }
             if let Some(c) = &self.w.extraction.pictures.crop {
                 let shown = ui.add(egui::Image::new((c.texture.id(), vec2(22.0, 22.0))).corner_radius(4.0));
-                shown.on_hover_text("The figure where the colour was picked");
+                shown.on_hover_text("The figure where the color was picked");
             }
             let armed = self.w.eyedropper == Some(EyedropperTarget::Trace);
             let icon = self.icons.image(ui.ctx(), Icon::Eyedropper, 24.0).tint(theme::ICON);
@@ -340,7 +340,7 @@ impl PlotTracerApp {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             let tip = match replaces {
-                0 => "Find every line of this colour".to_string(),
+                0 => "Find every line of this color".to_string(),
                 n => format!("Find the lines again - replaces the {n} found last time (a line you renamed is kept)"),
             };
             // the picked tool above has the same words: this one runs it
@@ -348,14 +348,14 @@ impl PlotTracerApp {
             if run.on_hover_text(tip).clicked() {
                 self.w.ask_run(RunKind::FindLines);
             }
-            let tip = "Click one line on the figure: only that line is found and added, its colour taken from where you click. The lines already found stay.";
+            let tip = "Click one line on the figure: only that line is found and added, its color taken from where you click. The lines already found stay.";
             if ui.add_enabled(!busy, Button::new(RichText::new("Find this line").size(theme::SMALL))).on_hover_text(tip).clicked() {
                 self.w.eyedropper = Some(EyedropperTarget::FindOne);
             }
         });
         if contours {
             wrapped(ui, "Set the levels you can see (type them, or use what a label reads), then fill in the rest - in equal steps between the lines you set.");
-            if option_bool(self.w.session.get_options(), "hasColourKey") && automatic(ui, |ui| small_button(ui, "Read levels from the colour key", true, "Give every line the level its colour has on the figure's colour key")) {
+            if option_bool(self.w.session.get_options(), "hasColourKey") && automatic(ui, |ui| small_button(ui, "Read levels from the color key", true, "Give every line the level its color has on the figure's color key")) {
                 self.w.levels_from_key();
             }
             if ui.add(Button::new(RichText::new("Fill in the other levels").size(theme::SMALL))).clicked() {
@@ -403,7 +403,7 @@ impl PlotTracerApp {
             ui.label(small("Tolerance:"));
             number(ui, "Tolerance", &mut self.w.extraction.inputs.tolerance, 1.0..=255.0);
             let idle = !self.w.extraction.busy() || reading;
-            if ui.add_enabled_ui(idle, |ui| run_button(ui, "Trace")).inner.on_hover_text("Trace this colour into the series").clicked() {
+            if ui.add_enabled_ui(idle, |ui| run_button(ui, "Trace")).inner.on_hover_text("Trace this color into the series").clicked() {
                 self.w.ask_run(RunKind::Trace);
             }
         });
@@ -415,7 +415,7 @@ impl PlotTracerApp {
             })
             .inner
         };
-        if self.w.tracing_a_new_color() && offer(ui, "This series was traced from a different colour.", "Trace into a new series", "Add a series and trace this colour into it") {
+        if self.w.tracing_a_new_color() && offer(ui, "This series was traced from a different color.", "Trace into a new series", "Add a series and trace this color into it") {
             self.w.trace_into_new_series();
         }
         if let Some((says, does)) = swatch_hold_back_offer(self.w.extraction.said.held_back.len() as i64) {
@@ -426,7 +426,7 @@ impl PlotTracerApp {
         if let Some(p) = &self.w.extraction.pictures.preview {
             let share = p.count as f64 / (p.width * p.height) as f64 * 100.0;
             let text = match p.count {
-                0 => "No pixels match - repick the colour or raise the tolerance.".to_string(),
+                0 => "No pixels match - repick the color or raise the tolerance.".to_string(),
                 n => format!(
                     "{} px highlighted ({share:.1}% of the image){}",
                     format_count(n as f64),

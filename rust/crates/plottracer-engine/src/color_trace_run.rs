@@ -16,7 +16,7 @@ pub struct ColorTraceSuccess {
 const MIN_MATCHED_PIXELS: usize = 3;
 pub const DEFAULT_MAX_POINTS: usize = 500;
 
-pub const NO_MATCH: &str = "No pixels matched that colour. Repick the curve colour, or raise the tolerance.";
+pub const NO_MATCH: &str = "No pixels matched that color. Repick the curve color, or raise the tolerance.";
 
 /// Trace a curve by color: `target` from the eyedropper, `tolerance` a Euclidean RGB distance, `mode`
 /// foreground (near the color) or background (everything but it), `region` an optional plot-box restriction.

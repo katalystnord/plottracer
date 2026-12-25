@@ -188,7 +188,7 @@ pub fn identify_project(bytes: &[u8]) -> Option<&'static ImportFormat> {
 
 pub fn unsupported_file_message() -> String {
     let names: Vec<&str> = IMPORT_FORMATS.iter().map(|f| f.display_name).collect();
-    format!("PlotTracer doesn't recognise this file. It can open: {}.", names.join(", "))
+    format!("PlotTracer doesn't recognize this file. It can open: {}.", names.join(", "))
 }
 
 /// Every extension the open dialog offers, each once, in table order.

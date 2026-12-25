@@ -149,7 +149,7 @@ fn an_empty_table_sends_to_data_extraction_and_names_no_tool() {
 fn a_box_plot_offers_only_place_points() {
     let mut a = App::web("Box Plot");
     a.calibrate_bars(4);
-    for t in ["Find lines", "Colour trace", "Fill a region", "Follow guide points", "Split a line"] {
+    for t in ["Find lines", "Color trace", "Fill a region", "Follow guide points", "Split a line"] {
         assert!(a.greyed(t), "{t}");
     }
     assert!(!a.greyed("Place points"));
@@ -180,7 +180,7 @@ fn the_tick_convention_moves_the_marks() {
     // clicked as centers, so centers is what is picked
     a.tick(Role::RadioButton, "Boundaries");
     assert_ne!(ticks(&a), was);
-    a.tick(Role::RadioButton, "Centres");
+    a.tick(Role::RadioButton, "Centers");
     assert_eq!(ticks(&a), was);
 }
 

@@ -39,7 +39,7 @@ pub struct SpiderTraceRunSuccess {
 const MIN_MATCHED_PIXELS: usize = 3;
 
 pub const NOT_CALIBRATED: &str = "Calibrate the axes first - a trace along the rays needs them.";
-pub const NO_MATCH: &str = "No pixels matched that colour. Repick the series colour, or raise the tolerance.";
+pub const NO_MATCH: &str = "No pixels matched that color. Repick the series color, or raise the tolerance.";
 
 /// The bounding box of the calibrated spider as a filter region: the center plus every spoke's known point,
 /// grown by the overshoot the tracer looks through. Radar charts put axis labels outside that box in the grid's

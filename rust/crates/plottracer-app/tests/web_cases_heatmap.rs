@@ -144,7 +144,7 @@ fn an_export_is_rounded_as_the_figure_can_be_read() {
     a.press("Read cells");
     a.export("CSV (.csv)", &at);
     let csv = std::fs::read_to_string(at).unwrap();
-    assert!(csv.contains("Colour key"));
+    assert!(csv.contains("Color key"));
     let long = csv.split(|c: char| !(c.is_ascii_digit() || c == '.')).filter(|n| n.split_once('.').is_some_and(|(_, d)| d.len() > 4)).collect::<Vec<_>>();
     assert!(long.is_empty(), "{long:?}");
     assert!(csv.lines().filter(|l| l.starts_with('C') && l.contains(",R")).count() >= t["cells"].as_array().unwrap().len());
@@ -201,8 +201,8 @@ fn the_colour_ruler_gives_a_cell_s_value_and_only_the_colour_where_there_is_no_k
     };
     let at = (along("x1", "x2", (g("x", 0) + g("x", 1)) / 2.0, 0), along("y1", "y2", (g("y", 0) + g("y", 1)) / 2.0, 1));
     a.press("Measure");
-    a.press("Colour");
-    a.assert_says("colour key");
+    a.press("Color");
+    a.assert_says("color key");
     a.click(at.0, at.1);
     let said = a.w().measure_views()[0].clone();
     let text = format!("{said:?}");
@@ -211,8 +211,8 @@ fn the_colour_ruler_gives_a_cell_s_value_and_only_the_colour_where_there_is_no_k
     let mut a = App::web("XY");
     a.calibrate_standard();
     a.press("Measure");
-    a.press("Colour");
-    a.assert_says("no colour key");
+    a.press("Color");
+    a.assert_says("no color key");
     a.click(400.0, 300.0);
     assert_eq!(a.w().measures.list.len(), 1);
     a.assert_silent("[");
@@ -230,7 +230,7 @@ fn a_miss_is_reported_and_the_last_two_boundaries_stay() {
     a.assert_says("Column boundary at x = ");
     assert!(a.greyed("Remove"));
     a.press("Data extraction");
-    for t in ["Find lines", "Colour trace", "Fill a region", "Follow guide points", "Place points", "Split a line"] {
+    for t in ["Find lines", "Color trace", "Fill a region", "Follow guide points", "Place points", "Split a line"] {
         assert!(a.greyed(t), "{t}");
     }
 }

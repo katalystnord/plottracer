@@ -879,7 +879,7 @@ fn vet_pairs(pairs: &[Pair], row: &[usize], ticks: &[Tick], labels: &[Label], ax
             continue;
         }
         // 4. none of these
-        out.aside.push((q.1, "it does not fit the other labels, and no other read or value from its neighbours fits it"));
+        out.aside.push((q.1, "it does not fit the other labels, and no other read or value from its neighbors fits it"));
     }
     if out.pairs.len() >= 2 { Some(out) } else { None }
 }

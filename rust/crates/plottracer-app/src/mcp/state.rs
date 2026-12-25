@@ -160,7 +160,7 @@ pub fn describe_series(s: &SeriesFacts) -> String {
     let hex: String = s.color.iter().map(|&c| format!("{:02x}", js::round(c) as i64)).collect();
     let fit = s.curve_fit.as_ref().map(|f| format!(", curve fit {f}")).unwrap_or_default();
     let geometry = s.geometry.as_ref().map(|g| format!(", geometry: {g}")).unwrap_or_default();
-    format!("[{}] \"{}\" - {holds}, {level}{offered}, colour #{hex}{fit}{geometry}{}", s.index + 1, s.name, if s.selected { ", selected on screen" } else { "" })
+    format!("[{}] \"{}\" - {holds}, {level}{offered}, color #{hex}{fit}{geometry}{}", s.index + 1, s.name, if s.selected { ", selected on screen" } else { "" })
 }
 
 pub fn series_list(series: &[SeriesFacts]) -> String {
@@ -180,11 +180,11 @@ fn screen_tool(t: &ScreenTool) -> String {
     if !t.choices.is_empty() {
         s += &format!(", whose card offers {}", t.choices.join(", "));
         if !t.greyed_choices.is_empty() {
-            s += &format!(", and greys {}", t.greyed_choices.iter().map(|(n, why)| format!("{n} (\"{why}\")")).collect::<Vec<_>>().join(", "));
+            s += &format!(", and grays {}", t.greyed_choices.iter().map(|(n, why)| format!("{n} (\"{why}\")")).collect::<Vec<_>>().join(", "));
         }
     }
     if let Some(why) = &t.greyed {
-        s += &format!(", greyed: \"{why}\"");
+        s += &format!(", grayed: \"{why}\"");
     }
     s
 }
@@ -270,7 +270,7 @@ pub fn pixel_resolution(to_data: impl Fn(f64, f64) -> Vec<f64>, x: f64, y: f64) 
     let dy = (at(to_data(x, y + 1.0), 1) - at(to_data(x, y), 1)).abs();
     (dx > 0.0 && dy > 0.0 && dx.is_finite() && dy.is_finite()).then(|| {
         format!(
-            "One figure pixel is about {} in X and {} in Y here, so neighbouring points can read the same value: that is the figure's resolution, not a fault.",
+            "One figure pixel is about {} in X and {} in Y here, so neighboring points can read the same value: that is the figure's resolution, not a fault.",
             figures(dx, 3),
             figures(dy, 3)
         )

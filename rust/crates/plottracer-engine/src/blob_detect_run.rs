@@ -19,8 +19,8 @@ pub struct BlobDetectSuccess {
 
 const MIN_MATCHED_PIXELS: usize = 3;
 
-pub const NO_MATCH: &str = "No pixels matched that colour. Repick the marker colour, or raise the tolerance.";
-pub const NO_MARKERS: &str = "No markers of that size were found. Lower the minimum marker size, or adjust the colour / tolerance.";
+pub const NO_MATCH: &str = "No pixels matched that color. Repick the marker color, or raise the tolerance.";
+pub const NO_MARKERS: &str = "No markers of that size were found. Lower the minimum marker size, or adjust the color / tolerance.";
 
 /// A blob as `marker_fit` reads it, with its index among the detected blobs.
 struct Indexed(usize, BlobPixels);

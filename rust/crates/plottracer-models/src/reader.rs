@@ -34,12 +34,14 @@ impl ModelDirs {
         ModelDirs { ocr: dir.join("ocr-model"), figdet: dir.join("figdet-model"), figtype: dir.join("figtype-model") }
     }
 
-    /// `PLOTTRACER_MODELS`, else `models` beside the program (installed), else the source tree's `rust/models`.
+    /// `PLOTTRACER_MODELS`, else `models` beside the program (installed; in a Mac's app, in its Resources), else the
+    /// source tree's `rust/models`.
     pub fn find() -> ModelDirs {
         if let Some(d) = std::env::var_os("PLOTTRACER_MODELS") {
             return ModelDirs::under(Path::new(&d));
         }
-        let beside = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("models"))).filter(|d| d.is_dir());
+        let program = std::env::current_exe().ok();
+        let beside = program.as_deref().and_then(Path::parent).and_then(|d| ["models", "../Resources/models"].iter().map(|m| d.join(m)).find(|d| d.is_dir()));
         ModelDirs::under(&beside.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models")))
     }
 }

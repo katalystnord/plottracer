@@ -294,7 +294,7 @@ impl Workspace {
         let key = match &read.key {
             Some(Ok(key)) => key,
             Some(Err(why)) => return Some(why.clone()),
-            None => return Some("No numbers were found along a colour key, so its points are still to place.".into()),
+            None => return Some("No numbers were found along a color key, so its points are still to place.".into()),
         };
         let log = if self.is_heatmap() { "isLogValue" } else { "isLogLevel" };
         self.session.set_option(log, &key.log.to_string());

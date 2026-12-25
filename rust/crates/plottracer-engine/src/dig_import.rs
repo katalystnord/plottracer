@@ -1438,7 +1438,7 @@ pub fn import_engauge_figure(project: &DigProject, clock: &Clock) -> DigResult<I
     let (axes, config_id) = if project.coords_type == CoordsType::Polar {
         let Some(calib) = build_polar_calibration(&project.axis_points) else {
             return Err(ImportError::Refused(
-                "This Engauge project's polar axes are incomplete - PlotTracer needs the centre point and two points at a known radius.".into(),
+                "This Engauge project's polar axes are incomplete - PlotTracer needs the center point and two points at a known radius.".into(),
             ));
         };
         let mut polar = PolarAxes::new();

@@ -272,7 +272,7 @@ impl PlotTracerApp {
             Some(words) if model.stage != CardStage::Calibrating && self.w.is_heatmap() => {
                 let ready = self.w.shown_grid().is_some();
                 let tip = if ready {
-                    "Read every cell through the colour key - the cells appear in the Cells panel"
+                    "Read every cell through the color key - the cells appear in the Cells panel"
                 } else {
                     "Detect the grid first, or overlay an even one - there are no cells to read yet"
                 };
