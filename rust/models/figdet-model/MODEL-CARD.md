@@ -1,7 +1,7 @@
 # Model card: PlotTracer's chart-element detector
 
-The file `ui/figdet-model/detector.onnx` (in the app: `resources/app/ui/figdet-model/detector.onnx`), read by
-`ui/electron-figdet.cjs`. PlotTracer 2.7 and later.
+The file `rust/models/figdet-model/detector.onnx`, read by
+`rust/crates/plottracer-models/src/figdet.rs`. PlotTracer 2.7 and later (in 2.x with 32-bit weights).
 
 - **What it does:** finds the parts of a chart on a figure: plot_area, x_tick, y_tick, x_tick_label, y_tick_label,
   x_title, y_title, chart_title, legend_area, legend_marker, legend_label, key_tick, key_tick_label, bar.

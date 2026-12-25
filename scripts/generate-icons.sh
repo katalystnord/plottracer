@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rasterize the PlotTracer master icon (build/icon.svg) into the PNG sizes
-# electron-builder consumes (build/icons/*.png) and the Electron window icon
-# (electron-main.cjs -> build/icons/512x512.png). Requires Inkscape.
+# the packages and the window use (build/icons/*.png).
+# Requires Inkscape.
 #
 # NOTE: snap-confined Inkscape resolves relative paths against $HOME and
 # exits 0 even when it can't open the input, so we pass ABSOLUTE paths and

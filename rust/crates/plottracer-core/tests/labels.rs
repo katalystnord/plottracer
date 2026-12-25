@@ -55,7 +55,7 @@ fn read_out(r: &SlotRead) -> Value {
 /// Exact: slot geometry, crop bytes (by hash) and every read's text and reason.
 #[test]
 fn matches_the_typescript() {
-    let imgs: HashMap<String, Image> = ["samples/contour-potential-energy.png", "algorithms/__tests__/fixtures/findLines/contour-coloured-key.png"]
+    let imgs: HashMap<String, Image> = ["samples/contour-potential-energy.png", "rust/fixtures/algorithms/findLines/contour-coloured-key.png"]
         .iter()
         .map(|p| (p.to_string(), read_png(p)))
         .collect();

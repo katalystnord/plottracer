@@ -1,125 +1,13 @@
 #!/usr/bin/env bash
+# Refuses a commit with an em or en dash in it, or, when it touches Rust, one that does not compile (tests included).
+# GitHub runs the tests on every push (.github/workflows/build.yml).
 #
-# Refuse a commit that does not typecheck or does not lint.
-#
-# ⚑ WHY THIS EXISTS. On 2026-08-11 a commit went in with a failing typecheck:
-# `Object.hasOwn` and `Array.at` do not compile at this project's ES2020 target,
-# the vitest run was green because vitest strips types rather than checking them,
-# and `npm run typecheck` simply was not run. It was caught two commits later, by
-# hand. The gate existed; it was skipped because the tests were green.
-#
-# ⚑ AND CI WOULD NOT HAVE CAUGHT IT EITHER - the workflow ran `npm ci` and the
-# packager and nothing else, and `vite build` strips types too. This hook is the
-# fast half of the fix; `.github/workflows/build.yml`'s `check` job is the half
-# that survives a fresh clone and `--no-verify`.
-#
-# Install (per clone, since git does not ship hooks):
-#     git config core.hooksPath tools/git-hooks
-#
-# ⚑⚑ AND WHY LINT IS HERE TOO, added 2026-08-28. On 2026-08-26 a commit went in
-# with one unused variable; its own message asserted "lint 0 errors" from a run
-# nobody did, because this hook checked types and em-dashes only. CI's `check`
-# job ran lint BEFORE the unit tests, so lint exited 1 and the board did not
-# execute in CI for a day. Two orderings were wrong at once - this is the local
-# half; splitting the tests into their own CI job is the other.
-#
-# ⚑ It costs a few seconds and it removes a class of commit message that lies.
-# If you are asserting "lint 0 errors" in a commit, something should have run
-# lint.
-#
-# Skipping is deliberate and visible: `git commit --no-verify`.
-
+# Install it once per clone:  git config core.hooksPath tools/git-hooks
+# It checks the files as they are in the folder, not only what is staged.
 set -uo pipefail
-
-# ⚑ EM-DASHES FIRST, because it costs milliseconds and applies to every file
-# type - a docs-only commit is exactly the one that reintroduces them. David,
-# 2026-08-18: *"they should never be used. Ever again."* A style decision that
-# lives only in a preference is one nobody can act on later, which is the same
-# reason this project turns agreed designs into named tests.
-if [ -x "$(git rev-parse --show-toplevel)/tools/no-em-dashes.sh" ]; then
-  if ! "$(git rev-parse --show-toplevel)/tools/no-em-dashes.sh"; then
-    echo "pre-commit: REFUSED - see above. Or commit deliberately with --no-verify." >&2
-    exit 1
-  fi
+cd "$(git rev-parse --show-toplevel)" || exit 1
+tools/no-em-dashes.sh || exit 1
+if git diff --cached --name-only | grep -qE '\.rs$|Cargo\.(toml|lock)$'; then
+  echo "pre-commit: compiling..."
+  (cd rust && ./capped cargo check -q --release --workspace --all-targets) || { echo "pre-commit: REFUSED, it does not compile." >&2; exit 1; }
 fi
-
-# ⚑⚑ TWO GATES, NOT ONE, BECAUSE THE TWO CHECKS COVER DIFFERENT FILES. Only
-# TypeScript can break a typecheck, so a docs-only commit pays nothing for that.
-# But `eslint.config.mjs` applies js.configs.recommended REPO-WIDE - it ignores
-# only build output and dependencies - so .cjs, .mjs and .js
-# are linted by CI too.
-#
-# ⚠️ THIS IS A FIX TO A FIX, and worth reading before touching. The lint step was
-# added on 2026-08-28 to close the 2026-08-26 incident where one unused variable
-# held CI red for a day. It was appended BELOW this gate, which was written for
-# the typecheck and says so in its own comment. So an unused variable in
-# ui/electron-main.cjs, -preload, -ipc, -menu, tools/eslint-rules/*.mjs or
-# eslint.config.mjs still committed clean and still reddened CI: the same
-# incident, one file extension over. Found by the 2026-08-29 audit, which
-# demonstrated it by staging exactly that defect and watching the hook exit 0.
-#
-# Uses the STAGED list, which is what is about to be committed.
-STAGED="$(git diff --cached --name-only --diff-filter=ACMR)"
-NEEDS_TYPECHECK=0
-NEEDS_LINT=0
-printf '%s\n' "$STAGED" | grep -qE '\.tsx?$' && NEEDS_TYPECHECK=1
-printf '%s\n' "$STAGED" | grep -qE '\.([cm]?jsx?|tsx?)$' && NEEDS_LINT=1
-if [ "$NEEDS_TYPECHECK" -eq 0 ] && [ "$NEEDS_LINT" -eq 0 ]; then
-  exit 0
-fi
-
-# npm is not on PATH in a bare hook shell on this machine (nvm), so find it the
-# same way the project's own notes say to.
-if ! command -v npm >/dev/null 2>&1; then
-  export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
-  # shellcheck disable=SC1091
-  [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1
-fi
-if ! command -v npm >/dev/null 2>&1; then
-  echo "pre-commit: npm not found - cannot typecheck or lint. Fix your PATH, or commit with --no-verify." >&2
-  exit 1
-fi
-
-if [ "$NEEDS_TYPECHECK" -eq 1 ]; then
-echo "pre-commit: typechecking (~10s)…"
-# ⚠️ This checks the WORKING TREE, not the staged snapshot. Stashing to check the
-# index exactly is its own hazard (it can lose work when a hook is interrupted),
-# and the working tree is what the author is about to be judged on anyway. Worth
-# knowing if you ever stage a subset of your edits.
-if ! npm run --silent typecheck; then
-  cat >&2 <<'MSG'
-
-pre-commit: REFUSED - the tree does not typecheck.
-
-  A green test run does not mean the code compiles: vitest strips types rather
-  than checking them, and so does the production build. That is exactly how a
-  broken commit got in before this hook existed.
-
-  Fix it, or commit deliberately with:  git commit --no-verify
-MSG
-  exit 1
-fi
-fi
-
-# ⚑ Lint AFTER the typecheck, deliberately: a type error is usually the cause of
-# the lint noise, so reporting it first is the more useful message. Unlike CI,
-# nothing here is hidden by the ordering - each runs on every commit that touches
-# the files IT covers, and a failure of either refuses the commit on its own.
-if [ "$NEEDS_LINT" -eq 1 ]; then
-echo "pre-commit: linting…"
-if ! npm run --silent lint; then
-  cat >&2 <<'MSG'
-
-pre-commit: REFUSED - the tree does not lint.
-
-  A commit that does not lint blocks the CI `check` job, which blocks the
-  packaging and the release. On 2026-08-26 one unused variable did exactly
-  that, and the commit that introduced it said "lint 0 errors".
-
-  Fix it, or commit deliberately with:  git commit --no-verify
-MSG
-  exit 1
-fi
-fi
-
-exit 0

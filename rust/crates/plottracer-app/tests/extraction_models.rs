@@ -98,11 +98,11 @@ fn read_and_truth(w: &mut Workspace, s: &Value) -> (Vec<[f64; 2]>, Vec<[f64; 2]>
 
 /// The grouped bar chart picture: two pixels a point, y down.
 fn bars_picture() -> (Workspace, [f64; 4]) {
-    let t = json("engine/__tests__/fixtures/vector/bars-grouped.truth.json");
+    let t = json("rust/fixtures/engine/vector/bars-grouped.truth.json");
     let px = |x: f64, y: f64| (x * 2.0, 432.0 - y * 2.0);
     let b = four(&t["box"]);
     let (tl, br) = (px(b[0], b[3]), px(b[2], b[1]));
-    let mut w = open("engine/__tests__/fixtures/vector/bars-grouped.png", "bar", [tl.0, tl.1, br.0, br.1]);
+    let mut w = open("rust/fixtures/engine/vector/bars-grouped.png", "bar", [tl.0, tl.1, br.0, br.1]);
     let v = |i: usize, k: usize| t["value"][i][k].as_f64().unwrap();
     let c = &t["category"];
     let n = c["count"].as_f64().unwrap();
@@ -131,7 +131,7 @@ fn auto_detect_legend_finds_it_and_auto_extract_reads_each_entrys_bars() {
 
 #[test]
 fn blue_and_sky_blue_bars_in_black_outlines_are_both_read_and_so_are_their_error_bars() {
-    let mut w = open("engine/__tests__/fixtures/errorbars/r-barplot-skyblue.png", "bar", [170.0, 250.0, 1240.0, 1148.0]);
+    let mut w = open("rust/fixtures/engine/errorbars/r-barplot-skyblue.png", "bar", [170.0, 250.0, 1240.0, 1148.0]);
     walk(&mut w, &[(157.0, 1148.0, &[0.0]), (157.0, 282.0, &[12.0]), (326.0, 1148.0, &[]), (1094.0, 1148.0, &[3.0])]);
     mark(&mut w, [1040.0, 172.0, 1250.0, 297.0]);
     assert_eq!(auto_extract(&mut w)[..2], ["poacee: 3 bars", "sorgho: 3 bars"]);
@@ -168,7 +168,7 @@ fn four_dash_coded_series_are_read_by_name() {
 
 #[test]
 fn the_dotted_line_first_in_the_legend_still_gets_its_own_name() {
-    let dir = "ui/__tests__/fixtures/autoExtract/dashed-reversed";
+    let dir = "rust/fixtures/ui/autoExtract/dashed-reversed";
     let t = json(&format!("{dir}.truth.json"));
     let l = four(&t["legend"]);
     dash_coded(&format!("{dir}.png"), &t, [l[0] - 4.0, l[1] - 4.0, l[2] + 4.0, l[3] + 4.0]);
@@ -176,7 +176,7 @@ fn the_dotted_line_first_in_the_legend_still_gets_its_own_name() {
 
 #[test]
 fn three_marker_coded_series_in_one_ink_are_read_by_name_and_again() {
-    let dir = "ui/__tests__/fixtures/autoExtract/markers-scatter";
+    let dir = "rust/fixtures/ui/autoExtract/markers-scatter";
     let t = json(&format!("{dir}.truth.json"));
     let mut w = xy(&format!("{dir}.png"), &t);
     let l = four(&t["legend"]);

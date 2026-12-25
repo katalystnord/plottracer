@@ -545,7 +545,7 @@ fn a_contours_labels_are_read_and_offered_and_the_unread_ones_listed() {
 
 #[test]
 fn a_colour_key_gives_each_line_found_its_level() {
-    let base = repo().join("algorithms/__tests__/fixtures/findLines/contour-coloured-key");
+    let base = repo().join("rust/fixtures/algorithms/findLines/contour-coloured-key");
     let t: Value = serde_json::from_str(&std::fs::read_to_string(base.with_extension("truth.json")).unwrap()).unwrap();
     let mut w = Workspace::default();
     w.change_type("contour");
@@ -1144,7 +1144,7 @@ fn a_side_no_point_has_is_said_once_and_a_single_gap_is_listed() {
 /// Lines drawn through markers: the list says so, and one press makes the markers the points.
 #[test]
 fn the_markers_on_a_line_are_offered_and_kept_as_its_points() {
-    let base = repo().join("algorithms/__tests__/fixtures/markers/line-mpl-solid-filled4");
+    let base = repo().join("rust/fixtures/algorithms/markers/line-mpl-solid-filled4");
     let t: Value = serde_json::from_str(&std::fs::read_to_string(base.with_extension("json")).unwrap()).unwrap();
     let n = |v: &Value| v.as_f64().unwrap();
     let mut h = Harness::builder().with_size(egui::vec2(1440.0, 940.0)).wgpu_setup(driver::gpu()).build_eframe(|cc| PlotTracerApp::new(cc));

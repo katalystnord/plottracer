@@ -311,7 +311,7 @@ while every instrument reports green.
 ## Project
 
 - **Name / token:** PlotTracer / `plottracer`
-- **What it is:** a cross-platform (Linux / macOS / Windows) Electron desktop app
+- **What it is:** a cross-platform (Linux / macOS / Windows, and the web) app in Rust
   that extracts numerical data from the figures in scientific papers.
 - **License:** GPL-3.0 from 3.0 on (David, 2026-12-25); 2.9.x is AGPL-3.0.
 - **Lineage & attribution:** started from **WebPlotDigitizer** by Ankit
@@ -334,34 +334,31 @@ while every instrument reports green.
 ## Architecture
 
 ```
-core/         WebPlotDigitizer's calibration & data-model math, ported once to TS
-              (7 axes classes, Dataset/Calibration, plotData serialize/deserialize,
-              exportValues, exportPrecision, inputParser). Pure, no DOM.
-algorithms/   Pure extraction/analysis: segment fill, grid removal, colour trace,
-              blob detect, interpolation, curve fit, geometry, histogram, error bar.
-engine/       Framework-agnostic vanilla TS: canvas/Konva rendering, zoom/pan,
-              the calibration/tool session, project file, CSV/table export, image
-              edits, tar/wpd import. No React.
-ui/           The React app (Workspace.tsx + panels/cards) AND the Electron shell
-              (electron-main.cjs / -preload / -ipc / -menu). package.json `main`.
-icons/        SVG icon set (Ketcher-derived + clean-room originals).
-samples/      Bundled example figures + committed *.truth.json ground truth.
-build/        electron-builder config + packaging helpers.
+rust/crates/plottracer-core     Calibration, the data model, extraction and analysis. No window, no files.
+rust/crates/plottracer-engine   The calibration and tool session, project files, export, import, image edits.
+rust/crates/plottracer-models   The models that read a figure: text, graph type, chart elements (onnxruntime).
+rust/crates/plottracer-pdf      PDF figures: pages and their drawn lines.
+rust/crates/plottracer-app      The app (egui), on the desktop and in a browser, and the MCP server for agents.
+rust/crates/plottracer-wasm     The core and engine for the comparison with the TypeScript (in plottracer-ts).
+rust/fixtures, rust/golden      Test figures, and what PlotTracer 2 answered for each case.
+rust/packaging, rust/web        The installers and the web version.
+icons/  samples/  build/        Icons; example figures with their ground truth; the program's own icon.
 ```
 
-**Design stack:** TypeScript throughout; React for the UI shell; a
-framework-agnostic engine module for canvas/interaction; **Konva.js** for the
-overlay layer (points, handles, fit lines); plain Canvas2D for the base image.
+PlotTracer 2.x, in TypeScript and Electron, is a repository of its own since 2026-12-25:
+github.com/katalystnord/plottracer-ts (`~/code/plottracer-ts`). Paths such as `core/`, `engine/`, `ui/` and
+`algorithms/` in this file's history and case studies are in there.
 
 ---
 
 ## Development
 
 ```bash
-npm start           # build ui/ and launch the Electron app
-npm run typecheck   # tsc --noEmit (root + ui)
-npm run lint        # eslint
-npm test            # builds ui/, then runs the full vitest suite (unit + e2e)
+cd rust
+./capped cargo run --release -p plottracer-app --bin plottracer    # start the app
+PLOTTRACER_ORT=cpu ./capped cargo test --release --workspace        # every test
+packaging/build-deb.sh; packaging/build-appimage.sh                 # the Linux packages, in rust/dist
+web/build.sh && web/serve.py                                        # the web version
 ```
 
 - ⚑⚑ **REUSE BEFORE YOU BUILD - and REVIEW FOR IT.** Before adding a module,
@@ -379,14 +376,13 @@ npm test            # builds ui/, then runs the full vitest suite (unit + e2e)
   numeric scale", which is what hid the missing category axis for a whole
   release. David: *"We had all of this already in the design, and you still went
   and invented everything again. Why??"*
-- **Tests:** unit tests across core/algorithms/engine; Electron + Playwright e2e in
-  `ui/__tests__/workspace.e2e.test.ts`. **Add coverage as part of the same change,
-  not as an afterthought.** A green test proves nothing until it has been shown to
-  fail *without* the fix.
-- **Packaging:** `build/electron-builder-ui.yml`; CI builds Linux + macOS (.dmg) +
-  Windows (.exe) on tag push (`.github/workflows/build.yml`).
+- **Tests:** beside each crate in `tests/`. Those of the app drive the real window without a screen (egui_kittest,
+  `tests/driver/mod.rs`). **Add coverage as part of the same change, not as an afterthought.** A green test proves
+  nothing until it has been shown to fail *without* the fix.
+- **Packaging:** `rust/packaging/`. `.github/workflows/build.yml` tests and builds Linux, Windows, Mac and web on every
+  push that touches `rust/`, and publishes the release on a tag from `release-notes/<tag>.md`.
 - ⚑⚑ **REBUILD THE LOCAL PACKAGES AFTER EVERY COMMITTED CHANGE, WITHOUT BEING
-  ASKED** - `npm run ui:dist:linux`, then state the path and verify the version by
+  ASKED** - `rust/packaging/build-deb.sh`, then state the path and verify the version by
   READING the control file (`dpkg-deb -f …`), never by executing the package.
   David, 2026-08-12: *"The best thing that has held today is me actually testing
   things, so please always rebuild the local packages… I do not trust anything
@@ -398,31 +394,10 @@ npm test            # builds ui/, then runs the full vitest suite (unit + e2e)
   the screenshot bench) asks whether the code agrees with itself. A stale package
   silently disables the best check the project has, so "I'll rebuild when you're
   ready" is the wrong answer - build it and say where it is.
-  ⚑⚑ **AND AFTER A PACKAGING CHANGE, DRIVE THE PACKAGE ITSELF**:
-  `PACKAGED_APP=1 npx vitest run ui/__tests__/packagedApp.e2e.test.ts` launches
-  the BUILT BINARY and exercises the features whose libraries a `files` rule
-  might have dropped. It exists because v2.4 stopped shipping 96MB of
-  `node_modules` nothing could reach, and a missing transitive dependency shows
-  up **only** in the packaged app, **only** when a feature is used, while every
-  test in the repo stays green.
-  ⚠️⚠️ **A `node` CHECK RUN INSIDE THE CHECKOUT CANNOT SETTLE THIS, AND IT WILL
-  TELL YOU THE OPPOSITE.** Node resolves modules UP the directory tree, so a
-  package missing from `dist-ui/...` is quietly found in the repo's own
-  `node_modules` and the check passes. That false pass cost an hour: `bmp-js` was
-  "verified present" by a node probe and was absent from the real app.
-  ⚠️ And the failure did not look like a failure - it HUNG, because
-  `tesseract.js` reports worker faults through `worker.onerror`, a browser API a
-  node `worker_threads` Worker does not have, so the error was never delivered
-  and the promise never settled. **Anything awaiting a third-party worker needs a
-  bound**, or a broken dependency becomes a control that never comes back.
-- **Commits:** small, self-contained, and verified (typecheck + lint + relevant
-  tests) before committing. ⚑ **A pre-commit hook enforces the typecheck** -
-  install it once per clone with `git config core.hooksPath tools/git-hooks`.
-  It exists because a green test run does NOT mean the code compiles: vitest
-  strips types rather than checking them, and so does `vite build`, so a commit
-  that did not typecheck got in and CI had nothing to say about it either.
-  `.github/workflows/build.yml`'s `check` job is the half that survives a fresh
-  clone and `--no-verify`. End commit messages with:
+  ⚑⚑ **AND AFTER A PACKAGING CHANGE, START THE PACKAGE ITSELF** and read a figure with it: a file missing from a
+  package shows up only there, only when a feature is used, while every test in the repository stays green.
+- **Commits:** small, self-contained, and verified before committing. ⚑ A pre-commit hook refuses dashes and Rust that
+  does not compile: install it once per clone with `git config core.hooksPath tools/git-hooks`. End commit messages with:
   `Co-Authored-By: Claude Opus 5.0 (1M context) <noreply@anthropic.com>`
 
 ---

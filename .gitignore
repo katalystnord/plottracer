@@ -1,4 +1,4 @@
-node_modules
+node_modules/
 dist/
 dist-ui/
 out/
@@ -6,13 +6,6 @@ out/
 # Python bytecode cache (samples/generators dev tool)
 __pycache__/
 
-# Mutation-testing output (Stryker): HTML report + per-mutant sandboxes
-reports/
-.stryker-tmp/
-
-# v2.7: the chart-element detectors' models, never in git: ChartDete's 8-bit pieces (161 MB, chartdete/), the
-# vision pack, a download; and RF-DETR's detector.onnx (110 MB), put in place by `npm run models` (scripts/models.json)
-# The whole folder, so a link to it in a worktree is ignored too.
-ui/figdet-model
 rust/target/
-rust/wasm/pkg/
+rust/dist/
+reports/

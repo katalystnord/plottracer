@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   analyze:
-    name: Analyze TypeScript
+    name: Analyze Rust
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -40,7 +40,8 @@ jobs:
       - name: Initialise CodeQL
         uses: github/codeql-action/init@v3
         with:
-          languages: javascript-typescript
+          languages: rust
+          build-mode: none
           # security-and-quality adds the maintainability queries on top of the
           # default security set. This repo already has strong style tooling, so
           # the value here is the extra CORRECTNESS queries, not the style ones.
@@ -51,4 +52,4 @@ jobs:
       - name: Analyse
         uses: github/codeql-action/analyze@v3
         with:
-          category: '/language:javascript-typescript'
+          category: '/language:rust'

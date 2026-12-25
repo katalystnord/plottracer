@@ -1,25 +1,23 @@
-# PlotTracer in Rust
+# PlotTracer's code
 
-Stage 1 of `docs/rust-proposal.md`: the pure layers, `core/` and `algorithms/`, as one crate,
-`crates/plottracer-core`. One Rust module per TypeScript file, the same name in snake_case
-(`core/axes/logScale.ts` is `model::axes::log_scale`; `core/` is `model` because `core` is a Rust crate name).
-
-## How a module is checked: golden vectors
-
-The TypeScript is the oracle. For each module:
-
-1. `golden/gen/<module>.gen.ts` calls the TypeScript on seeded random inputs (mulberry32, `rng(seed)`) and on the
-   repository's own figures, and writes `golden/data/<module>.json`: `{ fn, input, output }` per case.
-2. `crates/plottracer-core/tests/<module>.rs` replays every case through the Rust and compares
-   (`tests/common/mod.rs`: numbers to a stated relative tolerance, NaN equal to NaN, everything else exactly).
-   A case the Rust does not handle fails; none is skipped.
-3. A port is done when its replay passes and has been seen to fail with the port broken.
+The crates are listed in `../CLAUDE.md`, under Architecture. Needs Rust 1.96 or newer.
 
 ```sh
-npx vitest run --config rust/golden/vitest.golden.config.ts <module>   # regenerate one module's cases
-cd rust && cargo test                                                  # replay all
+./capped cargo run --release -p plottracer-app --bin plottracer    # start the app
+PLOTTRACER_ORT=cpu ./capped cargo test --release --workspace        # every test
 ```
 
-Images are read from the PNGs in the repository on both sides; the generator records the path, not the pixels.
+`capped` gives a build a memory limit, and lets one run at a time.
 
-Needs Rust 1.96 or newer (`rust-version` in Cargo.toml), which egui 0.38 and its text layout ask for.
+## Checked against PlotTracer 2
+
+The core and the engine were ported from PlotTracer 2's TypeScript, which is in
+[plottracer-ts](https://github.com/katalystnord/plottracer-ts).
+
+- **`golden/data`** holds what it answered: more than 150,000 cases, each `{ fn, input, output }`. The tests of
+  `plottracer-core` and `plottracer-engine` replay every case and compare numbers exactly. PlotTracer 2 no longer
+  changes, so neither do these files, except where PlotTracer 3 is meant to answer something else.
+- **Its own tests on this code:** `plottracer-ts` can run its unit tests with the Rust in place of its modules, through
+  `plottracer-wasm`. How is in `rust/README.md` there.
+
+`fixtures/` holds the figures the tests read, by the part of PlotTracer 2 they came from.

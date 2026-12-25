@@ -95,7 +95,7 @@ fn categories_clicked_by_hand_bring_no_offer_of_names() {
 #[test]
 fn a_drawn_figure_is_detected_with_its_scales_its_frame_and_the_shared_corner() {
     let read = |file: &str| {
-        let mut a = App::web_over("XY", &repo().join(format!("engine/__tests__/fixtures/vector/{file}.pdf")));
+        let mut a = App::web_over("XY", &repo().join(format!("rust/fixtures/engine/vector/{file}.pdf")));
         a.until("the page's drawing", |a| a.w().extraction.inputs.drawing.is_some());
         a.press("Automatic axis detection");
         a

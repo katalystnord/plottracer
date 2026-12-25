@@ -1,13 +1,13 @@
 name: Build PlotTracer
 
 # Tests PlotTracer and builds it for Linux, Windows, the Mac and the web, each on its own system, and starts the
-# Windows and Mac programs there. On every push that touches the program, by hand, and on a version tag, which also
+# Windows and Mac programs there. On every push to master that touches the program, by hand, and on a version tag, which also
 # publishes the release: its text is release-notes/<tag>.md, and a tag with a hyphen (v3.0.0-rc.1) is a pre-release.
 # PlotTracer 2.x is built in github.com/katalystnord/plottracer-ts.
 on:
   workflow_dispatch:
   push:
-    branches: [rust-core, master]
+    branches: [master]
     paths: ['rust/**', '.github/workflows/build.yml']
     tags: ['v*']
 

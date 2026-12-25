@@ -13,7 +13,7 @@ const ERASER: &str = "Erase - click a point, or drag a box over wrong bits to re
 const SELECT: &str = "Select - Rectangle: Click a point, or drag a box. Click for more modes; Del removes, arrows nudge.";
 
 fn vector(name: &str) -> (std::path::PathBuf, Value) {
-    let at = repo().join("engine/__tests__/fixtures/vector").join(name);
+    let at = repo().join("rust/fixtures/engine/vector").join(name);
     let t = at.with_extension("truth.json");
     (at, serde_json::from_str(&std::fs::read_to_string(t).unwrap()).unwrap())
 }

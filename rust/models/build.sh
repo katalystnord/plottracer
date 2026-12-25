@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Makes the model files here from the originals in ui/ (`npm run models` fetches the detector), a third of their size.
+# Makes the model files here from the originals in plottracer-ts (its `npm run models` fetches the detector), a third of
+# their size. PLOTTRACER_TS names its folder; without it, the one beside this repository.
 #
 #   PYTHON=/path/to/python rust/models/build.sh      (needs onnx 1.24 and numpy)
 #
@@ -7,7 +8,7 @@
 # in 8 bits it read other words. Measured on 887 published charts: NOTICE.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-ui=$here/../../ui
+ui=${PLOTTRACER_TS:-$here/../../../plottracer-ts}/ui
 pack() { "${PYTHON:-python3}" "$here/tools/pack.py" "$ui/$1" "$here/$1" "$2"; }
 mkdir -p "$here"/{figdet-model,figtype-model,ocr-model}
 pack figdet-model/detector.onnx w8

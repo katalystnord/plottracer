@@ -161,8 +161,8 @@ fn damaged_pictures() {
 
 #[test]
 fn damaged_pages() {
-    let v = "engine/__tests__/fixtures/vector";
-    let mut all = read(&["samples/multipage-figures.pdf", "ui/__tests__/fixtures/multipage.tiff"]);
+    let v = "rust/fixtures/engine/vector";
+    let mut all = read(&["samples/multipage-figures.pdf", "rust/fixtures/ui/multipage.tiff"]);
     for f in ["heatmap", "picture", "gstate", "predashed", "lines-markers", "bars-rcairo", "figverify/r_base_pdf"] {
         all.extend(read(&[&format!("{v}/{f}.pdf")]));
     }
@@ -324,7 +324,7 @@ fn a_picture_that_says_it_is_enormous_is_refused() {
     gif[6..10].fill(0xff);
     is_refused("a.gif", &gif, large);
     is_refused("a.svg", b"<svg xmlns='http://www.w3.org/2000/svg' width='100000' height='100000'><rect width='9' height='9'/></svg>", large);
-    let pdf = String::from_utf8_lossy(&std::fs::read(repo().join("engine/__tests__/fixtures/vector/gstate.pdf")).unwrap()).into_owned();
+    let pdf = String::from_utf8_lossy(&std::fs::read(repo().join("rust/fixtures/engine/vector/gstate.pdf")).unwrap()).into_owned();
     let at = pdf.find("/MediaBox").unwrap();
     let end = at + pdf[at..].find(']').unwrap() + 1;
     is_refused("a.pdf", format!("{}/MediaBox [0 0 60000 60000]{}", &pdf[..at], &pdf[end..]).as_bytes(), "Could not open that PDF.");

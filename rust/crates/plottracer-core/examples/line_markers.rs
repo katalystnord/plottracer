@@ -5,7 +5,7 @@ use plottracer_core::algorithms::line_markers::{markers_on_lines, LinePicture};
 use serde_json::Value;
 
 fn main() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../algorithms/__tests__/fixtures/markers");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../rust/fixtures/algorithms/markers");
     let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "json") && p.file_name().unwrap().to_str().unwrap().starts_with("line")).collect();
     files.sort();
     for f in files {

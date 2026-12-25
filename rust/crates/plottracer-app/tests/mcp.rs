@@ -701,7 +701,7 @@ fn a_fit_a_geometry_and_a_measurement_land_in_the_cards_as_the_agent_is_told() {
 }
 
 fn over_a_drawing(name: &str, file: &str) -> (App, Client, Folder, Folder) {
-    let at = format!("engine/__tests__/fixtures/vector/{file}");
+    let at = format!("rust/fixtures/engine/vector/{file}");
     let (mut app, c, own, folder) = connected(name, &[(&at, file)], &[]);
     steps(&mut app, &c, &[("open_figure", json!({ "path": file })), ("capture_figure", json!({})), ("set_graph_type", json!({ "type": "xy" })), ("detect_axes", json!({}))]);
     assert!(app.has("press Calibrate"));

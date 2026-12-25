@@ -207,7 +207,7 @@ fn a_document_that_cannot_be_read_is_refused_in_words() {
 fn a_figure_drawn_in_its_pdf_says_so_and_is_read_from_its_drawing() {
     const DRAWN: &str = "Drawn as vectors in the PDF: Find lines reads its lines from the drawing.";
     let mut h = window();
-    open(&mut h, &repo().join("engine/__tests__/fixtures/vector/labels-linear.pdf"));
+    open(&mut h, &repo().join("rust/fixtures/engine/vector/labels-linear.pdf"));
     assert!(h.query_by_label(DRAWN).is_none(), "a page is not a figure yet");
     capture(&mut h);
     until(&mut h, "the page is read", |a| a.w.extraction.inputs.drawing.is_some());
@@ -271,7 +271,7 @@ fn the_classifiers_suggest_a_graph_type_for_what_is_opened() {
 fn a_page_is_not_classified_until_its_figure_is_captured() {
     let mut h = window();
     h.state_mut().use_models(Models::new(ModelDirs::find(), None));
-    open(&mut h, &repo().join("engine/__tests__/fixtures/vector/heatmap.pdf"));
+    open(&mut h, &repo().join("rust/fixtures/engine/vector/heatmap.pdf"));
     h.run_steps(5);
     assert_eq!(h.state().w.suggestion.answered, 0);
     capture(&mut h);
@@ -289,7 +289,7 @@ fn a_project_reopened_still_has_its_document_and_its_drawing() {
     std::fs::create_dir_all(&dir).unwrap();
     let at = dir.join("saved.zip");
     let mut h = window();
-    open(&mut h, &repo().join("engine/__tests__/fixtures/vector/labels-linear.pdf"));
+    open(&mut h, &repo().join("rust/fixtures/engine/vector/labels-linear.pdf"));
     capture(&mut h);
     until(&mut h, "the page is read", |a| a.w.extraction.inputs.drawing.is_some());
     // the axes from the figure's own labels, as the button does it

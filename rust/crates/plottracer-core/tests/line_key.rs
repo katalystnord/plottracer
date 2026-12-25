@@ -19,7 +19,7 @@ fn enc_rgb(c: &[f64; 3]) -> Value {
 /// Exact (tolerance 0): log10 and pow are V8's.
 #[test]
 fn matches_the_typescript() {
-    let img = read_png("algorithms/__tests__/fixtures/findLines/contour-coloured-key.png");
+    let img = read_png("rust/fixtures/algorithms/findLines/contour-coloured-key.png");
     let key_of = |v: &Value| read_line_key(&img.data, img.width, img.height, p2(&v[0]), p2(&v[1])).unwrap();
     replay("line_key", 0.0, |c| {
         let i = &c.input;

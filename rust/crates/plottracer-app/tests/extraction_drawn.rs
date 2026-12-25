@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 fn file(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../engine/__tests__/fixtures/vector").join(name)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../rust/fixtures/engine/vector").join(name)
 }
 
 fn truth(name: &str) -> Value {

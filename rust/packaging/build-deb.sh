@@ -12,7 +12,7 @@ umask 022
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 cd "$root/rust"
-version=${1:-3.0.0~dev$(date +%Y%m%d.%H%M)}
+version=${1:-3.0.0~rc.1.dev$(date +%Y%m%d.%H%M)}
 stage=$root/rust/dist/stage
 rm -rf "$stage"
 lib=$stage/usr/lib/plottracer

@@ -1,5 +1,5 @@
 //! The markers on the lines Find lines reads, against where the figures' own program drew them
-//! (`algorithms/__tests__/fixtures/markers`).
+//! (`rust/fixtures/algorithms/markers`).
 
 use plottracer_core::algorithms::find_lines::ink::Box;
 use plottracer_core::algorithms::find_lines::lines::{find_lines, FindLinesOptions};
@@ -20,8 +20,8 @@ fn picture(path: &str) -> (Vec<u8>, usize, usize) {
 
 /// (each line's markers, the drawn ones not behind the legend)
 fn on(name: &str) -> (Vec<Vec<Pt>>, Vec<Pt>) {
-    let t: Value = serde_json::from_slice(&std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../../algorithms/__tests__/fixtures/markers/{name}.json"))).unwrap()).unwrap();
-    let (rgba, w, h) = picture(&format!("algorithms/__tests__/fixtures/markers/{name}.png"));
+    let t: Value = serde_json::from_slice(&std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../../rust/fixtures/algorithms/markers/{name}.json"))).unwrap()).unwrap();
+    let (rgba, w, h) = picture(&format!("rust/fixtures/algorithms/markers/{name}.png"));
     let numbers = |v: &Value| -> Vec<f64> { v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect() };
     let box_of = |k: &str| {
         let v = numbers(&t[k]);

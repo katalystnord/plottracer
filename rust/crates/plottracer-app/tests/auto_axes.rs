@@ -369,7 +369,7 @@ fn an_armed_label_box_is_put_down_by_its_own_button_and_a_failed_one_says_why() 
 
 #[test]
 fn a_figure_drawn_in_a_pdf_is_read_from_its_own_text_without_any_model() {
-    let mut a = App::opened("XY", &driver::repo().join("engine/__tests__/fixtures/vector/labels-linear.pdf"));
+    let mut a = App::opened("XY", &driver::repo().join("rust/fixtures/engine/vector/labels-linear.pdf"));
     wait(&mut a, "the page's drawing", |a| a.w().extraction.inputs.drawing.is_some());
     a.press(DETECT);
     a.shot("auto-drawn");

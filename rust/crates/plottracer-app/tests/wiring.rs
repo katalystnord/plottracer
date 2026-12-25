@@ -1130,7 +1130,7 @@ fn a_new_picture_is_not_offered_the_last_one_s_names() {
 
 #[test]
 fn levels_are_read_off_the_color_key_at_calibrate_and_a_typed_one_stays() {
-    let base = repo().join("algorithms/__tests__/fixtures/findLines/contour-coloured-key");
+    let base = repo().join("rust/fixtures/algorithms/findLines/contour-coloured-key");
     let t: serde_json::Value = serde_json::from_slice(&std::fs::read(base.with_extension("truth.json")).unwrap()).unwrap();
     let k = |k: &str, f: &str| t["calibration"]["anchors"][k][f].as_f64().unwrap();
     let mut a = App::opened("Contour", &base.with_extension("png"));
@@ -2774,7 +2774,7 @@ fn what_a_reading_of_the_last_figure_found_is_not_said_of_the_next() {
 fn what_is_left_out_of_an_export_names_the_document_a_figure_came_from() {
     let (a, _) = pair("wiring-left-out");
     assert_eq!(a.w().export_content().has_source_document, a.w().documents.source.is_some());
-    let a = App::opened("XY", &repo().join("engine/__tests__/fixtures/vector/labels-linear.pdf"));
+    let a = App::opened("XY", &repo().join("rust/fixtures/engine/vector/labels-linear.pdf"));
     assert!(a.w().export_content().has_source_document);
 }
 
