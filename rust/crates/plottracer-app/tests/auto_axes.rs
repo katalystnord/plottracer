@@ -283,6 +283,26 @@ fn what_could_not_be_read_is_said_with_the_warning_sign_and_goes_with_its_gestur
     assert!(a.w().session.get_placed_points().0.is_empty());
 }
 
+/// A pie taken for an XY graph has no axes to find: what to do about it is said, and nothing where the type is known to
+/// be right.
+#[test]
+fn where_no_axis_is_found_the_graph_type_is_asked_about() {
+    let mut a = App::over("XY", "pie-filler-composition");
+    a.0.state_mut().use_models(Models::new(ModelDirs::find(), None));
+    a.press(DETECT);
+    wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());
+    assert!(a.has("If the figure is not of type XY, pick its own under Graph type in the top bar."), "{:?}", a.w().calib.refusal);
+    a.shot("auto-other-type");
+    let nothing = || AxesFromLabels { x: no_axis('x'), y: no_axis('y'), points: None, data_area: None, tick_labels: None, key: None };
+    let w = &mut a.0.state_mut().w;
+    w.suggestion.shown = Some("pie".into());
+    w.place_axes(&nothing());
+    assert!(w.calib.refusal.as_ref().unwrap().contains("looks like a graph of type Pie"), "{:?}", w.calib.refusal);
+    w.suggestion.shown = Some("xy".into());
+    w.place_axes(&nothing());
+    assert!(!w.calib.refusal.as_ref().unwrap().contains("Graph type"), "{:?}", w.calib.refusal);
+}
+
 #[test]
 fn an_answer_about_another_figure_is_dropped() {
     let mut a = App::over("XY", "xy-stress-strain");

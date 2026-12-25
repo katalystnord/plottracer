@@ -277,11 +277,26 @@ impl Workspace {
             (true, axes) => joined([axes, self.place_key(read)]),
             (false, axes) => axes,
         };
+        let refusal = match (refusal, read.x.ok() || read.y.ok()) {
+            (Some(why), false) => joined([Some(why), self.other_type()]),
+            (r, _) => r,
+        };
         if refusal.is_none() || area {
             self.commit();
         }
         self.calib.refusal = refusal;
         self.prefill_values();
+    }
+
+    /// No axis at all may mean that the figure is of another type than the one picked: what to do about it. None where
+    /// the classifiers say the type is right.
+    fn other_type(&self) -> Option<String> {
+        let now = self.session.get_config().label;
+        match self.suggestion.shown.as_deref() {
+            Some(id) if id == self.config_id => None,
+            Some(id) => plottracer_engine::axes_type_configs::config_by_id(id).map(|c| format!("The figure looks like a graph of type {}: pick that under Graph type in the top bar.", c.label)),
+            None => Some(format!("If the figure is not of type {now}, pick its own under Graph type in the top bar.")),
+        }
     }
 
     /// Does this walk go on to a color key's four points?

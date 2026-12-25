@@ -106,8 +106,8 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       `more-graph-types` (2026-12-25): they opened as XY before. On 536 published figures checked by hand 445 get the
       right type, or rightly none, and 31 a wrong one (332 and 94 before): spider 47 of 53, ternary 19 of 26, contour 12
       of 33, polar 7 of 15, heatmaps 28 of 33 (13 before), and the common charts about as often as before. Not in today's app
-- [ ] *Suggested, from walking the web version cold:* where axis detection finds no points to fix, it could ask whether
-      the graph type is right. And "Keep only the markers" is pressed once per series: one press could take all the
+- [x] *Suggested, from walking the web version cold* (3.1): where axis detection finds no points to fix, it asks whether
+      the graph type is right. And "Keep only the markers" is pressed once per series: one press takes all the
       listed ones
 - [x] What Auto-extract read as bars and floats (error-bar caps, brackets, the paper between two gridlines) is left out
       and listed: a bar stands on the baseline or in a stack. On the same 200 charts 88.8% of what is read as a bar is
