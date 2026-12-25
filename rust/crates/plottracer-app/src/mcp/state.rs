@@ -82,6 +82,8 @@ pub struct MarksUp {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Facts {
     pub figure: Option<FigureFacts>,
+    /// Where the figure has several: each graph's name, type and points, and whether it is the one in hand.
+    pub graphs: Vec<(String, String, usize, bool)>,
     pub graph_type: String,
     pub calibrated: bool,
     pub by_agent: bool,
@@ -204,6 +206,10 @@ pub fn describe_state(st: &Facts) -> String {
     }
     if st.captured == Some(false) {
         out.push("The figure is not captured yet: capture_figure makes it (or a region of it) the figure to calibrate and trace on, as Capture figure does.".into());
+    }
+    if !st.graphs.is_empty() {
+        let one = |(i, (name, kind, points, active)): (usize, &(String, String, usize, bool))| format!("[{}] \"{name}\" ({kind}, {}{})", i + 1, counted(*points, "point", "points"), if *active { ", in hand" } else { "" });
+        out.push(format!("Graphs on this figure: {}. All below, and every tool, is about the one in hand; go_to_graph takes another.", st.graphs.iter().enumerate().map(one).collect::<Vec<_>>().join(", ")));
     }
     out.push(format!("Graph type: {}.", st.graph_type));
     if !st.calibrated && !st.graph_types.is_empty() {

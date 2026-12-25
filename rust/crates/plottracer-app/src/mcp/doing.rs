@@ -4,6 +4,7 @@
 use crate::app::PlotTracerApp;
 use crate::export_menu::Rendered;
 use crate::extraction::RunKind;
+use crate::graphs::NewGraph;
 use crate::mcp::args::{as_text, number, read_xy, Args};
 use crate::mcp::cards::Card;
 use crate::mcp::facts::{points_of, record_count, resolve_series, Seen};
@@ -19,6 +20,7 @@ use plottracer_core::algorithms::nonlinear_fit::FIT_MODELS;
 use plottracer_core::algorithms::sample_pixel::{sample_ink_rgb, PixelSource};
 use plottracer_core::model::math_functions::js;
 use plottracer_core::model::measurement_values::RecordedMeasureTool;
+use plottracer_engine::graphs::SharedAxes;
 use plottracer_engine::contour_level::ContourLevelSource;
 use plottracer_engine::common_x::{go_back, CommonX, XValues};
 use plottracer_engine::export_capability::ExportTarget;
@@ -45,8 +47,8 @@ const BEFORE_CALIBRATE: [&str; 4] = ["capture_figure", "set_graph_type", "detect
 const DURING_CHALLENGE: [&str; 5] = ["list_folder", "list_points", "select_points", "export", "undo"];
 
 /// Every tool of this file, so that a name that is none of them is told apart before anything else is said.
-const TOOLS: [&str; 37] = [
-    "list_folder", "open_figure", "capture_figure", "set_graph_type", "mark_data_area", "detect_axes", "calibrate", "detect_legend", "mark_legend", "auto_extract", "colour_trace", "fill_region", "erase",
+const TOOLS: [&str; 39] = [
+    "add_graph", "go_to_graph", "list_folder", "open_figure", "capture_figure", "set_graph_type", "mark_data_area", "detect_axes", "calibrate", "detect_legend", "mark_legend", "auto_extract", "colour_trace", "fill_region", "erase",
     "use_category_names", "add_series", "rename_series", "remove_series", "list_points", "place_points", "place_guide_points", "move_point", "select_points", "delete_points", "split_line", "keep_markers", "join_lines",
     "move_to_line", "set_level", "use_label_read", "find_lines", "mask_area", "curve_fit", "clear_curve_fit", "geometry", "clear_geometry", "measure", "set_scale",
 ];
@@ -362,6 +364,8 @@ impl PlotTracerApp {
                     }
                 }
             }
+            "add_graph" => c.add_graph(),
+            "go_to_graph" => c.go_to_graph(),
             "mark_data_area" | "mark_legend" | "erase" => {
                 let r = c.args.region("region").ok_or(NEEDS_REGION)?;
                 if !c.app.w.in_figure((r.x, r.y)) || !c.app.w.in_figure((r.x + r.width, r.y + r.height)) {
@@ -450,6 +454,49 @@ impl Call<'_> {
             1..=MAX_NAME => Ok(name.to_string()),
             _ => Err(format!("name has to be at most {MAX_NAME} characters.")),
         }
+    }
+
+    fn add_graph(self) -> Done {
+        let types = self.app.agent_facts().graph_types;
+        let id = self.args.text("type").map(|t| js::trim(t).to_lowercase()).unwrap_or_default();
+        let Some(kind) = types.iter().find(|g| g.id == id || g.label.to_lowercase() == id) else {
+            return Err(format!("type has to be a graph type. The types are: {}.", graph_types_list(&types)));
+        };
+        let shared = match self.args.text("axes") {
+            Some("own_values") => SharedAxes::Along,
+            Some("same") => SharedAxes::Both,
+            Some("own") => SharedAxes::None,
+            _ => return Err("axes has to be own_values, same or own.".into()),
+        };
+        self.app.w.add_graph(&NewGraph { kind: kind.id.clone(), shared })?;
+        let name = self.app.w.graphs.active_name().unwrap_or_default().to_string();
+        self.app.agent_step(format!("Added \"{name}\", a graph of type {}", kind.label));
+        let next = if self.app.w.session.is_calibrated() {
+            "It is calibrated, on the axes of the graph before it."
+        } else if shared == SharedAxes::Along {
+            "It has the X axis (or the categories) of the graph before it. The user places the two points of its own value axis and presses Calibrate; no tool places them."
+        } else {
+            "Next: detect_axes, or the user calibrates it."
+        };
+        Ok(text(format!("Added \"{name}\" ({}). It is the graph in hand: every tool is about it, and series are numbered from 1 in it. {next}", kind.label)).into())
+    }
+
+    fn go_to_graph(self) -> Done {
+        let w = &mut self.app.w;
+        let names: Vec<String> = w.graphs.list.iter().map(|g| g.name.clone()).collect();
+        if names.is_empty() {
+            return Err("This figure has one graph. add_graph adds another.".into());
+        }
+        let list = || names.iter().enumerate().map(|(i, n)| format!("[{}] \"{n}\"", i + 1)).collect::<Vec<_>>().join(", ");
+        let by_number = self.args.get("graph").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()?.checked_sub(1)).filter(|i| *i < names.len());
+        let Some(i) = by_number.or_else(|| names.iter().position(|n| Some(n.as_str()) == self.args.text("graph").map(js::trim))) else {
+            return Err(format!("graph has to be the number or the name of one. The graphs are: {}.", list()));
+        };
+        if w.extraction.busy() {
+            return Err(BUSY.into());
+        }
+        w.switch_to_graph(i);
+        Ok(text(format!("\"{}\" is the graph in hand. {}", names[i], series_list(&self.app.agent_series()))).into())
     }
 
     fn add_series(mut self) -> Done {

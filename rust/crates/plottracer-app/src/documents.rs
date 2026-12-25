@@ -10,6 +10,7 @@ use crate::app::PlotTracerApp;
 use crate::clock;
 use crate::dialogs::{read_whole, write_whole, Filter};
 use crate::figures::{picture_of, FigureSlot, FigureState, Figures};
+use crate::graphs::{GraphSlot, Graphs, WaitingGraph};
 use crate::measures::Measures;
 use crate::raster::{Raster, TOO_LARGE};
 use crate::theme;
@@ -18,6 +19,8 @@ use egui::{Align2, Key, Modifiers, Rect, Stroke};
 use plottracer_core::model::category_axis::CategoryAxis;
 use plottracer_core::model::dataset::Dataset;
 use plottracer_core::model::plot_data_axes::PlotAxes;
+use plottracer_engine::graphs::GraphPlace;
+use plottracer_engine::series_names::unique_dataset_name;
 use plottracer_engine::axes_type_configs::{config_by_id, xy_axes_config};
 use plottracer_engine::base64::{base64_to_bytes, bytes_to_base64};
 use plottracer_engine::bounded_json::{self, JsonError};
@@ -88,11 +91,14 @@ fn decode_data_url(url: &str) -> Result<Raster, String> {
 pub(crate) enum Picture {
     AsOpened(Arc<str>),
     Pixels(Arc<Raster>),
+    /// The one before it: another graph of that figure.
+    TheSame,
 }
 
 impl Picture {
-    fn data_url(&self) -> Result<String, String> {
+    fn data_url(&self, before: Option<&String>) -> Result<String, String> {
         match self {
+            Picture::TheSame => Ok(before.cloned().unwrap_or_default()),
             Picture::AsOpened(u) => Ok(u.to_string()),
             Picture::Pixels(r) => Ok(format!("data:image/png;base64,{}", bytes_to_base64(&r.to_png()?))),
         }
@@ -122,6 +128,8 @@ pub enum Wanted {
     TurnPage(usize),
     /// One figure of the project the picker lists.
     ForeignFigure(usize),
+    /// All it lists that can be opened: those on one picture as graphs of one figure.
+    EveryForeignFigure,
     Export(crate::export_menu::ExportFormat),
     CloseWindow,
 }
@@ -140,6 +148,8 @@ pub enum Arrived {
     /// Another program's project with more to choose from than one figure.
     Foreign(Arc<ListedProject>),
     ForeignFigure(Box<ImportedFigure>, String, Option<Arc<Raster>>),
+    /// The figures with their names, the first one's picture, and what could not be opened.
+    ForeignFigures(Vec<(ImportedFigure, String)>, Option<Arc<Raster>>, Vec<String>),
     /// It could not be opened, and why.
     Refused(String),
     /// Written. `edits` is the document as it was then: clean, if nothing has changed since.
@@ -189,7 +199,12 @@ enum ProjectKind {
 
 impl ProjectToSave {
     pub fn bytes(self) -> Result<Vec<u8>, String> {
-        let urls = self.pictures.iter().map(Picture::data_url).collect::<Result<Vec<_>, _>>()?;
+        let mut urls: Vec<String> = Vec::new();
+        for p in &self.pictures {
+            urls.push(p.data_url(urls.last())?);
+        }
+        // in the file once, and in memory once for each graph when it is opened
+        let again: f64 = self.pictures.iter().zip(&urls).filter(|(p, _)| matches!(p, Picture::TheSame)).map(|(_, u)| u.len() as f64 * 0.75).sum();
         let clock = clock::now();
         let bytes = match self.file {
             ProjectKind::One(mut f) => {
@@ -203,14 +218,14 @@ impl ProjectToSave {
                 serialize_multi_figure_zip(&f, &clock)
             }
         }?;
-        can_be_opened_again(&bytes)?;
+        can_be_opened_again(&bytes, again)?;
         Ok(bytes)
     }
 }
 
 /// Better said now than when it is opened again.
-fn can_be_opened_again(bytes: &[u8]) -> Result<(), String> {
-    let size = unpacked_size(bytes);
+fn can_be_opened_again(bytes: &[u8], again: f64) -> Result<(), String> {
+    let size = unpacked_size(bytes) + again;
     if size > MAX_TOTAL_UNCOMPRESSED {
         return Err(format!("its pictures and pages come to {} MB, more than a project PlotTracer can open again ({} MB).", (size / 1048576.0).ceil(), MAX_TOTAL_UNCOMPRESSED / 1048576.0));
     }
@@ -337,7 +352,63 @@ fn read_foreign_figure(listed: &ListedProject, f: &ForeignFigure) -> Result<Arri
     Ok(Arrived::ForeignFigure(Box::new(figure), f.name.clone(), raster))
 }
 
+fn read_every_foreign_figure(listed: &ListedProject) -> Arrived {
+    let (mut opened, mut refused) = (Vec::new(), Vec::new());
+    for f in listed.figures().iter().filter(|f| f.config_id.is_some()) {
+        match listed.open(f.index as i64, &clock::now()).map_err(why) {
+            Ok(figure) => opened.push((figure, f.name.clone())),
+            Err(e) => refused.push(format!("{}: {e}", f.name)),
+        }
+    }
+    if opened.is_empty() {
+        return Arrived::Refused(refused.join(" "));
+    }
+    let raster = opened[0].0.image_data_url.as_deref().and_then(|u| decode_data_url(u).ok()).map(Arc::new);
+    Arrived::ForeignFigures(opened, raster, refused)
+}
+
+/// Another program's figure as one of ours.
+fn figure_of_foreign(f: ImportedFigure, name: String, raster: Option<Arc<Raster>>) -> FigureState {
+    let original = f.image_data_url.filter(|u| !u.is_empty()).map(|u| Original::new(u.into(), raster.clone()));
+    let height = raster.as_ref().map(|r| r.height);
+    let loaded = Loaded { config_id: f.config_id, axes: f.axes, datasets: f.datasets, category_axis: None, heatmap_layer: None, not_data_regions: Vec::new(), data_area: None };
+    FigureState {
+        session: session_of(loaded, height),
+        graphs: Default::default(),
+        image: raster,
+        original,
+        image_name: name,
+        measures: Measures::default(),
+        provenance: Default::default(),
+        captured: true,
+        source: None,
+    }
+}
+
 // -------------------------------------------------------------------- the document
+
+/// One graph on its way into a project file.
+struct SavedGraph<'a> {
+    name: String,
+    session: &'a CalibrationSession,
+    measures: &'a Measures,
+    image_name: &'a str,
+    provenance: &'a plottracer_engine::project_file::Provenance,
+    graph: Option<GraphPlace>,
+}
+
+/// The figures of a project, the graphs of one put together again: each figure's name and its graphs' numbers.
+fn pictures_of(figures: &[plottracer_engine::project_file::DeserializedFigure]) -> Vec<(String, Vec<usize>)> {
+    let mut out: Vec<(String, Vec<usize>)> = Vec::new();
+    for (i, f) in figures.iter().enumerate() {
+        let on = |j: usize| figures[j].graph.as_ref().map(|g| g.picture);
+        match (&f.graph, out.last_mut()) {
+            (Some(g), Some((_, graphs))) if on(graphs[0]) == Some(g.picture) => graphs.push(i),
+            _ => out.push((f.graph.as_ref().and_then(|g| g.figure.clone()).unwrap_or_else(|| f.name.clone()), vec![i])),
+        }
+    }
+    out
+}
 
 /// What a file gives of one figure.
 struct Loaded {
@@ -382,6 +453,7 @@ fn figure_of(p: DeserializedProject, raster: Option<Arc<Raster>>, source: Option
     };
     FigureState {
         session: session_of(loaded, height),
+        graphs: Default::default(),
         image: raster.clone(),
         original: Some(Original::new(p.image_data_url.into(), raster)),
         image_name: p.image_file_name.unwrap_or_default(),
@@ -461,6 +533,7 @@ impl Workspace {
                 self.documents.picker = Some(listed);
             }
             Arrived::ForeignFigure(f, name, raster) => self.open_foreign_figure(*f, name, raster),
+            Arrived::ForeignFigures(all, raster, refused) => self.open_foreign_figures(all, raster, refused),
         }
     }
 
@@ -473,7 +546,7 @@ impl Workspace {
         let source = p.source_document.clone().map(|s| Arc::new(SourceDocument { name: s.name, bytes: s.bytes }));
         self.documents.figures = Figures::default();
         self.install_figure(figure_of(p, raster, source));
-        let layered = self.session.get_layered_notice().map(str::to_string);
+        let layered = self.session.get_layered_notice().map(|_| "This project holds series of different kinds on one graph. They are shown and read separately, each under its own columns. + Add a graph gives one kind a graph of its own.".to_string());
         let said: Vec<String> = notice.into_iter().chain(layered).collect();
         self.notice = (!said.is_empty()).then(|| said.join(" "));
         self.mark_clean();
@@ -482,15 +555,35 @@ impl Workspace {
     fn open_figures(&mut self, m: DeserializedMultiFigureProject, active_raster: Option<Arc<Raster>>) {
         let source = m.source_document.map(|s| Arc::new(SourceDocument { name: s.name, bytes: s.bytes }));
         let relabeled: Vec<String> = m.figures.iter().filter_map(|f| f.project.notice.as_ref().map(|n| format!("{}: {n}", f.name))).collect();
-        let order: Vec<usize> = (0..m.figures.len()).collect();
-        let opened = figures_for_opened_project(&order, m.active_figure as i64);
+        let pictures = pictures_of(&m.figures);
+        let active_graph = m.active_figure as usize;
+        let active_picture = pictures.iter().position(|(_, graphs)| graphs.contains(&active_graph)).unwrap_or(0);
+        let order: Vec<usize> = (0..pictures.len()).collect();
+        let opened = figures_for_opened_project(&order, active_picture as i64);
         let shown = opened.restore.unwrap_or(0);
         let mut list: Vec<FigureSlot> = Vec::new();
-        for (i, f) in m.figures.into_iter().enumerate() {
-            // only a figure that came from the source document claims it
-            let own = source.clone().filter(|_| f.project.provenance.source.is_some());
-            let raster = active_raster.clone().filter(|_| i == shown);
-            list.push(FigureSlot { name: f.name, waiting: Some(Box::new(figure_of(f.project, raster, own))) });
+        let mut figures: Vec<_> = m.figures.into_iter().map(Some).collect();
+        for (i, (name, numbers)) in pictures.into_iter().enumerate() {
+            let mut graphs = Graphs { active: numbers.iter().position(|n| *n == active_graph).unwrap_or(0), ..Default::default() };
+            let mut in_hand = None;
+            for (k, n) in numbers.iter().enumerate() {
+                let Some(f) = figures[*n].take() else { continue };
+                // only a figure that came from the source document claims it
+                let own = source.clone().filter(|_| f.project.provenance.source.is_some());
+                let raster = active_raster.clone().filter(|_| i == shown);
+                let graph = f.graph.map_or(f.name, |g| g.name);
+                let state = figure_of(f.project, raster, own);
+                let waiting = (k != graphs.active).then(|| Arc::new(WaitingGraph::of(&state.session, state.measures.clone(), false)));
+                if waiting.is_none() {
+                    in_hand = Some(state);
+                }
+                graphs.list.push(GraphSlot { name: graph, waiting });
+            }
+            let Some(mut state) = in_hand else { continue };
+            if graphs.several() {
+                state.graphs = graphs;
+            }
+            list.push(FigureSlot { name, waiting: Some(Box::new(state)) });
         }
         let Some(state) = list.get_mut(shown).and_then(|s| s.waiting.take()) else { return };
         let several = !opened.figures.is_empty();
@@ -505,21 +598,48 @@ impl Workspace {
             self.error = Some(format!("Unsupported axes type: {}", f.config_id));
             return;
         }
-        let original = f.image_data_url.filter(|u| !u.is_empty()).map(|u| Original::new(u.into(), raster.clone()));
-        let height = raster.as_ref().map(|r| r.height);
-        let loaded = Loaded { config_id: f.config_id, axes: f.axes, datasets: f.datasets, category_axis: None, heatmap_layer: None, not_data_regions: Vec::new(), data_area: None };
+        let notes = f.notes.clone();
         self.documents.figures = Figures::default();
-        self.install_figure(FigureState {
-            session: session_of(loaded, height),
-            image: raster,
-            original,
-            image_name: name,
-            measures: Measures::default(),
-            provenance: Default::default(),
-            captured: true,
-            source: None,
-        });
-        self.notice = (!f.notes.is_empty()).then(|| f.notes.join(" "));
+        self.install_figure(figure_of_foreign(f, name, raster));
+        self.notice = (!notes.is_empty()).then(|| notes.join(" "));
+        self.mark_clean();
+    }
+
+    /// Every figure of another program's project. Those on one picture are the graphs of one figure.
+    fn open_foreign_figures(&mut self, all: Vec<(ImportedFigure, String)>, raster: Option<Arc<Raster>>, refused: Vec<String>) {
+        let mut said = refused;
+        let mut pictures: Vec<(Option<String>, Vec<(ImportedFigure, String)>)> = Vec::new();
+        for (f, name) in all {
+            said.extend(f.notes.iter().map(|n| format!("{name}: {n}")));
+            match pictures.iter_mut().find(|(url, _)| *url == f.image_data_url) {
+                Some((_, graphs)) => graphs.push((f, name)),
+                None => pictures.push((f.image_data_url.clone(), vec![(f, name)])),
+            }
+        }
+        let mut names: Vec<String> = Vec::new();
+        let mut list = Vec::new();
+        for (i, (_, graphs)) in pictures.into_iter().enumerate() {
+            let mut in_hand = None;
+            let mut slots = Vec::new();
+            for (f, name) in graphs {
+                let state = figure_of_foreign(f, name.clone(), raster.clone().filter(|_| i == 0));
+                let waiting = in_hand.is_some().then(|| Arc::new(WaitingGraph::of(&state.session, Measures::default(), false)));
+                let taken: Vec<String> = slots.iter().map(|g: &GraphSlot| g.name.clone()).collect();
+                slots.push(GraphSlot { name: unique_dataset_name(&name, &taken), waiting });
+                in_hand.get_or_insert(state);
+            }
+            let Some(mut state) = in_hand else { continue };
+            let name = unique_dataset_name(&state.image_name, &names);
+            names.push(name.clone());
+            if slots.len() > 1 {
+                state.graphs = Graphs { list: slots, active: 0 };
+            }
+            list.push(FigureSlot { name, waiting: Some(Box::new(state)) });
+        }
+        let Some(first) = list.first_mut().and_then(|s| s.waiting.take()) else { return };
+        self.documents.figures = if list.len() > 1 { Figures { list, ..Default::default() } } else { Figures::default() };
+        self.install_figure(*first);
+        self.notice = (!said.is_empty()).then(|| said.join(" "));
         self.mark_clean();
     }
 
@@ -531,30 +651,58 @@ impl Workspace {
             Some(project_file::SourceDocument { name: d.name, mime: d.mime.into(), bytes: d.bytes })
         };
         let docs = &self.documents;
-        if docs.figures.several() {
-            let mut pictures = Vec::new();
-            let mut figures = Vec::new();
-            for slot in &docs.figures.list {
-                // the figure in hand is the workspace itself, never an older copy of it
-                let (session, image, original, image_name, measures, provenance) = match &slot.waiting {
-                    Some(f) => (&f.session, &f.image, &f.original, &f.image_name, &f.measures, &f.provenance),
-                    None => (&*self.session, &self.image, &docs.original, &self.image_name, &self.measures, &self.provenance),
-                };
-                let nothing = || Picture::AsOpened("".into());
-                pictures.push(picture_of(image.as_ref(), original.as_ref()).unwrap_or_else(nothing));
-                figures.push(FigureToSave {
-                    name: slot.name.clone(),
-                    session,
-                    image_data_url: String::new(),
-                    image_file_name: Some(image_name.clone()),
-                    measures: Some(measures.to_project()),
-                    provenance: Some(provenance.clone()),
-                });
+        if docs.figures.several() || self.graphs.several() {
+            // the figure in hand is the workspace itself, never an older copy of it
+            let in_hand = (&*self.session, &self.image, &docs.original, self.image_name.as_str(), &self.measures, &self.provenance, &self.graphs);
+            let all: Vec<_> = match docs.figures.list.as_slice() {
+                [] => vec![(None, in_hand)],
+                list => list.iter().map(|slot| (Some(&slot.name), slot.waiting.as_ref().map_or(in_hand, |f| (&f.session, &f.image, &f.original, f.image_name.as_str(), &f.measures, &f.provenance, &f.graphs)))).collect(),
+            };
+            let height = |image: &Option<Arc<Raster>>| image.as_ref().map_or(0, |i| i.height);
+            let waiting: Vec<Vec<Option<CalibrationSession>>> = all.iter().map(|(_, f)| f.6.list.iter().map(|g| Some(g.waiting.as_ref()?.session(height(f.1)))).collect()).collect();
+            let (mut pictures, mut graphs, mut active) = (Vec::new(), Vec::new(), 0);
+            for (n, ((figure, (session, image, original, image_name, measures, provenance, others)), waiting)) in all.iter().zip(&waiting).enumerate() {
+                if n == docs.figures.active {
+                    active = graphs.len() + others.active;
+                }
+                let picture = || picture_of(image.as_ref(), original.as_ref()).unwrap_or_else(|| Picture::AsOpened("".into()));
+                if !others.several() {
+                    pictures.push(picture());
+                    graphs.push(SavedGraph { name: figure.cloned().unwrap_or_default(), session, measures, image_name, provenance, graph: None });
+                    continue;
+                }
+                for (k, (g, was)) in others.list.iter().zip(waiting).enumerate() {
+                    pictures.push(if k == 0 { picture() } else { Picture::TheSame });
+                    let name = figure.map_or_else(|| g.name.clone(), |f| format!("{f}: {}", g.name));
+                    let place = GraphPlace { picture: n, figure: figure.map(|f| f.to_string()), name: g.name.clone() };
+                    let (session, measures) = (was.as_ref().unwrap_or(session), g.waiting.as_ref().map_or(*measures, |w| &w.measures));
+                    graphs.push(SavedGraph { name, session, measures, image_name, provenance, graph: Some(place) });
+                }
             }
-            let waiting: Vec<Option<Arc<SourceDocument>>> = docs.figures.list.iter().map(|s| s.waiting.as_ref().and_then(|f| f.source.clone())).collect();
-            let source = describe(shared_project_source(&waiting, docs.source.clone()).as_ref());
-            let file = serialize_multi_figure_project(&figures, docs.figures.active as f64, source.as_ref(), Some(&stamp))?;
-            let file_name = project_file_name(docs.figures.active_name().unwrap_or("figures"));
+            let figures: Vec<FigureToSave> = graphs
+                .into_iter()
+                .map(|g| FigureToSave {
+                    name: g.name,
+                    session: g.session,
+                    image_data_url: String::new(),
+                    image_file_name: Some(g.image_name.to_string()),
+                    measures: Some(g.measures.to_project()),
+                    provenance: Some(g.provenance.clone()),
+                    graph: g.graph,
+                })
+                .collect();
+            let source = if docs.figures.several() {
+                let waiting: Vec<Option<Arc<SourceDocument>>> = docs.figures.list.iter().map(|s| s.waiting.as_ref().and_then(|f| f.source.clone())).collect();
+                describe(shared_project_source(&waiting, docs.source.clone()).as_ref())
+            } else {
+                describe(docs.source.as_ref())
+            };
+            let file = serialize_multi_figure_project(&figures, active as f64, source.as_ref(), Some(&stamp))?;
+            let file_name = match docs.figures.active_name() {
+                Some(n) => project_file_name(n),
+                None if self.image_name.is_empty() => project_file_name("figure"),
+                None => project_file_name(stem(&self.image_name)),
+            };
             return Ok(ProjectToSave { file: ProjectKind::Several(file), pictures, file_name });
         }
         let Some(picture) = picture_of(self.image.as_ref(), docs.original.as_ref()) else {
@@ -792,6 +940,10 @@ impl PlotTracerApp {
                     read_foreign_figure(&listed, f).unwrap_or_else(Arrived::Refused)
                 });
             }
+            Wanted::EveryForeignFigure => {
+                let Some(listed) = self.w.documents.picker.clone() else { return };
+                self.send_out(ctx, move || read_every_foreign_figure(&listed));
+            }
             Wanted::Parked => {
                 if let Some(a) = self.w.documents.parked.take() {
                     let now = self.w.edits();
@@ -849,11 +1001,11 @@ impl PlotTracerApp {
         let Some(listed) = self.w.documents.picker.clone() else { return };
         let figures = listed.figures();
         let mut chosen = None;
-        let mut close = false;
+        let (mut close, mut all) = (false, false);
         let shown = egui::Modal::new(egui::Id::unique("figure-picker")).frame(crate::theme::question_frame()).show(ctx, |ui| {
             ui.set_width(384.0);
             ui.label(egui::RichText::new("Choose a figure to import").font(theme::bold(theme::REGULAR)));
-            let what = format!("This project holds {} figures. Import one - you can open the project again to import another.", figures.len());
+            let what = format!("This project holds {} figures. Pick one, or import them all: those on one picture become the graphs of one figure.", figures.len());
             ui.label(egui::RichText::new(what).size(theme::SMALL).color(theme::TEXT_LEGEND));
             ui.add_space(4.0);
             egui::ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.7 - 110.0).show(ui, |ui| {
@@ -863,8 +1015,18 @@ impl PlotTracerApp {
                     }
                 }
             });
-            close = crate::widgets::answers(ui, None).is_some();
+            let can = figures.iter().filter(|f| f.config_id.is_some()).count();
+            let label = format!("Import all {can}");
+            match crate::widgets::answers(ui, (can > 1).then_some(label.as_str())) {
+                Some(true) => all = true,
+                Some(false) => close = true,
+                None => {}
+            }
         });
+        if all {
+            self.w.ask_for(Wanted::EveryForeignFigure);
+            return;
+        }
         if let Some(i) = chosen {
             self.w.ask_for(Wanted::ForeignFigure(i));
         } else if close || shown.should_close() {
@@ -950,10 +1112,10 @@ mod tests {
     #[test]
     fn a_project_too_large_to_open_again_is_not_saved_as_if_it_could() {
         let mut zip = crate::workspace::tests::calibrated().project_to_save().unwrap().bytes().unwrap();
-        assert_eq!(can_be_opened_again(&zip), Ok(()));
+        assert_eq!(can_be_opened_again(&zip, 0.0), Ok(()));
         let at = zip.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
         zip[at + 24..at + 28].copy_from_slice(&(600u32 << 20).to_le_bytes());
-        assert!(can_be_opened_again(&zip).unwrap_err().contains("more than a project PlotTracer can open again (512 MB)"));
+        assert!(can_be_opened_again(&zip, 0.0).unwrap_err().contains("more than a project PlotTracer can open again (512 MB)"));
     }
 
     /// The document changed while the dialog was up: the file chosen asks before it takes its place.

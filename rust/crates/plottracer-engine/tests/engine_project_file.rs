@@ -148,6 +148,7 @@ fn matches_the_typescript() {
                     .iter()
                     .enumerate()
                     .map(|(k, f)| FigureToSave {
+                        graph: None,
                         name: f.name.clone(),
                         session: if unc && k == 1 { &none } else { &f.project },
                         image_data_url: f.project.image_data_url.clone(),

@@ -146,6 +146,31 @@ fn an_agent_asks_for_one_table_at_common_x_values_and_is_told_what_it_is() {
 }
 
 #[test]
+fn an_agent_adds_a_graph_and_goes_between_the_two() {
+    let mut app = started(&cases("run").iter().find(|c| c["input"]["name"] == "lines").unwrap()["input"]);
+    let kind = app.w.config_id.clone();
+    let points: usize = app.w.graph_points(0);
+    let told = |app: &mut PlotTracerApp, tool: &str, args: Value| {
+        let stage = app.agent_do(tool, Args::new(args)).unwrap();
+        let said = carried_out(app, stage);
+        let words = said.content.iter().filter_map(|c| if let Content::Text(t) = c { Some(t.as_str()) } else { None }).collect::<String>();
+        (said.refused, words)
+    };
+    assert!(told(&mut app, "go_to_graph", json!({ "graph": 1 })).0, "there is one graph");
+    assert!(told(&mut app, "add_graph", json!({ "type": kind, "axes": "some" })).0);
+    let (refused, said) = told(&mut app, "add_graph", json!({ "type": kind, "axes": "same" }));
+    assert!(!refused && said.contains("\"Graph 2\"") && said.contains("It is calibrated"), "{said}");
+    let state = crate::mcp::state::describe_state(&app.agent_facts());
+    assert!(state.contains("[2] \"Graph 2\"") && state.contains("in hand"), "{state}");
+    let (refused, said) = told(&mut app, "go_to_graph", json!({ "graph": "Graph 1" }));
+    assert!(!refused && app.w.graphs.active == 0, "{said}");
+    assert_eq!(app.w.graph_points(0), points);
+    // going to a graph is no change of the figure: its own last step can still be taken back
+    let (refused, said) = told(&mut app, "undo", json!({}));
+    assert!(!refused && !app.w.graphs.several(), "{said}");
+}
+
+#[test]
 fn names_and_sentences_too_long_to_show_are_refused() {
     let mut app = started(&cases("run").iter().find(|c| c["input"]["name"] == "lines").unwrap()["input"]);
     let long = "x".repeat(900_000);

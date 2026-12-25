@@ -20,6 +20,7 @@ use std::path::PathBuf;
 #[derive(Default)]
 pub struct SidebarState {
     pub(crate) drafts: SeriesDrafts,
+    pub(crate) graphs: crate::graphs::GraphsPanel,
     pub(crate) color_typed: bool,
     pub editing: Option<Editing>,
     built: Option<Built>,
@@ -100,6 +101,7 @@ impl PlotTracerApp {
         if let Some(n) = &self.w.notice {
             ui.label(RichText::new(n).color(theme::TEXT_SECONDARY));
         }
+        ui.scope(|ui| self.graphs_panel(ui));
         ui.scope(|ui| self.series_panel(ui));
         self.reuse_buttons(ui);
         if let Some(e) = self.w.session.get_calibration_error().map(str::to_string) {
@@ -178,7 +180,7 @@ impl PlotTracerApp {
                     }
                 }
             }
-            if !matches!(self.w.session.get_export_shape(), ExportShape::Flat | ExportShape::Tuples) {
+            if !self.w.graphs.several() && !matches!(self.w.session.get_export_shape(), ExportShape::Flat | ExportShape::Tuples) {
                 return;
             }
             // at the right edge, or below where the panel is narrow
@@ -198,7 +200,7 @@ impl PlotTracerApp {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.label(RichText::new("Export:").size(theme::SMALL).color(theme::TEXT_LEGEND));
-            for (label, all) in [("Active", false), ("All series", true)] {
+            for (label, all) in [("Active", false), (if self.w.graphs.several() { "All graphs" } else { "All series" }, true)] {
                 let on = self.w.export_all == all;
                 let (fill, edge, ink) = if on { (theme::PRIMARY, theme::PRIMARY, Color32::WHITE) } else { (theme::BG_PRIMARY, theme::BORDER, theme::TEXT) };
                 let b = egui::Button::new(RichText::new(label).size(theme::SMALL).color(ink)).fill(fill).stroke(theme::line(edge)).corner_radius(theme::RADIUS);

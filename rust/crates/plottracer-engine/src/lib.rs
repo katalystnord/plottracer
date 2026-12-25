@@ -41,6 +41,7 @@ pub mod export_capability;
 pub mod export_naming;
 pub mod figure_type;
 pub mod geometry_panel;
+pub mod graphs;
 pub mod guidance_tip;
 pub mod heatmap_axes;
 pub mod heatmap_refusals;

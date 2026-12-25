@@ -12,7 +12,7 @@ use crate::workspace::Workspace;
 use plottracer_core::model::math_functions::js;
 use plottracer_core::model::plot_data_axes::AnyAxes;
 use plottracer_engine::auto_extract::shapes_counted;
-use plottracer_engine::axes_type_configs::{all_axes_type_configs, AxesKind, ExportShape};
+use plottracer_engine::axes_type_configs::{all_axes_type_configs, config_by_id, AxesKind, ExportShape};
 use plottracer_engine::calibration_session::CalibrationSession;
 use plottracer_engine::curve_fit_panel::{format_curve_fit_equation, get_curve_fit_state};
 use plottracer_engine::data_area::DataArea;
@@ -206,6 +206,7 @@ impl PlotTracerApp {
                 height: i.height as f64,
                 page: w.documents.pager.as_ref().map(|p| (p.page, p.file.count())),
             }),
+            graphs: w.graphs.list.iter().enumerate().map(|(i, g)| (g.name.clone(), config_by_id(w.graph_type_of(i)).map_or("", |c| c.label).to_string(), w.graph_points(i), i == w.graphs.active)).collect(),
             graph_type: s.get_config().label.into(),
             calibrated: s.get_axes().is_some(),
             by_agent: self.agents.calibrated_by_agent(w),

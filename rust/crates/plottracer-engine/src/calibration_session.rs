@@ -42,6 +42,7 @@ use crate::axes_type_configs::{
     RepeatingStepInfo, StrMap, ValueSlot,
 };
 pub use crate::canvas_overlays::{CapHandle, DragLine, PlacedCalibPoint, PointRole};
+use crate::graphs::{shared_steps, SharedAxes};
 use crate::histogram_glyph::Point2D as P2;
 use crate::data_area::{with_corner_moved, Corner, DataArea};
 use crate::error_relation::{clear_error_relations_to, retarget_error_relations};
@@ -661,6 +662,29 @@ impl CalibrationSession {
             }
         }
         self.run_calibration()
+    }
+
+    /// Begin on axes of another graph of the same figure: the shared ones are placed with their values, their options
+    /// and their categories, and the walk asks for the rest. With both shared the graph is calibrated at once. False
+    /// where the two have no axis in common, or the other one is not calibrated.
+    pub fn start_on_axes_of(&mut self, from: &CalibrationSession, shared: SharedAxes) -> bool {
+        let Some(steps) = shared_steps(&from.config, &self.config, shared).filter(|_| from.is_calibrated()) else { return false };
+        let taken: Option<Vec<_>> = steps.iter().map(|&(theirs, ours)| Some((ours.to_string(), from.placed.get(theirs)?.clone()))).collect();
+        let Some(taken) = taken else { return false };
+        self.placed = Placed(taken);
+        for (k, v) in &from.option_values {
+            let ours = self.config.options.iter().flatten().any(|o| o.key == k.as_str());
+            // a value axis of its own has a scale of its own
+            let not_shared = shared == SharedAxes::Along && matches!(k.as_str(), "isLogY" | "isLog");
+            if ours && !not_shared {
+                self.option_values.insert(k.clone(), v.clone());
+            }
+        }
+        if self.supports_category_ticks() && from.supports_category_ticks() {
+            self.category_axis = from.category_axis.clone();
+        }
+        self.step_index = self.get_steps().iter().position(|s| !self.placed.has(&s.key)).unwrap_or(self.get_steps().len());
+        shared != SharedAxes::Both || self.run_calibration()
     }
 
     /// Runs a read with the last calibration's axes while a change has left the figure not calibrated (the table

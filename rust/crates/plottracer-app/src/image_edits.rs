@@ -68,6 +68,19 @@ impl Workspace {
         }
         // the height first: transforming calibrates again, and a map measures up from the picture's foot
         self.replace_image(Arc::new(Raster { rgba: r.data, width: r.width, height: r.height }), refit);
+        self.carry_marks(map);
+        let height = r.height as f64;
+        self.change_waiting_graphs(|w| {
+            w.session.set_image_height(height);
+            w.carry_marks(map);
+        });
+        self.active_point = None;
+        // the places to check are image pixels too
+        self.extraction.places.clear();
+    }
+
+    /// What was read off the picture, moved to where it is now.
+    fn carry_marks(&mut self, map: impl Fn(f64, f64) -> (f64, f64) + Copy) {
         let grid_fits = self.heatmap_axis_moved().is_none();
         self.session.transform_all_pixels(map);
         // the axes went with the picture: the grid still fits them, and every cell is read where it is now
@@ -76,9 +89,6 @@ impl Workspace {
         }
         self.reread_cells();
         self.measures.transform(map);
-        self.active_point = None;
-        // the places to check are image pixels too
-        self.extraction.places.clear();
     }
 
     pub fn edit_image(&mut self, op: ImageEditOp) {

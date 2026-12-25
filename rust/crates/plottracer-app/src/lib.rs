@@ -28,6 +28,7 @@ pub mod extraction_readers;
 pub mod extraction_runs;
 pub mod figure_controls;
 pub mod format;
+pub mod graphs;
 pub mod grid_removal;
 pub mod heatmap;
 pub mod heatmap_panel;

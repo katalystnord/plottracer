@@ -3,6 +3,7 @@
 
 use crate::app::PlotTracerApp;
 use crate::documents::{Original, Picture};
+use crate::graphs::Graphs;
 use crate::measures::Measures;
 use crate::raster::Raster;
 use crate::theme;
@@ -19,6 +20,8 @@ use std::sync::Arc;
 /// Everything a figure is, while another one is in hand.
 pub struct FigureState {
     pub session: CalibrationSession,
+    /// Its other graphs.
+    pub graphs: Graphs,
     pub image: Option<Arc<Raster>>,
     pub original: Option<Original>,
     pub image_name: String,
@@ -80,6 +83,7 @@ impl Workspace {
         let empty = crate::documents::new_session(&self.config_id);
         FigureState {
             session: std::mem::replace(&mut *self.session, empty),
+            graphs: std::mem::take(&mut self.graphs),
             image: self.image.take(),
             original: self.documents.original.take(),
             image_name: std::mem::take(&mut self.image_name),
@@ -103,6 +107,7 @@ impl Workspace {
         }
         self.config_id = f.session.get_config().id.to_string();
         self.session.replace(f.session);
+        self.graphs = f.graphs;
         self.measures = f.measures;
         self.provenance = f.provenance;
         self.set_image(f.image);
@@ -149,6 +154,10 @@ impl Workspace {
 
     /// The figure in hand holds something a page turn or a removal would lose.
     pub fn figure_has_work(&self) -> bool {
+        self.graph_has_work() || self.waiting_graphs_have_work()
+    }
+
+    pub(crate) fn graph_has_work(&self) -> bool {
         self.session.is_calibrated() || !self.session.get_data_points().is_empty() || !self.measures.is_empty()
     }
 

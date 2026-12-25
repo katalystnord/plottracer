@@ -12,6 +12,7 @@
 //! tuple naming a point that does not exist (the TypeScript throws while checking the bars) is read as not every
 //! bar floating; a non-string image data URL is read as text.
 
+use crate::graphs::GraphPlace;
 use crate::axes_type_configs::{config_by_id, BOX_PLOT_SLOTS, CANDLESTICK_SLOTS, GRAPH_TYPE_METADATA_KEY};
 use plottracer_core::model::bar_interval::{bar_seating, BarEnd};
 use plottracer_core::model::category_axis::CategoryAxis;
@@ -683,6 +684,7 @@ pub struct FigureFile {
     pub measurements: Option<Vec<Json>>,
     pub measure_scale: Option<MeasureScale>,
     pub provenance: Option<Provenance>,
+    pub graph: Option<GraphPlace>,
 }
 
 impl FigureFile {
@@ -700,6 +702,9 @@ impl FigureFile {
         }
         if let Some(p) = &self.provenance {
             o.set("provenance", p.to_json());
+        }
+        if let Some(g) = &self.graph {
+            o.set("graph", g.to_json());
         }
         o
     }
@@ -741,11 +746,14 @@ pub struct FigureToSave<'a> {
     pub image_file_name: Option<String>,
     pub measures: Option<Measures>,
     pub provenance: Option<Provenance>,
+    /// Set where the figure is one graph of several on one picture.
+    pub graph: Option<GraphPlace>,
 }
 
 #[derive(Debug, Clone)]
 pub struct DeserializedFigure {
     pub name: String,
+    pub graph: Option<GraphPlace>,
     pub project: DeserializedProject,
 }
 
@@ -791,6 +799,7 @@ pub fn serialize_multi_figure_project(
             measurements: single.measurements,
             measure_scale: single.measure_scale,
             provenance: single.provenance,
+            graph: f.graph.clone(),
         });
     }
     let active = if active_figure >= 0.0 && active_figure < out.len() as f64 { active_figure } else { 0.0 };
@@ -828,7 +837,7 @@ pub fn deserialize_multi_figure_project(raw: &Value, clock: &Clock) -> Result<De
         let project = deserialize_project(&Value::Object(single), clock)
             .map_err(|e| format!("Figure \"{}\" - {e}", name.clone().unwrap_or_else(|| "?".into())))?;
         let name = name.unwrap_or_else(|| format!("Figure {}", figures.len() + 1));
-        figures.push(DeserializedFigure { name, project });
+        figures.push(DeserializedFigure { name, graph: GraphPlace::from_value(get(Some(f), "graph")), project });
     }
     let active = finite(raw.get("activeFigure")).filter(|&a| a >= 0.0 && a < figures.len() as f64).unwrap_or(0.0);
     let stamp = read_stamp(raw);

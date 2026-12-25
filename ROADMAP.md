@@ -158,22 +158,22 @@ From its user manual (12.1) against our code, 2026-12-25. Its author stopped in 
 it running.
 - [x] **Export at chosen X values** (3.1): every curve's Y at the X values of all curves, of one, or at an even step, in
       one table
-- [ ] **Several coordinate systems in one picture:** comes with multi-graph, below
+- [x] **Several coordinate systems in one picture** (3.2): graphs, below
 - [x] **Degrees, minutes and seconds** as axis values (3.1), typed or read from the labels; recorded as decimal degrees
 - [ ] **Import and export from the command line** without a person. An agent can do it over MCP, with the window open
 - [x] **JPEG 2000** pictures (3.1)
 
-## Then: multi-graph
+## 3.2: several graphs on one figure
 
-Bars and lines in one figure, and XY with two Y axes. *Suggested as the first large new feature after 3.0.*
+Bars with a line, two Y axes, insets and panels. A figure holds several graphs over one picture, each with its type, its
+axes and its series, so which series belongs to which axis is given by where it is, and the export says it. Design and
+cases: `docs/v3.2-graphs-cases.md` (*suggested by Claude, for David to try and correct*).
 
-First the seams it depends on, which give wrong numbers once a figure holds two of something:
-- [ ] which series is which in an export (still to be defined)
-- [ ] how an error series relates to its data. Find error bars (2.9) covers part of it
-- [ ] the category axis
-
-For David to choose: the graph type as a property of each series, or two figures sharing one image. Which series belongs
-to which axis is asked, never guessed, and the export says it.
+- [x] Add a graph with the same X and its own Y axis, on the same axes, or with its own
+- [x] Undo, crop and rotate, projects, exports, and the agents' tools cover all graphs of a figure
+- [x] Another program's project with several axis sets opens whole
+- [ ] Automatic axis detection of a Y axis at the right
+- [ ] Rows at common X values over graphs that share their X axis
 
 ## Later, in this order
 

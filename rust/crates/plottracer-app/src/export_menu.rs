@@ -25,6 +25,7 @@ use plottracer_engine::export_assembly::{build_export_json, build_export_section
 use plottracer_engine::export_capability::{export_omission_note, format_limitation_note, ExportContent, ExportTarget};
 use plottracer_engine::export_naming::{export_base_name, export_filter_name, NamedExportFormat};
 use plottracer_engine::geometry_panel::get_geometry_state;
+use plottracer_engine::graphs::{graphs_json, titled_by_graph};
 use plottracer_engine::ods_export::sections_to_ods;
 use plottracer_engine::table_formats::{render_table, RenderOptions, TableFormat, TableSection};
 use plottracer_engine::xlsx_export::sections_to_xlsx;
@@ -128,8 +129,9 @@ impl Workspace {
         let ds = self.session.get_dataset();
         let (fit, geometry) = (get_curve_fit_state(ds).is_some(), get_geometry_state(ds).is_some());
         let measured = !self.measures.is_empty();
+        let graphs = if self.exports_every_graph() { self.graphs.list.len() } else { 1 };
         ExportContent {
-            section_count: 1.0 + [measured, fit, geometry].into_iter().filter(|b| *b).count() as f64,
+            section_count: graphs as f64 + [measured, fit, geometry].into_iter().filter(|b| *b).count() as f64,
             has_text_cells: self.session.get_dataset_infos().len() > 1 || measured || fit,
             has_source_document: self.documents.source.is_some(),
         }
@@ -137,6 +139,9 @@ impl Workspace {
 
     pub fn render_export(&mut self, target: ExportTarget, full_precision: bool, decimal_comma: bool) -> Result<Rendered, String> {
         self.refresh_color_key();
+        if self.exports_every_graph() {
+            return self.render_every_graph(target, full_precision, decimal_comma);
+        }
         let Some(axes) = self.session.get_axes() else { return Err("Calibrate the axes before exporting data.".into()) };
         let measures = self.measurement_rows();
         let (cells, key) = self.heatmap_export();
@@ -159,6 +164,52 @@ impl Workspace {
             ExportTarget::Xlsx => Rendered::Xlsx(build_export_sections(&input)),
             ExportTarget::Table(f) => Rendered::Text(render_table(&build_export_sections(&input), f, RenderOptions { decimal_comma })),
         })
+    }
+
+    /// The file is of every graph of the figure. A table at common X values is about the X of the graph in hand.
+    fn exports_every_graph(&self) -> bool {
+        self.graphs.several() && self.export_all && (self.export_x == XValues::Recorded || self.x_axis().is_none())
+    }
+
+    fn render_every_graph(&mut self, target: ExportTarget, full_precision: bool, decimal_comma: bool) -> Result<Rendered, String> {
+        let inner = if target == ExportTarget::Json { ExportTarget::Json } else { ExportTarget::Ods };
+        let parts = self.for_every_graph(|w, name| {
+            let holds = w.graph_has_work() && !(w.session.is_calibrated() && w.graph_is_empty());
+            if !holds {
+                return Ok(None);
+            }
+            if !w.session.is_calibrated() {
+                return Err(format!("Calibrate the axes of \"{name}\" before exporting data: it holds points."));
+            }
+            // by itself, as if the figure had no other
+            let several = std::mem::take(&mut w.graphs);
+            let made = w.render_export(inner, full_precision, decimal_comma);
+            w.graphs = several;
+            made.map(|r| Some((name.to_string(), w.config_id.clone(), r)))
+        });
+        let parts: Vec<_> = parts.into_iter().collect::<Result<Vec<_>, String>>()?.into_iter().flatten().collect();
+        if parts.is_empty() {
+            return Err("No graph of this figure holds any data yet.".into());
+        }
+        let mut sections = Vec::new();
+        let mut json = Vec::new();
+        for (name, kind, made) in parts {
+            match made {
+                Rendered::Text(t) => json.push((name, kind, t)),
+                Rendered::Ods(s) | Rendered::Xlsx(s) => sections.extend(titled_by_graph(&name, s)),
+            }
+        }
+        Ok(match target {
+            ExportTarget::Json => Rendered::Text(graphs_json(&json)),
+            ExportTarget::Ods => Rendered::Ods(sections),
+            ExportTarget::Xlsx => Rendered::Xlsx(sections),
+            ExportTarget::Table(f) => Rendered::Text(render_table(&sections, f, RenderOptions { decimal_comma })),
+        })
+    }
+
+    /// Calibrated, but nothing has been read on it.
+    fn graph_is_empty(&self) -> bool {
+        self.session.all_series().iter().all(|s| s.get_count() == 0) && self.measures.is_empty() && self.heatmap.cells.is_empty()
     }
 
     /// The series at common X values, when the menu asks for that.
@@ -223,6 +274,9 @@ impl Workspace {
                 if !c.left_out.is_empty() {
                     crate::widgets::warning_line(ui, icons, &format!("{} in X and so has no single Y at an X. Not in this table.", go_back(&c.left_out)));
                 }
+                if self.graphs.several() {
+                    ui.add(egui::Label::new(small(&format!("Only \u{201c}{}\u{201d}: the X values of another graph can be of another quantity.", self.graphs.active_name().unwrap_or_default()))).wrap());
+                }
                 let others = self.session.all_series().iter().filter(|s| s.get_count() > 0).count();
                 if !self.export_all && others > 1 {
                     ui.add(egui::Label::new(small(&format!("Only \u{201c}{named}\u{201d}: Export is set to Active, beside the table."))).wrap());
@@ -232,12 +286,20 @@ impl Workspace {
     }
 
     /// Whether the file holds everything recorded, so that writing it counts as saving the work.
-    pub(crate) fn export_is_whole(&self) -> bool {
+    pub fn export_is_whole(&self) -> bool {
         // the recorded points are not in a table at common X values
         if self.export_x != XValues::Recorded && self.x_axis().is_some() {
             return false;
         }
+        if !self.export_all && self.waiting_graphs_have_work() {
+            return false;
+        }
         let scope = if self.export_all { ExportScope::All } else { ExportScope::Active };
+        let height = self.image.as_ref().map_or(0, |i| i.height);
+        let whole = |s: &plottracer_engine::calibration_session::CalibrationSession| plottracer_engine::export_assembly::export_holds_all_work(s, scope, 1);
+        if !self.graphs.waiting().all(|g| whole(&g.session(height))) {
+            return false;
+        }
         plottracer_engine::export_assembly::export_holds_all_work(&*self.session, scope, self.documents.figures.count())
     }
 

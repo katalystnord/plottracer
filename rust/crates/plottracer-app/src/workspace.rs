@@ -1,6 +1,7 @@
 //! The document and what can be done to it, without a window: the state `Workspace.tsx` holds beside the engine's
 //! session, and its handlers. The screen modules read this and call its actions; nothing here draws.
 
+use crate::graphs::Graphs;
 use crate::image_edits::ImageEditing;
 use crate::measures::{Measures, Ruler};
 use crate::raster::Raster;
@@ -27,6 +28,8 @@ pub struct Doc {
     pub image: Option<Arc<Raster>>,
     pub measures: Measures,
     pub provenance: Provenance,
+    /// The other graphs of the figure, and which one this is.
+    graphs: Graphs,
     /// Its own number: tells whether the document is still in the state somebody left it in.
     pub stamp: u64,
 }
@@ -35,21 +38,30 @@ pub struct Doc {
 const MOST_KEPT: usize = if cfg!(target_arch = "wasm32") { 256 << 20 } else { 1 << 30 };
 const LEAST_STEPS: usize = 10;
 
-impl Doc {
-    fn new(config_id: &str, mut session: SessionSnapshot, image: Option<Arc<Raster>>, measures: Measures, provenance: Provenance) -> Doc {
-        let data = serde_json::to_vec(&session.plot_data.take()).unwrap_or_default().into();
-        Doc { config_id: config_id.into(), session, data, image, measures, provenance, stamp: next_stamp() }
-    }
+/// A session as undo keeps it: its data apart, as text in one block.
+pub(crate) fn packed(session: &CalibrationSession) -> (SessionSnapshot, Arc<[u8]>) {
+    let mut snapshot = session.capture_state();
+    let data = serde_json::to_vec(&snapshot.plot_data.take()).unwrap_or_default().into();
+    (snapshot, data)
+}
 
-    fn snapshot(&self) -> SessionSnapshot {
-        SessionSnapshot { plot_data: serde_json::from_slice(&self.data).unwrap_or_default(), ..self.session.clone() }
+pub(crate) fn unpacked(session: &SessionSnapshot, data: &[u8]) -> SessionSnapshot {
+    SessionSnapshot { plot_data: serde_json::from_slice(data).unwrap_or_default(), ..session.clone() }
+}
+
+impl Doc {
+    fn new(session: &CalibrationSession, image: Option<Arc<Raster>>, measures: Measures, provenance: Provenance, graphs: Graphs) -> Doc {
+        let (snapshot, data) = packed(session);
+        Doc { config_id: session.get_config().id.to_string(), session: snapshot, data, image, measures, provenance, graphs, stamp: next_stamp() }
     }
 
     /// The bytes that going back to this from `next` needs.
     fn size(&self, next: &Doc) -> usize {
         let shared = matches!((&self.image, &next.image), (Some(a), Some(b)) if Arc::ptr_eq(a, b));
         let picture = self.image.as_ref().filter(|_| !shared).map_or(0, |i| i.rgba.len());
-        picture + if Arc::ptr_eq(&self.data, &next.data) { 0 } else { self.data.len() }
+        let kept = |g: &Arc<crate::graphs::WaitingGraph>| next.graphs.waiting().any(|n| Arc::ptr_eq(n, g));
+        let waiting: usize = self.graphs.waiting().filter(|g| !kept(g)).map(|g| g.data.len()).sum();
+        picture + waiting + if Arc::ptr_eq(&self.data, &next.data) { 0 } else { self.data.len() }
     }
 }
 
@@ -65,6 +77,7 @@ pub enum Confirm {
     ClearPoints,
     ResetCalibration,
     DeleteSeries { index: usize, name: String, points: usize },
+    DeleteGraph { index: usize, name: String, points: usize },
     /// The figure in hand, out of the several there are.
     RemoveFigure,
     /// Unsaved work would be lost by this.
@@ -89,6 +102,9 @@ impl Confirm {
             Confirm::DeleteSeries { name, points, .. } => {
                 (format!("Delete series \"{name}\" and its {points} point{}?", if *points == 1 { "" } else { "s" }), "This can be undone with Ctrl+Z.", "Delete series")
             }
+            Confirm::DeleteGraph { name, points, .. } => {
+                (format!("Delete graph \"{name}\", its series and {points} point{}?", if *points == 1 { "" } else { "s" }), "This can be undone with Ctrl+Z.", "Delete graph")
+            }
             Confirm::RemoveFigure => ("Remove this figure?".into(), "Its calibration, points and measurements will be discarded.", "Remove figure"),
             Confirm::Discard(_) => ("Discard unsaved work?".into(), crate::documents::UNSAVED_WORK, "Discard work"),
         }
@@ -111,6 +127,8 @@ pub struct Workspace {
     /// `session.replace(..)` for another session.
     pub session: Tracked<CalibrationSession>,
     pub config_id: String,
+    /// The other graphs of this figure (`graphs.rs`).
+    pub graphs: Graphs,
     pub image: Option<Arc<Raster>>,
     pub image_name: String,
     /// Bumped whenever the image is replaced, so its texture is made again.
@@ -177,10 +195,11 @@ pub struct Workspace {
 impl Default for Workspace {
     fn default() -> Self {
         let session = crate::documents::new_session("xy");
-        let doc = Doc::new("xy", session.capture_state(), None, Measures::default(), Provenance::default());
+        let doc = Doc::new(&session, None, Measures::default(), Provenance::default(), Graphs::default());
         Workspace {
             session: Tracked::new(session),
             config_id: "xy".into(),
+            graphs: Graphs::default(),
             image: None,
             image_name: String::new(),
             image_revision: 0,
@@ -231,7 +250,7 @@ impl Default for Workspace {
 
 impl Workspace {
     pub(crate) fn doc(&self) -> Doc {
-        Doc::new(&self.config_id, self.session.capture_state(), self.image.clone(), self.measures.clone(), self.provenance.clone())
+        Doc::new(&self.session, self.image.clone(), self.measures.clone(), self.provenance.clone(), self.graphs.clone())
     }
 
     /// Record the document as it now stands: one undoable step.
@@ -287,8 +306,10 @@ impl Workspace {
             (a.get_axis_edges().map(|e| e.map(|p| (p.x, p.y))), a.get_convention(), a.get_categories().len(), a.get_tick_params().to_vec())
         };
         let ticks_were = ticks(self);
-        let snapshot = d.snapshot();
-        if d.config_id != self.config_id {
+        let snapshot = unpacked(&d.session, &d.data);
+        let another_graph = (d.graphs.active, d.graphs.list.len()) != (self.graphs.active, self.graphs.list.len());
+        self.graphs = d.graphs;
+        if d.config_id != self.config_id || another_graph {
             let mut next = crate::documents::new_session(&d.config_id);
             // a map measures up from the picture's foot
             next.set_image_height(d.image.as_ref().map_or(0.0, |i| i.height as f64));
@@ -316,6 +337,9 @@ impl Workspace {
         self.put_down_unusable_tool();
         self.clear_selection();
         self.prefill_values();
+        if another_graph {
+            self.graph_in_hand();
+        }
         self.mark_unsaved();
     }
 
@@ -382,6 +406,7 @@ impl Workspace {
         self.export_step.clear();
         self.session.replace(crate::documents::new_session(&self.config_id));
         self.clear_measurements();
+        self.graphs = Graphs::default();
         self.provenance = Provenance::default();
         self.image_editing = ImageEditing::default();
         self.documents.forget();
@@ -452,7 +477,9 @@ impl Workspace {
         if id == self.config_id {
             return;
         }
-        if self.dirty {
+        // a graph just added holds nothing yet
+        let nothing_lost = self.graphs.several() && !self.graph_has_work();
+        if self.dirty && !nothing_lost {
             self.confirm = Some(Confirm::Discard(Box::new(AfterDiscard::ChangeType(id.to_string()))));
         } else {
             self.change_type(id);
@@ -658,6 +685,7 @@ impl Workspace {
             Confirm::ClearPoints => self.clear_points(),
             Confirm::ResetCalibration => self.reset_calibration(),
             Confirm::DeleteSeries { index, .. } => self.delete_series(index),
+            Confirm::DeleteGraph { index, .. } => self.delete_graph(index),
             Confirm::RemoveFigure => self.remove_figure(),
             Confirm::Discard(then) => match *then {
                 AfterDiscard::Do(what) => self.documents.wanted = Some(what),

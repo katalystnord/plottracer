@@ -41,7 +41,7 @@ use std::sync::Arc;
 pub type Layer = fn(&Workspace, &mut Overlay);
 
 /// Drawn beneath every mark, in this order.
-pub const UNDER: &[Layer] = &[crate::extraction_card::preview_layer];
+pub const UNDER: &[Layer] = &[crate::extraction_card::preview_layer, crate::graphs::waiting_layer];
 /// Drawn over the calibration, the points and their glyphs, in this order.
 pub const OVER: &[Layer] = &[
     crate::calibration_marks::heatmap_layer,

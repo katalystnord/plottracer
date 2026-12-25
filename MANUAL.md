@@ -497,10 +497,24 @@ next. A reading you placed by hand is never overwritten.
   lines carries a line across it. The picture itself is not changed.
 - **Undo/redo** (`Ctrl+Z` / `Ctrl+Shift+Z`) covers everything, including image edits.
 
-## 7. Multiple series and figures
+## 7. Multiple series, graphs and figures
 
-- **+ Add** (right panel) starts another series on the same calibration - each
-  named and color-coded, captured side by side.
+- **+ Add** starts another series on the same calibration - each named and
+  color-coded, captured side by side.
+- **+ Add a graph** (top of the right panel) is for a figure that shows more than
+  one: a second Y axis, a line over bars, an inset, several panels in one picture. A
+  graph has a type, axes and series of its own, and everything read on it is read on
+  those axes.
+  - **Same X axis, its own Y axis** keeps the X axis you calibrated and asks for two
+    points on the other Y axis. On bars it keeps the categories and asks for two
+    values.
+  - **The same axes** calibrates the new graph at once: a line over the bars, with
+    their category names.
+  - **Its own axes** starts from nothing, for an inset or a panel.
+
+  The graphs are listed over the series: click one to work on it. The points of the
+  others stay on the figure, faintly. Undo, cropping and rotating cover all of them,
+  a project keeps them, and **Export: All graphs** writes each under its own name.
 - **Extract another graph** re-enters a multi-page source (e.g. a paper's PDF) as
   a fresh figure. Flip between figures with the ◀ ▶ arrows by the calibration card;
   each keeps its own image, calibration, series, and graph type.
@@ -930,8 +944,8 @@ the ones that do work.
 A project written by another tool can hold several figures on one image - several
 coordinate systems, several axis sets. PlotTracer lists all of them and asks
 which to open, whichever tool wrote the file, and shows the ones it cannot open
-yet grayed out with the reason rather than hiding them. Opening one figure at a
-time is deliberate: open the project again to take another.
+yet grayed out with the reason rather than hiding them. **Import all** opens every
+one at once: those on one image become the graphs of one figure.
 
 This is a **one-way** road. PlotTracer reads those formats but does not write them -
 a third of what it records (spider spokes and their per-axis scales, point roles,

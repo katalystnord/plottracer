@@ -35,6 +35,11 @@ impl<T: Clone> History<T> {
         self.future.clear();
     }
 
+    /// The present state said anew: another view of it, which is no step of its own.
+    pub fn amend(&mut self, present: T) {
+        self.present = present;
+    }
+
     /// Step back one state, returning the snapshot to restore, or None with nothing to undo.
     pub fn undo(&mut self) -> Option<T> {
         let prev = self.past.pop()?;

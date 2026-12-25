@@ -15,7 +15,7 @@
 //! piece fflate would have been pushed when it found it, so near a piece boundary the two can disagree.
 
 use crate::base64::{base64_to_bytes, bytes_to_base64};
-use crate::project_file::{
+use crate::project_file::{FigureFile, 
     deserialize_multi_figure_project, deserialize_project, is_multi_figure_project, DeserializedMultiFigureProject,
     DeserializedProject, MultiFigureProjectFile, ProjectFile, SourceDocument,
 };
@@ -437,8 +437,15 @@ pub fn serialize_multi_figure_zip(file: &MultiFigureProjectFile, clock: &Clock) 
         let Some((mime, b64)) = parse_data_url(&fig.image_data_url) else {
             return Err(format!("Could not package figure {}'s image for the project archive.", i + 1));
         };
-        let path = format!("figures/{i}/image.{}", mime_to_ext(mime));
-        entries.push((path.clone(), base64_to_bytes(b64)?));
+        // the graphs of one figure stand on one picture, which is in the file once
+        let same = fig.graph.as_ref().and_then(|g| {
+            let on_it = |f: &FigureFile| f.graph.as_ref().is_some_and(|o| o.picture == g.picture) && f.image_data_url == fig.image_data_url;
+            file.figures[..i].iter().position(on_it)
+        });
+        let path = format!("figures/{}/image.{}", same.unwrap_or(i), mime_to_ext(mime));
+        if same.is_none() {
+            entries.push((path.clone(), base64_to_bytes(b64)?));
+        }
         // `{ image, ...rest }` then `{ ...rest, image }`: the reference goes last.
         let mut f = fig.to_json();
         if let Json::Obj(e) = &mut f {

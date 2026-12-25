@@ -115,6 +115,7 @@ fn three_figures(dir: &Path) -> PathBuf {
         .figures
         .iter()
         .map(|f| plottracer_engine::project_file::FigureToSave {
+            graph: None,
             name: f.name.clone(),
             session: &f.project,
             image_data_url: f.project.image_data_url.clone(),
@@ -414,6 +415,42 @@ fn another_programs_project_is_chosen_from_when_it_holds_several_figures() {
         }
     }
     assert!(picked && opened > 5, "{picked} {opened}");
+}
+
+/// Another program's axis sets on one picture are the graphs of one figure.
+#[test]
+fn every_figure_of_another_programs_project_opens_at_once() {
+    let d = folder("foreign-all");
+    let (mut with_graphs, mut points) = (0, 0);
+    for (i, c) in golden("engine_import_registry").iter().filter(|c| c["fn"] == "identify").enumerate() {
+        let Ok(bytes) = base64_to_bytes(c["input"][0].as_str().unwrap()) else { continue };
+        let at = d.join(format!("{i}.bin"));
+        std::fs::write(&at, bytes).unwrap();
+        let mut h = window();
+        h.state_mut().open_path(&at);
+        h.run_steps(3);
+        let Some(listed) = h.state().w.documents.picker.clone() else { continue };
+        let can = listed.figures().iter().filter(|f| f.config_id.is_some()).count();
+        if can < 2 {
+            assert!(h.query_by_label(&format!("Import all {can}")).is_none());
+            continue;
+        }
+        press(&mut h, &format!("Import all {can}"));
+        settle(&mut h);
+        let w = &h.state().w;
+        // some of these projects hold bytes that are no picture, which is said
+        assert!(w.documents.picker.is_none() && w.error.as_ref().is_none_or(|e| e.starts_with("Can't open")), "{:?}", w.error);
+        let figures = w.documents.figures.count();
+        let graphs = w.graphs.list.len().max(1);
+        // one that could not be opened is named
+        assert!(figures > 1 || graphs > 1 || w.notice.is_some(), "{figures} {graphs}");
+        if graphs > 1 {
+            with_graphs += 1;
+            points += (0..graphs).map(|i| w.graph_points(i)).sum::<usize>();
+            shot(&mut h, "07-every-figure");
+        }
+    }
+    assert!(with_graphs > 0 && points > 0, "{with_graphs} {points}");
 }
 
 fn golden(name: &str) -> Vec<Value> {
