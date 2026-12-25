@@ -1,5 +1,6 @@
 //! Rust port of `core/`.
 
+pub mod angle_text;
 pub mod axes;
 pub mod banded_axis;
 pub mod bar_interval;

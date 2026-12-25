@@ -23,6 +23,7 @@
 
 use plottracer_core::algorithms::error_bar::ERROR_ROLES;
 use plottracer_core::algorithms::error_extent::{error_group_count, has_error_slots, slot_for_role};
+use plottracer_core::model::angle_text::parse_degrees;
 use plottracer_core::model::banded_axis::edges_from_clicks;
 use plottracer_core::model::calibration::{CalValue, Calibration};
 use plottracer_core::model::category_axis::{CategoryAxis, CategoryAxisPoint, CategoryClicks, TickConvention};
@@ -37,7 +38,7 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
 use crate::axes_type_configs::{
-    check_guards, default_option_values, must_differ, AxesTypeConfig, BuildAxesContext, CalibStepInfo,
+    check_guards, default_option_values, must_differ, AxesTypeConfig, BuildAxesContext, CalibStepInfo, CalibValueField,
     RepeatingStepInfo, StrMap, ValueSlot,
 };
 pub use crate::canvas_overlays::{CapHandle, DragLine, PlacedCalibPoint, PointRole};
@@ -1543,9 +1544,18 @@ fn fill_values(step: &CalibStepInfo, values: &[String]) -> Option<Vec<String>> {
         trimmed
             .into_iter()
             .zip(&step.value_fields)
-            .map(|(v, f)| if v.is_empty() && f.optional { f.blank_value.clone().unwrap_or_else(|| "0".into()) } else { v })
+            .map(|(v, f)| if v.is_empty() && f.optional { f.blank_value.clone().unwrap_or_else(|| "0".into()) } else { in_numbers(v, f) })
             .collect(),
     )
+}
+
+/// Degrees, minutes and seconds as the decimal degrees they are, so that every reader of the value finds a number.
+/// The third slot holds a name.
+fn in_numbers(v: String, f: &CalibValueField) -> String {
+    match parse_degrees(&v) {
+        Some(d) if f.field != ValueSlot::Dz => js::number_to_string((d * 1e10).round() / 1e10),
+        _ => v,
+    }
 }
 
 /// A placed point's values by slot: dx and dy default to "0", the third slot (a NAME for its only user) to empty.

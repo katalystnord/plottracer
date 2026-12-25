@@ -252,7 +252,7 @@ impl Workspace {
 
     /// A typed number moves the datum. What is not a number leaves the reading as it was.
     pub fn commit_value(&mut self, at: ValueOf, text: &str) {
-        let v = js::string_to_number(text);
+        let v = plottracer_core::model::angle_text::parse_degrees(text).unwrap_or_else(|| js::string_to_number(text));
         if js::trim(text).is_empty() || !v.is_finite() {
             return;
         }

@@ -7,7 +7,7 @@ use crate::theme;
 use crate::widgets::{auto_button, checkbox, chip, name, radio};
 use crate::workspace::Confirm;
 use egui::{vec2, Color32, Id, Key, Rect, Response, RichText, TextEdit, Ui};
-use plottracer_engine::axes_type_configs::{common_origin_pairs, option_bool, AxesOption, AxesOptionKind, CalibStepInfo};
+use plottracer_engine::axes_type_configs::{common_origin_pairs, option_bool, AxesOption, AxesOptionKind, CalibStepInfo, ValueSlot};
 use plottracer_engine::calibration_card_model::{CalibrationCardModel, CardStage};
 use plottracer_engine::category_tick_overlay::category_stage_line;
 use plottracer_engine::heatmap_run::heatmap_grid_summary;
@@ -391,7 +391,12 @@ impl PlotTracerApp {
             let r = ui.add(TextEdit::singleline(&mut self.w.value_inputs[i]).id(id(i)).font(theme::font(TEXT)).desired_width(46.0).margin(vec2(3.0, 2.0)).hint_text(&f.label));
             name(ui, &r, &format!("{} {}", step.label, f.label));
             let entered = r.lost_focus() && ui.input(|k| k.key_pressed(Key::Enter));
-            r.on_hover_text(&f.label);
+            let takes = match (f.field, self.w.config_id.as_str()) {
+                (ValueSlot::Dz, _) => "",
+                (_, "xy" | "contour") => ": a number, a date or time (2020/01/31, 12:30), or degrees (12\u{b0}30'15\", 45\u{b0}W)",
+                _ => ": a number, or degrees (12\u{b0}30'15\")",
+            };
+            r.on_hover_text(format!("{}{takes}", f.label));
             if entered {
                 next = Some((i + 1).min(n - 1));
                 // refused, the last box keeps the keyboard: there is still a value to give

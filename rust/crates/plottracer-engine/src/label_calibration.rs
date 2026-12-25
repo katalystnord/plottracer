@@ -18,6 +18,7 @@ use crate::drawing_placement::PlacedText;
 use plottracer_core::algorithms::find_lines::from_drawing::PlacedDrawing;
 use plottracer_core::algorithms::find_lines::geom::js;
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
+use plottracer_core::model::angle_text::parse_degrees;
 use plottracer_core::model::math_functions::js::{is_space, string_to_number, trim};
 
 pub type Pt = [f64; 2];
@@ -353,6 +354,9 @@ struct NumberStyle {
 
 /// A printed number, the minus sign (U+2212) understood, and commas and dots as the figure uses them.
 fn parse_number(s: &str, style: NumberStyle) -> Option<f64> {
+    if let Some(degrees) = parse_degrees(s) {
+        return Some(degrees);
+    }
     let mut t: String = unsigned(s).replace('\u{2212}', "-").chars().filter(|c| !matches!(c, '\u{2009}' | '\u{202f}' | '\u{a0}')).collect();
     if style.dot_thousands && is_dot_thousands(&t) {
         t = t.replace('.', "").replacen(',', ".", 1);

@@ -159,7 +159,7 @@ it running.
 - [x] **Export at chosen X values** (3.1): every curve's Y at the X values of all curves, of one, or at an even step, in
       one table
 - [ ] **Several coordinate systems in one picture:** comes with multi-graph, below
-- [ ] **Degrees, minutes and seconds** as axis values
+- [x] **Degrees, minutes and seconds** as axis values (3.1), typed or read from the labels; recorded as decimal degrees
 - [ ] **Import and export from the command line** without a person. An agent can do it over MCP, with the window open
 - [ ] **JPEG 2000** pictures
 

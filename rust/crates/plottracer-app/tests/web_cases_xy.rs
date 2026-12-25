@@ -20,6 +20,24 @@ fn four_points_calibrate_and_a_click_reads_exactly() {
 }
 
 #[test]
+fn a_value_typed_in_degrees_minutes_and_seconds_is_its_decimal_degrees() {
+    let mut a = App::web("XY");
+    a.mark_area((100.0, 100.0), (400.0, 250.0));
+    a.tap(100.0, 250.0);
+    a.say("12\u{b0}30'W");
+    a.tap(400.0, 250.0);
+    a.say("10 deg 30'");
+    a.tap(100.0, 250.0);
+    a.say("0");
+    a.tap(100.0, 100.0);
+    a.say("10");
+    a.calibrate();
+    a.points_tool();
+    a.tap(250.0, 175.0);
+    a.assert_row(0, &[-1.0, 5.0]);
+}
+
+#[test]
 fn a_click_on_a_placed_handle_is_the_next_step_s_click() {
     let mut a = App::web("XY");
     a.mark_area((100.0, 100.0), (400.0, 250.0));

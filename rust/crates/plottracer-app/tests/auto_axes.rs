@@ -129,6 +129,34 @@ fn a_heatmap_s_corners_counts_and_color_key_are_placed_and_its_cells_read_right(
     }
 }
 
+/// Degrees with a side of the world, and degrees with minutes: both axes from the labels alone.
+#[test]
+fn axes_written_in_degrees_are_detected() {
+    let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/degrees");
+    // a point of each figure: where it is drawn and what it is
+    for (name, (x, y), want) in [("longitude", (0.0, 0.0), None), ("map", (786.9, 250.6), Some((18.75, 59.6)))] {
+        let mut a = App::opened("XY", &at.join(format!("{name}.png")));
+        a.0.state_mut().use_models(Models::new(ModelDirs::find(), None));
+        a.press(DETECT);
+        wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());
+        a.shot(&format!("auto-degrees-{name}"));
+        assert_eq!(a.w().calib.refusal, None, "{name}");
+        a.calibrate();
+        match want {
+            Some((wx, wy)) => {
+                let r = a.reads(x, y);
+                close(r[0], wx, 0.005);
+                close(r[1], wy, 0.005);
+            }
+            None => {
+                let placed = a.w().session.get_placed_points();
+                let value = |k: &str| placed.get(k).unwrap().values[0].clone();
+                assert_eq!((value("x1"), value("x2")), ("-30".into(), "10".into()));
+            }
+        }
+    }
+}
+
 /// The same key on a contour figure, once its Colour key is ticked.
 #[test]
 fn a_contour_figure_s_color_key_is_placed_when_it_is_said_to_have_one() {
