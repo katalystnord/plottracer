@@ -4,8 +4,8 @@
 // it, so in the main process every read would stall the app's own event loop,
 // and an angle sweep is about seventeen reads. Measured 2026-10-15: run in the
 // main thread, a 1 ms timeout could not even fire until the read had finished.
-// Here the main process stays free, and a read that never ends can be stopped by
-// ending the thread.
+// Here the main process stays free, and a read that takes too long can be given
+// up on without waiting for it.
 'use strict'
 
 const fs = require('fs')
@@ -50,6 +50,9 @@ let chartdeteModels = null
 const startRfdetr = () => rfdetr || (rfdetr = runtimes.start((rt) => figdet.startDetector(rt).then((d) => ({ ...d, rt }))))
 
 parentPort.on('message', async ({ id, kind, pngBase64, options }) => {
+  // ⚑ The one safe way to stop this thread: from inside, between two calls into the model runtime (`letGo` in
+  // electron-ocr.cjs says why).
+  if (kind === 'stop') process.exit(0)
   try {
     const image = decodePng(Buffer.from(String(pngBase64), 'base64'))
     if (kind === 'figtype') {
