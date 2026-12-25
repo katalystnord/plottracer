@@ -129,6 +129,8 @@ pub struct AxesFromLabels {
     /// The color key, when the picture reader's detector found one's numbers; Err says why it could not be read.
     #[serde(default)]
     pub key: Option<Result<crate::heatmap_axes::KeyFromLabels, String>>,
+    /// The second Y axis, along the right, when `y` was read along the left and this one reads too.
+    pub right: Option<AxisFromLabels>,
 }
 
 /// A label candidate: a number as printed, or 10 to a printed power.
@@ -888,7 +890,8 @@ fn vet_pairs(pairs: &[Pair], row: &[usize], ticks: &[Tick], labels: &[Label], ax
     if out.pairs.len() >= 2 { Some(out) } else { None }
 }
 
-fn read_axis(axis_x: bool, ticks: &[Tick], labels: &[Label], factors: &[PlacedText], k: f64) -> AxisFromLabels {
+/// `only_far`: only labels right of their Y ticks (under their X ticks).
+fn read_axis(axis_x: bool, only_far: bool, ticks: &[Tick], labels: &[Label], factors: &[PlacedText], k: f64) -> AxisFromLabels {
     let axis = if axis_x { 'x' } else { 'y' };
     let tick_box = |t: &Tick| if axis_x { IBox { x0: t.at, y0: t.from, x1: t.at, y1: t.to } } else { IBox { x0: t.from, y0: t.at, x1: t.to, y1: t.at } };
     struct Cand {
@@ -899,7 +902,7 @@ fn read_axis(axis_x: bool, ticks: &[Tick], labels: &[Label], factors: &[PlacedTe
     }
     let mut candidates: Vec<Cand> = Vec::new();
     for row in rows_of(ticks, k) {
-        for far in [true, false] {
+        for far in [true, false].into_iter().filter(|far| *far || !only_far) {
             for pairs in panel_runs(&pair_row(&row, ticks, labels, axis_x, far, k), ticks, labels) {
                 if !pairs.is_empty() {
                     let scale = scale_of(&pairs, ticks, labels);
@@ -1026,8 +1029,8 @@ pub fn read_axes_from_labels(d: &PlacedDrawing, text: &[PlacedText], width: f64,
     let inside: Vec<PlacedText> = text.iter().filter(|t| in_picture(&t.r#box)).cloned().collect();
     let (labels, factors) = labels_of(&inside);
     let (tx, ty) = ticks_of(d, width, height);
-    let x0 = read_axis(true, &tx, &labels, &factors, k);
-    let y0 = read_axis(false, &ty, &labels, &factors, k);
+    let x0 = read_axis(true, false, &tx, &labels, &factors, k);
+    let y0 = read_axis(false, false, &ty, &labels, &factors, k);
     let not_used_elsewhere = |a: &AxisFromLabels, other: &AxisFromLabels| -> AxisFromLabels {
         let used: Vec<String> = other.pairs.iter().map(|p| box_key(&p.label_box)).collect();
         let mut out = a.clone();
@@ -1036,6 +1039,8 @@ pub fn read_axes_from_labels(d: &PlacedDrawing, text: &[PlacedText], width: f64,
     };
     let x = not_used_elsewhere(&x0, &y0);
     let y = not_used_elsewhere(&y0, &x0);
+    let second = y.outcome.as_ref().is_ok_and(|r| r.second == Some(Side::Right));
+    let right = second.then(|| read_axis(false, true, &ty, &labels, &factors, k)).filter(|r| r.ok());
     let points = if x.ok() && y.ok() {
         let (x1, x2) = (&x.pairs[0], &x.pairs[x.pairs.len() - 1]);
         let (y1, y2) = (&y.pairs[0], &y.pairs[y.pairs.len() - 1]);
@@ -1048,5 +1053,12 @@ pub fn read_axes_from_labels(d: &PlacedDrawing, text: &[PlacedText], width: f64,
     } else {
         None
     };
-    AxesFromLabels { x, y, points, data_area: None, tick_labels: None, key: None }
+    AxesFromLabels { x, y, points, data_area: None, tick_labels: None, key: None, right }
+}
+
+/// The Y axis along the right alone, from the drawing and the text there.
+pub(crate) fn read_right_axis(d: &PlacedDrawing, text: &[PlacedText], width: f64, height: f64) -> AxisFromLabels {
+    let (labels, factors) = labels_of(text);
+    let (_, ty) = ticks_of(d, width, height);
+    read_axis(false, true, &ty, &labels, &factors, d.px_per_pt)
 }

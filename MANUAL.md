@@ -506,7 +506,8 @@ next. A reading you placed by hand is never overwritten.
   graph has a type, axes and series of its own, and everything read on it is read on
   those axes.
   - **Same X axis, its own Y axis** keeps the X axis you calibrated and asks for two
-    points on the other Y axis. On bars it keeps the categories and asks for two
+    points on the other Y axis. **[Automatic axis detection]** reads that one: the axis
+    at the right goes to the graph added for it. On bars it keeps the categories and asks for two
     values.
   - **The same axes** calibrates the new graph at once: a line over the bars, with
     their category names.

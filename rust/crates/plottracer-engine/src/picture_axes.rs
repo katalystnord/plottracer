@@ -15,7 +15,7 @@
 
 use crate::data_area::DataArea;
 use crate::drawing_placement::PlacedText;
-use crate::label_calibration::{read_axes_from_labels, AxesFromLabels, AxisFromLabels, CalPoint, Side};
+use crate::label_calibration::{read_axes_from_labels, read_right_axis, AxesFromLabels, AxisFromLabels, CalPoint, Side};
 use crate::printed_power::powers_in_line;
 use plottracer_core::algorithms::color_bar::Point2D;
 use plottracer_core::algorithms::find_lines::from_drawing::{PlacedDrawing, PlacedShape};
@@ -370,14 +370,59 @@ pub fn picture_axes(dets: &[Detection], crop_reads: &[Vec<CropRead>], band_words
         return AxesFromLabels { tick_labels: Some(tick_labels), ..read };
     };
     let area = |b: &IBox| DataArea { x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 };
+    let right = right_axis(dets, &text, &pa, px_per_pt, width, height);
     let Some(p) = src else {
-        return AxesFromLabels { data_area: Some(area(&pa)), tick_labels: Some(tick_labels), ..with_second_axes(read, dets, &pa) };
+        return with_right(AxesFromLabels { data_area: Some(area(&pa)), tick_labels: Some(tick_labels), ..with_second_axes(read, dets, &pa) }, right);
     };
     // A) the corners of the data area: the detector's plot area, on the lines the figure draws; B) each axis's
     // range at them, from its labels
     let lines = axis_lines_near(p, dets);
     let corners = IBox { x0: lines.y.unwrap_or(pa.x0), y0: lines.top.unwrap_or(pa.y0), x1: lines.right.unwrap_or(pa.x1), y1: lines.x.unwrap_or(pa.y1) };
-    AxesFromLabels { data_area: Some(area(&corners)), tick_labels: Some(tick_labels), ..with_second_axes(at_corners(&on_axis_lines(&read, &lines), &corners), dets, &pa) }
+    let right = right.map(|r| across(r, lines.right));
+    with_right(AxesFromLabels { data_area: Some(area(&corners)), tick_labels: Some(tick_labels), ..with_second_axes(at_corners(&on_axis_lines(&read, &lines), &corners), dets, &pa) }, right)
+}
+
+/// How far beyond the plot's edge the nearest label of an axis there may start, in label heights: further out it belongs
+/// to something else, such as a color key.
+const LABEL_GAP: f64 = 2.5;
+
+/// The Y axis along the plot's right edge, from the labels the detector found there; None when it does not read.
+fn right_axis(dets: &[Detection], text: &[PlacedText], pa: &IBox, px_per_pt: f64, width: f64, height: f64) -> Option<AxisFromLabels> {
+    let labels: Vec<&IBox> = dets.iter().filter(|d| d.cls == "y_tick_label" && d.score >= DETECTION_AT && d.r#box.x0 >= pa.x1 - 4.0).map(|d| &d.r#box).collect();
+    let there: Vec<PlacedText> = text
+        .iter()
+        .filter(|t| {
+            let (cx, cy) = ((t.r#box.x0 + t.r#box.x1) / 2.0, (t.r#box.y0 + t.r#box.y1) / 2.0);
+            labels.iter().any(|b| cx >= b.x0 && cx <= b.x1 && cy >= b.y0 && cy <= b.y1)
+        })
+        .cloned()
+        .collect();
+    let gap = js::min_of(there.iter().map(|t| t.r#box.x0)) - pa.x1;
+    if there.len() < 2 || gap > LABEL_GAP * median(&there.iter().map(|t| t.size).collect::<Vec<_>>()) {
+        return None;
+    }
+    // each label's own center is its tick, on the edge; the stroke reaches the nearest label's side of it
+    let h = 2.0 * px_per_pt;
+    let ticks = there.iter().map(|t| (t.r#box.y0 + t.r#box.y1) / 2.0).map(|cy| stroke([pa.x1 - h, cy], [pa.x1 + h, cy])).collect();
+    let drawing = PlacedDrawing { shapes: ticks, text: there.iter().map(|t| t.r#box).collect(), px_per_pt };
+    Some(read_right_axis(&drawing, &there, width, height)).filter(|a| a.ok()).map(|a| across(a, Some(pa.x1)))
+}
+
+/// A Y axis's ticks moved onto this column.
+fn across(mut a: AxisFromLabels, column: Option<f64>) -> AxisFromLabels {
+    if let Some(x) = column {
+        a.pairs.iter_mut().for_each(|p| p.tick[0] = x);
+    }
+    a
+}
+
+/// The right axis beside the left one, or in its place where the left has none.
+fn with_right(mut read: AxesFromLabels, right: Option<AxisFromLabels>) -> AxesFromLabels {
+    match right {
+        Some(r) if !read.y.ok() && read.y.pairs.is_empty() => read.y = r,
+        r => read.right = r,
+    }
+    read
 }
 
 /// On a picture each label's own center is its tick, so an axis with no pairs read no numbers at all, and one with a
@@ -487,7 +532,7 @@ pub fn on_axis_lines(read: &AxesFromLabels, lines: &AxisLines) -> AxesFromLabels
             })
             .collect()
     });
-    AxesFromLabels { x: mv(&read.x), y: mv(&read.y), points, data_area: None, tick_labels: None, key: None }
+    AxesFromLabels { x: mv(&read.x), y: mv(&read.y), points, data_area: None, tick_labels: None, key: None, right: read.right.clone() }
 }
 
 fn is_log(a: &AxisFromLabels) -> bool {

@@ -129,6 +129,8 @@ pub struct Workspace {
     pub config_id: String,
     /// The other graphs of this figure (`graphs.rs`).
     pub graphs: Graphs,
+    /// The last axes read on this figure had a second Y axis at the right.
+    pub second_axis: bool,
     pub image: Option<Arc<Raster>>,
     pub image_name: String,
     /// Bumped whenever the image is replaced, so its texture is made again.
@@ -200,6 +202,7 @@ impl Default for Workspace {
             session: Tracked::new(session),
             config_id: "xy".into(),
             graphs: Graphs::default(),
+            second_axis: false,
             image: None,
             image_name: String::new(),
             image_revision: 0,

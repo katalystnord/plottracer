@@ -293,7 +293,7 @@ fn where_no_axis_is_found_the_graph_type_is_asked_about() {
     wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());
     assert!(a.has("If the figure is not of type XY, pick its own under Graph type in the top bar."), "{:?}", a.w().calib.refusal);
     a.shot("auto-other-type");
-    let nothing = || AxesFromLabels { x: no_axis('x'), y: no_axis('y'), points: None, data_area: None, tick_labels: None, key: None };
+    let nothing = || AxesFromLabels { x: no_axis('x'), y: no_axis('y'), points: None, data_area: None, tick_labels: None, key: None, right: None };
     let w = &mut a.0.state_mut().w;
     w.suggestion.shown = Some("pie".into());
     w.place_axes(&nothing());
@@ -324,7 +324,7 @@ fn an_answer_about_another_figure_is_dropped() {
 /// The graph type suggested for a figure can come while its axes are being read: they are placed on the new type.
 #[test]
 fn a_suggested_type_that_comes_while_the_axes_are_read_gets_them() {
-    let fake = Fake { axes: Ok(AxesFromLabels { x: no_axis('x'), y: axis('y', false, &[(60.0, 660.0, 0.0), (60.0, 39.0, 70.0)]), points: None, data_area: None, tick_labels: None, key: None }), ..Fake::new() };
+    let fake = Fake { axes: Ok(AxesFromLabels { x: no_axis('x'), y: axis('y', false, &[(60.0, 660.0, 0.0), (60.0, 39.0, 70.0)]), points: None, data_area: None, tick_labels: None, key: None, right: None }), ..Fake::new() };
     fake.ready.store(false, Ordering::Relaxed);
     let mut a = with_models("XY", "bar-grouped-viability");
     fake.give(&mut a);
@@ -453,6 +453,7 @@ fn a_bar_figure_s_scale_and_ticks_are_as_they_were_read() {
         data_area: Some(DataArea { x: 77.5, y: 39.3, width: 807.5, height: 621.0 }),
         tick_labels: Some(labels.to_vec()),
         key: None,
+        right: None,
     });
     *fake.names.lock().unwrap() = Ok(vec!["Flax", "Hemp", "Jute"]);
     let mut a = App::over("Bar", "bar-tensile-strength");
@@ -477,7 +478,7 @@ fn a_bar_figure_s_scale_and_ticks_are_as_they_were_read() {
 #[test]
 fn axes_read_apart_give_up_the_shared_corner() {
     let mut fake = Fake::new();
-    fake.axes = Ok(AxesFromLabels { x: axis('x', false, &[(200.0, 640.0, 5.0), (600.0, 640.0, 10.0)]), y: no_axis('y'), points: None, data_area: None, tick_labels: None, key: None });
+    fake.axes = Ok(AxesFromLabels { x: axis('x', false, &[(200.0, 640.0, 5.0), (600.0, 640.0, 10.0)]), y: no_axis('y'), points: None, data_area: None, tick_labels: None, key: None, right: None });
     let mut a = App::over("XY", "xy-stress-strain");
     fake.give(&mut a);
     a.mark((68.0, 39.0), (885.0, 637.0));
@@ -510,4 +511,100 @@ fn names_asked_for_on_another_figure_are_dropped() {
     a.0.run_steps(4);
     assert!(!a.0.state().auto_axes.reading());
     assert!(a.w().calib.checking.is_none() && a.w().calib.name_offer.is_none() && a.w().calib.refusal.is_none());
+}
+
+fn two_axes(kind: &str, file: &str) -> (App, serde_json::Value) {
+    let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/two-axes");
+    let said: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(at.join("axes.json")).unwrap()).unwrap();
+    let mut a = with_models("XY", "xy-stress-strain");
+    a.0.state_mut().open_path(&at.join(file));
+    a.0.run_steps(3);
+    a.0.state_mut().w.capture_figure();
+    a.0.run_steps(3);
+    if kind != "XY" {
+        a.press("XY");
+        a.press(kind);
+    }
+    let name = file.split('.').next().unwrap().to_string();
+    (a, said[name].clone())
+}
+
+fn detect(a: &mut App) {
+    a.press(DETECT);
+    wait(a, "the axes", |a| !a.0.state().auto_axes.busy());
+}
+
+/// Does the graph in hand read this axis as the figure draws it? Within a hundredth of its range.
+fn stands_on(a: &mut App, axis: &serde_json::Value, log: bool) {
+    a.calibrate();
+    let scaled = |v: f64| if log { v.log10() } else { v };
+    let end = |i: usize| (axis[i][0].as_f64().unwrap(), axis[i][1].as_f64().unwrap());
+    let ((r0, v0), (r1, v1)) = (end(0), end(1));
+    for (row, v) in [(r0, v0), (r1, v1)] {
+        let read = *a.w().session.get_axes().unwrap().pixel_to_data(300.0, row).last().unwrap();
+        assert!((scaled(read) - scaled(v)).abs() < 0.01 * (scaled(v1) - scaled(v0)).abs(), "{read} for {v}");
+    }
+}
+
+/// The case of docs/v3.2-graphs-cases.md: the first graph gets the axis at the left, the next the one at the right.
+#[test]
+fn a_second_y_axis_is_read_for_the_graph_added_for_it() {
+    for (file, kind, log) in [("lines.png", "XY", false), ("log.png", "XY", true), ("bars.png", "Bar", false)] {
+        let (mut a, said) = two_axes(kind, file);
+        detect(&mut a);
+        assert!(a.w().second_axis && a.w().notice.as_ref().is_some_and(|n| n.contains("second Y axis at the right")), "{file}: {:?} {:?}", a.w().notice, a.w().calib.refusal);
+        a.shot(&format!("two-axes-{kind}-1"));
+        stands_on(&mut a, &said["left"], false);
+        a.press("+ Add a graph");
+        a.press("Add graph");
+        detect(&mut a);
+        assert_eq!(a.w().calib.refusal, None, "{file}");
+        stands_on(&mut a, &said["right"], log);
+        a.shot(&format!("two-axes-{kind}-2"));
+    }
+}
+
+#[test]
+fn a_drawn_figure_s_second_y_axis_is_read_too() {
+    let (mut a, _) = two_axes("XY", "lines.pdf");
+    detect(&mut a);
+    a.calibrate();
+    a.press("+ Add a graph");
+    a.press("Add graph");
+    detect(&mut a);
+    a.calibrate();
+    assert_eq!(a.w().calib.refusal, None);
+    let placed = a.w().session.get_placed_points();
+    let value = |k: &str| placed.get(k).unwrap().values.last().unwrap().parse::<f64>().unwrap();
+    assert!(value("y1") == 0.0 && (value("y2") - 1.4).abs() < 0.21, "{} {}", value("y1"), value("y2"));
+}
+
+/// The numbers beside a color key are no axis of the graph.
+#[test]
+fn a_color_key_is_no_second_axis() {
+    let (mut a, said) = two_axes("XY", "color-key.png");
+    detect(&mut a);
+    assert_eq!(a.w().notice, None);
+    stands_on(&mut a, &said["left"], false);
+}
+
+#[test]
+fn a_y_axis_at_the_right_alone_is_read() {
+    let (mut a, said) = two_axes("XY", "right-only.png");
+    detect(&mut a);
+    assert_eq!((a.w().calib.refusal.clone(), a.w().notice.clone()), (None, None));
+    stands_on(&mut a, &said["right"], false);
+}
+
+/// With no axis at the right, a graph of its own axes is not given those of the first one again.
+#[test]
+fn the_axes_of_another_graph_are_not_placed_twice() {
+    let mut a = with_models("XY", "xy-stress-strain");
+    detect(&mut a);
+    a.calibrate();
+    a.press("+ Add a graph");
+    a.press("Add graph");
+    detect(&mut a);
+    assert!(a.w().calib.refusal.as_ref().is_some_and(|r| r.contains("those of \"Graph 1\"")), "{:?}", a.w().calib.refusal);
+    assert!(!a.w().session.get_placed_points().has("y1"));
 }

@@ -71,7 +71,7 @@ fn axis(v: &Value) -> AxisFromLabels {
 
 fn read(v: &Value) -> AxesFromLabels {
     let points = v["points"].as_array().map(|a| a.iter().map(|p| CalPoint { px: num(&p["px"]), py: num(&p["py"]), x: num(&p["x"]), y: num(&p["y"]) }).collect());
-    AxesFromLabels { x: axis(&v["x"]), y: axis(&v["y"]), points, data_area: None, tick_labels: None, key: None }
+    AxesFromLabels { x: axis(&v["x"]), y: axis(&v["y"]), points, data_area: None, tick_labels: None, key: None, right: None }
 }
 
 fn axis_json(a: &AxisFromLabels) -> Value {

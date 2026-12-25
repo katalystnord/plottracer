@@ -39,7 +39,7 @@ fn main() {
             let c = h.corners;
             json!({ "corners": [c.x0, c.y0, c.x1, c.y1], "x": format!("{:?}", h.x), "y": format!("{:?}", h.y), "columns": h.columns, "rows": h.rows })
         });
-        let read = axes.map_or_else(|e| json!({ "error": e }), |a| json!({ "x": axis(&a.x), "y": axis(&a.y), "frame": a.data_area.map(|d| [d.x, d.y, d.width, d.height]), "key": a.key }));
+        let read = axes.map_or_else(|e| json!({ "error": e }), |a| json!({ "x": axis(&a.x), "y": axis(&a.y), "right": a.right.as_ref().map(axis), "frame": a.data_area.map(|d| [d.x, d.y, d.width, d.height]), "key": a.key }));
         println!("{}", json!({ "file": file, "ms": t.elapsed().as_millis() as u64, "types": types, "dets": seen, "axes": read, "heatmap": heatmap }));
     }
 }

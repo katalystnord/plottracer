@@ -12,10 +12,14 @@ use crate::workspace::{Confirm, Workspace};
 use egui::{vec2, Id, RichText, Stroke, Ui};
 use plottracer_engine::axes_type_configs::{all_axes_type_configs, config_by_id};
 use plottracer_engine::calibration_session::{free_series_colour, CalibrationSession, SessionSnapshot};
+use plottracer_engine::label_calibration::AxisFromLabels;
 use plottracer_engine::graphs::{axis_words, can_share_axes, SharedAxes};
 use plottracer_engine::series_names::{dataset_name_error, unique_dataset_name};
 use plottracer_engine::tool_mode::ToolMode;
 use std::sync::Arc;
+
+/// Two readings of one axis differ by less than this part of its range.
+const SAME_AXIS: f64 = 0.03;
 
 /// A graph while another one is in hand.
 pub struct WaitingGraph {
@@ -267,6 +271,20 @@ impl Workspace {
                 if i == self.graphs.active { f(self, &name) } else { self.with_waiting(i, false, |w| f(w, &name)).expect("a graph that is not in hand waits") }
             })
             .collect()
+    }
+
+    /// The other graph whose Y axis reads what is printed along this one.
+    pub(crate) fn graph_standing_on(&self, axis: &AxisFromLabels) -> Option<&str> {
+        let log = axis.outcome.as_ref().is_ok_and(|r| r.log);
+        let scaled = |v: f64| if log { v.log10() } else { v };
+        let printed: Vec<f64> = axis.pairs.iter().map(|p| scaled(p.value)).collect();
+        let span = printed.iter().fold(f64::MIN, |a, v| a.max(*v)) - printed.iter().fold(f64::MAX, |a, v| a.min(*v));
+        let stands = |g: &WaitingGraph| {
+            let session = g.session(self.image_height());
+            let Some(axes) = session.get_axes().filter(|_| g.calibrated && session.get_steps().iter().any(|s| s.key == "y1" || s.key == "p1")) else { return false };
+            axis.pairs.iter().zip(&printed).all(|(p, v)| axes.pixel_to_data(p.tick[0], p.tick[1]).last().is_some_and(|at| (scaled(*at) - v).abs() <= SAME_AXIS * span))
+        };
+        self.graphs.list.iter().find(|s| s.waiting.as_ref().is_some_and(|g| stands(g))).map(|s| s.name.as_str())
     }
 
     pub(crate) fn waiting_graphs_have_work(&self) -> bool {

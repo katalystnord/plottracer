@@ -202,6 +202,7 @@ impl PlotTracerApp {
                 app.w.calib_expanded = true;
                 app.w.calib.refusal = None;
                 let before = app.w.stamp();
+                app.w.second_axis = false;
                 app.detect_axes(ctx);
                 when(
                     |app| !app.auto_axes.busy(),
@@ -238,6 +239,9 @@ impl PlotTracerApp {
         let mut t = format!("Automatic axis detection {}: {}.", if did { "placed" } else { "left" }, if points.is_empty() { "no points".into() } else { points.join("; ") });
         if let Some(a) = marked {
             t += &format!(" The data area is {}.", box_text(&a));
+        }
+        if self.w.second_axis {
+            t += " There is a second Y axis at the right: its series go in a graph of their own. Once this one is calibrated, add_graph with own_values and detect_axes again read it.";
         }
         if let Some(says) = says {
             t += &format!(" The card says: \"{says}\"");

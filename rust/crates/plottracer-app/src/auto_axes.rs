@@ -268,6 +268,14 @@ impl Workspace {
     /// Place what was read: the data area whatever the labels gave, then every point that could be fixed. One press
     /// is one undo step.
     pub fn place_axes(&mut self, read: &AxesFromLabels) {
+        let another = match self.axes_left(read) {
+            Ok(r) => r,
+            Err(why) => {
+                self.calib.refusal = Some(why);
+                return;
+            }
+        };
+        let read = another.as_ref().unwrap_or(read);
         let area = read.data_area.is_some_and(|a: DataArea| self.session.set_data_area(a));
         if area {
             self.calib.data_area_chosen = false;
@@ -285,7 +293,38 @@ impl Workspace {
             self.commit();
         }
         self.calib.refusal = refusal;
+        self.second_axis = read.right.is_some() && self.value_axis_upright();
+        if self.second_axis {
+            self.notice = Some("There is a second Y axis at the right. Its series go in a graph of their own: calibrate this one, then press + Add a graph.".into());
+        }
         self.prefill_values();
+    }
+
+    /// Does this graph read a value up the figure's side?
+    fn value_axis_upright(&self) -> bool {
+        let steps = self.session.get_steps();
+        let has = |k: &str| steps.iter().any(|s| s.key == k);
+        !self.is_heatmap() && !self.has_key_steps() && (has("y1") || has("p1")) && self.session.get_options().get("isRotated").is_none_or(|v| v != "true")
+    }
+
+    /// On a figure with several graphs, an axis another graph stands on is not this one's: the read with the axis at the
+    /// right in its place, None to take the read as it is, or why there is nothing left to take.
+    fn axes_left(&self, read: &AxesFromLabels) -> Result<Option<AxesFromLabels>, String> {
+        if !self.value_axis_upright() || !read.y.ok() {
+            return Ok(None);
+        }
+        let Some(name) = self.graph_standing_on(&read.y) else { return Ok(None) };
+        let Some(right) = read.right.clone().filter(|r| self.graph_standing_on(r).is_none()) else {
+            return Err(format!("The axes found are those of \"{name}\". Place this graph's own by hand; for the same axes, add it with The same axes."));
+        };
+        let mut left = AxesFromLabels { y: right, right: None, points: None, ..read.clone() };
+        let placed = self.session.get_placed_points();
+        if placed.has("x1") || placed.has("c1") {
+            // shared with another graph, as it was calibrated there
+            left.x.outcome = Err("shared".into());
+            left.tick_labels = None;
+        }
+        Ok(Some(left))
     }
 
     /// No axis at all may mean that the figure is of another type than the one picked: what to do about it. None where

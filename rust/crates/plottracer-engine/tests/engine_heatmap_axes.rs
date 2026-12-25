@@ -101,7 +101,7 @@ fn cells(color: impl Fn(usize, usize) -> [u8; 3]) -> Figure {
 fn read(x: AxisFromLabels, y: AxisFromLabels, labels: &[IBox]) -> AxesFromLabels {
     // the detector's area is a few px off
     let data_area = Some(DataArea { x: 47.0, y: 42.0, width: 206.0, height: 115.0 });
-    AxesFromLabels { x, y, points: None, data_area, tick_labels: Some(labels.to_vec()), key: None }
+    AxesFromLabels { x, y, points: None, data_area, tick_labels: Some(labels.to_vec()), key: None, right: None }
 }
 
 fn names(at: &[f64], below: bool) -> Vec<IBox> {
