@@ -128,6 +128,24 @@ fn one_series_of_several_saved_is_not_the_work_saved() {
 }
 
 #[test]
+fn an_agent_asks_for_one_table_at_common_x_values_and_is_told_what_it_is() {
+    let mut app = started(&cases("run").iter().find(|c| c["input"]["name"] == "lines").unwrap()["input"]);
+    let all = exported(&mut app, json!({ "format": "csv", "x_values": "every_series" }));
+    assert!(all.contains("One table at common X values") && all.contains("not the recorded points themselves"), "{all}");
+    let table = |said: &str| said.lines().skip_while(|l| !l.starts_with("X,")).map(|l| l.split(',').count()).collect::<Vec<_>>();
+    let want = 1 + app.w.session.all_series().iter().filter(|s| s.get_count() > 0).count();
+    assert!(table(&all).len() > 2 && table(&all).iter().all(|n| *n == want), "{all}");
+    let of = exported(&mut app, json!({ "format": "csv", "x_values_of": 1 }));
+    assert!(table(&of).len() > 1 && table(&of).iter().all(|n| *n == want), "{of}");
+    assert_eq!(app.w.export_x, Default::default(), "the person's own choice stands");
+    for wrong in [json!({ "format": "csv", "x_step": 0 }), json!({ "format": "csv", "x_step": 1, "x_values": "every_series" }), json!({ "format": "csv", "x_values": "some" })] {
+        let stage = app.agent_do("export", Args::new(wrong.clone())).unwrap();
+        assert!(carried_out(&mut app, stage).refused, "{wrong}");
+    }
+    assert!(!exported(&mut app, json!({ "format": "csv" })).contains("common X"));
+}
+
+#[test]
 fn names_and_sentences_too_long_to_show_are_refused() {
     let mut app = started(&cases("run").iter().find(|c| c["input"]["name"] == "lines").unwrap()["input"]);
     let long = "x".repeat(900_000);

@@ -302,7 +302,7 @@ fn turning_agents_on_shows_how_to_connect_and_disconnect_keeps_an_agent_out() {
     let golden: Value = serde_json::from_slice(&std::fs::read(repo().join("rust/golden/data/app_agent_tools.json")).unwrap()).unwrap();
     // today's tools word for word, and one for what only this app does
     let mut tools = listed.body["result"]["tools"].as_array().unwrap().clone();
-    tools.retain(|t| t["name"] != "keep_markers");
+    plottracer_app::mcp::bridge::only_the_web_apps(&mut tools);
     assert_eq!(tools.len() + 1, listed.body["result"]["tools"].as_array().unwrap().len());
     assert_eq!(json!(tools), golden["cases"][0]["output"]);
 

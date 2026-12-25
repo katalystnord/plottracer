@@ -32,10 +32,23 @@ const TOO_LATE: &str = "This call waited too long and was not taken. Call get_st
 /// What the marks in a picture are, so that a selection ring is not taken for a mark.
 const MARKS_IN_PICTURE: &str = "Your point_out marks are the numbered magenta badges; a selected point has a teal ring.";
 
-/// The tools an agent is offered, word for word the web app's (`rust/golden/gen/app_agent_tools.gen.ts`).
+/// The tools an agent is offered, word for word the web app's (`rust/golden/gen/app_agent_tools.gen.ts`), and what only this app does (`only_the_web_apps`).
 pub fn tools() -> &'static Value {
     static TOOLS: OnceLock<Value> = OnceLock::new();
     TOOLS.get_or_init(|| serde_json::from_str(include_str!("tools.json")).unwrap_or_default())
+}
+
+/// Leaves out what only this app offers, for the comparison with the web app's tools.
+#[doc(hidden)]
+pub fn only_the_web_apps(tools: &mut Vec<Value>) {
+    tools.retain(|t| t["name"] != "keep_markers");
+    for t in tools.iter_mut().filter(|t| t["name"] == "export") {
+        if let Some(p) = t["inputSchema"]["properties"].as_object_mut() {
+            for ours in ["x_values", "x_values_of", "x_step"] {
+                p.shift_remove(ours);
+            }
+        }
+    }
 }
 
 type Answer = Result<Value, String>;

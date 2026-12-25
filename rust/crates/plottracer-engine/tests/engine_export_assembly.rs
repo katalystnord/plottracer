@@ -265,6 +265,7 @@ fn matches_the_typescript() {
                     measures: &measures,
                     heatmap_cells: cells.as_deref(),
                     heatmap_key: key.as_ref(),
+                    common_x: None,
                 };
                 json!({
                     "sections": build_export_sections(&input).iter().map(tag_section).collect::<Vec<_>>(),

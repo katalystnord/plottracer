@@ -857,6 +857,17 @@ never collapsed to zero - with a full-precision option when you want every digit
 Fitted curves, geometry and measurements export as their own blocks, kept separate
 from the recorded points.
 
+**Rows at common X values** (XY). The recorded points of two curves seldom stand at
+the same X. Under **Rows at**, the Export menu makes one table instead: one X
+column, and the Y of every exported series there. The rows stand at the X values of
+every series together, at those of the active series, or at an even step you type
+(so many X values a decade on a log axis, every so many days on a date axis).
+Between two recorded points Y is read off the straight line that joins them in the
+figure, so along a log axis' own scale; past a series' ends the cell is blank. A
+series that goes back in X, a loop, has no single Y at an X: the menu names it and
+leaves it out. That table is not the record, so exporting it does not count as
+saving your work.
+
 **The format menu says what each format will not carry, before you pick one.** No
 data format carries the figure image, the axis calibration or the source document -
 save a project to keep those - and individual formats name their own limits

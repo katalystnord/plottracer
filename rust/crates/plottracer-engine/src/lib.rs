@@ -26,6 +26,7 @@ pub mod category_tick_overlay;
 pub mod color_trace_report;
 pub mod color_trace_run;
 pub mod colour_measure;
+pub mod common_x;
 pub mod contour_label;
 pub mod contour_level;
 pub mod csv_export;

@@ -221,7 +221,7 @@ pub struct SeriesErrorColumns {
     pub deltas: Vec<Vec<Option<f64>>>,
 }
 
-fn export_cell(v: Option<&ExportValue>) -> Cell {
+pub(crate) fn export_cell(v: Option<&ExportValue>) -> Cell {
     match v {
         Some(ExportValue::Text(s)) => Cell::Text(s.clone()),
         Some(ExportValue::Num(n)) => Cell::Num(*n),
@@ -800,7 +800,7 @@ pub struct SeriesForCsv {
 
 /// A series' column prefix: its name, plus its role when it carries error. CSV is flat, so the relationship lives
 /// in the column names. The role is not restated when the name already ends with it ("SD upper upper Y").
-fn series_column_prefix(s: &SeriesForCsv) -> String {
+pub(crate) fn series_column_prefix(s: &SeriesForCsv) -> String {
     let Some(rel) = &s.relation else { return s.name.clone() };
     let name = js::trim(&s.name);
     let role = rel.role.as_str();

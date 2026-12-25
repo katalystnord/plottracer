@@ -136,6 +136,9 @@ pub struct Workspace {
     pub active_point: Option<usize>,
     pub selected: Vec<usize>,
     pub export_all: bool,
+    /// The X values an export's rows stand at, and what is typed as the step between them.
+    pub export_x: plottracer_engine::common_x::XValues,
+    pub export_step: String,
     pub confirm: Option<Confirm>,
     /// What went wrong, for the sidebar's warning line.
     pub error: Option<String>,
@@ -197,6 +200,8 @@ impl Default for Workspace {
             active_point: None,
             selected: Vec::new(),
             export_all: false,
+            export_x: Default::default(),
+            export_step: String::new(),
             confirm: None,
             error: None,
             notice: None,
@@ -372,6 +377,9 @@ impl Workspace {
 
     fn start_document(&mut self, raster: Option<Arc<Raster>>, name: String) {
         self.figures_opened += 1;
+        // another figure's step means nothing here
+        self.export_x = Default::default();
+        self.export_step.clear();
         self.session.replace(crate::documents::new_session(&self.config_id));
         self.clear_measurements();
         self.provenance = Provenance::default();

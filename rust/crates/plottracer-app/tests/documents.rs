@@ -582,6 +582,62 @@ fn the_active_series_or_all_of_them_are_exported() {
 }
 
 #[test]
+fn rows_at_common_x_values_are_picked_in_the_export_menu() {
+    let d = folder("common-x");
+    let two = json!({
+        "plotTracerProject": 1, "image": { "dataURL": sample("errorbar-tensile-cure.png"), "fileName": "cure.png" },
+        "plotData": { "version": [4, 2], "axesColl": plot_data(&[])["axesColl"], "measurementColl": [], "datasetColl": [
+            { "name": "A", "axesName": "XY", "colorRGB": [200, 0, 0, 255], "data": [{ "x": 100, "y": 400 }, { "x": 300, "y": 200 }] },
+            { "name": "B", "axesName": "XY", "colorRGB": [0, 0, 200, 255], "data": [{ "x": 200, "y": 400 }, { "x": 400, "y": 250 }] }] }
+    });
+    let at = d.join("two.json");
+    std::fs::write(&at, two.to_string()).unwrap();
+    let mut h = window();
+    h.state_mut().open_path(&at);
+    h.run_steps(3);
+    h.state_mut().w.export_all = false;
+    press(&mut h, "Export");
+    let pick = |h: &mut Window, name: &str| {
+        h.get_by_role_and_label(Role::RadioButton, name).click();
+        h.run_steps(3);
+        std::thread::sleep(std::time::Duration::from_millis(1600));
+        h.run_steps(2);
+    };
+    pick(&mut h, "the X values of every series");
+    assert_eq!(copied(&mut h, "Copy CSV to the clipboard").replace('\r', "").trim_end(), "X,A Y\n0,0\n5,66.7");
+    h.get_by_label_contains("Export is set to Active");
+    h.state_mut().w.export_all = true;
+    h.run_steps(2);
+    pick(&mut h, "the X values of every series");
+    shot(&mut h, "08-common-x");
+    assert_eq!(copied(&mut h, "Copy CSV to the clipboard").replace('\r', "").trim_end(), "X,A Y,B Y\n0,0,\n2.5,33.3,0\n5,66.7,25\n7.5,,50");
+    pick(&mut h, "the X values of \u{201c}A\u{201d}");
+    assert_eq!(copied(&mut h, "Copy CSV to the clipboard").lines().count(), 3);
+    // the step is typed, and typing it picks it
+    let field = h.get_by_role_and_label(Role::TextInput, "Step between X values");
+    field.click();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run_steps(1);
+    h.get_by_role_and_label(Role::TextInput, "Step between X values").type_text("2");
+    h.run_steps(3);
+    std::thread::sleep(std::time::Duration::from_millis(1600));
+    h.run_steps(2);
+    assert_eq!(copied(&mut h, "Copy CSV to the clipboard").replace('\r', "").trim_end(), "X,A Y,B Y\n0,0,\n2,26.7,\n4,53.3,15\n6,,35");
+    // the points themselves are in no file yet
+    egui::Popup::close_all(&h.ctx);
+    h.run_steps(2);
+    clear_and_undo(&mut h);
+    assert!(h.state().w.is_dirty());
+    press(&mut h, "Export");
+    let to = d.join("table.csv");
+    answer(&mut h, &to);
+    press(&mut h, "CSV (.csv)");
+    settle(&mut h);
+    assert!(to.exists() && h.state().w.is_dirty(), "a table read off the points is not the work saved");
+}
+
+#[test]
 fn exporting_before_calibrating_says_what_is_missing() {
     let mut h = window();
     h.state_mut().open_path(&repo().join("samples/errorbar-tensile-cure.png"));

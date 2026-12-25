@@ -20,6 +20,7 @@ use plottracer_core::algorithms::sample_pixel::{sample_ink_rgb, PixelSource};
 use plottracer_core::model::math_functions::js;
 use plottracer_core::model::measurement_values::RecordedMeasureTool;
 use plottracer_engine::contour_level::ContourLevelSource;
+use plottracer_engine::common_x::{go_back, CommonX, XValues};
 use plottracer_engine::export_capability::ExportTarget;
 use plottracer_engine::curve_fit_panel::{curve_fit_report, run_curve_fit, set_curve_fit_state, RunCurveFitOptions, POLYNOMIAL};
 use plottracer_engine::geometry_panel::{geometry_summary, run_geometry, set_geometry_state, GeometryState};
@@ -552,7 +553,7 @@ impl Call<'_> {
         let words = if record_count(&self.app.w.session, i).is_some() {
             // a click is one corner of a bar, not a reading of its own: the record is what the agent is shown
             let clicks: Vec<String> = at.iter().enumerate().map(|(n, p)| format!("  click {}: pixel ({}, {})", n + 1, fmt(p.0), fmt(p.1))).collect();
-            let recorded = self.app.agent_export(ExportTarget::Table(TableFormat::Csv), false).map(|t| format!("\nAs PlotTracer records them now:\n{t}")).unwrap_or_default();
+            let recorded = self.app.agent_export(ExportTarget::Table(TableFormat::Csv), false, XValues::Recorded).map(|t| format!("\nAs PlotTracer records them now:\n{t}")).unwrap_or_default();
             format!("Placed {} in {}:\n{}{recorded}", counted(took, "click", "clicks"), self.named(i), clicks.join("\n"))
         } else {
             let rows: Vec<String> = placed.iter().map(|&k| format!("  {}: pixel ({}, {}) \u{2192} {}", k + 1, fmt(all[k].x), fmt(all[k].y), values_text(&all[k].values))).collect();
@@ -894,6 +895,27 @@ impl Call<'_> {
         Ok(text(format!("Scale set: {said}. Distances and areas now read in it, those already measured included.")).into())
     }
 
+    /// Which X values the rows of an export stand at.
+    fn rows_at(&self) -> Result<XValues, String> {
+        let every = match self.args.text("x_values") {
+            Some("every_series") => Some(XValues::EverySeries),
+            Some("recorded") | None => None,
+            _ => return Err("x_values has to be recorded or every_series.".into()),
+        };
+        let of = if self.args.get("x_values_of").is_some() { Some(XValues::Series(self.which("x_values_of", "x_values_of")?)) } else { None };
+        let step = match self.args.get("x_step") {
+            Some(_) => Some(XValues::Step(self.args.number("x_step").filter(|n| *n > 0.0).ok_or("x_step has to be a number above 0.")?)),
+            None => None,
+        };
+        let asked: Vec<XValues> = [every, of, step].into_iter().flatten().collect();
+        match asked[..] {
+            [] => Ok(XValues::Recorded),
+            [_] if self.app.w.x_axis().is_none() => Err("Rows at common X values need calibrated XY axes and a point.".into()),
+            [one] => Ok(one),
+            _ => Err("Give one of x_values, x_values_of and x_step.".into()),
+        }
+    }
+
     fn export(self) -> Done {
         let format = self.args.text("format").unwrap_or("");
         let target = match format {
@@ -909,7 +931,13 @@ impl Call<'_> {
             self.app.w.show_selection(i, &[]);
             which = format!("series [{}] \"{}\" alone", i + 1, self.name(i));
         }
-        let content = self.app.agent_export(target, !one)?;
+        let rows_at = self.rows_at()?;
+        let content = self.app.agent_export(target, !one, rows_at)?;
+        let common = if rows_at == XValues::Recorded { String::new() } else {
+            let left_out = self.app.agent_common_x(!one, rows_at).map(|c| c.left_out).unwrap_or_default();
+            let left = if left_out.is_empty() { String::new() } else { format!(" {} in X and so has no single Y at an X: not in this table.", go_back(&left_out)) };
+            format!(" One table at common X values: between two recorded points Y is read off the straight line joining them, and it is blank past a series' ends. It is not the recorded points themselves.{left}")
+        };
         let now = &self.app.settings.now;
         let shaped = format!(
             "The record of {which}. Shaped by the user's choices in PlotTracer (the Export menu and Settings): {}{}.",
@@ -919,14 +947,14 @@ impl Call<'_> {
                 (_, true) => ", decimal comma",
                 _ => ", decimal point",
             }
-        );
+        ) + &common;
         let both = |first: String, content: String, refused: bool| Reply { content: vec![Content::Text(first), Content::Text(content)], refused };
         let Some(name) = self.args.get("save_as") else { return Ok(both(shaped, content, false).into()) };
         let name = name.as_str().filter(|n| !js::trim(n).is_empty()).ok_or("save_as has to be a file name.")?.to_string();
         let allowed = self.app.agents.allowed();
         let edits = self.app.w.edits();
         let was = std::mem::replace(&mut self.app.w.export_all, !one);
-        let whole = self.app.w.export_is_whole();
+        let whole = rows_at == XValues::Recorded && self.app.w.export_is_whole();
         self.app.w.export_all = was;
         let (tx, rx) = std::sync::mpsc::channel();
         let written = content.clone();
@@ -946,12 +974,21 @@ impl Call<'_> {
 }
 
 impl PlotTracerApp {
+    fn agent_common_x(&mut self, all: bool, rows_at: XValues) -> Option<CommonX> {
+        let was = (std::mem::replace(&mut self.w.export_all, all), std::mem::replace(&mut self.w.export_x, rows_at));
+        let c = self.w.common_x(plottracer_core::model::export_precision::PrecisionMode::Auto).and_then(Result::ok);
+        (self.w.export_all, self.w.export_x) = was;
+        c
+    }
+
     /// The export's text: every series, or the active one alone.
-    fn agent_export(&mut self, target: ExportTarget, all: bool) -> Result<String, String> {
+    fn agent_export(&mut self, target: ExportTarget, all: bool, rows_at: XValues) -> Result<String, String> {
         let was = std::mem::replace(&mut self.w.export_all, all);
+        let was_at = std::mem::replace(&mut self.w.export_x, rows_at);
         let (full, comma) = (self.full_precision(), self.decimal_comma());
         let r = self.w.render_export(target, full, comma);
         self.w.export_all = was;
+        self.w.export_x = was_at;
         match r? {
             Rendered::Text(t) => Ok(t),
             _ => Err("That format is not text.".into()),

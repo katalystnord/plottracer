@@ -156,8 +156,8 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 
 From its user manual (12.1) against our code, 2026-12-25. Its author stopped in 2022 and removed the repository; others keep
 it running.
-- [ ] **Export at chosen X values:** every curve's Y at the same X, taken from all curves, from the first or from the grid
-      lines, so that they land in one table. Ours exports each curve at its own points
+- [x] **Export at chosen X values** (3.1): every curve's Y at the X values of all curves, of one, or at an even step, in
+      one table
 - [ ] **Several coordinate systems in one picture:** comes with multi-graph, below
 - [ ] **Degrees, minutes and seconds** as axis values
 - [ ] **Import and export from the command line** without a person. An agent can do it over MCP, with the window open

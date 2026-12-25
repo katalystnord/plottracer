@@ -11,13 +11,17 @@ use crate::theme;
 use crate::widgets::{bar_button, checkbox};
 use crate::workspace::Workspace;
 use egui::{vec2, Rect, RichText, Sense, Shape, Stroke, Ui};
-use plottracer_core::model::export_precision::PrecisionMode;
+use plottracer_core::model::axes::xy::XYAxes;
+use plottracer_core::model::export_precision::{PixelReadableAxes, PrecisionMode};
+use plottracer_core::model::plot_data_axes::AnyAxes;
+use plottracer_core::model::math_functions::js;
 use plottracer_core::model::measurement_values::{measurement_value, MeasureContext, MeasureTool, PixelToData};
 use plottracer_engine::axes_type_configs::option_bool;
+use plottracer_engine::common_x::{go_back, usual_step, CommonX, XValues};
 use plottracer_engine::colour_measure::colour_measure_reading;
 use plottracer_engine::csv_export::{HeatmapExportCell, HeatmapKeyExport, HeatmapValueSource, MeasurementCsvRow};
 use plottracer_engine::curve_fit_panel::get_curve_fit_state;
-use plottracer_engine::export_assembly::{build_export_json, build_export_sections, ExportAssemblyInput, ExportScope};
+use plottracer_engine::export_assembly::{build_export_json, build_export_sections, common_x_of, ExportAssemblyInput, ExportScope};
 use plottracer_engine::export_capability::{export_omission_note, format_limitation_note, ExportContent, ExportTarget};
 use plottracer_engine::export_naming::{export_base_name, export_filter_name, NamedExportFormat};
 use plottracer_engine::geometry_panel::get_geometry_state;
@@ -136,15 +140,18 @@ impl Workspace {
         let Some(axes) = self.session.get_axes() else { return Err("Calibrate the axes before exporting data.".into()) };
         let measures = self.measurement_rows();
         let (cells, key) = self.heatmap_export();
+        let precision = if full_precision { PrecisionMode::Full } else { PrecisionMode::Auto };
+        let common = self.common_x(precision).transpose()?;
         let input = ExportAssemblyInput {
             session: &*self.session,
             axes,
             config_id: &self.config_id,
             scope: if self.export_all { ExportScope::All } else { ExportScope::Active },
-            precision: if full_precision { PrecisionMode::Full } else { PrecisionMode::Auto },
+            precision,
             measures: &measures,
             heatmap_cells: Some(&cells),
             heatmap_key: key.as_ref(),
+            common_x: common.as_ref(),
         };
         Ok(match target {
             ExportTarget::Json => Rendered::Text(build_export_json(&input)),
@@ -154,8 +161,82 @@ impl Workspace {
         })
     }
 
+    /// The series at common X values, when the menu asks for that.
+    pub(crate) fn common_x(&self, precision: PrecisionMode) -> Option<Result<CommonX, String>> {
+        let scope = if self.export_all { ExportScope::All } else { ExportScope::Active };
+        common_x_of(&*self.session, self.session.get_axes()?, &self.config_id, scope, precision, self.export_x)
+    }
+
+    /// The X axis, where rows at common X values mean something, and how far the points go along it.
+    pub(crate) fn x_axis(&self) -> Option<(&XYAxes, f64, f64)> {
+        let AnyAxes::XY(a) = self.session.get_axes()? else { return None };
+        let xs = self.session.all_series().iter().flat_map(|s| s.all_points()).filter_map(|p| PixelReadableAxes::pixel_to_data(a, p.x, p.y).first().copied()).filter(|x| x.is_finite());
+        let (low, high) = xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x), h.max(x)));
+        (self.config_id == "xy" && low <= high).then_some((a, low, high))
+    }
+
+    /// Which X values the rows stand at.
+    fn x_values_group(&mut self, ui: &mut Ui, icons: &mut crate::icons::Icons) {
+        let Some((axes, low, high)) = self.x_axis() else {
+            self.export_x = XValues::Recorded;
+            return;
+        };
+        let (log, date, usual) = (axes.is_log_x(), axes.is_date(0), usual_step(axes, low, high));
+        let small = |t: &str| RichText::new(t).size(theme::SMALL).color(theme::TEXT_SECONDARY);
+        if self.export_step.is_empty() {
+            self.export_step = usual.to_string();
+        }
+        let active = self.session.get_active_dataset_index();
+        let named = self.session.all_series().get(active).map(|s| s.name.clone()).unwrap_or_default();
+        if matches!(self.export_x, XValues::Series(_)) {
+            self.export_x = XValues::Series(active);
+        }
+        ui.label(small("Rows at"));
+        let now = self.export_x;
+        let mut pick = |ui: &mut Ui, on: bool, to: XValues, text: &str, tip: &str| {
+            if crate::widgets::radio(ui, true, on, small(text)).on_hover_text(tip).clicked() {
+                self.export_x = to;
+            }
+        };
+        pick(ui, now == XValues::Recorded, XValues::Recorded, "the recorded points", "Every point as recorded, each series with X values of its own");
+        pick(ui, now == XValues::EverySeries, XValues::EverySeries, "the X values of every series", "One table: one X column, and the Y of every exported series there");
+        pick(ui, matches!(now, XValues::Series(_)), XValues::Series(active), &format!("the X values of \u{201c}{named}\u{201d}"), "One table: the X values of the active series, and the Y of every exported series there");
+        let typed = |t: &str| js::string_to_number(&t.replace(',', "."));
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let on = matches!(now, XValues::Step(_));
+            let (before, after) = if log { ("", "X values a decade") } else if date { ("every", "days") } else { ("every", "along X") };
+            let mut picked = crate::widgets::radio(ui, true, on, small(if before.is_empty() { " " } else { before })).on_hover_text("One table: evenly spaced X values, and the Y of every exported series there").clicked();
+            let r = crate::widgets::on_white(ui, theme::CONTROL_EDGE, |ui| ui.add(egui::TextEdit::singleline(&mut self.export_step).desired_width(52.0).margin(vec2(3.0, 1.0))));
+            crate::widgets::name(ui, &r, "Step between X values");
+            picked |= r.gained_focus() || r.changed();
+            ui.label(small(after));
+            if picked || on {
+                self.export_x = XValues::Step(typed(&self.export_step));
+            }
+        });
+        let Some(common) = self.common_x(PrecisionMode::Auto) else { return };
+        match common {
+            Err(e) => crate::widgets::warning_line(ui, icons, &e),
+            Ok(c) => {
+                ui.add(egui::Label::new(small("Between two recorded points Y is read off the straight line joining them; past a series' ends it is blank. The file holds this one table.")).wrap());
+                if !c.left_out.is_empty() {
+                    crate::widgets::warning_line(ui, icons, &format!("{} in X and so has no single Y at an X. Not in this table.", go_back(&c.left_out)));
+                }
+                let others = self.session.all_series().iter().filter(|s| s.get_count() > 0).count();
+                if !self.export_all && others > 1 {
+                    ui.add(egui::Label::new(small(&format!("Only \u{201c}{named}\u{201d}: Export is set to Active, beside the table."))).wrap());
+                }
+            }
+        }
+    }
+
     /// Whether the file holds everything recorded, so that writing it counts as saving the work.
     pub(crate) fn export_is_whole(&self) -> bool {
+        // the recorded points are not in a table at common X values
+        if self.export_x != XValues::Recorded && self.x_axis().is_some() {
+            return false;
+        }
         let scope = if self.export_all { ExportScope::All } else { ExportScope::Active };
         plottracer_engine::export_assembly::export_holds_all_work(&*self.session, scope, self.documents.figures.count())
     }
@@ -292,6 +373,10 @@ impl PlotTracerApp {
                 ui.add(small("CSV and TSV: decimal comma, and ; between CSV fields (Settings).".into()));
             }
             ui.separator();
+            if self.w.x_axis().is_some() {
+                self.w.x_values_group(ui, &mut self.icons);
+                ui.separator();
+            }
             let content = self.w.export_content();
             ui.add(small(export_omission_note(&content)));
             ui.add_space(4.0);

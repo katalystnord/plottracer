@@ -760,6 +760,7 @@ impl Run {
                         measures: &[],
                         heatmap_cells: None,
                         heatmap_key: None,
+                        common_x: None,
                     };
                     serde_json::from_str(&build_export_json(&input)).unwrap()
                 });
