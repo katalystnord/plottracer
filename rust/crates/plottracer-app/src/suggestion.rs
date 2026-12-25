@@ -78,6 +78,13 @@ pub struct Suggesting {
     asked: Option<(u64, When, Asked)>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+impl Suggesting {
+    pub(crate) fn busy(&self) -> bool {
+        self.asked.is_some()
+    }
+}
+
 impl PlotTracerApp {
     /// Once a frame: ask about the figure in hand, and take the answer.
     pub(crate) fn follow_suggestion(&mut self, ctx: &egui::Context) {

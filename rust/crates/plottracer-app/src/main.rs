@@ -1,4 +1,4 @@
-//! PlotTracer. `plottracer FILE` opens an image or a project. In a browser it draws in the page's canvas (`rust/web`).
+//! PlotTracer. `plottracer FILE` opens an image or a project; `command_line` has the commands without a window. In a browser it draws in the page's canvas (`rust/web`).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -35,8 +35,29 @@ fn main() {
     });
 }
 
+/// How long the models may take to give the graphics card back once the program is done.
+#[cfg(not(target_arch = "wasm32"))]
+const CLOSES_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// A program with a window has no console of its own on Windows: the one it was started from takes its words.
+#[cfg(windows)]
+fn write_to_the_console() {
+    use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+    // SAFETY: no pointers; where there is no such console it fails and changes nothing
+    unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    let models = plottracer_models::Models::new(plottracer_models::reader::ModelDirs::find(), plottracer_app::settings::config_dir());
+    if plottracer_app::command_line::is_command(&args) {
+        #[cfg(windows)]
+        write_to_the_console();
+        let code = plottracer_app::command_line::run(&args, || models.clone(), &mut std::io::stdout(), &mut std::io::stderr());
+        models.close(CLOSES_WITHIN);
+        std::process::exit(code);
+    }
     let file = std::env::args_os().nth(1);
     // the window's own icon: Windows and X11 show it, a Mac puts it in the Dock
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../../../build/icons/256x256.png")).unwrap_or_default();
@@ -44,7 +65,8 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default().with_icon(icon).with_title("PlotTracer").with_app_id("io.katalystnord.plottracer").with_inner_size([1440.0, 940.0]).with_min_inner_size([900.0, 600.0]),
         ..Default::default()
     };
-    eframe::run_native(
+    let of_the_window = models.clone();
+    let ended = eframe::run_native(
         "PlotTracer",
         options,
         Box::new(move |cc| {
@@ -52,11 +74,13 @@ fn main() -> eframe::Result {
             if let Some(dir) = plottracer_app::settings::config_dir() {
                 app.use_config_dir(dir);
             }
-            app.use_models(plottracer_models::Models::new(plottracer_models::reader::ModelDirs::find(), plottracer_app::settings::config_dir()));
+            app.use_models(of_the_window);
             if let Some(f) = file {
                 app.open_path(std::path::Path::new(&f));
             }
             Ok(Box::new(app))
         }),
-    )
+    );
+    models.close(CLOSES_WITHIN);
+    ended
 }

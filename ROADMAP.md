@@ -160,7 +160,8 @@ it running.
       one table
 - [x] **Several coordinate systems in one picture** (3.2): graphs, below
 - [x] **Degrees, minutes and seconds** as axis values (3.1), typed or read from the labels; recorded as decimal degrees
-- [ ] **Import and export from the command line** without a person. An agent can do it over MCP, with the window open
+- [x] **Import and export from the command line** without a window (3.2): `plottracer export` and `plottracer read`,
+      `docs/v3.2-command-line-cases.md` (*suggested by Claude, for David to try and correct*)
 - [x] **JPEG 2000** pictures (3.1)
 
 ## 3.2: several graphs on one figure

@@ -87,7 +87,7 @@ pub enum Rendered {
 }
 
 impl Rendered {
-    fn bytes(self) -> Result<Vec<u8>, String> {
+    pub(crate) fn bytes(self) -> Result<Vec<u8>, String> {
         match self {
             Rendered::Text(t) => Ok(t.into_bytes()),
             Rendered::Ods(s) => sections_to_ods(&s, &clock::now()),
@@ -97,7 +97,7 @@ impl Rendered {
 }
 
 /// The dialog's filter name and the extension.
-fn file_kind(t: ExportTarget) -> (&'static str, &'static str) {
+pub(crate) fn file_kind(t: ExportTarget) -> (&'static str, &'static str) {
     match t {
         ExportTarget::Json => (export_filter_name(NamedExportFormat::Json), "json"),
         ExportTarget::Ods => ("OpenDocument spreadsheet", "ods"),

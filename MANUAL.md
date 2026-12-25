@@ -967,6 +967,30 @@ a third of what it records (spider spokes and their per-axis scales, point roles
 box-plot tuples, measurement blocks) has nowhere to go in any of them, so offering
 an export back would promise a round trip it could not honor.
 
+### From the command line
+
+A folder of projects can be exported, and a folder of pictures read, without opening the window:
+
+```
+plottracer export *.zip --to csv                     each project's data, beside it
+plottracer export old.dig --to project               another program's project as a PlotTracer project
+plottracer read figures/*.png --out read --to xlsx   read each picture, save a project and its data
+plottracer --help                                    every option
+```
+
+**export** writes the same file as the Export menu set to every series, one for each figure of a project. The formats are
+csv, tsv, json, ods, xlsx, latex, matlab, python and r. `--out` names a folder, or the file when there is one; `--out -`
+prints the text. A file that is there already is left alone unless you add `--overwrite`. `--x-values every`, or a step
+such as `--x-values 0.5`, gives one table at common X values.
+
+**read** does what the automatic buttons do: it recognizes the graph type (or takes yours from `--type`), detects the axes
+and the legend, and extracts the series. It saves a project for each picture, to open and check, and prints what is
+worth checking in it. A picture whose axes it cannot read is named, with the reason, and gets no file.
+
+On Windows, `start /wait plottracer ...` makes the command prompt wait until it is done.
+
+---
+
 ## 13. The Trace Challenge
 
 **Help ▸ Take The Trace Challenge** is a game: four figures (two easy,

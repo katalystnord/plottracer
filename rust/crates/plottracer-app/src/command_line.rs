@@ -1,0 +1,424 @@
+//! `plottracer export` and `plottracer read`: the window's own work without a window
+//! (`docs/v3.2-command-line-cases.md`). What is written comes from the same code as the Export menu and Save Project.
+
+use crate::app::PlotTracerApp;
+use crate::dialogs::write_whole;
+use crate::documents::{read_file, stem, Door};
+use crate::export_menu::file_kind;
+use crate::extraction::RunKind;
+use plottracer_engine::common_x::XValues;
+use plottracer_engine::export_capability::ExportTarget;
+use plottracer_models::Models;
+use std::collections::HashSet;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+pub const HELP: &str = "PlotTracer reads the data out of the figures of papers.
+
+  plottracer [FILE]                    open the window, with a picture, a PDF or a project in it
+  plottracer export FILE... --to FORMAT
+                                       write the data of projects, PlotTracer's or another program's
+  plottracer read PICTURE... [--to FORMAT]
+                                       read axes and series automatically and save each as a project to check,
+                                       and its data too with --to
+
+  --to FORMAT       csv, tsv, json, ods, xlsx, latex, matlab, python, r, or project (a PlotTracer project)
+  --out PATH        a folder, or the file to write when there is one; - writes text to the standard output.
+                    Otherwise each file is written beside the one it comes from
+  --overwrite       replace files that are there already
+  --type TYPE       for read: the graph type, instead of the one recognized. One of
+                    TYPES
+  --x-values every  one table with every series' Y at the X values of all of them
+  --x-values STEP   one table at even steps of X; on a log axis so many a decade, on a date axis every so many days
+  --full-precision  every digit, not those the figure's pixels support
+  --decimal-comma   1,5 for 1.5, in csv and tsv
+
+What was written is listed on the standard output, everything else on the standard error. The exit code is 0 when all
+went well, 1 when a file could not be done, 2 when the command itself was wrong.
+";
+
+/// Whether these arguments (without the program's own name) are for here and not a file for the window.
+pub fn is_command(args: &[String]) -> bool {
+    matches!(args.first().map(String::as_str), Some("export" | "read" | "help" | "--help" | "-h" | "--version" | "-V"))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum To {
+    Data(ExportTarget),
+    Project,
+}
+
+impl To {
+    fn from_text(t: &str) -> Option<To> {
+        let t = t.to_ascii_lowercase();
+        Some(match t.as_str() {
+            "project" | "zip" => To::Project,
+            "tex" => To::from_text("latex")?,
+            "m" => To::from_text("matlab")?,
+            "py" => To::from_text("python")?,
+            id => To::Data(ExportTarget::from_id(id)?),
+        })
+    }
+
+    fn extension(self) -> &'static str {
+        match self {
+            To::Data(t) => file_kind(t).1,
+            To::Project => "zip",
+        }
+    }
+
+    fn is_text(self) -> bool {
+        matches!(self, To::Data(ExportTarget::Json | ExportTarget::Table(_)))
+    }
+}
+
+#[derive(Debug, Default)]
+struct Wish {
+    read: bool,
+    files: Vec<PathBuf>,
+    to: Option<To>,
+    out: Option<String>,
+    overwrite: bool,
+    kind: Option<String>,
+    x_values: XValues,
+    full_precision: bool,
+    decimal_comma: bool,
+}
+
+fn types() -> Vec<String> {
+    plottracer_engine::axes_type_configs::all_axes_type_configs().into_iter().map(|c| c.id.to_string()).collect()
+}
+
+fn understood(args: &[String]) -> Result<Wish, String> {
+    let mut w = Wish { read: args[0] == "read", ..Default::default() };
+    let mut rest = args[1..].iter();
+    let mut options = true;
+    while let Some(a) = rest.next() {
+        if !options || !a.starts_with('-') || a == "-" {
+            w.files.push(a.into());
+            continue;
+        }
+        let (name, mut given) = match a.split_once('=') {
+            Some((n, v)) => (n, Some(v.to_string())),
+            None => (a.as_str(), None),
+        };
+        let mut value = |what: &str| given.take().or_else(|| rest.next().cloned()).ok_or(format!("{name} needs {what} after it."));
+        match name {
+            "--" => options = false,
+            "--to" => {
+                let v = value("a format")?;
+                w.to = Some(To::from_text(&v).ok_or(format!("There is no format \"{v}\". The formats are csv, tsv, json, ods, xlsx, latex, matlab, python, r and project."))?);
+            }
+            "--out" => w.out = Some(value("a file or a folder")?),
+            "--type" => {
+                let v = value("a graph type")?;
+                if !types().contains(&v) {
+                    return Err(format!("There is no graph type \"{v}\". The types are {}.", types().join(", ")));
+                }
+                w.kind = Some(v);
+            }
+            "--x-values" => {
+                let v = value("\"every\" or a step")?;
+                w.x_values = match (v.as_str(), v.replace(',', ".").parse::<f64>()) {
+                    ("every", _) => XValues::EverySeries,
+                    (_, Ok(step)) if step > 0.0 && step.is_finite() => XValues::Step(step),
+                    _ => return Err(format!("--x-values takes \"every\" or a step above 0, not \"{v}\".")),
+                };
+            }
+            "--overwrite" => w.overwrite = true,
+            "--full-precision" => w.full_precision = true,
+            "--decimal-comma" => w.decimal_comma = true,
+            _ => return Err(format!("There is no option {name}.")),
+        }
+        if given.is_some() {
+            return Err(format!("{name} takes no value."));
+        }
+    }
+    if w.files.is_empty() {
+        return Err(format!("Name the {} to {}.", if w.read { "pictures" } else { "projects" }, args[0]));
+    }
+    if w.kind.is_some() && !w.read {
+        return Err("--type is for read: a project knows its graph type.".into());
+    }
+    if let Some(out) = w.out.as_deref().filter(|o| *o != "-") {
+        // the name says the format, where it names a file
+        let named = Path::new(out).extension().and_then(|e| e.to_str()).and_then(To::from_text);
+        w.to = w.to.or(named.filter(|_| !Path::new(out).is_dir()));
+    }
+    if !w.read && w.to.is_none() {
+        return Err("Say what to write: --to csv, tsv, json, ods, xlsx, latex, matlab, python, r or project.".into());
+    }
+    if w.out.as_deref() == Some("-") {
+        match w.to {
+            Some(t) if t.is_text() => {}
+            Some(_) => return Err("Only text goes to the standard output: csv, tsv, json, latex, matlab, python or r.".into()),
+            None => return Err("--out - needs --to with a format of text, such as csv.".into()),
+        }
+    }
+    if w.x_values != XValues::Recorded && !matches!(w.to, Some(To::Data(_))) {
+        return Err("--x-values is about the rows of a table: name its format with --to.".into());
+    }
+    Ok(w)
+}
+
+/// `*.zip` as every such file, where the shell has not done it already: Windows' does not.
+fn every_file_of(asked: &Path) -> Vec<PathBuf> {
+    let as_it_is = vec![asked.to_path_buf()];
+    let Some((before, after)) = asked.file_name().and_then(|n| n.to_str()).and_then(|n| n.split_once('*')) else { return as_it_is };
+    if asked.exists() || after.contains('*') {
+        return as_it_is;
+    }
+    let folder = asked.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let fits = |p: &PathBuf| p.is_file() && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.len() >= before.len() + after.len() && n.starts_with(before) && n.ends_with(after));
+    let mut all: Vec<PathBuf> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()).filter(fits).collect();
+    all.sort();
+    if all.is_empty() { as_it_is } else { all }
+}
+
+/// A file to be: its name without a folder, what it is, and what is in it.
+struct Made {
+    name: String,
+    to: To,
+    bytes: Vec<u8>,
+}
+
+/// One run of the command: where its words go, and what it has written.
+struct Run<'a> {
+    wish: Wish,
+    out: &'a mut dyn Write,
+    err: &'a mut dyn Write,
+    written: HashSet<PathBuf>,
+}
+
+/// Do as the arguments say. `models` is asked for only when a picture is to be read. Gives the exit code.
+pub fn run(args: &[String], models: impl FnOnce() -> Models, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+    match args.first().map(String::as_str) {
+        Some("--version" | "-V") => {
+            let _ = writeln!(out, "PlotTracer {}", env!("CARGO_PKG_VERSION"));
+            return 0;
+        }
+        Some("export" | "read") if !args.iter().any(|a| a == "--help" || a == "-h") => {}
+        _ => {
+            let _ = write!(out, "{}", HELP.replace("TYPES", &types().join(", ")));
+            return 0;
+        }
+    }
+    let wish = match understood(args) {
+        Ok(w) => w,
+        Err(why) => {
+            let _ = writeln!(err, "{why}\nplottracer --help lists what there is.");
+            return 2;
+        }
+    };
+    let models = wish.read.then(models);
+    let files: Vec<PathBuf> = wish.files.iter().flat_map(|f| every_file_of(f)).collect();
+    let wish = Wish { files: files.clone(), ..wish };
+    let mut run = Run { wish, out, err, written: HashSet::new() };
+    let mut failed = 0;
+    for f in &files {
+        let done = match &models {
+            Some(m) => run.read(f, m),
+            None => run.export(f),
+        };
+        if let Err(why) = done {
+            failed += 1;
+            run.say(f, &why);
+        }
+    }
+    if files.len() > 1 {
+        let _ = writeln!(run.err, "{} of {} done.", files.len() - failed, files.len());
+    }
+    i32::from(failed > 0)
+}
+
+impl Run<'_> {
+    fn say(&mut self, file: &Path, what: &str) {
+        let _ = writeln!(self.err, "{}: {what}", file.display());
+    }
+
+    fn export(&mut self, file: &Path) -> Result<(), String> {
+        let mut app = PlotTracerApp::default();
+        if let Err(why) = app.open_project_whole(file) {
+            // the numbers are there also where the picture they were read from cannot be drawn
+            if !app.w.session.is_calibrated() {
+                return Err(why);
+            }
+            self.say(file, &why);
+        }
+        if let Some(n) = app.w.notice.take() {
+            self.say(file, &n);
+        }
+        let to = self.wish.to.ok_or("Nothing to write.")?;
+        let made = self.make(&mut app, file, to)?;
+        self.put(file, made)
+    }
+
+    fn read(&mut self, file: &Path, models: &Models) -> Result<(), String> {
+        let mut app = PlotTracerApp::default();
+        app.use_models(models.clone());
+        app.open_picture(file)?;
+        let name = plottracer_engine::axes_type_configs::config_by_id;
+        // as in the window: the type is recognized, unless it was picked
+        match self.wish.kind.clone() {
+            Some(t) => app.w.change_type(&t),
+            None => app.wait_for_the_readers(),
+        }
+        let kind = name(&app.w.config_id).map_or_else(|| app.w.config_id.clone(), |c| c.label.to_string());
+        if self.wish.kind.is_none() && app.w.suggestion.shown.is_none() {
+            self.say(file, &format!("its graph type was not recognized, so it is read as {kind}. --type names another."));
+        }
+        app.w.capture_figure();
+        // the capture asks for the type again
+        if self.wish.kind.is_some() {
+            app.w.suggestion.forget();
+        }
+        app.wait_for_the_readers();
+        app.detect_axes(&egui::Context::default());
+        app.wait_for_the_readers();
+        let refused = app.w.calib.refusal.take();
+        app.w.run_calibration();
+        if !app.w.session.is_calibrated() {
+            let why = refused.or_else(|| app.w.session.get_calibration_error().map(|e| e.to_string())).unwrap_or_else(|| "its axes cannot be read automatically.".into());
+            return Err(format!("not read, as {kind}. {why}"));
+        }
+        for said in refused.into_iter().chain(app.w.notice.take()) {
+            self.say(file, &said);
+        }
+        app.w.commit();
+        if !app.w.is_heatmap() {
+            // a figure without a legend is an ordinary one: that none was found is no news here
+            app.w.run_now(RunKind::DetectLegend);
+            app.w.extraction.said.refusal = None;
+        }
+        app.w.run_now(RunKind::AutoExtract);
+        let found = &app.w.extraction;
+        // its last words are about the window: where the places are listed, and Undo
+        let mut said: Vec<String> = found.said.auto.iter().flatten().filter(|s| !s.contains("Undo ")).cloned().collect();
+        said.extend(found.said.refusal.clone().or_else(|| app.w.calib.refusal.clone()));
+        said.extend(found.places.iter().map(|p| format!("check: {}", app.w.place_text(p))));
+        self.say(file, &format!("read as {kind}"));
+        for s in said {
+            let _ = writeln!(self.err, "  {s}");
+        }
+        let mut made = Vec::new();
+        if self.wish.out.as_deref() != Some("-") {
+            made.extend(self.make(&mut app, file, To::Project)?);
+        }
+        if let Some(to) = self.wish.to.filter(|t| *t != To::Project) {
+            made.extend(self.make(&mut app, file, to)?);
+        }
+        self.put(file, made)
+    }
+
+    fn make(&mut self, app: &mut PlotTracerApp, file: &Path, to: To) -> Result<Vec<Made>, String> {
+        let base = stem(&file.file_name().unwrap_or_default().to_string_lossy()).to_string();
+        let To::Data(target) = to else {
+            return Ok(vec![Made { name: base, to, bytes: app.w.project_to_save()?.bytes()? }]);
+        };
+        let figures: Vec<String> = app.w.documents.figures.list.iter().map(|f| f.name.clone()).collect();
+        let mut made: Vec<Made> = Vec::new();
+        for i in 0..figures.len().max(1) {
+            let figure = figures.get(i);
+            let of = |why: String| figure.map_or(why.clone(), |f| format!("{f}: {why}"));
+            app.w.switch_to_figure(i);
+            if let Some(why) = app.w.error.take() {
+                self.say(file, &of(why));
+            }
+            app.w.export_x = self.wish.x_values;
+            app.w.export_all = true;
+            if self.wish.x_values != XValues::Recorded {
+                if app.w.x_axis().is_none() {
+                    return Err(of("--x-values needs an XY graph with points on it.".into()));
+                }
+                if app.w.graphs.several() {
+                    let name = app.w.graphs.active_name().unwrap_or_default().to_string();
+                    self.say(file, &of(format!("only the graph \"{name}\" is in the table at common X values.")));
+                }
+            }
+            let text = app.w.render_export(target, self.wish.full_precision, self.wish.decimal_comma).map_err(of)?;
+            let name = match figure {
+                Some(f) => format!("{base} - {}", f.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_")),
+                None => base.clone(),
+            };
+            made.push(Made { name, to, bytes: text.bytes()? });
+        }
+        Ok(made)
+    }
+
+    /// Where each goes, all looked at before the first is written.
+    fn put(&mut self, from: &Path, made: Vec<Made>) -> Result<(), String> {
+        if self.wish.out.as_deref() == Some("-") {
+            return made.iter().try_for_each(|m| self.out.write_all(&m.bytes)).and_then(|()| self.out.flush()).map_err(|e| e.to_string());
+        }
+        let own = from.parent().unwrap_or(Path::new("")).to_path_buf();
+        let one = made.len() == 1 && self.wish.files.len() == 1;
+        let folder = match &self.wish.out {
+            None => own,
+            Some(o) => {
+                let o = PathBuf::from(o);
+                let names_a_file = !o.is_dir() && o.extension().and_then(|e| e.to_str()).and_then(To::from_text).is_some();
+                if names_a_file && !one {
+                    return Err(format!("{} is one file, and there is more than one to write. Name a folder.", o.display()));
+                }
+                if names_a_file {
+                    return self.write(vec![(o, made)]);
+                }
+                std::fs::create_dir_all(&o).map_err(|e| format!("The folder {} could not be made: {e}", o.display()))?;
+                o
+            }
+        };
+        let placed = made.into_iter().map(|m| (folder.join(format!("{}.{}", m.name, m.to.extension())), vec![m])).collect();
+        self.write(placed)
+    }
+
+    fn write(&mut self, placed: Vec<(PathBuf, Vec<Made>)>) -> Result<(), String> {
+        let mut taken = self.written.clone();
+        for (path, _) in &placed {
+            if !taken.insert(path.clone()) {
+                return Err(format!("{} was written from another file just now. Nothing more was written.", path.display()));
+            }
+            if path.exists() && !self.wish.overwrite {
+                return Err(format!("{} is there already. --overwrite replaces it.", path.display()));
+            }
+        }
+        for (path, made) in placed {
+            for m in made {
+                write_whole(&path, &m.bytes).map_err(|e| format!("{} could not be written: {e}", path.display()))?;
+            }
+            let _ = writeln!(self.out, "{}", path.display());
+            self.written.insert(path);
+        }
+        Ok(())
+    }
+}
+
+impl PlotTracerApp {
+    fn open_project_whole(&mut self, file: &Path) -> Result<(), String> {
+        match read_file(file, Door::Any).every_figure() {
+            crate::documents::Arrived::Image { .. } | crate::documents::Arrived::Page(_) => Err("this is a picture, not a project. plottracer read reads pictures.".into()),
+            a => self.take_opened(a),
+        }
+    }
+
+    fn open_picture(&mut self, file: &Path) -> Result<(), String> {
+        match read_file(file, Door::Any) {
+            a @ (crate::documents::Arrived::Image { .. } | crate::documents::Arrived::Refused(_)) => self.take_opened(a),
+            crate::documents::Arrived::Page(_) => Err("this holds pages, and which part of one is the figure is chosen in the window.".into()),
+            _ => Err("this is a project, not a picture. plottracer export writes its data.".into()),
+        }
+    }
+
+    /// Until the graph type, the axes and the names asked for have been answered.
+    fn wait_for_the_readers(&mut self) {
+        let ctx = egui::Context::default();
+        loop {
+            self.follow_suggestion(&ctx);
+            self.follow_reader(&ctx);
+            if !self.suggesting.busy() && !self.auto_axes.reading() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+}

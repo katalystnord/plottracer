@@ -50,6 +50,10 @@ getrandom = { version = "0.4", features = ["wasm_js"] }
 wgpu = { version = "30", default-features = false, features = ["webgl"] }
 console_error_panic_hook = "0.1"
 
+# the console the program was started from, for the command line (MIT or Apache-2.0); already in the tree
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+
 # files dropped on the window under Wayland: egui's own clipboard library, changed (vendor/smithay-clipboard; MIT)
 [target.'cfg(target_os = "linux")'.dependencies]
 smithay-clipboard = "0.7.3"

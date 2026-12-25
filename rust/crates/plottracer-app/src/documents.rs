@@ -744,7 +744,25 @@ impl Errand {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+impl Arrived {
+    /// Another program's project with all its figures, where the window asks which.
+    pub(crate) fn every_figure(self) -> Arrived {
+        match self {
+            Arrived::Foreign(listed) => read_every_foreign_figure(&listed),
+            a => a,
+        }
+    }
+}
+
 impl PlotTracerApp {
+    /// Put in hand what was read, or say why it is not.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn take_opened(&mut self, a: Arrived) -> Result<(), String> {
+        self.w.arrived(a);
+        self.w.error.take().map_or(Ok(()), Err)
+    }
+
     /// Open a file now, on this thread: the command line, and tests.
     pub fn open_path(&mut self, path: &Path) {
         self.take_in(read_file(path, Door::Any), None);

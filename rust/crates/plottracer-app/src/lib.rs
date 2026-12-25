@@ -16,6 +16,8 @@ pub mod category_stage;
 pub mod cell_editor;
 pub mod challenge;
 pub mod clock;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod command_line;
 pub mod dialogs;
 pub mod documents;
 pub mod export_menu;
