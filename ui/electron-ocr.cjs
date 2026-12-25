@@ -196,6 +196,8 @@ async function shutdownOcr() {
   worker = null
   pending.clear()
   if (w) void letGo(w)
+  // unref'd, a thread keeps nothing waiting; here it must
+  for (const l of leaving.keys()) l.ref()
   await Promise.all(leaving.values())
 }
 
