@@ -75,79 +75,25 @@
     </div>
       <article class="rel">
         <div class="rel-head">
-          <span class="rel-ver data">2.9.6</span>
-          <span class="rel-when">2026-12</span>
-        </div>
-        <div class="rel-body">
-          <h2>The automatic buttons stand out</h2>
-          <p class="rel-lede">2.9.6 makes the buttons that read the figure by themselves easy to tell from the rest, and fixes one defect.</p>
-          <ul>
-        <li>The automatic buttons share a light teal tint: Automatic axis detection, Auto detect legend, Auto-extract all series, Find error bars and the others that have PlotTracer do the reading.</li>
-        <li>A color key box drawn over a whole figure no longer takes minutes to read.</li>
-          </ul>
-          <p class="rel-more"><a href="https://github.com/katalystnord/plottracer/releases/tag/v2.9.6">Full release notes for 2.9.6</a></p>
-        </div>
-      </article>
-
-      <article class="rel">
-        <div class="rel-head">
-          <span class="rel-ver data">2.9.5</span>
-          <span class="rel-when">2026-12</span>
-        </div>
-        <div class="rel-body">
-          <h2>The rest of the review</h2>
-          <p class="rel-lede">2.9.5 fixes the smaller faults left over from the review behind 2.9.4. Each fix comes with a test that fails without it.</p>
-          <ul>
-        <li>A very large project of several figures opens again. Past 32 MB of points it was saved, then refused as damaged.</li>
-        <li>Engauge projects in very small units, such as picoamperes, are read.</li>
-        <li>A TIFF or PDF whose first page is damaged opens at the first page that can be drawn, and says which were left out.</li>
-        <li>A series called "History", or one with an apostrophe first or last, no longer stops the Excel export.</li>
-        <li>On a heatmap, Calibrate is one step to undo, and turning or cropping the picture no longer makes the card say that the axes have moved.</li>
-        <li>Cancel before the Trace Challenge starts leaves your figure open.</li>
-        <li>Category names on offer are withdrawn when an undo takes their categories away.</li>
-          </ul>
-          <p class="rel-more"><a href="https://github.com/katalystnord/plottracer/releases/tag/v2.9.5">Full release notes for 2.9.5</a></p>
-        </div>
-      </article>
-
-      <article class="rel">
-        <div class="rel-head">
-          <span class="rel-ver data">2.9.4</span>
+          <span class="rel-ver data">2.9.7</span>
           <span class="rel-when">2026-12</span>
         </div>
         <div class="rel-body">
           <h2>Readings that could come out wrong without a word</h2>
-          <p class="rel-lede">2.9.4 follows a review of the whole program, looking for values that were wrong and work that was lost without a warning. Each fix comes with a test that fails without it.</p>
+          <p class="rel-lede">2.9.7 gathers everything made since 2.9.2. Most of it comes from a review of the whole program, looking for values that were wrong and work that was lost without a warning. Each fix comes with a test that fails without it.</p>
           <ul>
         <li>A stacked bar stands on the bar below it in its own category, also when a series has no segment in one of them.</li>
         <li>Flipping, turning or cropping the picture leaves pie, polar and chart recorder readings as they were.</li>
         <li>A curve fit follows its points when they are moved, added or deleted, and a polynomial fit no longer depends on the unit of x.</li>
         <li>Finding histogram bars after placing one edge by hand no longer shifts every bin by one edge.</li>
-        <li>A value typed for a heatmap cell goes to the cell you see picked.</li>
-        <li>Exporting one series of several, or one figure of several, no longer counts as saving: closing asks first.</li>
-        <li>The arrow keys move every selected point, also across several lines.</li>
-        <li>Python, R and MATLAB exports keep series such as "Dose +" and "Dose -" apart.</li>
-        <li>WebPlotDigitizer projects with several pictures open each figure on its own picture.</li>
+        <li>A value typed for a heatmap cell goes to the cell you see picked, and the matrix runs the way the figure does.</li>
+        <li>PlotTracer asks before unsaved figures are discarded, also after "+ Extract another graph" or after exporting only part of the work.</li>
+        <li>Automatic axis detection keeps its answer when it is pressed right after opening an image.</li>
+        <li>Tracing a white bar, or reading a color key drawn over a whole figure, no longer takes minutes.</li>
+        <li>Very large projects, damaged TIFF and PDF first pages, Engauge projects in very small units, and WebPlotDigitizer projects with several pictures open as they should.</li>
+        <li>The buttons that read the figure by themselves share a light teal tint.</li>
           </ul>
-          <p class="rel-more"><a href="https://github.com/katalystnord/plottracer/releases/tag/v2.9.4">Full release notes for 2.9.4</a></p>
-        </div>
-      </article>
-
-      <article class="rel">
-        <div class="rel-head">
-          <span class="rel-ver data">2.9.3</span>
-          <span class="rel-when">2026-12</span>
-        </div>
-        <div class="rel-body">
-          <h2>Four fixes</h2>
-          <p class="rel-lede">2.9.3 fixes four defects in 2.9.2. Each fix comes with a test that fails without it.</p>
-          <ul>
-        <li>"+ Extract another graph" no longer marks unsaved work as saved: PlotTracer asks before another image or closing would discard it.</li>
-        <li>A figure without error bars is told so once, not once for every end of every point.</li>
-        <li>A heatmap's matrix runs the way the figure does. It was printed upside down when the first row is at the top; the values and the exported file were right.</li>
-        <li>Deleting a point with Del takes its error bars with it.</li>
-          </ul>
-          <p class="rel-more"><a href="https://github.com/katalystnord/plottracer/releases/tag/v2.9.3">Full release notes for 2.9.3</a></p>
+          <p class="rel-more"><a href="https://github.com/katalystnord/plottracer/releases/tag/v2.9.7">Full release notes for 2.9.7</a></p>
         </div>
       </article>
 

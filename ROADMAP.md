@@ -1,6 +1,6 @@
 # PlotTracer roadmap
 
-Updated 2026-12-23. It replaces the roadmap of 2026-11-07 in `plottracer-ref`.
+Updated 2026-12-25. What 3.0 needs is in `docs/v3.0-plan.md` (draft). It replaces the roadmap of 2026-11-07 in `plottracer-ref`.
 
 It lives beside the code so that it changes in the same commit as the work. Where a line says *suggested*, it is
 Claude's suggestion and David has not decided it.
@@ -9,7 +9,7 @@ Claude's suggestion and David has not decided it.
 
 | | |
 |---|---|
-| **Today's app** (TypeScript, Electron) | 2.9.6 on the apt server. The last public release on GitHub is 2.9.2; 2.9.3 to 2.9.6 wait for David to read their notes. |
+| **Today's app** (TypeScript, Electron) | 2.9.7 everywhere since 2026-12-25: GitHub, the website, the apt server. Its code also lives in the private `plottracer-ts`. |
 | **The Rust app** (egui) | Does what today's app does, on Linux. David started using it on 2026-12-23. |
 | **The web version** | The same Rust code in a browser, AI models included. Runs on brick only; not on the internet. |
 

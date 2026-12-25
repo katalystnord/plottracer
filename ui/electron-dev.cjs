@@ -82,7 +82,7 @@ function createWindow() {
 
   // Same unsaved-work close guard as production (audit B1) -- both entry points
   // wire it so they can't drift. See electron-close-guard.cjs.
-  attachCloseGuard(ipcMain, mainWindow)
+  attachCloseGuard(ipcMain, mainWindow, process.platform === 'darwin' ? app : null)
 }
 
 app.whenReady().then(createWindow)

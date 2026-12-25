@@ -27,17 +27,30 @@
 // state machine is unit-testable without launching Electron.
 'use strict'
 
-function attachCloseGuard(ipcMain, win) {
+/**
+ * `app` is given on a Mac only. There the app outlives its window, and asking first cancels the quit that Cmd+Q began:
+ * approving then closed the window and left PlotTracer running in the Dock. So a quit that was asked about is taken up
+ * again once it is approved.
+ */
+function attachCloseGuard(ipcMain, win, app = null) {
   let allowClose = false
   let ready = false
+  let quitting = false
+  const onBeforeQuit = () => {
+    quitting = true
+  }
+  if (app) app.on('before-quit', onBeforeQuit)
 
   const onReady = () => {
     ready = true
   }
   const onResponse = (_event, allow) => {
+    const quit = quitting
+    quitting = false // refused, the app stays: closing the window later is not that quit
     if (!allow || win.isDestroyed()) return
     allowClose = true
-    win.close()
+    if (quit) app.quit()
+    else win.close()
   }
 
   ipcMain.on('app:close-guard-ready', onReady)
@@ -55,6 +68,7 @@ function attachCloseGuard(ipcMain, win) {
   win.on('closed', () => {
     ipcMain.removeListener('app:close-guard-ready', onReady)
     ipcMain.removeListener('app:close-response', onResponse)
+    if (app) app.removeListener('before-quit', onBeforeQuit)
   })
 }
 
