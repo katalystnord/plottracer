@@ -161,7 +161,7 @@ it running.
 - [ ] **Several coordinate systems in one picture:** comes with multi-graph, below
 - [x] **Degrees, minutes and seconds** as axis values (3.1), typed or read from the labels; recorded as decimal degrees
 - [ ] **Import and export from the command line** without a person. An agent can do it over MCP, with the window open
-- [ ] **JPEG 2000** pictures
+- [x] **JPEG 2000** pictures (3.1)
 
 ## Then: multi-graph
 

@@ -3063,6 +3063,7 @@ dependencies = [
  "egui",
  "egui_kittest",
  "getrandom",
+ "hayro-jpeg2000",
  "image",
  "js-sys",
  "plottracer-core",

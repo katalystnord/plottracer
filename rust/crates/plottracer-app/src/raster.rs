@@ -38,6 +38,9 @@ impl Raster {
         if looks_like_svg(bytes) {
             return Raster::from_svg(bytes);
         }
+        if is_jpeg2000(bytes) {
+            return Raster::from_jpeg2000(bytes);
+        }
         let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
         let mut decoder = reader.into_decoder().map_err(|e| e.to_string())?;
         // a camera stores which way is up beside the pixels, and a browser shows the picture that way up
@@ -54,6 +57,34 @@ impl Raster {
         let img = img.into_rgba8();
         let (w, h) = img.dimensions();
         Ok(Raster { rgba: img.into_raw(), width: w as usize, height: h as usize })
+    }
+
+    fn from_jpeg2000(bytes: &[u8]) -> Result<Raster, String> {
+        use hayro_jpeg2000::{ColorSpace, DecodeSettings, DecoderContext, Image};
+        let picture = Image::new(bytes, &DecodeSettings::default()).map_err(|e| e.to_string())?;
+        let (w, h) = (picture.width(), picture.height());
+        if let Some(why) = too_large(w.into(), h.into()) {
+            return Err(why);
+        }
+        let mut context = DecoderContext::default();
+        let data = picture.decode(&mut context).map_err(|e| e.to_string())?.data_u8().map_err(|_| "it was stopped")?;
+        let (n, pixels) = (usize::from(picture.color_space().num_channels()) + usize::from(picture.has_alpha()), w as usize * h as usize);
+        if n == 0 || data.len() != n * pixels {
+            return Err("its color planes do not fit together".into());
+        }
+        let ink = |c: u8, k: u8| ((255 - u16::from(c)) * (255 - u16::from(k)) / 255) as u8;
+        let rgba = data
+            .chunks_exact(n)
+            .flat_map(|p| {
+                let alpha = if picture.has_alpha() { p[n - 1] } else { 255 };
+                match (picture.color_space(), n - usize::from(picture.has_alpha())) {
+                    (ColorSpace::CMYK, 4) => [ink(p[0], p[3]), ink(p[1], p[3]), ink(p[2], p[3]), alpha],
+                    (_, 3..) => [p[0], p[1], p[2], alpha],
+                    _ => [p[0], p[0], p[0], alpha],
+                }
+            })
+            .collect();
+        Ok(Raster { rgba, width: w as usize, height: h as usize })
     }
 
     /// What kind of picture these bytes are, for a project that keeps them as they came; None for one the web app
@@ -185,6 +216,11 @@ impl Layers {
     }
 }
 
+/// A JPEG 2000 file, or the bare stream inside one.
+fn is_jpeg2000(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\0\0\0\x0cjP  ") || bytes.starts_with(&[0xff, 0x4f, 0xff, 0x51])
+}
+
 fn looks_like_svg(bytes: &[u8]) -> bool {
     let head = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]);
     let head = head.trim_start_matches('\u{feff}').trim_start();
@@ -202,6 +238,24 @@ mod tests {
         assert_eq!((c.width, c.height), (2, 1));
         assert_eq!(c.rgba, (16..24).collect::<Vec<u8>>());
         assert!(r.crop(3, 0, 1, 1).is_none());
+    }
+
+    #[test]
+    fn a_jpeg_2000_picture_opens_as_the_same_pixels() {
+        let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/jpeg2000");
+        let open = |n: &str| Raster::open(&at.join(n)).unwrap();
+        let png = open("lines.png");
+        assert!(open("lines.jp2").rgba == png.rgba);
+        assert_eq!(Raster::mime(&std::fs::read(at.join("lines.jp2")).unwrap()), None, "a project keeps it as a PNG");
+        let off = |r: &Raster, of: &dyn Fn(&[u8]) -> u8| {
+            assert_eq!((r.width, r.height), (png.width, png.height));
+            r.rgba.chunks(4).zip(png.rgba.chunks(4)).map(|(a, b)| f64::from(a[0].abs_diff(of(b)))).sum::<f64>() / (r.width * r.height) as f64
+        };
+        let grey = |p: &[u8]| (0.299 * f64::from(p[0]) + 0.587 * f64::from(p[1]) + 0.114 * f64::from(p[2])).round() as u8;
+        assert!(off(&open("grey.j2k"), &grey) < 0.6);
+        assert!(off(&open("lossy.jp2"), &|p| p[0]) < 3.0);
+        let clear = open("alpha.jp2");
+        assert!(clear.rgba.chunks(4).any(|p| p[3] == 0) && clear.rgba.chunks(4).zip(png.rgba.chunks(4)).all(|(a, b)| a[..3] == b[..3]));
     }
 
     #[test]

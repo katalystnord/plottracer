@@ -38,7 +38,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use web_time::Instant;
 
-pub const IMAGE_EXTENSIONS: [&str; 10] = ["png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "pdf", "tif", "tiff"];
+pub const IMAGE_EXTENSIONS: [&str; 14] = ["png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "pdf", "tif", "tiff", "jp2", "j2k", "jpx", "jpf"];
 pub(crate) const SUPPORTED_IMAGE_FORMATS: &str = "PNG, JPG, GIF, BMP, WEBP, SVG, PDF, TIFF";
 
 pub const UNSAVED_WORK: &str = "The calibration or data points of this figure have not been saved or exported.";

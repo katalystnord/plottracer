@@ -60,7 +60,7 @@ No account required, no data sent to any server, and no dependency on any compan
 
 **Measurements** - distance, angle, area, slope, and a px→real-unit "Set scale" reference, kept as a separate collection from the series data.
 
-**Images & documents** - PNG, JPG, GIF, BMP, WEBP, SVG, **PDF (multi-page)**, and **TIFF / multipage TIFF** (historic scans). Rotate, flip, crop, and fine-angle deskew - all undoable.
+**Images & documents** - PNG, JPG, GIF, BMP, WEBP, SVG, JPEG 2000, **PDF (multi-page)**, and **TIFF / multipage TIFF** (historic scans). Rotate, flip, crop, and fine-angle deskew - all undoable.
 
 **Multi-figure projects** - one project holds several figures (e.g. every page of a paper), each with its own image, calibration, graph type, and series; flip between them and extract another from the retained source.
 

@@ -21,7 +21,7 @@ right corner turns while a long operation runs.
 ## 1. Open a figure
 
 **Open Image** (top bar), or drag an image onto the canvas, or paste from the
-clipboard (`Ctrl+V`). Supported: PNG, JPG, GIF, BMP, WebP, SVG, TIFF, and **PDF**
+clipboard (`Ctrl+V`). Supported: PNG, JPG, GIF, BMP, WebP, SVG, JPEG 2000, TIFF, and **PDF**
 (multi-page - you pick the page). Zoom with the scroll wheel (⌘/Ctrl+scroll on a
 trackpad); pan with the middle mouse button or `Space`+drag;
 fit the view with `Ctrl+0`.

@@ -150,6 +150,7 @@ fn pictures() -> Vec<(String, Vec<u8>)> {
             (name.to_string(), b.into_inner())
         })
         .collect();
+    out.extend(read(&["rust/fixtures/jpeg2000/grey.j2k", "rust/fixtures/jpeg2000/lossy.jp2"]));
     out.push(("a.svg".into(), b"<svg xmlns='http://www.w3.org/2000/svg' width='90' height='70' viewBox='0 0 90 70'><defs><linearGradient id='g'><stop offset='0' stop-color='red'/></linearGradient><path id='p' d='M1 1 L 40 40 C 1 2 3 4 5 6 Z'/></defs><rect width='90' height='70' fill='url(#g)'/><use href='#p' x='3' stroke='#123' stroke-width='2' stroke-dasharray='3 1'/><text x='4' y='30' font-size='12'>10 kPa</text></svg>".to_vec()));
     out
 }
