@@ -134,42 +134,45 @@
   </div>
 </section>
 
-<!-- ===================== WHAT'S NEW IN 3.0 ===================== -->
+<!-- ===================== WHAT'S NEW IN 2.9 ===================== -->
 <section class="whatsnew">
   <div class="wrap">
     <div class="wn-head">
-      <h2>New in 3.0: rebuilt, and a quarter of the size.</h2>
-      <p>PlotTracer is a new program under the same name. The screen, the tools and the keys
-        are the ones you know, and your projects and settings carry on. It downloads in 62 MB
-        instead of 249, starts sooner, and reads more of the figure by itself.</p>
+      <h2>New in 2.9: the error bars, found from the figure.</h2>
+      <p>One press on the Error bars card reads every series' error bars, each into its
+        own columns, through the same path as dragging a cap by hand. The graph type is
+        suggested the moment a figure arrives, and the figure models run several times
+        faster on your own processor.</p>
     </div>
     <div class="wn-grid">
 
       <div class="wn">
-        <h3>Heatmaps, read in two presses</h3>
-        <p>Automatic axis detection finds the corners, the columns and rows, and the color
-          key with its values. <b>Auto-extract</b> then reads the names beside the grid and
-          every cell.</p>
+        <h3>Find error bars</h3>
+        <p>For every point it follows the value axis both ways and records each end the
+          figure draws, on points and on bars, capped or not. Nothing is mirrored: a side
+          the figure does not draw is recorded as nothing, and a cap you placed is left
+          where it is. An end it cannot find is listed in <b>Places to check</b>.</p>
       </div>
 
       <div class="wn">
-        <h3>More graph types recognized</h3>
-        <p>Spider, ternary, polar and contour charts are now suggested when a figure is
-          opened, beside the common ones. A type you pick yourself is your choice and is
-          never overridden.</p>
+        <h3>The graph type, suggested on arrival</h3>
+        <p>The graph type classifier runs as soon as an image is opened, dropped or
+          pasted, and switches the type to its answer while nothing has been done to the
+          figure yet. A type you pick yourself is your choice and is never overridden.</p>
       </div>
 
       <div class="wn">
-        <h3>Series told apart by pattern</h3>
-        <p>A plain and a hatched bar in one color each go to their own legend entry. On 200
-          published bar charts, 73% of the bars land in the right series, against 37%
-          before.</p>
+        <h3>The models run natively</h3>
+        <p>The figure models run on native ONNX Runtime, 4 to 4.5 times faster than before
+          on the processor (Linux and Windows). The graphics card is used only where a trial
+          measured it faster. Where the native runtime cannot load, they run as in 2.8.</p>
       </div>
 
       <div class="wn">
-        <h3>Half the memory</h3>
-        <p>After reading three figures 3.0 holds about 660 MB, where 2.9 held 1,550. It is
-          written in Rust and no longer carries a browser engine along.</p>
+        <h3>WebPlotDigitizer's newest projects</h3>
+        <p>Projects saved as <b>.tar.gz</b> by current WebPlotDigitizer open. Its 5.5 radar
+          figures, edited images and XY axes with breaks are refused by name, instead of
+          opening with every point in the wrong place.</p>
       </div>
 
     </div>
@@ -604,7 +607,7 @@
     <div class="os-row">
       <a class="os" href="https://github.com/katalystnord/plottracer/releases">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.9c0-2.5 2-3.7 2.1-3.8-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.6.9-.8 0-1.9-.9-3.1-.8-1.6 0-3 .9-3.8 2.4-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7c1.2 0 2-1.1 2.8-2.2.9-1.3 1.2-2.5 1.3-2.6-.1 0-2.5-1-2.5-3.8zM14 5.4c.7-.8 1.1-2 1-3.1-1 0-2.1.7-2.8 1.5-.6.7-1.1 1.8-1 2.9 1.1.1 2.2-.6 2.8-1.3z"/></svg>
-        <b>macOS</b><span class="data">.dmg · Apple Silicon and Intel</span>
+        <b>macOS</b><span class="data">.dmg · Apple Silicon</span>
       </a>
       <a class="os" href="https://github.com/katalystnord/plottracer/releases">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.7 10.4 4.7V11.4H3zM3 12.6h7.4v6.7L3 18.3zM11.4 4.5 21 3.2v8.2H11.4zM11.4 12.6H21V21l-9.6-1.3z"/></svg>
@@ -621,7 +624,7 @@
       manual extraction routes, reading labels off a figure, and what each type records
       and why. Free to read without installing anything.
     </p>
-    <p class="free-note">Current release: <span class="data" id="release-tag">v3.0.0-rc.1</span> &nbsp;·&nbsp; GPL-3.0 &nbsp;·&nbsp; source on GitHub</p>
+    <p class="free-note">Current release: <span class="data" id="release-tag">v2.9.8</span> &nbsp;·&nbsp; AGPL-3.0 &nbsp;·&nbsp; source on GitHub</p>
   </div>
 </section>
 
@@ -646,7 +649,7 @@
       <p>An actively-developed, cross-platform desktop digitizer for scientific figures.
          Built by Katalyst Nord, Stockholm.</p>
       <p class="attrib" style="margin-top:14px;">
-        Distributed under the GPL-3.0. Some algorithms are clean-room
+        Distributed under the AGPL-3.0. Some algorithms are clean-room
         reimplementations of Engauge Digitizer ideas. It also reads
         WebPlotDigitizer (Ankit Rohatgi, AGPL-3.0) and StarryDigitizer
         (MATO Tomoya, MIT) projects - the formats only.
@@ -656,7 +659,7 @@
     <div class="col" style="text-align:right;min-width:180px;">
       <p><a href="https://github.com/katalystnord/plottracer">Source &amp; releases →</a></p>
       <p><a href="https://github.com/katalystnord/plottracer/releases">Download →</a></p>
-      <p><a href="https://github.com/katalystnord/plottracer/blob/master/LICENSE">License →</a></p>
+      <p><a href="https://github.com/katalystnord/plottracer/blob/v2.9.8/LICENSE">License →</a></p>
     </div>
   </div>
 </footer>
