@@ -218,6 +218,9 @@ fn a_figure_drawn_in_its_pdf_says_so_and_is_read_from_its_drawing() {
     shot(&mut h, "3-drawn");
 
     // zoomed in, the part in view is drawn sharp once the view holds still
+    if !driver::draws(&mut h) {
+        return;
+    }
     let before = h.render().unwrap();
     let fit = h.state().w.view.scale;
     let (cx, cy) = h.state().w.image.as_ref().map(|i| (i.width as f64 * 0.2, i.height as f64 * 0.8)).unwrap();

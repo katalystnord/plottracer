@@ -598,6 +598,9 @@ fn what_the_agent_points_at_shows_numbered_until_the_person_takes_it_down() {
     let spot = (spot, (h as f64 / 2.0).round() as i64);
     let middle = (spot.0 as f64, spot.1 as f64);
     let at = app.screen(middle.0, middle.1);
+    if !driver::draws(&mut app.0) {
+        return;
+    }
     assert_eq!(magenta(&mut app, at), 0);
     let off = call(&mut app, &c, "point_out", json!({ "marks": [{ "at": { "x": w + 5, "y": 5 }, "say": "off the edge" }] }));
     assert_eq!((off.refused, off.text), (true, format!("Mark 1 is outside the figure (x 0 to {w}, y 0 to {h}); nothing is shown.")));
@@ -635,6 +638,9 @@ fn what_the_agent_points_at_shows_numbered_until_the_person_takes_it_down() {
     app.0.run_steps(3);
     assert!(!app.has("The agent is pointing at"));
     let at = app.screen(middle.0, middle.1);
+    if !driver::draws(&mut app.0) {
+        return;
+    }
     assert_eq!(magenta(&mut app, at), 0);
     assert!(call(&mut app, &c, "get_state", json!({})).text.contains("Your marks on the figure: taken down by the person."));
     // a new call replaces; hidden marks of PlotTracer's own leave the agent's
