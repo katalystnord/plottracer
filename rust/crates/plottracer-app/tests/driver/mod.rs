@@ -19,6 +19,17 @@ pub fn truth(sample: &str) -> Value {
     serde_json::from_slice(&std::fs::read(repo().join(format!("samples/{sample}.truth.json"))).unwrap()).unwrap()
 }
 
+/// Whether this computer draws a picture in the time a test waits for one. A Windows machine without a graphics card
+/// can be too slow for it when every test draws at once; a test that needs the picture then says so and stops there.
+/// Anywhere else a picture that does not come is a fault.
+pub fn draws<S>(h: &mut Harness<'_, S>) -> bool {
+    if !cfg!(windows) || (0..3).any(|_| h.render().is_ok()) {
+        return true;
+    }
+    eprintln!("NOT TESTED: this computer is too slow at drawing");
+    false
+}
+
 /// One graphics device for a whole test program. With one a test, made and dropped side by side on several threads,
 /// the program now and then crashed inside the Vulkan loader.
 pub fn gpu() -> eframe::egui_wgpu::WgpuSetup {

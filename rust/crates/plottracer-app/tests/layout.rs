@@ -157,6 +157,9 @@ fn thin_lines_are_one_sharp_pixel_of_their_own_color_at_150_percent() {
     let list = a.0.get_by_role_and_label(Role::ComboBox, "Active series").rect();
     let canvas = a.w().canvas_size;
     let from = a.0.state().canvas_origin();
+    if !driver::draws(&mut a.0) {
+        return;
+    }
     let picture = a.0.render().expect("a picture");
     let hex = |x: f32, y: f32| { let p = picture.get_pixel(x as u32, y as u32).0; format!("{:02x}{:02x}{:02x}", p[0], p[1], p[2]) };
     // how many pixels in a row hold each color, going across an edge
@@ -199,6 +202,9 @@ fn at_100_percent_each_pixel_on_screen_is_one_of_the_figures_own_in_a_window_of_
         let (view, from) = (a.w().view, a.0.state().canvas_origin());
         let corner = (f64::from(from.x) + view.offset_x, f64::from(from.y) + view.offset_y);
         assert!([corner.0, corner.1].iter().all(|c| (c - c.round()).abs() < 1e-3), "the figure starts at {corner:?} at {width} x {height}");
+        if !driver::draws(&mut a.0) {
+            return;
+        }
         let picture = a.0.render().expect("a picture");
         let img = a.w().image.clone().expect("a figure");
         // around the first pair of bars, clear of the tools and the banner

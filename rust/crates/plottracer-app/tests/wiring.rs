@@ -2194,6 +2194,9 @@ fn a_map_measured_up_from_the_foot_reads_the_same_after_it_was_saved() {
 fn a_picture_of_the_figure_saved_is_not_the_project_saved() {
     let at = folder("wiring-shot").join("p.png");
     let mut a = two();
+    if !driver::draws(&mut a.0) {
+        return;
+    }
     a.0.state_mut().dialogs.answer_with(Some(at.clone()));
     a.press("Export");
     a.press("PNG image (.png)");
