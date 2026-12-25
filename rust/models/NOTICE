@@ -1,7 +1,7 @@
 PlotTracer's models, packed
 ===========================
 
-The .onnx files in the folders beside this file are packed copies of the ones in the PlotTracer source's ui/ folder,
+The .onnx files in the folders beside this file are packed copies of the ones in plottracer-ts's ui/ folder,
 where each folder's own LICENSE and NOTICE (copied here) or model card says whose they are, and what was changed before.
 
 Modification, by Katalyst Nord AB: the weights are stored in fewer bits (tools/pack.py). The detector's and the two

@@ -6,6 +6,20 @@ A fully offline, cross-platform desktop application for extracting quantitative 
 
 ![PlotTracer screenshot](docs/assets/shot-hero.png)
 
+> **New: [3.0.0-rc.1](https://plottracer.com/3.0-rc1.html), the trial version of PlotTracer 3.0.** Rebuilt in Rust, a quarter of the size, and it reads more of the figure by itself. The version to rely on until 3.0 is finished is [2.9.8](https://github.com/katalystnord/plottracer/releases/tag/v2.9.8).
+
+---
+
+## New in 3.0
+
+- **Lighter.** 62 MB to download instead of 249, and less than half the memory after reading a few figures. The screen, the tools and the keys are the same, and projects and settings from 2.9 carry on.
+- **Heatmaps read in two presses:** automatic axis detection finds the corners, the columns and rows and the color key, and Auto-extract reads the names and every cell.
+- **Spider, ternary, polar and contour charts are recognized** when a figure is opened. Contour and polar are still missed more often than not.
+- **Series told apart by pattern,** such as a plain and a hatched bar in one color.
+- **Spider charts** read without marking the legend first, **labels printed as powers of ten**, and **legend names read one by one**.
+
+Everything new, with pictures and measurements: [plottracer.com/3.0-rc1.html](https://plottracer.com/3.0-rc1.html).
+
 ---
 
 ## Why this exists
@@ -27,6 +41,7 @@ No account required, no data sent to any server, and no dependency on any compan
 **Chart / axes types** - XY, Bar, Polar, **Spider / Radar** (every spoke calibrated separately, so each axis keeps its own range), **Pie / Donut** (calibrated from the *outline*, so the center is fitted rather than clicked - which is what makes a donut, an **exploded slice** and a **tilted 3D** pie readable), **Heatmap** (x and y each independently a *category* or a *value*, with the color key calibrated as a third axis), Ternary, Map (scale bar), Circular Chart Recorder, Histogram (captures true bin *edges*, not just centers), Box Plot, **Span chart** (a bar that floats clear of the axis - a temperature range, a tornado chart - reporting both measured ends, and carrying its own error bars on each end), **Candlestick** (four marks per candle, walked bottom-up by position, with each period's direction *measured* from the body's own color and a single tick to flip a figure drawn the other way round), Line with a categorical X axis. Error bars are **not** a graph type - they are a rail tool, captured on top of whichever series they belong to.
 
 **Getting points off a figure**
+- **Read by itself, checked by you.** The graph type is suggested when a figure is opened. Automatic axis detection places the calibration points and reads their values, the legend is found and its names read, and Auto-extract reads every series, on XY, bar, spider and heatmap figures. Every step can also be done, or corrected, by hand.
 - Manual point placement, multiple series, drag-to-reposition, arrow-key nudge, click-to-edit values. On a bar or categorical-X figure a **Category** column carries each bar's name - *you* type it, reading the figure's own tick labels; nothing is inferred from the pixels. On a Bar chart the table is one row per category and one column per series, so a grouped figure shows every series at once, and typing a name once updates every series bound to that category. An unnamed bar reads as a **dash, never an invented "Bar 1"** - a placeholder in an export is indistinguishable from a transcription.
 - **Auto-extract** (one wand tool): flood-fill (Segment Fill), auto-trace by color (continuous curve *or* scatter markers), a blob detector, and interpolation-assist (guide points + a centripetal spline). A **live mask preview** shows exactly which pixels a trace will capture before you commit, and you can **restrict a trace to a drawn box**.
 - **Bars are captured as a drag-box, corner to corner.** A bar's value is its *extent*, not a point on it, so the two dragged corners **are** the measurement - nothing is averaged or centroided away. That covers plain, grouped and stacked bars, and a bar below the baseline reads negative. A bar that floats clear of the axis is a **Span chart**, a type of its own since v2.5 - so Bar means exactly what its name says, measured from the figure's own origin. **Auto-extract by color works on Bar and Histogram** for exactly the same reason: a bar blob's own *bounding box* is its two ends. Box Plot and Line still decline it - a box's five letter-values and a categorical point are not a bounding box - rather than quietly return the midpoint.
@@ -77,7 +92,10 @@ No account required, no data sent to any server, and no dependency on any compan
 
 ## Download and install
 
-Installers for **Linux** (AppImage + `.deb`), **Windows** (`.exe`), and **macOS** (`.dmg`, for Apple chips) are on the [releases page](https://github.com/katalystnord/plottracer/releases).
+Installers for **Linux** (AppImage + `.deb`), **Windows** (`.exe`), and **macOS** (`.dmg`, for Apple chips) are on the [releases page](https://github.com/katalystnord/plottracer/releases):
+
+- **[3.0.0-rc.1](https://github.com/katalystnord/plottracer/releases/tag/v3.0.0-rc.1)**, the trial version of 3.0
+- **[2.9.8](https://github.com/katalystnord/plottracer/releases/tag/v2.9.8)**, the stable version, and the last of PlotTracer 2. Its code is in [plottracer-ts](https://github.com/katalystnord/plottracer-ts).
 
 > The mac and Windows builds are currently **unsigned** - on first launch macOS Gatekeeper needs a right-click → *Open*, and Windows SmartScreen a *More info → Run anyway*. Code-signing is a planned follow-up.
 
@@ -94,7 +112,7 @@ chmod +x PlotTracer-<version>-x86_64.AppImage
 sudo apt install ./plottracer_<version>_amd64.deb
 ```
 
-It takes the place of an installed PlotTracer 2 and keeps its settings. Both need glibc 2.35 or newer (Ubuntu 22.04, Debian 12).
+It takes the place of an installed PlotTracer 2 and keeps its settings. To go back, install 2.9.8 again. Both need glibc 2.35 or newer (Ubuntu 22.04, Debian 12).
 
 ---
 
@@ -136,7 +154,7 @@ Good to know:
 
 ## Build from source
 
-PlotTracer is written in Rust. With [Rust](https://rustup.rs) 1.93 or later and a C++ compiler installed:
+PlotTracer is written in Rust. With [Rust](https://rustup.rs) 1.96 or later and a C++ compiler installed:
 
 ```bash
 git clone https://github.com/katalystnord/plottracer.git
@@ -177,7 +195,7 @@ rust/crates/
 
 The import filters are verified against project files **the other tools themselves wrote** - a fixture we authored ourselves would only prove that we agree with ourselves.
 
-The WebPlotDigitizer files are generated by running WebPlotDigitizer's own code (releases 3.12 to 4.7, fetched at run time) on PlotTracer's own sample figures and ground truth, so they show what that tool actually writes while the content is ours; no WebPlotDigitizer file is committed. See [`engine/__tests__/fixtures/wpd/PROVENANCE.md`](engine/__tests__/fixtures/wpd/PROVENANCE.md) and `tools/make-wpd-fixtures.mjs`. Engauge Digitizer's test corpus is GPL-2.0, which is incompatible with this project's AGPL-3.0, so none of it lives in this tree. Its reader was instead verified against all 44 of those files **locally**, and the fixtures committed for it are ones we wrote from the format itself.
+The WebPlotDigitizer files are generated by running WebPlotDigitizer's own code (releases 3.12 to 4.7, fetched at run time) on PlotTracer's own sample figures and ground truth, so they show what that tool actually writes while the content is ours; no WebPlotDigitizer file is committed. See [`rust/fixtures/engine/wpd/PROVENANCE.md`](rust/fixtures/engine/wpd/PROVENANCE.md). Engauge Digitizer's test corpus is GPL-2.0, which is incompatible with this project's GPL-3.0, so none of it lives in this tree. Its reader was instead verified against all 44 of those files **locally**, and the fixtures committed for it are ones we wrote from the format itself.
 
 Several algorithms (flood-fill curve tracing, grid-line removal, curve fitting, geometry/statistics) are **clean-room** reimplementations of ideas from **Engauge Digitizer** (Mark Mitchell, Jason Nicholson; GPL-2.0) - written from the algorithm descriptions, not translated from the C++ source.
 
@@ -189,7 +207,7 @@ PlotTracer also reads **StarryDigitizer** projects (MATO Tomoya; MIT). Its licen
 
 The icon set is derived from **Ketcher** by EPAM Systems (Apache-2.0).
 
-Reading text off a figure (category names, axis labels) uses the **PP-OCRv6** tiny text detection and recognition models from **PaddleOCR** (Apache-2.0), run by **ONNX Runtime** (MIT). Both are **bundled**: the models ship as files inside the app, converted from PaddlePaddle's published format to ONNX (`tools/ocr-model/build.sh` reproduces the conversion), so no part of a figure, and no request of any kind, leaves the machine to read a label. That is verified rather than asserted - the test removes `fetch`, `http.request` and `https.request` outright and the labels still read. The license texts and notices ship in `ui/ocr-model/`.
+Reading text off a figure (category names, axis labels) uses the **PP-OCRv6** tiny text detection and recognition models from **PaddleOCR** (Apache-2.0), run by **ONNX Runtime** (MIT). Both are **bundled**: the models ship as files inside the app, converted from PaddlePaddle's published format to ONNX (`tools/ocr-model/build.sh` in [plottracer-ts](https://github.com/katalystnord/plottracer-ts) reproduces the conversion) and stored in fewer bits, so no part of a figure, and no request of any kind, leaves the machine to read a label. The license texts and notices ship in `rust/models/ocr-model/`.
 
 > PaddleOCR / PP-OCRv6 - Copyright (c) 2016 PaddlePaddle Authors
 > Licensed under the Apache License 2.0
@@ -209,6 +227,13 @@ PlotTracer, under the GPL; they contain no copy of the training figures or annot
 > RF-DETR - Copyright (c) Roboflow
 > Licensed under the Apache License 2.0
 > <https://github.com/roboflow/rf-detr>
+
+Suggesting a figure's graph type uses two bundled classifiers: **DocumentFigureClassifier** v2.5 from the **Docling**
+project (MIT), and our own fine-tune of it. See [`rust/models/figtype-model/NOTICE`](rust/models/figtype-model/NOTICE).
+
+> DocumentFigureClassifier - Copyright The Docling Contributors
+> Licensed under the MIT License
+> <https://huggingface.co/docling-project/DocumentFigureClassifier-v2.5>
 
 ---
 

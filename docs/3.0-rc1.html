@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PlotTracer 3.0.0-rc.1 - what is new, and downloads</title>
+<meta name="description" content="PlotTracer 3.0.0-rc.1, the trial version of PlotTracer 3.0: rebuilt in Rust, a quarter of the size, and reading more of the figure by itself. Downloads for Linux, Windows and Mac.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="PlotTracer 3.0.0-rc.1: rebuilt, and a quarter of the size">
+<meta property="og:description" content="A free, offline desktop digitizer for scientific figures. Graph in, reliable data out.">
+<meta property="og:image" content="https://plottracer.com/assets/shot-hero.png">
+<meta property="og:url" content="https://plottracer.com/3.0-rc1.html">
+<link rel="canonical" href="https://plottracer.com/3.0-rc1.html">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23f1f6f7'/%3E%3Cg transform='translate(11,11) scale(1.22)' stroke-linecap='round'%3E%3Ccircle cx='26' cy='27' r='17' fill='none' stroke='%23167782' stroke-width='4.2'/%3E%3Cpath d='M16 35 C 21 33 24 21 36 18.5' fill='none' stroke='%23167782' stroke-width='3.5'/%3E%3Ccircle cx='26.3' cy='25.2' r='3.9' fill='%23fff' stroke='%23167782' stroke-width='2.5'/%3E%3Cline x1='40' y1='41' x2='54' y2='55' stroke='%23167782' stroke-width='5.4'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preload" href="assets/fonts/ibm-plex-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/site.css?v=f594ae4266">
+</head>
+<body>
+
+<!-- ===================== TOP BAR ===================== -->
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="index.html">
+      <svg viewBox="0 0 512 512" aria-hidden="true">
+        <rect x="1" y="1" width="510" height="510" rx="113" fill="var(--card)" stroke="var(--line)" stroke-width="2"/>
+        <g transform="translate(56,56) scale(6.25)" stroke-linecap="round">
+          <path d="M5 48 C 19 46 30 31 59 15" fill="none" stroke="var(--ink-faint)" stroke-width="2.3"/>
+          <circle cx="26" cy="27" r="15" fill="var(--card)"/>
+          <path d="M16 35 C 21 33 24 21 36 18.5" fill="none" stroke="var(--teal)" stroke-width="3.5"/>
+          <circle cx="26.3" cy="25.2" r="3.9" fill="var(--card)" stroke="var(--teal)" stroke-width="2.5"/>
+          <circle cx="26" cy="27" r="17" fill="none" stroke="var(--teal)" stroke-width="4.2"/>
+          <line x1="40" y1="41" x2="54" y2="55" stroke="var(--teal)" stroke-width="5.4"/>
+        </g>
+      </svg>
+      PlotTracer
+    </a>
+    <nav class="top">
+      <a class="hideable" href="index.html#how">How it works</a>
+      <a class="hideable" href="index.html#types">Graph types</a>
+      <a class="hide-narrow" href="accuracy.html">Accuracy</a>
+      <a class="hide-narrow" href="releases.html">Releases</a>
+      <a class="hide-narrow" href="https://github.com/katalystnord/plottracer">GitHub</a>
+      <a href="#download" class="btn btn-primary" style="padding:8px 16px;">Download</a>
+    </nav>
+  </div>
+</header>
+
+<style>
+  .rc-table { border-collapse: collapse; width: 100%; max-width: 44em; }
+  .rc-table th, .rc-table td { text-align: left; padding: 11px 16px 11px 0; border-bottom: 1px solid var(--line); }
+  .rc-table thead th { color: var(--ink-soft); font-size: 0.9rem; font-weight: 600; }
+  .rc-table tbody th { font-weight: 400; }
+  .rc-table td:last-child { color: var(--teal-deep); font-weight: 600; }
+  .rc-list { color: var(--ink-soft); padding-left: 1.1em; max-width: 46em; margin: 0; }
+  .rc-list li { margin-bottom: 9px; }
+  .rc-list b { color: var(--ink); }
+</style>
+
+<section id="download" class="download">
+  <div class="wrap">
+    <h1>PlotTracer 3.0.0-rc.1</h1>
+    <p class="lede" style="margin:16px auto 0;">
+      A new program under the same name: rebuilt, a quarter of the size, and reading more of
+      the figure by itself. This is a trial version, for you to try before 3.0 is finished.
+    </p>
+    <div class="os-row">
+      <a class="os" href="https://github.com/katalystnord/plottracer/releases/download/v3.0.0-rc.1/plottracer_3.0.0-rc.1_arm64.dmg">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.9c0-2.5 2-3.7 2.1-3.8-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.6.9-.8 0-1.9-.9-3.1-.8-1.6 0-3 .9-3.8 2.4-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7c1.2 0 2-1.1 2.8-2.2.9-1.3 1.2-2.5 1.3-2.6-.1 0-2.5-1-2.5-3.8zM14 5.4c.7-.8 1.1-2 1-3.1-1 0-2.1.7-2.8 1.5-.6.7-1.1 1.8-1 2.9 1.1.1 2.2-.6 2.8-1.3z"/></svg>
+        <b>macOS</b><span class="data">.dmg · Apple Silicon · 62 MB</span>
+      </a>
+      <a class="os" href="https://github.com/katalystnord/plottracer/releases/download/v3.0.0-rc.1/plottracer_3.0.0-rc.1_x64.exe">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.7 10.4 4.7V11.4H3zM3 12.6h7.4v6.7L3 18.3zM11.4 4.5 21 3.2v8.2H11.4zM11.4 12.6H21V21l-9.6-1.3z"/></svg>
+        <b>Windows</b><span class="data">.exe · x64 · 53 MB</span>
+      </a>
+      <a class="os" href="https://github.com/katalystnord/plottracer/releases/download/v3.0.0-rc.1/plottracer_3.0.0.rc.1_amd64.deb">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c-2.3 0-3.3 1.8-3.3 3.6 0 1.2.1 2.4-.6 3.7C7 11 5.6 12.6 5.6 15c0 .9.3 1.6.2 2.3-.2.8-1 1.4-1 2.2 0 .9 1 1.3 2.2 1.5 1 .2 1.7.9 2.6 1.2.6.2 1.5.3 2.4.3s1.8-.1 2.4-.3c.9-.3 1.6-1 2.6-1.2 1.2-.2 2.2-.6 2.2-1.5 0-.8-.8-1.4-1-2.2-.1-.7.2-1.4.2-2.3 0-2.4-1.4-4-2.5-5.7-.7-1.3-.6-2.5-.6-3.7C15.3 3.8 14.3 2 12 2z"/></svg>
+        <b>Linux</b><span class="data">.deb · Ubuntu, Debian · 62 MB</span>
+      </a>
+    </div>
+    <p class="free-note">Other Linux systems: <a href="https://github.com/katalystnord/plottracer/releases/download/v3.0.0-rc.1/PlotTracer-3.0.0-rc.1-x86_64.AppImage">AppImage, 68 MB</a>
+      &nbsp;·&nbsp; <a href="https://github.com/katalystnord/plottracer/releases/tag/v3.0.0-rc.1">Release notes on GitHub</a>
+      &nbsp;·&nbsp; Stable version: <a href="https://github.com/katalystnord/plottracer/releases/tag/v2.9.8">2.9.8</a></p>
+  </div>
+</section>
+
+<section class="whatsnew">
+  <div class="wrap">
+    <div class="wn-head">
+      <h2>The PlotTracer you know, much lighter.</h2>
+      <p>3.0 is written in Rust instead of running inside a browser engine. The screen, the
+        tools and the keys are the same, and your projects and settings from 2.9 carry on.</p>
+    </div>
+    <table class="rc-table data">
+      <thead><tr><th scope="col">On the same Linux computer</th><th scope="col">2.9</th><th scope="col">3.0</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Download (.deb)</th><td>249 MB</td><td>62 MB</td></tr>
+        <tr><th scope="row">Installed</th><td>499 MB</td><td>128 MB</td></tr>
+        <tr><th scope="row">Memory, a figure open</th><td>523 MB</td><td>328 MB</td></tr>
+        <tr><th scope="row">Memory, after reading three figures</th><td>about 1,550 MB</td><td>about 660 MB</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="showcase">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>It reads more by itself.</h2>
+      <p>Everything it reads is yours to check and change, as before.</p>
+    </div>
+    <div class="shots" style="margin-bottom: clamp(26px, 4vw, 40px);">
+      <figure class="shot-card" style="grid-column: 1 / -1;">
+        <img class="shot" loading="lazy" src="assets/shot-heatmap.png" width="2880" height="1880"
+          alt="The PlotTracer desktop app reading a heatmap of target engagement over time: five treatments against time in hours, its column boundaries at 0, 1, 2, 4, 8 and 24 hours and visibly unequal, all 25 cells read through the calibrated color key, and the extracted matrix in the right panel tinted with the figure's own colors, each row and column showing the range it spans.">
+        <figcaption><b>Heatmaps, in two presses.</b> Automatic axis detection finds the corners, the columns and rows, and the color key with two of its values. Auto-extract then reads the names beside the grid and every cell.</figcaption>
+      </figure>
+      <figure class="shot-card">
+        <img class="shot" loading="lazy" src="assets/shot-spider.png" width="2880" height="1880"
+          alt="A spider / radar chart in PlotTracer - a six-axis material performance profile - with all three film series traced by color, each axis named and calibrated on its own scale, and the extracted values listed one row per axis in the right panel.">
+        <figcaption><b>Spider charts, without marking the legend.</b> Auto-extract finds the series by itself and reads each one where it crosses every axis.</figcaption>
+      </figure>
+      <figure class="shot-card">
+        <img class="shot" loading="lazy" src="assets/shot-hero.png" width="2880" height="1880"
+          alt="The PlotTracer desktop app after one press of Auto-extract all series on a storage modulus figure: four blends drawn as colored lines with markers, each read as its own series and named from the legend, the legend outlined where it was detected, the data area marked, and the values of every series in the right-hand panel.">
+        <figcaption><b>Legends, name by name.</b> On 200 published bar charts, 90% of the names in the legend are read exactly right, against 74% before.</figcaption>
+      </figure>
+    </div>
+    <div class="wn-grid">
+      <div class="wn">
+        <h3>Four more graph types recognized</h3>
+        <p>Spider, ternary, polar and contour charts used to open as XY. On 536 published figures checked by hand, 445 get the right type or rightly none, against 332 before. Contour and polar are still missed more often than not.</p>
+      </div>
+      <div class="wn">
+        <h3>Series told apart by pattern</h3>
+        <p>A plain and a hatched bar in one color each go to their own legend entry. On 200 published bar charts with a legend, 73% of the bars land in the right series, against 37% before.</p>
+      </div>
+      <div class="wn">
+        <h3>Powers of ten</h3>
+        <p>Labels printed as powers of ten are read on pictures.</p>
+      </div>
+      <div class="wn">
+        <h3>A line in pieces is one series</h3>
+        <p>Where the legend names it, the pieces are joined, and each bridged gap is marked as such.</p>
+      </div>
+      <div class="wn">
+        <h3>Keep only the markers</h3>
+        <p>Where a line has markers drawn on it, the card says how many it found and offers to keep those as the points.</p>
+      </div>
+      <div class="wn">
+        <h3>Fewer false bars</h3>
+        <p>Error-bar caps, brackets and the paper between gridlines are no longer read as bars. They are listed for you to check instead.</p>
+      </div>
+      <div class="wn">
+        <h3>Error bars explained</h3>
+        <p>The usual kinds are listed with what each one stands for, the one your figure prints first.</p>
+      </div>
+      <div class="wn">
+        <h3>Clearer questions, less waiting</h3>
+        <p>Every question has a title, and its buttons are named for what they do. Finding the legend after the bars takes a moment instead of seconds.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="sec-head"><h2>Before you install it.</h2></div>
+    <ul class="rc-list">
+      <li><b>It takes the place of the PlotTracer you have.</b> Settings are kept, and projects saved by 2.9 open in it. The high scores of the Trace Challenge and the width of the side panel start afresh.</li>
+      <li><b>To go back,</b> install <a href="https://github.com/katalystnord/plottracer/releases/tag/v2.9.8">2.9.8</a> again. It is the version to rely on until 3.0 is finished.</li>
+      <li><b>Mac and Windows warn you the first time,</b> because the programs are not signed yet. On a Mac, right-click PlotTracer and choose Open. On Windows, choose More info, then Run anyway.</li>
+      <li><b>Mac:</b> for Apple chips. There is no version for Intel Macs yet.</li>
+      <li><b>Linux:</b> needs glibc 2.35 or newer, which is Ubuntu 22.04 or Debian 12.</li>
+      <li><b>AI agents</b> connect as before, and have a new tool, <span class="data">keep_markers</span>.</li>
+      <li><b>License:</b> GPL-3.0 from 3.0 on. Versions up to 2.9.8 stay under the AGPL-3.0, and their code continues at <a href="https://github.com/katalystnord/plottracer-ts">plottracer-ts</a>.</li>
+      <li><b>Is something worse than in 2.9?</b> That is what this version is for: please <a href="https://github.com/katalystnord/plottracer/issues">tell us</a>.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ===================== FOOTER ===================== -->
+<footer>
+  <div class="wrap">
+    <div class="col">
+      <a class="brand" href="#top" style="margin-bottom:10px;">
+        <svg viewBox="0 0 512 512" aria-hidden="true">
+          <rect x="1" y="1" width="510" height="510" rx="113" fill="var(--paper)" stroke="var(--line)" stroke-width="2"/>
+          <g transform="translate(56,56) scale(6.25)" stroke-linecap="round">
+            <path d="M5 48 C 19 46 30 31 59 15" fill="none" stroke="var(--ink-faint)" stroke-width="2.3"/>
+            <circle cx="26" cy="27" r="15" fill="var(--paper)"/>
+            <path d="M16 35 C 21 33 24 21 36 18.5" fill="none" stroke="var(--teal)" stroke-width="3.5"/>
+            <circle cx="26.3" cy="25.2" r="3.9" fill="var(--paper)" stroke="var(--teal)" stroke-width="2.5"/>
+            <circle cx="26" cy="27" r="17" fill="none" stroke="var(--teal)" stroke-width="4.2"/>
+            <line x1="40" y1="41" x2="54" y2="55" stroke="var(--teal)" stroke-width="5.4"/>
+          </g>
+        </svg>
+        PlotTracer
+      </a>
+      <p>An actively-developed, cross-platform desktop digitizer for scientific figures.
+         Built by Katalyst Nord, Stockholm.</p>
+      <p class="attrib" style="margin-top:14px;">
+        Distributed under the GPL-3.0. Some algorithms are clean-room
+        reimplementations of Engauge Digitizer ideas. It also reads
+        WebPlotDigitizer (Ankit Rohatgi, AGPL-3.0) and StarryDigitizer
+        (MATO Tomoya, MIT) projects - the formats only.
+        Acknowledged with thanks.
+      </p>
+    </div>
+    <div class="col" style="text-align:right;min-width:180px;">
+      <p><a href="https://github.com/katalystnord/plottracer">Source &amp; releases →</a></p>
+      <p><a href="https://github.com/katalystnord/plottracer/releases">Download →</a></p>
+      <p><a href="https://github.com/katalystnord/plottracer/blob/master/LICENSE">Licence →</a></p>
+    </div>
+  </div>
+</footer>
+<script>
+  // Keep "Current release" in step with the actual Latest GitHub release, so the
+  // version never has to be hand-edited on each tag. The baked-in text above is
+  // the fallback (shown if the fetch fails or JS is off); on success it updates
+  // to the real latest NON-prerelease tag. `releases/latest` already excludes
+  // pre-releases (rc's), which is exactly what we want to advertise.
+  (function () {
+    var el = document.getElementById('release-tag');
+    if (!el || !window.fetch) return;
+    fetch('https://api.github.com/repos/katalystnord/plottracer/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json' },
+    })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { if (d && d.tag_name) el.textContent = d.tag_name; })
+      .catch(function () { /* keep the baked-in fallback */ });
+  })();
+</script>
+</body>
+</html>

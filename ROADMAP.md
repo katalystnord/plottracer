@@ -9,9 +9,9 @@ Claude's suggestion and David has not decided it.
 
 | | |
 |---|---|
-| **Today's app** (TypeScript, Electron) | 2.9.7 everywhere since 2026-12-25: GitHub, the website, the apt server. Its code also lives in the private `plottracer-ts`. |
-| **The Rust app** (egui) | Does what today's app does, on Linux. David started using it on 2026-12-23. |
-| **The web version** | The same Rust code in a browser, AI models included. Runs on brick only; not on the internet. |
+| **PlotTracer 2** (TypeScript, Electron) | 2.9.8, its last version, out everywhere 2026-12-25. Its code is public in `plottracer-ts`. |
+| **PlotTracer 3** (Rust, egui) | 3.0.0-rc.1 out 2026-12-25 for Linux, Windows and Mac, and on the apt server. |
+| **The web version** | The same Rust code in a browser, AI models included. Goes on the web with 3.0.0 (David, 2026-12-25). |
 
 Every fix is made twice until the Rust app takes over. Ending that is the reason for the order below.
 
@@ -24,9 +24,9 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 
 **Runs everywhere today's app does**
 - [x] Linux: AppImage, `.deb`
-- [ ] Windows: type-checks without an error (2026-12-24); never linked or run
-- [ ] macOS: never built or run (after the Rust conversion is done; David, 2026-12-22)
-- [ ] On the apt server under the name `plottracer`, as an ordinary update
+- [x] Windows: installer built, installed and started on GitHub, all tests pass (2026-12-25). Not used by a person yet
+- [x] macOS, Apple chips: built and started on GitHub (2026-12-25). Not used by a person yet; no Intel version
+- [x] On the apt server under the name `plottracer`, as an ordinary update (3.0.0-rc.1, 2026-12-25)
       (the preview package asked for the newest glibc, 2.43, and would have been refused on older systems; since
       2026-12-24 it asks for 2.35, as the AppImage does. Not installed on an older system yet)
 

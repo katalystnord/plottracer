@@ -2,7 +2,7 @@ PlotTracer graph-type suggestion: models
 ========================================
 
 These two image classifiers suggest a captured figure's graph type for the graph type suggestion
-(beta). They run offline, inside PlotTracer, on ONNX Runtime Web (see ../ocr-model/NOTICE).
+(beta). They run offline, inside PlotTracer, on ONNX Runtime (see ../ocr-model/NOTICE).
 
 docling.onnx is DocumentFigureClassifier v2.5 from the Docling project, unchanged.
 

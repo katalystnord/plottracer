@@ -47,8 +47,6 @@ jobs:
           # the value here is the extra CORRECTNESS queries, not the style ones.
           queries: security-and-quality
 
-      # No build step: CodeQL analyses TS/JS directly from source, and the
-      # Electron packaging build would add ~3 minutes for nothing.
       - name: Analyse
         uses: github/codeql-action/analyze@v3
         with:

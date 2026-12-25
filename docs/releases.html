@@ -75,6 +75,32 @@
     </div>
       <article class="rel">
         <div class="rel-head">
+          <span class="rel-ver data">3.0.0-rc.1</span>
+          <span class="rel-when">2026-12, trial version</span>
+        </div>
+        <div class="rel-body">
+          <h2>PlotTracer, rebuilt</h2>
+          <p class="rel-lede">3.0 is a new program under the same name, written in Rust instead of running inside a browser engine. It downloads in 62 MB instead of 249 and reads more of the figure by itself. The screen, the tools and the keys are the ones you know, and your projects and settings from 2.9 carry on. This is a trial version: 2.9.8 is the one to rely on until 3.0 is finished, and you can go back to it at any time.</p>
+          <ul>
+        <li>Heatmaps are read in two presses: automatic axis detection finds the corners, the columns and rows and the color key with two of its values, and Auto-extract reads the names beside the grid and every cell.</li>
+        <li>Spider, ternary, polar and contour charts are recognized when a figure is opened. On 536 published figures checked by hand, 445 get the right type or rightly none, against 332 before. Contour and polar are still missed more often than not.</li>
+        <li>Series told apart by pattern, such as a plain and a hatched bar in one color, each go to their own legend entry. On 200 published bar charts with a legend, 73% of the bars come out in the right series, against 37% before.</li>
+        <li>A legend's names are read one by one: 90% exactly right on those charts, against 74%.</li>
+        <li>Spider charts are read without marking the legend first, and labels printed as powers of ten are read on pictures.</li>
+        <li>A line read in pieces is one series where the legend names it, with each bridged gap marked as such.</li>
+        <li>Where a line has markers drawn on it, you can keep only the markers as the points.</li>
+        <li>Error-bar caps, brackets and the paper between gridlines are no longer read as bars. They are listed instead.</li>
+        <li>The usual kinds of error bars are listed with what each one stands for, the one your figure prints first.</li>
+        <li>After reading three figures it holds about 660 MB of memory, where 2.9 held about 1,550.</li>
+        <li>On Linux it needs glibc 2.35 or newer (Ubuntu 22.04).</li>
+        <li>From 3.0 on, PlotTracer is licensed under the GPL-3.0. Versions up to 2.9.8 stay under the AGPL-3.0.</li>
+          </ul>
+          <p class="rel-more"><a href="3.0-rc1.html">Pictures, downloads and everything new in 3.0.0-rc.1</a></p>
+        </div>
+      </article>
+
+      <article class="rel">
+        <div class="rel-head">
           <span class="rel-ver data">2.9.8</span>
           <span class="rel-when">2026-12</span>
         </div>
@@ -364,7 +390,7 @@
       <p>An actively-developed, cross-platform desktop digitizer for scientific figures.
          Built by Katalyst Nord, Stockholm.</p>
       <p class="attrib" style="margin-top:14px;">
-        Distributed under the AGPL-3.0. Some algorithms are clean-room
+        Distributed under the GPL-3.0. Some algorithms are clean-room
         reimplementations of Engauge Digitizer ideas. It also reads
         WebPlotDigitizer (Ankit Rohatgi, AGPL-3.0) and StarryDigitizer
         (MATO Tomoya, MIT) projects - the formats only.
@@ -374,7 +400,7 @@
     <div class="col" style="text-align:right;min-width:180px;">
       <p><a href="https://github.com/katalystnord/plottracer">Source &amp; releases →</a></p>
       <p><a href="https://github.com/katalystnord/plottracer/releases">Download →</a></p>
-      <p><a href="https://github.com/katalystnord/plottracer/blob/v2.9.8/LICENSE">Licence →</a></p>
+      <p><a href="https://github.com/katalystnord/plottracer/blob/master/LICENSE">Licence →</a></p>
     </div>
   </div>
 </footer>
