@@ -71,11 +71,13 @@ fn a_level_key_with_no_frame_ends_where_its_colors_do_and_print_beside_it_is_no_
 }
 
 #[test]
-fn a_key_in_bands_is_refused_and_a_figure_without_a_key_has_none() {
+fn a_key_in_bands_has_the_numbers_at_its_edges_and_a_figure_without_a_key_has_none() {
     let mut f = Figure::new(300, 200);
     f.fill([40, 100, 260, 115], |x, _| ramp(((x - 40) / 44) as f64 / 4.0));
-    let refused = key(&mut f, &[(40.0, 128.0, "0"), (150.0, 128.0, "50"), (259.0, 128.0, "100")]).unwrap().unwrap_err();
-    assert!(refused.contains("discrete bands"), "{refused}");
+    // "50" stands in the middle of a band, so it says nothing of an edge
+    let k = key(&mut f, &[(40.0, 128.0, "0"), (150.0, 128.0, "50"), (259.0, 128.0, "100")]).unwrap().unwrap();
+    assert_eq!(k.corners, [(40.0, 115.0), (260.0, 100.0)]);
+    assert_eq!(k.edges, [(0.0, 0.0), (1.0, 100.0)]);
     assert_eq!(key(&mut Figure::new(300, 200), &[]), None);
 }
 

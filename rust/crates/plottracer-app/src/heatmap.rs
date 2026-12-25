@@ -5,6 +5,7 @@
 use crate::raster::Raster;
 use crate::workspace::Workspace;
 use plottracer_core::algorithms::axis_ticks::Point2D;
+use plottracer_core::algorithms::color_bands::KeyEdge;
 use plottracer_core::algorithms::color_scale::ColorScale;
 use plottracer_core::algorithms::heatmap_read::PixelProjector;
 use plottracer_core::model::heatmap_grid::{cell_index_at, cells_of};
@@ -78,6 +79,9 @@ pub struct Heatmap {
     pub picked: Vec<String>,
     pub editing: Option<EditingCell>,
     pub editing_name: Option<EditingName>,
+    /// The value of a band's edge open for editing: which, and the text.
+    pub editing_edge: Option<(usize, String)>,
+    pub edge_error: Option<String>,
     /// The Cells panel shows a table, not the matrix.
     pub as_table: bool,
     /// How the matrix and the table were last laid out, and how many times one was.
@@ -316,7 +320,52 @@ impl Workspace {
     }
 
     fn color_scale(&self, img: &Raster) -> Result<ColorScale, String> {
-        run::build_color_scale(&placed(&self.session), &source(img), option_bool(self.session.get_options(), "isLogValue"))
+        run::build_color_key(&placed(&self.session), &source(img), option_bool(self.session.get_options(), "isLogValue"), &self.typed_key_edges())
+    }
+
+    /// The values typed for the edges of the key's bands.
+    pub fn typed_key_edges(&self) -> run::KeyEdges {
+        self.session.get_heatmap_layer().and_then(|l| l.key_edges.clone()).unwrap_or_default()
+    }
+
+    /// The edges of the bands of a key drawn in bands; none for a ramp.
+    pub fn key_edges(&self) -> &[KeyEdge] {
+        self.color_key().filter(|_| self.is_heatmap()).and_then(|k| k.edges.as_deref()).unwrap_or(&[])
+    }
+
+    /// An edge's value as it is shown: as it was typed, or as finely as the key can be read.
+    pub fn edge_text(&self, value: f64) -> String {
+        let typed = self.key_edges().iter().any(|e| e.typed && e.value == value);
+        let step = self.key_span().map(|s| s.half_step).filter(|_| !typed);
+        crate::format::edit_seed(step.map_or(value, |h| plottracer_core::model::export_precision::round_to_resolution(value, h)))
+    }
+
+    /// Take the value typed for an edge of the key's bands, and read the cells through it.
+    pub fn commit_key_edge(&mut self) {
+        let Some((index, text)) = self.heatmap.editing_edge.take() else { return };
+        self.heatmap.edge_error = None;
+        let Some(key) = self.color_key().filter(|k| k.edges.is_some()) else { return };
+        let was = self.typed_key_edges();
+        match run::type_key_edge(key, &was, index, &text) {
+            Ok(typed) if typed == was => {}
+            Ok(typed) => {
+                self.patch_layer(|l| l.key_edges = (!typed.is_empty()).then_some(typed));
+                self.refresh_color_key();
+                self.reread_cells_shown();
+                self.commit();
+            }
+            Err(why) => self.heatmap.edge_error = Some(why),
+        }
+    }
+
+    pub(crate) fn set_key_edges(&mut self, edges: run::KeyEdges) {
+        self.patch_layer(|l| l.key_edges = (!edges.is_empty()).then_some(edges));
+    }
+
+    fn reread_cells_shown(&mut self) {
+        if !self.heatmap.cells.is_empty() {
+            self.reread_cells();
+        }
     }
 
     /// Read every cell of this grid through this key.

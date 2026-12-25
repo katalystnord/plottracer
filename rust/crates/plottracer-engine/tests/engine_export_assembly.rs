@@ -235,6 +235,7 @@ fn matches_the_typescript() {
                 });
                 let cells: Option<Vec<HeatmapExportCell>> = (!o["heatmapCells"].is_null()).then(|| {
                     per(&o["heatmapCells"], |c| HeatmapExportCell {
+                        range: None,
                         col: num(&c["col"]),
                         row: num(&c["row"]),
                         x_min: num(&c["xMin"]),
@@ -254,7 +255,7 @@ fn matches_the_typescript() {
                 });
                 let key = (!o["heatmapKey"].is_null()).then(|| {
                     let k = &o["heatmapKey"];
-                    HeatmapKeyExport { from: num(&k["from"]), to: num(&k["to"]), log: k["log"].as_bool().unwrap(), half_step: k.get("halfStep").map(num) }
+                    HeatmapKeyExport { from: num(&k["from"]), to: num(&k["to"]), log: k["log"].as_bool().unwrap(), half_step: k.get("halfStep").map(num), edges: vec![] }
                 });
                 let input = ExportAssemblyInput {
                     session: &session,

@@ -14,7 +14,7 @@ use plottracer_core::model::measurement_values::{
 use plottracer_core::model::plot_data_format::Json;
 use plottracer_engine::colour_measure::colour_measure_reading;
 use plottracer_engine::guidance_tip::GuidanceMeasureTool;
-use plottracer_engine::heatmap_run::{build_color_scale, SourceImage};
+use plottracer_engine::heatmap_run::{build_color_key, build_color_scale, SourceImage};
 use plottracer_engine::measure_capture::{resolve_measure_click, scale_from_draft, snap_to_nearest_point, MeasureClickResult, AREA_NEEDS_THREE};
 use plottracer_engine::project_file;
 
@@ -183,6 +183,8 @@ struct KeyInputs {
     image: u64,
     points: Vec<(String, f64, f64, Vec<String>)>,
     log: bool,
+    /// The values typed for the edges of its bands.
+    typed: Vec<(f64, f64)>,
 }
 
 impl Ruler {
@@ -244,6 +246,8 @@ impl Workspace {
     /// The calibrated color key, sampled out of the picture; only once something needs it.
     pub fn refresh_color_key(&mut self) {
         let wanted = self.ruler.tool == RecordedMeasureTool::Color || self.measures.list.iter().any(|m| m.tool == RecordedMeasureTool::Color);
+        // a heatmap's card and cells show the bands of its key
+        let wanted = wanted || (self.is_heatmap() && self.session.is_calibrated() && (self.calib_expanded || !self.heatmap.cells.is_empty()));
         let Some(img) = self.image.clone().filter(|_| wanted) else {
             self.ruler.key = None;
             return;
@@ -251,12 +255,14 @@ impl Workspace {
         let placed = &self.session.get_placed_points().0;
         let log = self.session.get_options().get("isLogValue").is_some_and(|v| v == "true");
         let points = placed.iter().map(|(k, p)| (k.clone(), p.px, p.py, p.values.clone())).collect();
-        let inputs = KeyInputs { image: self.image_revision, points, log };
+        let typed = self.typed_key_edges();
+        let inputs = KeyInputs { image: self.image_revision, points, log, typed: typed.clone() };
         if self.ruler.key.as_ref().is_some_and(|(i, _)| *i == inputs) {
             return;
         }
         let map = placed.iter().cloned().collect();
-        let scale = build_color_scale(&map, &SourceImage { data: &img.rgba, width: img.width, height: img.height }, log).ok();
+        let picture = SourceImage { data: &img.rgba, width: img.width, height: img.height };
+        let scale = if self.is_heatmap() { build_color_key(&map, &picture, log, &typed) } else { build_color_scale(&map, &picture, log) }.ok();
         self.ruler.key = Some((inputs, scale));
     }
 
@@ -269,7 +275,11 @@ impl Workspace {
         let Some(tool) = geometric(m.tool) else {
             let Some(rgb) = m.rgb else { return plain("-".into(), None, None) };
             let r = colour_measure_reading(rgb, self.color_key());
-            let note = r.calibrated.then(|| r.value.map_or("[not in range]".to_string(), |v| format!("[{}]", fmt_num(v))));
+            let note = r.calibrated.then(|| match (r.value, r.range) {
+                (Some(v), _) => format!("[{}]", fmt_num(v)),
+                (None, Some((a, b))) => format!("[{} to {}]", self.edge_text(a), self.edge_text(b)),
+                (None, None) => "[not in range]".to_string(),
+            });
             return plain(rgb_to_hex(rgb), note, Some(rgb));
         };
         let to_data = |x: f64, y: f64| self.session.get_axes().map(|a| a.pixel_to_data(x, y)).unwrap_or_default();

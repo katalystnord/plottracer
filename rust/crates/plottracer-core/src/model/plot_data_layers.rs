@@ -131,7 +131,17 @@ pub fn read_heatmap_layer(raw: Option<&Value>) -> Option<HeatmapLayer> {
         }
     }
 
-    (layer.grid.is_some() || layer.labels.is_some() || layer.readings.is_some()).then_some(layer)
+    if let Some(Value::Array(edges)) = field(raw, "keyEdges") {
+        let pair = |e: &Value| {
+            let [t, v] = e.as_array()?.as_slice() else { return None };
+            let (t, v) = (t.as_f64()?, v.as_f64()?);
+            ((0.0..=1.0).contains(&t) && v.is_finite()).then_some((t, v))
+        };
+        let kept: Vec<(f64, f64)> = edges.iter().filter_map(pair).collect();
+        layer.key_edges = (!kept.is_empty()).then_some(kept);
+    }
+
+    (layer.key_edges.is_some() || layer.grid.is_some() || layer.labels.is_some() || layer.readings.is_some()).then_some(layer)
 }
 
 pub fn read_not_data_regions(raw: Option<&Value>) -> Vec<NotDataRegion> {

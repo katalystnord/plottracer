@@ -47,7 +47,7 @@ fn matches_the_typescript() {
                     None
                 } else {
                     let t = |v: &Value| ColorScaleTick { point: p2(&v["point"]), value: num(&v["value"]) };
-                    Some(ColorScale {
+                    Some(ColorScale { edges: None,
                         strip: strips[spec["strip"].as_u64().unwrap() as usize].clone(),
                         ticks: [t(&spec["ticks"][0]), t(&spec["ticks"][1])],
                         log: spec["log"].as_bool().unwrap(),

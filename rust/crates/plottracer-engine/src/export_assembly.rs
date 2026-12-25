@@ -13,7 +13,7 @@ use crate::csv_export::{
     measurements_json,
     all_series_section, build_heatmap_json, build_histogram_json, build_series_json, build_tuple_series_json,
     curve_fit_summary_section, fitted_curve_section, flat_data_section, geometry_summary_section, geometry_table_section,
-    heatmap_cells_section, heatmap_key_section, heatmap_matrix_axes_section, heatmap_matrix_section, histogram_section,
+    heatmap_band_matrices, heatmap_cells_section, heatmap_key_section, heatmap_matrix_axes_section, heatmap_matrix_section, histogram_section,
     key_value_rounder, measurements_section, stringify_pretty, tuple_data_section, CurveFitExport, ExportRow,
     HeatmapExportCell, HeatmapKeyExport, MeasurementCsvRow, SeriesErrorColumns, SeriesForCsv, TupleOptions, TupleRow,
     TupleSeriesJson,
@@ -383,9 +383,12 @@ pub fn build_export_sections(input: &ExportAssemblyInput) -> Vec<TableSection> {
         ExportShape::Heatmap => {
             let cells = input.heatmap_cells.unwrap_or(&[]);
             let round_value = key_value_rounder(input.heatmap_key, input.precision == PrecisionMode::Full);
-            sections.push(heatmap_cells_section(cells, &rounder, round_value));
+            sections.push(heatmap_cells_section(cells, &rounder, round_value, input.heatmap_key));
             sections.push(heatmap_matrix_axes_section(cells, &rounder));
-            sections.push(heatmap_matrix_section(cells, &rounder, round_value));
+            match input.heatmap_key.filter(|k| !k.edges.is_empty()) {
+                Some(key) => sections.extend(heatmap_band_matrices(cells, &rounder, round_value, key)),
+                None => sections.push(heatmap_matrix_section(cells, &rounder, round_value)),
+            }
             if let Some(key) = input.heatmap_key {
                 sections.push(heatmap_key_section(key, round_value));
             }

@@ -826,6 +826,22 @@ flag - those describe inverting a color, and none of them is true of a reading
 taken by eye. How much of the cell was one flat color is still reported: that is
 a fact about the ink, and usually the reason you looked twice.*
 
+### A color key drawn in bands
+
+Some keys are not a ramp but a few blocks of color with numbers at their edges. A
+cell of such a figure tells which band it is in, so each cell is read as the
+**range** of its band: "10 to 20". PlotTracer sees by itself that the key is drawn
+so; calibrate it as any other key.
+
+The card then has a **Key bands** row with the value at every edge. They come from
+the key's two labeled ticks, or from the numbers printed at the edges when
+**[Automatic axis detection]** read them. Where the bands are not equally wide in
+value (0, 1, 5, 20, 100), double-click an edge and type the number printed there;
+every cell follows. A value you type for a cell puts it in the band that holds it.
+
+The export has **value from** and **value to** for each cell, a matrix of each, and
+the edges of the bands.
+
 ### What PlotTracer will not do here
 
 - **A radial (polar) heatmap** - concentric rings and angular bands, as
@@ -836,10 +852,8 @@ a fact about the ink, and usually the reason you looked twice.*
   build without complaint and then report a confident number for every cell that
   means nothing. **This one is on you to spot** - which is why the card says, while
   you calibrate, that the Grid stage needs a rectangular grid of cells.
-- **A key drawn as a handful of discrete bands** (significance levels, cluster
-  IDs, land cover) is **refused, and says why**. A color on such a key
-  identifies a band - a range - and not a value; the number that could be
-  reported is the middle of that range, which is not in the figure.
+- **A color key whose colors stand for names** (land cover, clusters) is not read:
+  the key has to have numbers on it.
 - **Monochrome keys work**, and cost precision rather than accuracy: grays sit
   closer together than a color ramp's steps, so the reported range is wider.
   Note that on a gray key a black or white **cell border** is itself a color on

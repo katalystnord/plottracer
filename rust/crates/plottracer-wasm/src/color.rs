@@ -30,7 +30,7 @@ fn samples_flat(s: &[ColorBarSample]) -> Vec<f64> {
 pub(crate) fn scale(flat: &[f64], g: &[f64], log: bool) -> Result<ColorScale, JsError> {
     let g: [f64; 11] = check::first(g, "color key's geometry")?;
     let p = |i: usize| Point2D { x: g[i], y: g[i + 1] };
-    Ok(ColorScale {
+    Ok(ColorScale { edges: None,
         strip: ColorBarStrip { samples: samples(flat), from: p(0), to: p(2), thickness: g[4] },
         ticks: [ColorScaleTick { point: p(5), value: g[7] }, ColorScaleTick { point: p(8), value: g[10] }],
         log,

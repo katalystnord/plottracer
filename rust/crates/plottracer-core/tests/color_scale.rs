@@ -78,12 +78,12 @@ fn matches_the_typescript() {
                     .map(|x| ColorBarSample { t: num(&x["t"]), rgb: rgb(&x["rgb"]), noise: num(&x["noise"]) })
                     .collect();
                 let strip = ColorBarStrip { samples, from: pt(&st["from"]), to: pt(&st["to"]), thickness: num(&st["thickness"]) };
-                readings(&ColorScale { strip, ticks: ticks(&s["ticks"]), log: s["log"].as_bool().unwrap() }, i)
+                readings(&ColorScale { strip, ticks: ticks(&s["ticks"]), log: s["log"].as_bool().unwrap(), edges: None }, i)
             }
             "fixture" => {
                 let img = read_png(i["path"].as_str().unwrap());
                 let strip = sample_color_bar(&img.data, img.width, img.height, pt(&i["from"]), pt(&i["to"]), Some(num(&i["thickness"]))).expect("the key samples");
-                readings(&ColorScale { strip, ticks: ticks(&i["ticks"]), log: i["log"].as_bool().unwrap() }, i)
+                readings(&ColorScale { strip, ticks: ticks(&i["ticks"]), log: i["log"].as_bool().unwrap(), edges: None }, i)
             }
             _ => return None,
         })

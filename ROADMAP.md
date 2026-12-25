@@ -81,7 +81,7 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 
 - [x] **Automatic axis detection on heatmaps** (David, 2026-11-04), color key included: the corners, values or
       categories, how many columns and rows, and the key's strip and two of its values (branch `heatmap-axes`,
-      2026-12-24). A contour figure's color key too, once Colour key is ticked. A key drawn in bands is still by hand
+      2026-12-24). A contour figure's color key too, once Colour key is ticked. A key drawn in bands too (3.2): each cell is then the range of its band, `docs/v3.2-banded-keys-cases.md`
 - [x] **Labels printed as powers of ten** are read on pictures (2026-12-24). They were refused, or worse read as 101,
       102, 103 on a straight scale
 - [x] **Auto-extract for heatmaps and spider charts** (David, 2026-11-29), on the same branch: a heatmap's grid, the

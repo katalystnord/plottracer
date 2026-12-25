@@ -29,12 +29,19 @@ fn num(v: f64, digits: usize) -> String {
     js_to_precision(v, digits)
 }
 
-fn value_of(c: &HeatmapRow) -> String {
-    value_text(c.value.map_or("-".into(), |v| num(v, 5)), c.source == CellSource::User)
+fn value_of(w: &Workspace, c: &HeatmapRow) -> String {
+    let said = match (c.value, c.range) {
+        (Some(v), _) => num(v, 5),
+        (None, Some((a, b))) => format!("{} to {}", w.edge_text(a), w.edge_text(b)),
+        (None, None) => "-".into(),
+    };
+    value_text(said, c.source == CellSource::User)
 }
 
 fn span(lo: f64, hi: f64) -> String {
-    format!("{} to {}", num(lo, 3), num(hi, 3))
+    // what is left of a sum that should be 0 is written so
+    let clean = |v: f64| if v.abs() < 1e-9 * (hi - lo).abs() { 0.0 } else { v };
+    format!("{} to {}", num(clean(lo), 3), num(clean(hi), 3))
 }
 
 /// Black or white, whichever reads better on this color (WCAG's contrast ratio).
@@ -98,10 +105,44 @@ impl PlotTracerApp {
         if let Some(grid) = &grid {
             self.boundary_rows(ui, grid);
         }
+        self.key_band_rows(ui);
         if let Some(t) = run::heatmap_regenerate_warning(grid.as_ref()) {
             ui.label(secondary(t));
         }
         if let Some(e) = self.w.heatmap.error.clone() {
+            warning_line(ui, &mut self.icons, &e);
+        }
+    }
+
+    /// The bands of a key drawn in bands: how many, and what each of their edges is worth.
+    fn key_band_rows(&mut self, ui: &mut Ui) {
+        let edges = self.w.key_edges().to_vec();
+        if edges.is_empty() {
+            return;
+        }
+        stage_row(ui, "Key bands", |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.label(secondary(format!("{}, with edges at", edges.len() - 1)));
+            // from the lowest, whichever way the key runs
+            let mut order: Vec<usize> = (0..edges.len()).collect();
+            order.sort_by(|&a, &b| edges[a].value.total_cmp(&edges[b].value));
+            for (n, i) in order.into_iter().enumerate() {
+                let e = &edges[i];
+                let text = self.w.edge_text(e.value);
+                let shown = small(text.as_str());
+                let open = self.w.heatmap.editing_edge.as_mut().filter(|(at, _)| *at == i).map(|(_, t)| (t, ""));
+                let tip = "Double-click to type the number printed at this edge. Empty, it goes back to the key\u{2019}s two labeled ticks";
+                match editable(ui, Id::unique(("key-edge", i)), &format!("Edge {} of the key", n + 1), tip, shown, open, 30.0) {
+                    Edited::Open => self.w.heatmap.editing_edge = Some((i, text)),
+                    Edited::Keep if self.w.heatmap.editing_edge.as_ref().is_some_and(|(_, t)| *t == text) => self.w.heatmap.editing_edge = None,
+                    Edited::Keep => self.w.commit_key_edge(),
+                    Edited::Cancel => self.w.heatmap.editing_edge = None,
+                    Edited::Pressed | Edited::No => {}
+                }
+            }
+        });
+        ui.label(secondary("This key is drawn in bands, so a cell is read as the range of its band."));
+        if let Some(e) = self.w.heatmap.edge_error.clone() {
             warning_line(ui, &mut self.icons, &e);
         }
     }
@@ -305,7 +346,7 @@ impl MatrixPlan {
             at.insert((c.col, c.row), i);
             col_cell.entry(c.col).or_insert(i);
             row_cell.entry(c.row).or_insert(i);
-            let (text, most) = (shown(c), longest.entry(c.col).or_default());
+            let (text, most) = (shown(w, c), longest.entry(c.col).or_default());
             if text.chars().count() > most.chars().count() {
                 *most = text;
             }
@@ -334,8 +375,8 @@ impl MatrixPlan {
     }
 }
 
-fn shown(c: &HeatmapRow) -> String {
-    format!("{}{}", value_of(c), if c.warning.is_empty() { "" } else { "\u{2020}" })
+fn shown(w: &Workspace, c: &HeatmapRow) -> String {
+    format!("{}{}", value_of(w, c), if c.warning.is_empty() { "" } else { "\u{2020}" })
 }
 
 fn matrix(ui: &mut Ui, w: &mut Workspace, cells: &[HeatmapRow], acts: &mut Vec<Act>) -> bool {
@@ -421,7 +462,7 @@ fn matrix(ui: &mut Ui, w: &mut Workspace, cells: &[HeatmapRow], acts: &mut Vec<A
                     ui.painter().rect_filled(r, 0.0, theme::rgb(f));
                 }
                 let ink = fill.map_or(if c.warning.is_empty() { theme::TEXT } else { theme::ERROR }, text_on);
-                let text = shown(c);
+                let text = shown(w, c);
                 put(ui, r.shrink2(vec2(PAD, 0.0)), Align2::RIGHT_CENTER, &text, false, ink);
                 if has(col, row) {
                     paint_outline(ui, r);
@@ -446,7 +487,7 @@ fn matrix(ui: &mut Ui, w: &mut Workspace, cells: &[HeatmapRow], acts: &mut Vec<A
 fn cell_value(ui: &mut Ui, w: &mut Workspace, c: &HeatmapRow, place: Place, ink: Color32, acts: &mut Vec<Act>) -> bool {
     let (col, row) = (c.col, c.row);
     let label = format!("Value of C{} R{}{}", col + 1, row + 1, place.said());
-    let shown = RichText::new(value_of(c)).size(TINY).color(ink);
+    let shown = RichText::new(value_of(w, c)).size(TINY).color(ink);
     let open = w.heatmap.editing.as_mut().filter(|e| (e.col, e.row, e.place) == (col, row, place)).map(|e| (&mut e.text, ""));
     match editable(ui, Id::unique(("cell-value", col, row, place)), &label, VALUE_TIP, shown, open, 64.0) {
         Edited::Open => {
@@ -466,7 +507,7 @@ fn band_text(category: bool, name: &str, centre: f64) -> String {
     if category { String::new() } else if name.is_empty() { num(centre, 4) } else { name.to_string() }
 }
 
-fn table_widths(ui: &Ui, cells: &[HeatmapRow]) -> [f32; 6] {
+fn table_widths(ui: &Ui, w: &Workspace, cells: &[HeatmapRow]) -> [f32; 6] {
     let widest = |f: &dyn Fn(&HeatmapRow) -> String, least: f32, ui: &Ui| wide(ui, &cells.iter().map(f).max_by_key(|t| t.chars().count()).unwrap_or_default(), false).max(least) + PAD;
     let named = |yes: bool| if yes { 90.0 } else { 0.0 };
     [
@@ -474,7 +515,7 @@ fn table_widths(ui: &Ui, cells: &[HeatmapRow]) -> [f32; 6] {
         wide(ui, "row", true).max(24.0) + PAD,
         widest(&|c| if c.x_is_category { c.x_label.clone() } else { band_text(false, &c.x_label, c.x_centre) }, named(cells.iter().any(|c| c.x_is_category)), ui),
         widest(&|c| if c.y_is_category { c.y_label.clone() } else { band_text(false, &c.y_label, c.y_centre) }, named(cells.iter().any(|c| c.y_is_category)), ui),
-        widest(&value_of, 64.0, ui),
+        widest(&|c| value_of(w, c), 64.0, ui),
         widest(&|c| c.warning.clone(), 30.0, ui),
     ]
 }
@@ -483,7 +524,7 @@ fn long_view(ui: &mut Ui, w: &mut Workspace, cells: &[HeatmapRow], acts: &mut Ve
     let widths = match plan_of(ui, w, cells, &w.heatmap.table_plan) {
         Some(p) => p.1,
         None => {
-            let widths = table_widths(ui, cells);
+            let widths = table_widths(ui, w, cells);
             w.heatmap.table_plan = Some(std::rc::Rc::new((stamp(ui, w, cells), widths)));
             w.heatmap.plans_made += 1;
             widths

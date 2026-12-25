@@ -392,6 +392,7 @@ fn run(c: &Case, scales: &[(bool, ColorScale)]) -> Option<Value> {
                 .unwrap()
                 .iter()
                 .map(|r| HeatmapRow {
+            range: None,
                     col: r["col"].as_u64().unwrap() as usize,
                     row: r["row"].as_u64().unwrap() as usize,
                     x_min: 0.0,

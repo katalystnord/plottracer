@@ -358,6 +358,9 @@ impl Workspace {
         for (step, (px, py, v)) in ["kv1", "kv2"].into_iter().zip(key.values) {
             self.place_read(step, px, py, Some(js::number_to_string(v)));
         }
+        if self.is_heatmap() {
+            self.set_key_edges(key.edges.clone());
+        }
         None
     }
 

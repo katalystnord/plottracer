@@ -355,6 +355,8 @@ pub struct HeatmapLayer {
     pub grid: Option<HeatmapGridRecord>,
     pub labels: Option<HeatmapLabelsRecord>,
     pub readings: Option<Vec<(String, f64)>>,
+    /// The values typed for the edges of a banded key's bands: (where along the key 0..1, the value).
+    pub key_edges: Option<Vec<(f64, f64)>>,
 }
 
 /// A region of the figure that holds no data (a legend, say).
@@ -419,6 +421,9 @@ impl HeatmapLayer {
                 readings.set(k, Json::Num(*v));
             }
             o.set("readings", readings);
+        }
+        if let Some(e) = &self.key_edges {
+            o.set("keyEdges", Json::Arr(e.iter().map(|(t, v)| Json::nums(&[*t, *v])).collect()));
         }
         o
     }

@@ -35,6 +35,16 @@ pub struct HeatmapKeyExport {
     pub log: bool,
     /// The key's own resolution (half a pixel's worth of value along the strip), when known.
     pub half_step: Option<f64>,
+    /// The values at the edges of its bands, for a key drawn in bands, from the lowest, and whether each was typed.
+    /// Empty for a ramp.
+    pub edges: Vec<(f64, bool)>,
+}
+
+impl HeatmapKeyExport {
+    /// An edge as it is written: a typed one is the number the figure prints.
+    fn edge(&self, v: f64, round_value: KeyValueRounder) -> f64 {
+        if self.edges.contains(&(v, true)) { v } else { round_value.round(v) }
+    }
 }
 
 /// Rounds a reading taken off the colour key: the identity when the export is at full precision or the key's
@@ -97,6 +107,8 @@ pub struct HeatmapExportCell {
     pub y_centre: f64,
     /// None for a cell that could not be read: written empty, never 0.
     pub value: Option<f64>,
+    /// The two values its color lies between, on a key drawn in bands: written in the place of `value`.
+    pub range: Option<(f64, f64)>,
     /// What fraction of the cell's sampled pixels were the colour read: we chose where to sample, so a consumer
     /// cannot re-derive it.
     pub uniformity: f64,
@@ -538,7 +550,8 @@ fn axis_header(cells: &[HeatmapExportCell], axis: Axis, suffix: &str) -> Cell {
 /// A heatmap's cells, long form. Bounds AND centre (matplotlib's `shading='flat'` needs edges, `'nearest'` takes
 /// centres, and centres cannot recover unequal edges), identity unconditionally, names beside the measured bounds
 /// rather than instead of them, and the evidence (source, uniformity) in the same row as the value.
-pub fn heatmap_cells_section(cells: &[HeatmapExportCell], rounder: &ValueRounder, round_value: KeyValueRounder) -> TableSection {
+pub fn heatmap_cells_section(cells: &[HeatmapExportCell], rounder: &ValueRounder, round_value: KeyValueRounder, key: Option<&HeatmapKeyExport>) -> TableSection {
+    let bands = key.filter(|k| !k.edges.is_empty());
     let at = |v: f64, c: &HeatmapExportCell, dim: usize| -> Cell {
         Cell::Num(if dim == 0 { rounder.at(&[v, c.y_centre], 0) } else { rounder.at(&[c.x_centre, v], 1) })
     };
@@ -563,7 +576,8 @@ pub fn heatmap_cells_section(cells: &[HeatmapExportCell], rounder: &ValueRounder
     ] {
         header.push(axis_header(cells, axis, suffix));
     }
-    header.extend([text("value"), text("value source"), text("uniformity")]);
+    header.extend(if bands.is_some() { vec![text("value from"), text("value to")] } else { vec![text("value")] });
+    header.extend([text("value source"), text("uniformity")]);
     let rows = cells
         .iter()
         .map(|c| {
@@ -588,8 +602,13 @@ pub fn heatmap_cells_section(cells: &[HeatmapExportCell], rounder: &ValueRounder
                 // a width is rounded through the axis's own resolution at the pair it belongs to
                 at(c.x_max - c.x_min, c, 0),
                 at(c.y_max - c.y_min, c, 1),
-                // the value is read off the key, so it is rounded by the key's resolution
-                c.value.map_or_else(blank, |v| Cell::Num(round_value.round(v))),
+            ]);
+            // the value is read off the key, so it is rounded by the key's resolution
+            match bands {
+                Some(k) => row.extend([opt_num(c.range.map(|r| k.edge(r.0, round_value))), opt_num(c.range.map(|r| k.edge(r.1, round_value)))]),
+                None => row.push(opt_num(c.value.map(|v| round_value.round(v)))),
+            }
+            row.extend([
                 text(c.source.unwrap_or(HeatmapValueSource::Colour).as_str()),
                 Cell::Num(c.uniformity),
             ]);
@@ -601,6 +620,13 @@ pub fn heatmap_cells_section(cells: &[HeatmapExportCell], rounder: &ValueRounder
 
 /// The colour key's extent as its own small section: a fact about the figure, not about any one cell.
 pub fn heatmap_key_section(key: &HeatmapKeyExport, round_value: KeyValueRounder) -> TableSection {
+    if !key.edges.is_empty() {
+        return TableSection {
+            title: Some("Color key (edges of its bands)".into()),
+            header: (1..=key.edges.len()).map(|i| Cell::Text(format!("edge {i}"))).collect(),
+            rows: vec![key.edges.iter().map(|e| Cell::Num(key.edge(e.0, round_value))).collect()],
+        };
+    }
     TableSection {
         title: Some("Color key".into()),
         header: vec![text("key from"), text("key to"), text("log")],
@@ -651,6 +677,18 @@ fn by_key(cells: &[HeatmapExportCell]) -> HashMap<String, &HeatmapExportCell> {
 /// The same cells as a matrix: derived, the long form pivoted, for the array-style consumers. Headers take the
 /// name where there is one, the rounded centre otherwise.
 pub fn heatmap_matrix_section(cells: &[HeatmapExportCell], rounder: &ValueRounder, round_value: KeyValueRounder) -> TableSection {
+    matrix_of(cells, rounder, "Matrix (value per cell)", &|c| c.value.map(|v| round_value.round(v)))
+}
+
+/// The two matrices of a figure whose key is drawn in bands: where each cell's band starts, and where it ends.
+pub fn heatmap_band_matrices(cells: &[HeatmapExportCell], rounder: &ValueRounder, round_value: KeyValueRounder, key: &HeatmapKeyExport) -> [TableSection; 2] {
+    [
+        matrix_of(cells, rounder, "Matrix (value from, per cell)", &|c| c.range.map(|r| key.edge(r.0, round_value))),
+        matrix_of(cells, rounder, "Matrix (value to, per cell)", &|c| c.range.map(|r| key.edge(r.1, round_value))),
+    ]
+}
+
+fn matrix_of(cells: &[HeatmapExportCell], rounder: &ValueRounder, title: &str, value: &dyn Fn(&HeatmapExportCell) -> Option<f64>) -> TableSection {
     let xs = unique_sorted(cells.iter().map(|c| c.x_centre));
     let ys = unique_sorted(cells.iter().map(|c| c.y_centre));
     let map = by_key(cells);
@@ -667,14 +705,11 @@ pub fn heatmap_matrix_section(cells: &[HeatmapExportCell], rounder: &ValueRounde
         .iter()
         .map(|&y| {
             let mut row = vec![head(y, Axis::Y)];
-            row.extend(xs.iter().map(|&x| match map.get(&pivot_key(x, y)).and_then(|c| c.value) {
-                Some(v) => Cell::Num(round_value.round(v)),
-                None => blank(),
-            }));
+            row.extend(xs.iter().map(|&x| opt_num(map.get(&pivot_key(x, y)).and_then(|c| value(c)))));
             row
         })
         .collect();
-    TableSection { title: Some("Matrix (value per cell)".into()), header, rows }
+    TableSection { title: Some(title.into()), header, rows }
 }
 
 /// One axis's cell boundaries, ascending, deduplicated: one derivation for the table and the JSON, and the dedupe
@@ -1080,12 +1115,16 @@ pub fn build_heatmap_json(
     let xs = unique_sorted(cells.iter().map(|c| c.x_centre));
     let ys = unique_sorted(cells.iter().map(|c| c.y_centre));
     let map = by_key(cells);
+    let bands = key.filter(|k| !k.edges.is_empty());
     let mut doc = Json::obj();
     if let Some(key) = key {
         let mut k = Json::obj();
         k.set("from", Json::Num(round_value.round(key.from)));
         k.set("to", Json::Num(round_value.round(key.to)));
         k.set("log", Json::Bool(key.log));
+        if !key.edges.is_empty() {
+            k.set("bandEdges", Json::Arr(key.edges.iter().map(|e| Json::Num(key.edge(e.0, round_value))).collect()));
+        }
         doc.set("colourKey", k);
     }
     let cell_objs = cells
@@ -1099,6 +1138,11 @@ pub fn build_heatmap_json(
             o.set("xCentre", Json::Num(rounder.at(&[c.x_centre, c.y_centre], 0)));
             o.set("yCentre", Json::Num(rounder.at(&[c.x_centre, c.y_centre], 1)));
             o.set("value", rv(c.value));
+            if let Some(k) = bands {
+                let edge = |v: Option<f64>| v.map_or(Json::Null, |v| Json::Num(k.edge(v, round_value)));
+                o.set("valueFrom", edge(c.range.map(|r| r.0)));
+                o.set("valueTo", edge(c.range.map(|r| r.1)));
+            }
             o.set("valueSource", Json::Str(c.source.unwrap_or(HeatmapValueSource::Colour).as_str().into()));
             o.set("uniformity", Json::Num(c.uniformity));
             if truthy_str(&c.x_label) {
@@ -1142,6 +1186,13 @@ pub fn build_heatmap_json(
         "values",
         Json::Arr(ys.iter().map(|&y| Json::Arr(xs.iter().map(|&x| rv(map.get(&pivot_key(x, y)).and_then(|c| c.value))).collect())).collect()),
     );
+    if let Some(key) = bands {
+        let ends: [(&str, fn((f64, f64)) -> f64); 2] = [("valuesFrom", |r| r.0), ("valuesTo", |r| r.1)];
+        for (name, end) in ends {
+            let at = |x: f64, y: f64| map.get(&pivot_key(x, y)).and_then(|c| c.range).map_or(Json::Null, |r| Json::Num(key.edge(end(r), round_value)));
+            matrix.set(name, Json::Arr(ys.iter().map(|&y| Json::Arr(xs.iter().map(|&x| at(x, y)).collect())).collect()));
+        }
+    }
     doc.set("matrix", matrix);
     if !measurements.is_empty() {
         doc.set("measurements", measurements_json(measurements));

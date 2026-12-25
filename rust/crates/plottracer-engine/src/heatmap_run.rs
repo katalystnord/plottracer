@@ -13,7 +13,10 @@
 use std::collections::HashMap;
 
 use plottracer_core::algorithms::axis_ticks::Point2D;
-use plottracer_core::algorithms::color_bar::{color_at_position, position_on_strip, sample_color_bar, strip_from_corners};
+use plottracer_core::algorithms::color_bands::{band_at, band_holding, band_of_color, bands_of, edges_of, middle_of};
+use plottracer_core::algorithms::color_bar::{
+    check_strip_samples, color_at_position, position_on_strip, sample_any_color_bar, sample_color_bar, strip_from_corners, ColorBarRefusal, ColorBarStrip,
+};
 use plottracer_core::algorithms::color_scale::{
     check_color_scale, position_at_value, value_at_param, value_at_position, ColorScale, ColorScaleRefusal, ColorScaleTick,
 };
@@ -69,6 +72,61 @@ fn first_value(p: &PlacedCalibPoint) -> f64 {
 /// Sampled from the image every time, never stored: a project keeps the four clicks (what the user did) and the
 /// image, so the load path goes through the same refusals as the click path.
 pub fn build_color_scale(placed: &Placed, image: &SourceImage, is_log: bool) -> Result<ColorScale, String> {
+    scale_from(placed, image, is_log, sample_color_bar)
+}
+
+/// The key of a heatmap, a ramp or drawn in bands. `typed` are the values typed for band edges, with their places.
+pub fn build_color_key(placed: &Placed, image: &SourceImage, is_log: bool, typed: &KeyEdges) -> Result<ColorScale, String> {
+    let mut scale = scale_from(placed, image, is_log, sample_any_color_bar)?;
+    if let Some(bands) = bands_of(&scale.strip.samples) {
+        // typed values that no longer agree with a moved key are not used
+        let edges = edges_of(&scale, &bands, typed).or_else(|| edges_of(&scale, &bands, &[]));
+        scale.edges = Some(edges.ok_or("The color key\u{2019}s bands could not be given values - check its two labeled ticks.")?);
+        return Ok(scale);
+    }
+    match check_strip_samples(&scale.strip.samples) {
+        Some(r) => Err(strip_refusal_sentence(r).into()),
+        None => Ok(scale),
+    }
+}
+
+/// Values typed for the edges of a banded key's bands: (where along the key, the value).
+pub type KeyEdges = Vec<(f64, f64)>;
+
+/// Take what was typed for an edge of a band. Empty gives the edge back to the key's two labeled ticks.
+pub fn type_key_edge(scale: &ColorScale, typed: &KeyEdges, index: usize, text: &str) -> Result<KeyEdges, String> {
+    let (Some(edges), Some(bands)) = (&scale.edges, bands_of(&scale.strip.samples)) else { return Err("The color key is not drawn in bands.".into()) };
+    let Some(edge) = edges.get(index) else { return Err("The color key has no such edge.".into()) };
+    let nearest = |t: f64| (0..edges.len()).min_by(|&i, &j| (edges[i].t - t).abs().total_cmp(&(edges[j].t - t).abs()));
+    let mut out: KeyEdges = typed.iter().copied().filter(|(t, _)| nearest(*t) != Some(index)).collect();
+    if js::trim(text).is_empty() {
+        return Ok(out);
+    }
+    let v = js::string_to_number(text);
+    if !v.is_finite() {
+        return Err("An edge\u{2019}s value has to be a number.".into());
+    }
+    if scale.log && v <= 0.0 {
+        return Err("A log color key has no zero and no negative side - enter a positive number.".into());
+    }
+    out.push((edge.t, v));
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if edges_of(scale, &bands, &out).is_some() {
+        return Ok(out);
+    }
+    let said = |e: Option<&plottracer_core::algorithms::color_bands::KeyEdge>| e.map(|e| e.value);
+    let before = said(edges[..index].iter().rev().find(|e| e.typed));
+    let after = said(edges[index + 1..].iter().find(|e| e.typed));
+    Err(match (before, after) {
+        (Some(a), Some(b)) => format!("The bands\u{2019} edges run in order: this one is between {} and {}.", js::number_to_string(a.min(b)), js::number_to_string(a.max(b))),
+        (Some(a), None) | (None, Some(a)) => format!("The bands\u{2019} edges run in order: {} does not fit beside {}.", js::number_to_string(v), js::number_to_string(a)),
+        (None, None) => "The bands\u{2019} edges run in order, and this value does not fit between the others.".into(),
+    })
+}
+
+type Sampler = fn(&[u8], usize, usize, Point2D, Point2D, Option<f64>) -> Result<ColorBarStrip, ColorBarRefusal>;
+
+fn scale_from(placed: &Placed, image: &SourceImage, is_log: bool, sample: Sampler) -> Result<ColorScale, String> {
     if KEY_STEPS.iter().any(|k| !placed.contains_key(*k)) {
         return Err("The color key is not calibrated yet - place its two ends and two labeled ticks.".into());
     }
@@ -76,11 +134,12 @@ pub fn build_color_scale(placed: &Placed, image: &SourceImage, is_log: bool) -> 
     let Some((from, to, thickness)) = strip_from_corners(pt(k1.px, k1.py), pt(k2.px, k2.py)) else {
         return Err(strip_refusal_sentence(plottracer_core::algorithms::color_bar::ColorBarRefusal::NotALine).into());
     };
-    let strip = sample_color_bar(image.data, image.width, image.height, from, to, Some(thickness)).map_err(|r| strip_refusal_sentence(r).to_string())?;
+    let strip = sample(image.data, image.width, image.height, from, to, Some(thickness)).map_err(|r| strip_refusal_sentence(r).to_string())?;
     let scale = ColorScale {
         strip,
         ticks: [ColorScaleTick { point: pt(kv1.px, kv1.py), value: first_value(kv1) }, ColorScaleTick { point: pt(kv2.px, kv2.py), value: first_value(kv2) }],
         log: is_log,
+        edges: None,
     };
     match check_color_scale(&scale) {
         Some(ColorScaleRefusal::TickNotANumber) => Err("The color key’s two labeled values must both be numbers.".into()),
@@ -593,6 +652,14 @@ pub fn set_cell_reading(readings: &HeatmapCellReadings, scale: &ColorScale, col:
     if js::trim(text).is_empty() || !parsed.is_finite() {
         return Err("A cell’s value has to be a number.".into());
     }
+    if let Some(edges) = &scale.edges {
+        let (a, b) = (edges[0].value, edges[edges.len() - 1].value);
+        let ends = (js::number_to_string(a.min(b)), js::number_to_string(a.max(b)));
+        return match band_holding(edges, parsed) {
+            Some(t) => Ok(with_reading(readings, cell_key(col, row), t)),
+            None => Err(format!("The color key has no band that holds that value - its bands run from {} to {}.", ends.0, ends.1)),
+        };
+    }
     match position_at_value(scale, parsed) {
         Some(t) if !(0.0..=1.0).contains(&t) => Err(
             "The color key does not reach that value - it runs between the two corners you marked, and there is no ink beyond them to read a color from.".into(),
@@ -945,6 +1012,8 @@ pub struct HeatmapRow {
     pub y_centre: f64,
     /// None when the cell could not be read at all: shown as a dash, never a 0.
     pub value: Option<f64>,
+    /// The two values its color lies between, on a key drawn in bands; `value` is None then.
+    pub range: Option<(f64, f64)>,
     /// The ink actually MEASURED (evidence), for a cell the color read; None for a cell a person read.
     pub rgb: Option<Rgb>,
     /// The ink the key gives this value (representation, the only color that may be drawn); None exactly when
@@ -1009,10 +1078,17 @@ pub fn read_heatmap_cells(
         .iter()
         .map(|cell| {
             let key = cell_key(cell.col, cell.row);
+            // on a key drawn in bands a color is a band's or none's, wherever on it the band is
+            let own = scale.edges.as_ref().filter(|_| cell.samples > 0).map(|e| band_of_color(e, cell.rgb).map(|i| middle_of(e, i)));
+            let in_band = own.map(|t| HeatmapCellReading { value: t.and_then(|t| value_at_position(scale, t)), ..cell.clone() });
+            let cell = in_band.as_ref().unwrap_or(cell);
             let t = readings.iter().find(|(k, _)| *k == key).map(|(_, t)| *t);
             let mine_value = t.and_then(|t| value_at_position(scale, t));
             let mine = mine_value.is_some();
-            let key_position = if mine { t } else { cell.value.and_then(|v| position_at_value(scale, v)) };
+            let key_position = if mine { t } else { own.unwrap_or_else(|| cell.value.and_then(|v| position_at_value(scale, v))) };
+            // on a key drawn in bands a place on it is its band
+            let band = scale.edges.as_ref().zip(key_position).and_then(|(e, t)| band_at(e, t).map(|(i, range)| (middle_of(e, i), range)));
+            let key_position = band.map_or(key_position, |b| Some(b.0));
             let key_rgb = key_position.and_then(|p| color_at_position(&scale.strip.samples, p));
             HeatmapRow {
                 col: cell.col,
@@ -1023,7 +1099,8 @@ pub fn read_heatmap_cells(
                 y_max: cell.y_max,
                 x_centre: cell.x_centre,
                 y_centre: cell.y_centre,
-                value: if mine { mine_value } else { cell.value },
+                value: if band.is_some() { None } else if mine { mine_value } else { cell.value },
+                range: band.map(|b| b.1),
                 rgb: if mine { None } else { Some(cell.rgb) },
                 key_rgb,
                 source: if mine { CellSource::User } else { CellSource::Colour },

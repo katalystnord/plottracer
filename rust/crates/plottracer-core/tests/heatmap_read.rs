@@ -85,7 +85,7 @@ fn run(data: &[u8], w: usize, h: usize, i: &Value) -> Value {
     };
     let t = &i["ticks"];
     let ticks = [0, 1].map(|k| ColorScaleTick { point: pt(&t[k]["point"]), value: num(&t[k]["value"]) });
-    let scale = ColorScale { strip, ticks, log: i["log"].as_bool().unwrap() };
+    let scale = ColorScale { strip, ticks, log: i["log"].as_bool().unwrap(), edges: None };
     let o = &i["options"];
     let opts = ReadHeatmapOptions { inset: opt(o, "inset"), max_samples_per_axis: opt(o, "maxSamplesPerAxis"), tolerance: opt(o, "tolerance") };
     let r = read_heatmap(data, w, h, &proj(&i["proj"]), &floats(&i["xDividers"]), &floats(&i["yDividers"]), &scale, &opts);
@@ -125,7 +125,7 @@ fn matches_the_typescript() {
                     ColorScaleTick { point: Point2D { x: 0.0, y: 0.0 }, value: 0.0 },
                     ColorScaleTick { point: Point2D { x: 49.0, y: 0.0 }, value: 1.0 },
                 ];
-                let scale = ColorScale { strip, ticks, log: false };
+                let scale = ColorScale { strip, ticks, log: false, edges: None };
                 cells(read_heatmap(&data, 10, 10, &proj(&i["proj"]), &floats(&i["xDividers"]), &floats(&i["yDividers"]), &scale, &ReadHeatmapOptions::default()))
             }
             _ => return None,

@@ -537,6 +537,7 @@ impl Workspace {
             x_centre: r.x_centre,
             y_centre: r.y_centre,
             value: r.value,
+            range: r.range,
             uniformity: r.uniformity,
             source: Some(match r.source {
                 CellSource::Colour => HeatmapValueSource::Colour,
@@ -549,7 +550,9 @@ impl Workspace {
             y_is_category: Some(r.y_is_category),
         };
         let log = option_bool(self.session.get_options(), "isLogValue");
-        let key = self.key_span().map(|k| HeatmapKeyExport { from: k.from, to: k.to, log, half_step: Some(k.half_step) });
+        let mut edges: Vec<(f64, bool)> = self.key_edges().iter().map(|e| (e.value, e.typed)).collect();
+        edges.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let key = self.key_span().map(|k| HeatmapKeyExport { from: k.from, to: k.to, log, half_step: Some(k.half_step), edges });
         (self.heatmap.cells.iter().map(cell).collect(), key)
     }
 }
@@ -573,6 +576,7 @@ mod tests {
     fn a_heatmap_exports_the_cells_it_shows() {
         let mut w = Workspace::default();
         w.heatmap.cells = vec![HeatmapRow {
+            range: None,
             col: 1,
             row: 2,
             x_min: 1.0,

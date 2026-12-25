@@ -8,8 +8,9 @@ use plottracer_core::algorithms::color_bar::ColorBarRefusal;
 /// A key the sampler measured as discrete bands: says why, and what the invented number would have cost.
 pub const DISCRETE_KEY_REFUSAL: &str = "This color key is drawn as a few discrete bands rather than a continuous ramp, so a cell\u{2019}s color identifies a BAND - a range - and not a value. PlotTracer will not report a number the figure does not contain: read these cells against the key by eye, or trace a figure whose key is a continuous ramp.";
 
-/// The same fact where the user DECLARED the key banded; its remedy is to untick the option.
-pub const DECLARED_CATEGORY_KEY_REFUSAL: &str = "The color key is set to Categories, so a cell\u{2019}s color identifies a BAND - a range - and not a value, and PlotTracer will not report a number the figure does not contain. If this key really is a continuous ramp, set it back to Values; if it genuinely is banded, read these cells against the key by eye.";
+/// Where the user DECLARED the key's entries to be categories: names, which are not read yet. A key drawn in numbered
+/// bands is a key of values, and is read as such.
+pub const DECLARED_CATEGORY_KEY_REFUSAL: &str = "The color key is set to Categories, and names on a color key are not read yet. If its colors stand for numbers, as a ramp or in bands, set it back to Values: a key drawn in bands gives each cell the range of its band.";
 
 /// The key's two ends too close together to read a ramp between them.
 pub const STRIP_NOT_A_LINE_REFUSAL: &str = "The color key\u{2019}s two ends are too close together to read a ramp between them - click where the colored strip begins and where it ends, along its length, not across its width.";

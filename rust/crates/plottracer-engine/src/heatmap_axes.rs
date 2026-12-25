@@ -12,7 +12,8 @@ use crate::heatmap_refusals::strip_refusal_sentence;
 use crate::label_calibration::{read_axes_from_labels, AxesFromLabels, AxisFromLabels};
 use crate::picture_axes::{crop_texts, crops_of, ink_box, median, scale_of, stroke, CropRead, Detection, LabelCrop, Picture, DETECTION_AT};
 use crate::printed_power::powers_in_line;
-use plottracer_core::algorithms::color_bar::{color_distance, medoid_color, sample_color_bar, strip_from_corners, ColorBarRefusal, Point2D, MIN_RAMP_SPREAD};
+use plottracer_core::algorithms::color_bands::bands_of;
+use plottracer_core::algorithms::color_bar::{color_distance, check_strip_samples, medoid_color, sample_any_color_bar, strip_from_corners, ColorBarRefusal, Point2D, MIN_RAMP_SPREAD};
 use plottracer_core::algorithms::color_filter::Rgb;
 use plottracer_core::algorithms::find_lines::from_drawing::PlacedDrawing;
 use plottracer_core::algorithms::find_lines::geom::js;
@@ -27,6 +28,8 @@ pub struct KeyFromLabels {
     /// (px, py, value)
     pub values: [(f64, f64, f64); 2],
     pub log: bool,
+    /// On a key drawn in bands, the numbers printed at the edges of its bands: where along the key, and the number.
+    pub edges: Vec<(f64, f64)>,
 }
 
 fn is_key_label(cls: &str) -> bool {
@@ -78,7 +81,14 @@ pub fn key_from_labels(dets: &[Detection], crops: &[LabelCrop], reads: &[Vec<Cro
     let drawing = PlacedDrawing { shapes, text: texts.iter().map(|t| t.r#box).collect(), px_per_pt };
     let read = read_axes_from_labels(&drawing, &texts, src.width as f64, src.height as f64);
     let axis = if across { &read.x } else { &read.y };
-    let Some((a, b)) = ends(axis) else { return Some(Err("The numbers along the color key could not be read.".into())) };
+    let edges = printed_edges(src, &strip, axis, across);
+    // bands of unequal worth fit no one scale: the numbers at their edges are the key's then
+    let by_edges = || {
+        let mut p: Vec<_> = axis.pairs.clone();
+        p.sort_by(|a, b| if across { a.tick[0].total_cmp(&b.tick[0]) } else { b.tick[1].total_cmp(&a.tick[1]) });
+        (edges.len() >= 2 && edges.len() == p.len()).then(|| (p[0].clone(), p[p.len() - 1].clone()))
+    };
+    let Some((a, b)) = ends(axis).or_else(by_edges) else { return Some(Err("The numbers along the color key could not be read.".into())) };
     let (mx, my) = middle(&strip);
     let on = |tick: [f64; 2]| if across { (tick[0], my) } else { (mx, tick[1]) };
     let at = |p: &crate::label_calibration::LabelPair| {
@@ -89,7 +99,30 @@ pub fn key_from_labels(dets: &[Detection], crops: &[LabelCrop], reads: &[Vec<Cro
         corners: [(strip.x0, strip.y1), (strip.x1, strip.y0)],
         values: [at(&a), at(&b)],
         log: axis.outcome.as_ref().is_ok_and(|r| r.log),
+        edges,
     }))
+}
+
+/// How far a number may stand from the edge it is printed at, as a part of the narrowest band, and in pixels.
+const AT_EDGE: (f64, f64) = (0.15, 2.0);
+
+/// The numbers printed at the edges of a banded key's bands; none for a ramp, or where they do not run in order.
+fn printed_edges(src: Picture, strip: &IBox, axis: &AxisFromLabels, across: bool) -> Vec<(f64, f64)> {
+    let corner = |x: f64, y: f64| Point2D { x: x.min(src.width as f64 - 1.0), y: y.min(src.height as f64 - 1.0) };
+    let Some((from, to, thickness)) = strip_from_corners(corner(strip.x0, strip.y0), corner(strip.x1, strip.y1)) else { return Vec::new() };
+    let Ok(sampled) = sample_any_color_bar(src.data, src.width, src.height, from, to, Some(thickness)) else { return Vec::new() };
+    let Some(bands) = bands_of(&sampled.samples) else { return Vec::new() };
+    let long = if across { to.x - from.x } else { to.y - from.y };
+    let near = bands.iter().map(|b| b.to - b.from).fold(f64::INFINITY, f64::min).mul_add(AT_EDGE.0, 0.0).max(AT_EDGE.1 / long.abs());
+    let mut found: Vec<(f64, f64)> = Vec::new();
+    for t in bands.first().map(|b| b.from).into_iter().chain(bands.iter().map(|b| b.to)) {
+        let away = |p: &crate::label_calibration::LabelPair| ((if across { p.tick[0] - from.x } else { p.tick[1] - from.y }) / long - t).abs();
+        if let Some(p) = axis.pairs.iter().min_by(|a, b| away(a).total_cmp(&away(b))).filter(|p| away(p) <= near) {
+            found.push((t, p.value));
+        }
+    }
+    let up = found.windows(2).all(|w| w[1].1 > w[0].1) || found.windows(2).all(|w| w[1].1 < w[0].1);
+    if up { found } else { Vec::new() }
 }
 
 fn middle(b: &IBox) -> (f64, f64) {
@@ -241,6 +274,12 @@ fn strip_of(src: Picture, pixel: &dyn Fn(i64, i64) -> Option<Rgb>, run: &[i64], 
     let paper = paper_of(src);
     // a band's edge is a jump too: one that leaves the strip has the figure's paper just behind it
     let leaves = |t: i64, step: i64| (1..=FRAME).any(|k| color(t + step * k).is_none_or(|c| color_distance(c, paper) < SAME_LINE));
+    // a band of the paper's own color is still in the strip while the frame runs on along both its sides
+    let framed = |t: i64| {
+        let line = |mut across_at: std::ops::RangeInclusive<i64>| across_at.any(|c| (if across { pixel(t, c) } else { pixel(c, t) }).is_some_and(|c| color_distance(c, paper) > LEAVES));
+        line(lo - FRAME..=lo - 1) && line(hi + 1..=hi + FRAME)
+    };
+    let leaves = |t: i64, step: i64| leaves(t, step) && !framed(t + step * (FRAME + 2));
     let end = |from: f64, step: i64| {
         let mut t = from.round() as i64;
         let mut was = color(t);
@@ -256,6 +295,10 @@ fn strip_of(src: Picture, pixel: &dyn Fn(i64, i64) -> Option<Rgb>, run: &[i64], 
     // a ramp that ends in the paper's own color, with no frame, runs on into the paper: it ends where it was last seen
     let seen_to = |from: f64, to: i64, step: i64| {
         let mut t = to;
+        // with a frame round it, it ends there, whatever its color
+        if color(to + step).is_some_and(|c| color_distance(c, paper) > LEAVES) {
+            return t;
+        }
         while (from.round() as i64 - t) * step < 0 && color(t).is_none_or(|c| color_distance(c, paper) < 4.0) {
             t -= step;
         }
@@ -266,7 +309,11 @@ fn strip_of(src: Picture, pixel: &dyn Fn(i64, i64) -> Option<Rgb>, run: &[i64], 
     let strip = if across { IBox { x0: first, y0: lo, x1: last, y1: hi } } else { IBox { x0: lo, y0: first, x1: hi, y1: last } };
     let inside = |x: f64, y: f64| Point2D { x: x.min(src.width as f64 - 1.0), y: y.min(src.height as f64 - 1.0) };
     let (from, to, thickness) = strip_from_corners(inside(strip.x0, strip.y0), inside(strip.x1, strip.y1)).ok_or(ColorBarRefusal::NotALine)?;
-    sample_color_bar(src.data, src.width, src.height, from, to, Some(thickness)).map(|_| strip)
+    let sampled = sample_any_color_bar(src.data, src.width, src.height, from, to, Some(thickness))?;
+    match check_strip_samples(&sampled.samples).filter(|_| bands_of(&sampled.samples).is_none()) {
+        Some(why) => Err(why),
+        None => Ok(strip),
+    }
 }
 
 /// One of a heatmap's two axes, as far as it was read.

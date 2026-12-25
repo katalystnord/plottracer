@@ -171,16 +171,21 @@ pub fn check_strip_geometry(from: Point2D, to: Point2D) -> Option<ColorBarRefusa
 
 /// The check `sample_color_bar` applies to what it read. None when the samples are usable.
 pub fn check_strip_samples(samples: &[ColorBarSample]) -> Option<ColorBarRefusal> {
-    if samples.len() < 2 {
-        return Some(ColorBarRefusal::NoPixels);
-    }
-    if ramp_spread(samples) < MIN_RAMP_SPREAD {
-        return Some(ColorBarRefusal::NoRamp);
+    if let Some(r) = check_strip_colors(samples) {
+        return Some(r);
     }
     if samples.len() >= MIN_SAMPLES_TO_JUDGE_BANDING && count_color_levels(samples) <= MAX_DISCRETE_LEVELS {
         return Some(ColorBarRefusal::Discrete);
     }
     None
+}
+
+/// What a key must have whether it is a ramp or drawn in bands.
+fn check_strip_colors(samples: &[ColorBarSample]) -> Option<ColorBarRefusal> {
+    if samples.len() < 2 {
+        return Some(ColorBarRefusal::NoPixels);
+    }
+    (ramp_spread(samples) < MIN_RAMP_SPREAD).then_some(ColorBarRefusal::NoRamp)
 }
 
 /// How many distinct colors the strip shows, walking it end to end and counting a new level whenever the color
@@ -249,6 +254,15 @@ pub fn sample_color_bar(
     to: Point2D,
     thickness: Option<f64>,
 ) -> Result<ColorBarStrip, ColorBarRefusal> {
+    let strip = sample_any_color_bar(src, width, height, from, to, thickness)?;
+    match check_strip_samples(&strip.samples) {
+        Some(r) => Err(r),
+        None => Ok(strip),
+    }
+}
+
+/// The same for a key that may be drawn in bands (`color_bands`).
+pub fn sample_any_color_bar(src: &[u8], width: usize, height: usize, from: Point2D, to: Point2D, thickness: Option<f64>) -> Result<ColorBarStrip, ColorBarRefusal> {
     let thickness = js_max(1.0, js_round(thickness.unwrap_or(1.0)));
     if let Some(r) = check_strip_geometry(from, to) {
         return Err(r);
@@ -300,7 +314,7 @@ pub fn sample_color_bar(
             samples.push(ColorBarSample { t, rgb, noise });
         }
     }
-    if let Some(r) = check_strip_samples(&samples) {
+    if let Some(r) = check_strip_colors(&samples) {
         return Err(r);
     }
     Ok(ColorBarStrip { samples, from, to, thickness })

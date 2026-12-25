@@ -8,6 +8,7 @@ pub mod blob_detect;
 pub mod category_axis_from_fragments;
 pub mod category_extent;
 pub mod challenge_score;
+pub mod color_bands;
 pub mod color_bar;
 pub mod color_filter;
 pub mod color_scale;

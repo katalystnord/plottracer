@@ -34,6 +34,8 @@ pub struct ColorScale {
     pub ticks: [ColorScaleTick; 2],
     /// The same log axis the value axes have.
     pub log: bool,
+    /// The edges of its bands, for a key drawn in bands: a color on it is worth a range, not a value.
+    pub edges: Option<Vec<super::color_bands::KeyEdge>>,
 }
 
 /// Why a color scale cannot be used. Codes, not sentences.

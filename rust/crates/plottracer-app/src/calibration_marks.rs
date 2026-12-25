@@ -46,6 +46,15 @@ pub fn heatmap_layer(w: &Workspace, o: &mut Overlay) {
             out
         })));
     }
+    if let Some(s) = w.key_span().filter(|_| !w.key_edges().is_empty()) {
+        let (from, to, thickness) = s.strip;
+        let at: Vec<f64> = w.key_edges().iter().map(|e| e.t).collect();
+        o.push(Mark::Draw(Arc::new(move |place| {
+            let (p, q) = (place.at(px(from)), place.at(px(to)));
+            let across = (q - p).normalized().rot90() * (place.length(thickness) / 2.0 + 4.0).max(6.0);
+            at.iter().map(|t| p + (q - p) * *t as f32).map(|c| Shape::line_segment([c - across, c + across], Stroke::new(1.5, VIOLET))).collect()
+        })));
+    }
     key_marker(w, o);
     for l in w.grid_lines() {
         o.push(Mark::Line(LineMark::new(l.map(px).to_vec()).dashed().color(VIOLET).width(1.5)));

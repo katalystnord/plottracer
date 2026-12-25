@@ -157,6 +157,7 @@ fn cells(v: &Value) -> Vec<HeatmapExportCell> {
         .unwrap()
         .iter()
         .map(|c| HeatmapExportCell {
+            range: None,
             col: num(&c["col"]),
             row: num(&c["row"]),
             x_min: num(&c["xMin"]),
@@ -176,7 +177,7 @@ fn cells(v: &Value) -> Vec<HeatmapExportCell> {
         .collect()
 }
 fn key(v: &Value) -> Option<HeatmapKeyExport> {
-    (!undef(v)).then(|| HeatmapKeyExport { from: num(&v["from"]), to: num(&v["to"]), log: v["log"].as_bool().unwrap(), half_step: v.get("halfStep").map(num) })
+    (!undef(v)).then(|| HeatmapKeyExport { from: num(&v["from"]), to: num(&v["to"]), log: v["log"].as_bool().unwrap(), half_step: v.get("halfStep").map(num), edges: vec![] })
 }
 fn measures(v: &Value) -> Vec<MeasurementCsvRow> {
     v.as_array()
@@ -322,7 +323,7 @@ fn matches_the_typescript() {
                 let k = key(&i[2]);
                 let kr = key_value_rounder(k.as_ref(), i[3].as_bool().unwrap());
                 match c.fn_name.as_str() {
-                    "heatmapCellsSection" => tag_section(&heatmap_cells_section(&cs, &r, kr)),
+                    "heatmapCellsSection" => tag_section(&heatmap_cells_section(&cs, &r, kr, None)),
                     "heatmapMatrixSection" => tag_section(&heatmap_matrix_section(&cs, &r, kr)),
                     "heatmapMatrixAxesSection" => tag_section(&heatmap_matrix_axes_section(&cs, &r)),
                     "heatmapKeySection" => tag_section(&heatmap_key_section(k.as_ref().unwrap(), kr)),
@@ -332,7 +333,7 @@ fn matches_the_typescript() {
             "heatmapDefaults" => {
                 let cs = cells(&i[0]);
                 json!([
-                    tag_section(&heatmap_cells_section(&cs, &FULL, KEY_AS_MEASURED)),
+                    tag_section(&heatmap_cells_section(&cs, &FULL, KEY_AS_MEASURED, None)),
                     tag_section(&heatmap_matrix_section(&cs, &FULL, KEY_AS_MEASURED)),
                     tag_section(&heatmap_matrix_axes_section(&cs, &FULL)),
                     build_heatmap_json(&cs, &[], None, &FULL, KEY_AS_MEASURED),
