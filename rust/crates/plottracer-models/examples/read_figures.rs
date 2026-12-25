@@ -30,7 +30,7 @@ fn main() {
         let Some(pic) = Picture::new(&img, img.width() as usize, img.height() as usize) else { continue };
         let stop = Stop::after(Duration::from_secs(120));
         let t = Instant::now();
-        let types = reader.classify(&pic, &stop).ok();
+        let types = reader.classify(&plottracer_engine::figure_type::OWN, &pic, &stop).ok();
         let dets = reader.detect_elements(&pic, &stop).unwrap_or_default();
         let axes = reader.read_axes_from(&pic, &dets, &stop);
         let seen: Vec<_> = dets.iter().filter(|d| d.score >= 0.3).map(|d| (d.cls.clone(), d.score, [d.r#box.x0, d.r#box.y0, d.r#box.x1, d.r#box.y1])).collect();

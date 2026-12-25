@@ -30,9 +30,8 @@ fn the_examples_open_as_what_they_are() {
             t => t,
         };
         let got = said(&file);
-        // these are too much like another type to be suggested; they may be, but not as something else
-        let unsure = ["heatmap-assay-log.png", "heatmap-timecourse.png", "polar-diffusion-rate.png", "ternary-blend-composition.png"];
-        if got != Some(want) && !(got.is_none() && unsure.contains(&file.as_str())) {
+        // half a chart, half a heatmap to the model: its columns are of very different widths
+        if got != Some(want) && !(got.is_none() && file == "heatmap-timecourse.png") {
             wrong.push(format!("{file}: {got:?}, {want} wanted"));
         }
     }

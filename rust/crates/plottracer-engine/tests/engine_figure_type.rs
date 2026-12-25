@@ -23,8 +23,8 @@ fn matches_the_typescript() {
 fn a_type_only_our_own_model_knows_is_suggested_over_any_chart() {
     let mut docling = vec![0.0; DOCLING_LABELS.len()];
     docling[4] = 9.0; // a line chart, says Docling
-    for (i, (label, _)) in OWN.0.iter().enumerate() {
-        let mut own = vec![0.0; OWN.0.len()];
+    for (i, (label, _)) in OWN.labels.iter().enumerate() {
+        let mut own = vec![0.0; OWN.labels.len()];
         own[i] = 9.0;
         let want = match *label {
             "chart" => Some("xy"),
@@ -37,7 +37,7 @@ fn a_type_only_our_own_model_knows_is_suggested_over_any_chart() {
 
 #[test]
 fn every_type_it_can_suggest_is_one_the_app_has() {
-    for (label, _) in OWN.0.iter().filter(|(l, _)| !matches!(*l, "chart" | "other")) {
+    for (label, _) in OWN.labels.iter().filter(|(l, _)| !matches!(*l, "chart" | "other")) {
         assert!(plottracer_engine::axes_type_configs::config_by_id(label).is_some(), "{label}");
     }
 }

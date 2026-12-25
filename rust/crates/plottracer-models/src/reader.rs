@@ -6,7 +6,7 @@ use crate::picture::Picture;
 use crate::runtime::{Gpu, Model, Place, Stop, CANCELLED, OUT_OF_TIME};
 use crate::{figdet, figtype};
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
-use plottracer_engine::figure_type::{suggest_graph_type, OWN};
+use plottracer_engine::figure_type::{suggest_graph_type, OwnModel, OWN};
 use plottracer_engine::heatmap_axes::{key_crops, key_from_labels};
 use plottracer_engine::image_edit::CropRect;
 use plottracer_engine::label_calibration::AxesFromLabels;
@@ -208,23 +208,23 @@ impl Reader {
         Ok(self.detect_elements(img, stop)?.into_iter().filter(|d| d.cls == "bar").map(|d| SeenBar { r#box: d.r#box, score: d.score }).collect())
     }
 
-    /// The classifiers' raw scores: our own, and Docling's.
-    pub fn classify(&mut self, img: &Picture, stop: &Stop) -> Result<(Vec<f64>, Vec<f64>), String> {
-        self.classify_raw(img, stop).map_err(|e| About::GraphType.sentence(&e, stop))
+    /// The classifiers' raw scores: our own (`model` says which one the folder holds), and Docling's.
+    pub fn classify(&mut self, model: &OwnModel, img: &Picture, stop: &Stop) -> Result<(Vec<f64>, Vec<f64>), String> {
+        self.classify_raw(model.side, img, stop).map_err(|e| About::GraphType.sentence(&e, stop))
     }
 
-    fn classify_raw(&mut self, img: &Picture, stop: &Stop) -> Result<(Vec<f64>, Vec<f64>), String> {
+    fn classify_raw(&mut self, side: usize, img: &Picture, stop: &Stop) -> Result<(Vec<f64>, Vec<f64>), String> {
         if self.figtype.is_none() {
             let load = |name: &str| Model::load(&self.dirs.figtype.join(name), Place::Measured, &self.gpu, stop);
             self.figtype = Some((load("own.onnx")?, load("docling.onnx")?));
         }
         let (own, docling) = self.figtype.as_mut().ok_or("the classifiers did not start")?;
-        figtype::classify(own, docling, img, stop)
+        figtype::classify(side, own, docling, img, stop)
     }
 
     /// The graph type to suggest for a figure, or None: a figure may have none worth suggesting.
     pub fn suggest_type(&mut self, img: &Picture, stop: &Stop) -> Result<Option<&'static str>, String> {
-        let (own, docling) = self.classify(img, stop)?;
+        let (own, docling) = self.classify(&OWN, img, stop)?;
         Ok(suggest_graph_type(&OWN, &own, &docling).type_id)
     }
 

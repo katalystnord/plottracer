@@ -22,7 +22,7 @@ fn main() {
         println!("{name:<22}{:>7.0} MB {:>6.0} ms", held(), t.elapsed().as_secs_f64() * 1000.0);
     };
     for round in ["first", "second", "third"] {
-        step(&format!("graph type, {round}"), &mut reader, |r, p, s| r.classify(p, s).is_ok());
+        step(&format!("graph type, {round}"), &mut reader, |r, p, s| r.classify(&plottracer_engine::figure_type::OWN, p, s).is_ok());
         step(&format!("axes, {round}"), &mut reader, |r, p, s| r.read_picture_axes(p, s).is_ok());
     }
     drop(reader);

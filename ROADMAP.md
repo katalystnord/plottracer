@@ -103,10 +103,9 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       could be two entries', or is none's, is a place to check. On 200 real bar charts with a legend 73.4% of the bars
       are read into their own series, 37.0% before
 - [x] **Spider, ternary, polar and contour charts are recognized** when a figure is opened, on the branch
-      `more-graph-types` (2026-12-25): they opened as XY before. On 536 published figures checked by hand 433 get the
-      right type, or rightly none, and 29 a wrong one (332 and 94 before): spider 45 of 53, ternary 19 of 26, contour 12
-      of 33, polar 6 of 15, heatmaps 30 of 33 (13 before). A few common charts more get no suggestion: XY 79 of 83,
-      where it was all of them. Not in today's app
+      `more-graph-types` (2026-12-25): they opened as XY before. On 536 published figures checked by hand 445 get the
+      right type, or rightly none, and 31 a wrong one (332 and 94 before): spider 47 of 53, ternary 19 of 26, contour 12
+      of 33, polar 7 of 15, heatmaps 28 of 33 (13 before), and the common charts about as often as before. Not in today's app
 - [ ] *Suggested, from walking the web version cold:* where axis detection finds no points to fix, it could ask whether
       the graph type is right. And "Keep only the markers" is pressed once per series: one press could take all the
       listed ones

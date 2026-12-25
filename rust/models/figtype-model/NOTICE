@@ -22,5 +22,5 @@ the model it was fine-tuned from remains under the MIT License above. plottracer
 the training scripts and sources.json, the list of those papers.
 
 Its weights are stored in 8 bits (../tools/pack.py). Measured with docling.onnx on figures from papers it was not
-trained on: 433 of 536 checked by hand are given the right type or rightly none, and 29 a wrong one; of 2,141 figures
-of CHART-Info's test split 1,911 and 69. Today's app's model gives 332 and 94, and 1,839 and 107.
+trained on: 445 of 536 checked by hand are given the right type or rightly none, and 31 a wrong one; of 2,141 figures
+of CHART-Info's test split 1,930 and 73. Today's app's model gives 332 and 94, and 1,839 and 107.

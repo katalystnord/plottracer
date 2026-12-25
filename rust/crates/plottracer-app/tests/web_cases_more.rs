@@ -110,7 +110,7 @@ fn a_histogram_s_axes_are_detected_from_its_picture() {
 }
 
 #[test]
-fn a_new_picture_brings_its_own_suggestion_and_a_whole_window_none() {
+fn a_new_picture_brings_its_own_suggestion_and_a_flow_chart_none() {
     let mut a = App::web_empty();
     with_models(&mut a);
     let mut n = 0;
@@ -126,7 +126,26 @@ fn a_new_picture_brings_its_own_suggestion_and_a_whole_window_none() {
     assert_eq!(open(&mut a, "samples/pie-filler-composition.png"), pie);
     let spider = (Some("spider".to_string()), "spider".to_string());
     assert_eq!(open(&mut a, "samples/spider-material-profile.png"), spider);
-    assert_eq!(open(&mut a, "docs/assets/shot-bar.png"), (None, "spider".to_string()), "nothing named, and the type stays");
+    // three boxes, one after another
+    let mut flow = image::RgbImage::from_pixel(600, 800, image::Rgb([255; 3]));
+    let mut ink = |x0: u32, y0: u32, x1: u32, y1: u32| (y0..y1).for_each(|y| (x0..x1).for_each(|x| flow.put_pixel(x, y, image::Rgb([30; 3]))));
+    for top in [40, 300, 560] {
+        ink(150, top, 450, top + 3);
+        ink(150, top + 180, 450, top + 183);
+        ink(150, top, 153, top + 183);
+        ink(447, top, 450, top + 183);
+        // words
+        for line in 0..4 {
+            (0..9).filter(|w| (w + line) % 4 != 3).for_each(|w| ink(175 + w * 28, top + 35 + line * 32, 195 + w * 28, top + 45 + line * 32));
+        }
+        if top < 560 {
+            ink(299, top + 183, 302, top + 260);
+        }
+    }
+    let at = std::env::temp_dir().join(format!("plottracer-flow-{}.png", std::process::id()));
+    flow.save(&at).unwrap();
+    assert_eq!(open(&mut a, at.to_str().unwrap()), (None, "spider".to_string()), "nothing named, and the type stays");
+    std::fs::remove_file(at).unwrap();
 }
 
 /// The answer comes some time after the picture: what the person did meanwhile stands.

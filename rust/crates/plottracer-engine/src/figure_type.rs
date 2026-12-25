@@ -15,17 +15,25 @@ pub const DOCLING_LABELS: [&str; 26] = [
     "scatter_plot", "chemistry_structure", "topographical_map", "crossword_puzzle", "box_plot",
 ];
 
-/// A model of our own: its labels in its output order, each with the shift its score gets. The labels are graph type
-/// ids, besides "chart" (one of Docling's five) and "other" (none we read).
-pub struct OwnModel(pub &'static [(&'static str, f64)]);
+/// A model of our own.
+pub struct OwnModel {
+    /// The figure is squashed to this many pixels each way.
+    pub side: usize,
+    /// In its output order, each with the shift its score gets. They are graph type ids, besides "chart" (one of
+    /// Docling's five) and "other" (none we read).
+    pub labels: &'static [(&'static str, f64)],
+}
 
 /// The one in `rust/models`. Its shifts were chosen on real figures it was neither trained nor tested on, so that no type
 /// is found less often than with today's app's.
-pub const OWN: OwnModel =
-    OwnModel(&[("chart", 2.0), ("heatmap", 1.0), ("spider", 0.0), ("ternary", 0.0), ("polar", 0.0), ("contour", 0.0), ("other", 0.0)]);
+pub const OWN: OwnModel = OwnModel {
+    // a round grid with degrees and one with names look alike at 224
+    side: 320,
+    labels: &[("chart", 2.0), ("heatmap", 1.0), ("spider", 0.0), ("ternary", 0.0), ("polar", 0.0), ("contour", 0.0), ("other", 0.0)],
+};
 
 /// Today's app's.
-pub const TODAYS: OwnModel = OwnModel(&[("chart", 0.0), ("heatmap", -1.5), ("other", -3.0)]);
+pub const TODAYS: OwnModel = OwnModel { side: 224, labels: &[("chart", 0.0), ("heatmap", -1.5), ("other", -3.0)] };
 
 /// Docling's chart labels as PlotTracer's graph types; its other labels are not charts we read.
 fn docling_to_type(label: &str) -> Option<&'static str> {
@@ -61,9 +69,9 @@ fn softmax(logits: &[f64]) -> Vec<f64> {
 /// Docling divides "a chart" among xy, bar, box plot, pie and map. Logit lists shorter than the label lists read the
 /// missing entries as NaN, as the TypeScript's out-of-range reads do.
 pub fn suggest_graph_type(model: &OwnModel, own_logits: &[f64], docling_logits: &[f64]) -> GraphTypeSuggestion {
-    let shifted: Vec<f64> = model.0.iter().enumerate().map(|(i, (_, by))| own_logits.get(i).copied().unwrap_or(f64::NAN) + by).collect();
+    let shifted: Vec<f64> = model.labels.iter().enumerate().map(|(i, (_, by))| own_logits.get(i).copied().unwrap_or(f64::NAN) + by).collect();
     let p_own = softmax(&shifted);
-    let said = |label: &str| model.0.iter().position(|(l, _)| *l == label).map_or(0.0, |i| p_own[i]);
+    let said = |label: &str| model.labels.iter().position(|(l, _)| *l == label).map_or(0.0, |i| p_own[i]);
     let other = said("other");
     let p_doc = softmax(docling_logits);
     // xy, bar, boxplot, pie, map: the TypeScript's insertion order, which decides ties
@@ -78,7 +86,7 @@ pub fn suggest_graph_type(model: &OwnModel, own_logits: &[f64], docling_logits: 
     let sum0 = five.iter().fold(0.0, |a, &b| a + b);
     // `|| 1`: zero and NaN both fall back
     let sum = if sum0 == 0.0 || sum0.is_nan() { 1.0 } else { sum0 };
-    let mut p: Vec<(&'static str, f64)> = model.0.iter().zip(&p_own).filter(|((l, _), _)| !matches!(*l, "chart" | "other")).map(|((l, _), v)| (*l, *v)).collect();
+    let mut p: Vec<(&'static str, f64)> = model.labels.iter().zip(&p_own).filter(|((l, _), _)| !matches!(*l, "chart" | "other")).map(|((l, _), v)| (*l, *v)).collect();
     // what is left for a chart, as the TypeScript has it: one less the rest
     let chart = p.iter().fold(1.0, |a, (_, v)| a - v) - other;
     p.extend(types.iter().zip(five).map(|(t, v)| (*t, chart * v / sum)));

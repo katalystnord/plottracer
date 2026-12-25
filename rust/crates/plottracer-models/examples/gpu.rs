@@ -19,7 +19,7 @@ fn elements(m: &mut [Model], p: &Picture, stop: &Stop) -> Vec<f64> {
 
 fn graph_type(m: &mut [Model], p: &Picture, stop: &Stop) -> Vec<f64> {
     let [own, docling] = m else { panic!("two models") };
-    let (a, b) = figtype::classify(own, docling, p, stop).expect("the graph type");
+    let (a, b) = figtype::classify(plottracer_engine::figure_type::OWN.side, own, docling, p, stop).expect("the graph type");
     a.into_iter().chain(b).collect()
 }
 

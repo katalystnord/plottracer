@@ -92,7 +92,7 @@ fn the_models_answer_as_in_todays_app() {
                     let p = Picture::new(img.as_raw(), img.width() as usize, img.height() as usize).unwrap();
                     Ok(match what.as_str() {
                         "suggest" => {
-                            let (own, docling) = r.classify(&p, stop)?;
+                            let (own, docling) = r.classify(&plottracer_engine::figure_type::TODAYS, &p, stop)?;
                             let s = plottracer_engine::figure_type::suggest_graph_type(&plottracer_engine::figure_type::TODAYS, &own, &docling);
                             json!({ "own": own, "docling": docling, "type": s.type_id })
                         }

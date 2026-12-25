@@ -4,6 +4,7 @@
 use crate::picture::Picture;
 use crate::runtime::{Model, Stop};
 
+/// Docling's input, each way; our own model brings its size.
 const SIZE: usize = 224;
 /// Longer than any figure is.
 const MAX_SIDE: usize = 1 << 18;
@@ -83,11 +84,11 @@ pub fn resize_like_pil(rgb: &[u8], w: usize, h: usize, to_w: usize, to_h: usize)
     out
 }
 
-/// Alpha dropped, as Pillow's `convert('RGB')`.
-pub fn to_input(img: &Picture) -> Vec<f32> {
+/// Squashed to a square, alpha dropped as Pillow's `convert('RGB')`.
+pub fn to_input(img: &Picture, side: usize) -> Vec<f32> {
     let rgb: Vec<u8> = img.as_canvas().chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
-    let small = resize_like_pil(&rgb, img.width, img.height, SIZE, SIZE);
-    let mut out = Vec::with_capacity(3 * SIZE * SIZE);
+    let small = resize_like_pil(&rgb, img.width, img.height, side, side);
+    let mut out = Vec::with_capacity(3 * side * side);
     for c in 0..3 {
         out.extend(small.chunks_exact(3).map(|p| ((p[c] as f64 / 255.0 - MEAN[c]) / STD[c]) as f32));
     }
@@ -99,18 +100,16 @@ fn too_long(img: &Picture) -> bool {
 }
 
 /// The two models' raw scores for one figure: our own, and Docling's.
-pub fn classify(own: &mut Model, docling: &mut Model, img: &Picture, stop: &Stop) -> Result<(Vec<f64>, Vec<f64>), String> {
+pub fn classify(side: usize, own: &mut Model, docling: &mut Model, img: &Picture, stop: &Stop) -> Result<(Vec<f64>, Vec<f64>), String> {
     // shrinking one takes room for its whole length times the models' width: a line of pixels would use all memory
     if too_long(img) {
         return Err("the figure is too long and narrow to read".into());
     }
-    let x = to_input(img);
-    let run = |m: &mut Model, x: Vec<f32>| -> Result<Vec<f64>, String> {
-        let out = m.run([1, 3, SIZE, SIZE], x, stop)?;
+    let run = |m: &mut Model, side: usize| -> Result<Vec<f64>, String> {
+        let out = m.run([1, 3, side, side], to_input(img, side), stop)?;
         Ok(out.first().ok_or("the classifier gave no answer")?.data.iter().map(|&v| v as f64).collect())
     };
-    let a = run(own, x.clone())?;
-    Ok((a, run(docling, x)?))
+    Ok((run(own, side)?, run(docling, SIZE)?))
 }
 
 #[cfg(test)]
