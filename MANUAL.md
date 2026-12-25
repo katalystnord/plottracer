@@ -415,7 +415,8 @@ next. A reading you placed by hand is never overwritten.
   different levels are refused.
 - **Keep only the markers** (under a line in Places to check) - where a line has
   markers drawn on it, the list says how many were found. This makes the middles of
-  the markers the line's points and drops the points between them.
+  the markers the line's points and drops the points between them. With several such
+  lines listed, one button over the list does it for all of them.
 - **Move N selected to** (Data points header) - moves the points you selected
   with **Select** onto another line, in order along it.
 - Two curves swapped at a crossing: **Split** both there, then **Join** the right

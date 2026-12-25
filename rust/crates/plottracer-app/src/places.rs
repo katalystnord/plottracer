@@ -82,13 +82,19 @@ impl Workspace {
         (p.say)(&names.join(", "))
     }
 
-    /// The line's markers become its points; those between them go. One step to undo.
-    pub fn keep_only_markers(&mut self, place: usize) {
-        let Some(k) = self.extraction.places.iter().position(|p| p.id == place && !p.markers.is_empty()) else { return };
-        let p = self.extraction.places.remove(k);
-        let line = (0..self.session.series_count()).find(|&i| self.session.found_line_id(i as i64).is_some_and(|id| p.line_ids.contains(&id)));
-        if let Some(i) = line {
-            self.session.set_line_markers(i, &p.markers);
+    /// The markers of the lines at these places become their points; those between them go. One step to undo.
+    pub fn keep_only_markers(&mut self, places: &[usize]) {
+        let (chosen, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.extraction.places).into_iter().partition(|p| places.contains(&p.id) && !p.markers.is_empty());
+        self.extraction.places = rest;
+        let mut changed = false;
+        for p in chosen {
+            let line = (0..self.session.series_count()).find(|&i| self.session.found_line_id(i as i64).is_some_and(|id| p.line_ids.contains(&id)));
+            if let Some(i) = line {
+                self.session.set_line_markers(i, &p.markers);
+                changed = true;
+            }
+        }
+        if changed {
             self.clear_selection();
             self.commit();
         }
@@ -127,6 +133,14 @@ impl PlotTracerApp {
             }
         });
         ui.label(small("Click a place to go there. Put a line right with Cut (rail), Join with, or Move selected points; tick a place once it is right.").color(theme::TEXT_LEGEND));
+        let marked: Vec<usize> = said.iter().filter(|(_, _, _, markers)| *markers).map(|(id, ..)| *id).collect();
+        if marked.len() > 1 {
+            let keep = Button::new(RichText::new(format!("Keep only the markers of all {} lines", marked.len())).size(theme::SMALL));
+            let tip = "Make the middles of the markers each of these lines' points, and drop the points between them. One Undo brings them all back.";
+            if ui.add(keep).on_hover_text(tip).clicked() {
+                self.w.keep_only_markers(&marked);
+            }
+        }
         egui::ScrollArea::vertical().id_salt("places-to-check").max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
             for (id, at, text, markers) in &said {
@@ -146,7 +160,7 @@ impl PlotTracerApp {
                             let keep = Button::new(RichText::new("Keep only the markers").size(theme::SMALL));
                             let tip = "Make the middles of the markers this line's points, and drop the points between them. Undo brings them back.";
                             if ui.with_layout(Layout::left_to_right(Align::Min), |ui| ui.add(keep)).inner.on_hover_text(tip).clicked() {
-                                self.w.keep_only_markers(*id);
+                                self.w.keep_only_markers(&[*id]);
                             }
                         }
                     });

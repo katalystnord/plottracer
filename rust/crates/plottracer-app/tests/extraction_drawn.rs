@@ -119,7 +119,7 @@ fn a_drawn_line_with_markers_on_it_is_listed_and_can_be_kept_as_them() {
     assert_eq!(places(&w), "Series 1 has 6 markers drawn on it, which often are the measured data.");
     // as the drawing says them, to the pixel fraction
     let (id, at) = (w.extraction.places[0].id, w.extraction.places[0].markers.clone());
-    w.keep_only_markers(id);
+    w.keep_only_markers(&[id]);
     let kept: Vec<[f64; 2]> = w.session.get_line_points(0).unwrap().iter().map(|p| [p.x, p.y]).collect();
     assert_eq!(kept, at);
     w.undo();

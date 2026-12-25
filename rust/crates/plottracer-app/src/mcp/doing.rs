@@ -663,7 +663,7 @@ impl Call<'_> {
         };
         self.app.w.take_series(i);
         // a step of its own already
-        self.app.w.keep_only_markers(place);
+        self.app.w.keep_only_markers(&[place]);
         let n = counted(n, "marker", "markers");
         self.app.agent_step(format!("Kept only the {n} of \"{}\"", self.name(i)));
         Ok(text(format!("Kept only the {n} of {}.", self.named(i))).into())

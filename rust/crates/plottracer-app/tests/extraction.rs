@@ -1195,8 +1195,15 @@ fn the_markers_on_a_line_are_offered_and_kept_as_its_points() {
     assert_eq!(w.extraction.places.iter().filter(|p| !p.markers.is_empty()).count(), 3);
     let kept: Vec<(String, usize)> = names_and_counts(w).into_iter().filter(|c| !dense.contains(c)).collect();
     assert!(kept.len() == 1 && (kept[0].1 == 11 || kept[0].1 == 9), "{kept:?} {dense:?}");
+    let one = names_and_counts(w);
+    press(&mut h, "Keep only the markers of all 3 lines");
+    let w = &mut h.state_mut().w;
+    assert!(w.extraction.places.iter().all(|p| p.markers.is_empty()));
+    assert_eq!(names_and_counts(w).iter().filter(|c| !dense.contains(c)).count(), 4);
     w.undo();
-    assert_eq!(names_and_counts(w), dense, "one step back is the line as it was");
+    assert_eq!(names_and_counts(w), one, "one step back is all three as they were");
+    w.undo();
+    assert_eq!(names_and_counts(w), dense, "and one more the first");
 }
 
 type Paint = fn(usize, usize) -> u8;
