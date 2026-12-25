@@ -31,6 +31,7 @@ struct Shared {
     limit: Duration,
     /// The thread's inbox, once it has been started.
     jobs: Mutex<Option<Sender<Job>>>,
+    thread: Mutex<Option<std::thread::JoinHandle<()>>>,
     seen: LastSeen,
 }
 
@@ -41,7 +42,7 @@ impl Models {
     }
 
     fn with_limit(dirs: ModelDirs, state_dir: Option<PathBuf>, limit: Duration) -> Models {
-        Models(Arc::new(Shared { dirs, state_dir, limit, jobs: Mutex::default(), seen: LastSeen::default() }))
+        Models(Arc::new(Shared { dirs, state_dir, limit, jobs: Mutex::default(), thread: Mutex::default(), seen: LastSeen::default() }))
     }
 
     /// Ask for something. `wake` is called when the answer is there (egui's `request_repaint`).
@@ -97,7 +98,7 @@ impl Models {
     fn start(&self) -> Option<Sender<Job>> {
         let (tx, rx) = channel::<Job>();
         let (dirs, state, limit, seen) = (self.0.dirs.clone(), self.0.state_dir.clone(), self.0.limit, self.0.seen.clone());
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("models".into())
             .spawn(move || {
                 let mut reader = Reader::sharing(dirs, Gpu::new(state.as_deref()), seen);
@@ -109,8 +110,23 @@ impl Models {
                     reader.idle(limit);
                 }
             })
-            .ok()
-            .map(|_| tx)
+            .ok()?;
+        *self.0.thread.lock().unwrap_or_else(|e| e.into_inner()) = Some(thread);
+        Some(tx)
+    }
+
+    /// Before the program ends: let the thread finish and give the graphics card back, waiting no longer than this.
+    /// A program that ends while the card is being given back can crash inside the card's driver.
+    pub fn close(&self, longest: Duration) {
+        *self.jobs() = None;
+        let Some(thread) = self.0.thread.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
+        let since = std::time::Instant::now();
+        while !thread.is_finished() && since.elapsed() < longest {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        if thread.is_finished() {
+            let _ = thread.join();
+        }
     }
 }
 
@@ -176,6 +192,20 @@ mod tests {
 
     fn models(limit_ms: u64) -> Models {
         Models::with_limit(ModelDirs::under(std::path::Path::new("/nowhere")), None, Duration::from_millis(limit_ms))
+    }
+
+    #[test]
+    fn closing_waits_for_the_thread_and_no_longer_than_told() {
+        let m = models(5000);
+        let done = Arc::new(Mutex::new(false));
+        let d = done.clone();
+        let _asked = m.ask(About::Text, move |_, _| { std::thread::sleep(Duration::from_millis(100)); *d.lock().unwrap() = true; Ok(()) }, || {});
+        m.close(Duration::from_secs(5));
+        assert!(*done.lock().unwrap());
+        let _asked = m.ask(About::Text, |_, _| { std::thread::sleep(Duration::from_secs(2)); Ok(()) }, || {});
+        let t = std::time::Instant::now();
+        m.close(Duration::from_millis(20));
+        assert!(t.elapsed() < Duration::from_secs(1));
     }
 
     #[test]
