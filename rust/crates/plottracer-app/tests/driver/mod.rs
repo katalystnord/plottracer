@@ -19,15 +19,24 @@ pub fn truth(sample: &str) -> Value {
     serde_json::from_slice(&std::fs::read(repo().join(format!("samples/{sample}.truth.json"))).unwrap()).unwrap()
 }
 
-/// Whether this computer draws a picture in the time a test waits for one. A Windows machine without a graphics card
-/// can be too slow for it when every test draws at once; a test that needs the picture then says so and stops there.
-/// Anywhere else a picture that does not come is a fault.
+/// Whether this computer draws a picture in the time a test waits for one. All that the tests before it handed to the
+/// shared device comes first, which can take a Windows machine without a graphics card longer than that: so it is
+/// waited for here. Where the picture still does not come, a test that needs it says so and stops there. Anywhere else
+/// than on Windows that is a fault.
 pub fn draws<S>(h: &mut Harness<'_, S>) -> bool {
-    if !cfg!(windows) || (0..3).any(|_| h.render().is_ok()) {
+    use eframe::{egui_wgpu::WgpuSetup, wgpu::PollType};
+    if !cfg!(windows) {
         return true;
     }
-    eprintln!("NOT TESTED: this computer is too slow at drawing");
-    false
+    let start = std::time::Instant::now();
+    if let WgpuSetup::Existing(one) = gpu() {
+        one.queue.submit([]);
+        let _ = one.device.poll(PollType::Wait { submission_index: None, timeout: Some(std::time::Duration::from_secs(120)) });
+    }
+    let waited = start.elapsed();
+    let drawn = (0..3).any(|_| h.render().is_ok());
+    eprintln!("{}: waited {waited:?}, then drew for {:?}", if drawn { "DRAWN" } else { "NOT TESTED, too slow at drawing" }, start.elapsed() - waited);
+    drawn
 }
 
 /// One graphics device for a whole test program. With one a test, made and dropped side by side on several threads,
