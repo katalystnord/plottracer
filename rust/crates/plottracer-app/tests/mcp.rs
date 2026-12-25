@@ -793,7 +793,7 @@ fn an_axis_detection_that_finds_less_than_all_names_what_is_left_to_the_person()
     image::RgbaImage::from_pixel(400, 300, image::Rgba([255; 4])).save(folder.0.join("blank.png")).unwrap();
     steps(&mut app, &c, &[("open_figure", json!({ "path": "blank.png" })), ("capture_figure", json!({})), ("set_graph_type", json!({ "type": "xy" }))]);
     let r = call(&mut app, &c, "detect_axes", json!({}));
-    let none = "No calibration points could be fixed on this figure - place them by hand: click a point\u{2019}s chip, then the figure.";
+    let none = "No calibration points could be fixed on this figure - place them by hand: click a point\u{2019}s chip, then the figure. If the figure is not of type XY, pick its own under Graph type in the top bar.";
     let next = "No tool places a calibration point: ask the user to calibrate the figure by hand, then call get_state.";
     assert!(r.refused && r.text.starts_with(&format!("The card says: \"{none}\"")) && r.text.ends_with(next), "{}", r.text);
     assert!(app.has("No calibration points could be fixed on this figure"));

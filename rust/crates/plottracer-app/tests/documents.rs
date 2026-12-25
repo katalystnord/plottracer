@@ -721,7 +721,7 @@ fn a_dropped_file_is_told_by_what_it_holds() {
     drop(&mut h, &picture);
     assert_eq!((points(&h), h.state().w.image_name.as_str()), (0, "no-extension"));
     drop(&mut h, &words);
-    h.get_by_label("Can't open \"words.png\" - PlotTracer reads PNG, JPG, GIF, BMP, WEBP, SVG, PDF, TIFF.");
+    h.get_by_label("Can't open \"words.png\" - PlotTracer reads PNG, JPG, GIF, BMP, WEBP, SVG, PDF, TIFF, JPEG 2000.");
     assert_eq!(h.state().w.image_name, "no-extension", "what was open stays");
     h.input_mut().hovered_files.push(Default::default());
     h.step();

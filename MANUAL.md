@@ -148,7 +148,9 @@ Capturing then steps round the axes for you: the live one is drawn in magenta on
 the figure, the tips bar names it, and your click is recorded where it crosses that
 ray - points sit **on** the axis, so what you see is the number recorded. The table
 reads one row per axis and one column per series. Click the point on the image,
-then type the axis value it represents. Log and date axes are options on the card.
+then type the axis value it represents. A map's degrees can be typed as they are
+printed, such as `12°30'W`, and are recorded as decimal degrees. Log and date axes
+are options on the card.
 When every reference is placed, press **Calibrate**. The card shows **Calibrated ✓**.
 
 **Pie and donut charts** are calibrated from the **outline**, not from the center.
