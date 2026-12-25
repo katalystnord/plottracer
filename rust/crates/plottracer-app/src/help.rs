@@ -76,8 +76,7 @@ fn about() -> String {
     format!(
         "**PlotTracer** v{} - a desktop plot digitizer, distributed under GPL-3.0. Several algorithms are clean-room \
          reimplementations of **Engauge Digitizer** ideas (GPL-2.0); the icon set derives from **Ketcher** by EPAM Systems \
-         (Apache-2.0). Project files written by **WebPlotDigitizer** (AGPL-3.0) and **StarryDigitizer** (MIT) are read at \
-         the file level. Text is read off figures with the **PP-OCRv6** models from **PaddleOCR** (Apache-2.0, converted to \
+         (Apache-2.0). Text is read off figures with the **PP-OCRv6** models from **PaddleOCR** (Apache-2.0, converted to \
          ONNX) run by **ONNX Runtime** (MIT), both bundled so that reading a label needs no network. Developed by Katalyst \
          Nord AB, Stockholm.",
         version()
