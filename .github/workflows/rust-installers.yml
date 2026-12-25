@@ -1,9 +1,16 @@
 name: Build PlotTracer 3 installers
 
-# The Rust app's installers, each made on its own system and then started and used there. By hand only: publishing a
-# release from a tag stays with build.yml until 3.0 takes its place.
+# The Rust app's installers, each made on its own system and then started and used there, on every push
+# that touches it. Publishing a release from a tag stays with build.yml until 3.0 takes its place.
 on:
   workflow_dispatch:
+  push:
+    branches: [rust-core, master]
+    paths: ['rust/**', '.github/workflows/rust-installers.yml']
+
+concurrency:
+  group: rust-installers-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   windows:
