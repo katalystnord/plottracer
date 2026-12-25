@@ -54,10 +54,11 @@ by reading two similar names. The types are **XY** (linear/log/date), **Contour*
 **Pie / Donut**, **Heatmap**, **Ternary**, **Map**, **Circular chart recorder**,
 **Histogram**, **Box plot**, **Candlestick**, or **Line** (categorical X).
 
-After **Capture figure**, PlotTracer reads the captured figure in the background and
-may **suggest** a graph type: that type's card in the picker is outlined green with
-**Suggested** under its name. It is only a suggestion; the graph type does not change
-until you pick one. It can suggest XY, Bar, Box plot, Pie, Map, Heatmap, Spider,
+PlotTracer looks at a picture the moment it is opened, dropped or pasted, and at a page
+of a document once its figure is captured, and may **suggest** a graph type: that type's
+card in the picker is outlined green with **Suggested** under its name. While nothing has
+been done to the figure yet, the type switches to it. A type you pick yourself, even the
+same one, is your choice and is never overridden. It can suggest XY, Bar, Box plot, Pie, Map, Heatmap, Spider,
 Ternary, Polar and Contour, and says nothing when it is not sure or when the figure
 is of a type it cannot name. Polar and contour figures are the ones it misses most.
 
@@ -505,6 +506,13 @@ next. A reading you placed by hand is never overwritten.
 
 Error bars are **not a graph type** - they are rail tool `6`, captured on top of
 whichever series they belong to.
+
+**Find error bars**, at the top of the card, reads the error bars of every series in one
+press, on points and on bars, each into its own columns. From every point it follows the
+value axis both ways and records each end the figure draws. Nothing is mirrored: a side
+the figure does not draw is recorded as nothing, and a cap you already placed is left
+where it is. An end it could not find is listed in **Places to check**. The rest of this
+section is the same by hand.
 
 **Set up.** Open the tool and fill two fields:
 

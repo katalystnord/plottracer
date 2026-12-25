@@ -276,3 +276,47 @@ fn spider() {
     assert_eq!(a.w().session.series_count(), 3);
     picture(&mut a, "shot-spider");
 }
+
+// The user guide's own pictures (`guide-*.png`, for plottracer-book); its others are the website's.
+
+/// As `picture`, with the card that is open left open.
+fn guide(a: &mut App, name: &str) {
+    finish(a, name);
+}
+
+#[test]
+#[ignore = "takes the user guide's pictures"]
+fn guide_quick_start() {
+    let mut a = start("XY", "xy-stress-strain");
+    a.press("Automatic axis detection");
+    wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());
+    assert_eq!(a.w().calib.refusal, None);
+    guide(&mut a, "guide-qs-detected");
+    a.calibrate();
+    auto_extract(&mut a, "Auto-extract all series");
+    assert_eq!(a.w().session.series_count(), 1);
+    println!("GUIDE quick start: {} points", a.w().session.get_data_points().len());
+    guide(&mut a, "guide-qs-extracted");
+}
+
+#[test]
+#[ignore = "takes the user guide's pictures"]
+fn guide_categories() {
+    let mut a = start("Bar", "bar-grouped-viability");
+    detect(&mut a);
+    wait(&mut a, "the names", |a| a.has("Use them"));
+    guide(&mut a, "guide-bar-categories");
+}
+
+#[test]
+#[ignore = "takes the user guide's pictures"]
+fn guide_one_ink() {
+    let mut a = start("XY", "xy-dashed-release");
+    detect(&mut a);
+    auto_legend(&mut a);
+    guide(&mut a, "guide-legend");
+    auto_extract(&mut a, "Auto-extract all series");
+    assert!(a.w().session.series_count() >= 4);
+    println!("GUIDE one ink: {} series, {} places", a.w().session.series_count(), a.w().extraction.places.len());
+    guide(&mut a, "guide-autoextract");
+}
