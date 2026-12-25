@@ -152,6 +152,17 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 - [x] Bars on blurred figures looked into (2026-12-24): nearly all is lost in the legend, which the detector no longer
       sees at that blur. On charts as published it pairs names and samples in 207 of 209 legends, so nothing was built
 
+## What Engauge Digitizer still does and PlotTracer does not
+
+From its user manual (12.1) against our code, 2026-12-25. Its author stopped in 2022 and removed the repository; others keep
+it running.
+- [ ] **Export at chosen X values:** every curve's Y at the same X, taken from all curves, from the first or from the grid
+      lines, so that they land in one table. Ours exports each curve at its own points
+- [ ] **Several coordinate systems in one picture:** comes with multi-graph, below
+- [ ] **Degrees, minutes and seconds** as axis values
+- [ ] **Import and export from the command line** without a person. An agent can do it over MCP, with the window open
+- [ ] **JPEG 2000** pictures
+
 ## Then: multi-graph
 
 Bars and lines in one figure, and XY with two Y axes. *Suggested as the first large new feature after 3.0.*
