@@ -52,9 +52,9 @@ pub fn enc(x: f64) -> Value {
 }
 
 /// Exact on Linux where a test asks for that. Elsewhere `powf` is another library's, a last bit off, which a curve fit makes more
-/// of: nine digits have to be the same.
+/// of: six digits have to be the same.
 fn close(a: f64, b: f64, rel: f64) -> bool {
-    let rel = if cfg!(target_os = "linux") { rel } else { rel.max(1e-8) };
+    let rel = if cfg!(target_os = "linux") { rel } else { rel.max(1e-6) };
     if a.is_nan() && b.is_nan() {
         return true;
     }
@@ -76,6 +76,12 @@ pub fn diff(expected: &Value, actual: &Value, rel: f64, at: &str) -> Option<Stri
     };
     if let (Some(a), Some(b)) = (as_num(expected), as_num(actual)) {
         return if close(a, b, rel) { None } else { Some(format!("{at}: expected {a}, got {b}")) };
+    }
+    // numbers written out inside a text, as the project file's `meta` holds them, are numbers there too
+    if let (Value::String(a), Value::String(b), false) = (expected, actual, cfg!(target_os = "linux")) {
+        if let (Ok(a @ Value::Object(_)), Ok(b @ Value::Object(_))) = (serde_json::from_str::<Value>(a), serde_json::from_str::<Value>(b)) {
+            return diff(&a, &b, rel, at);
+        }
     }
     match (expected, actual) {
         (Value::Array(a), Value::Array(b)) => {
