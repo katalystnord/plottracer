@@ -1,6 +1,6 @@
 # Spec: core/axes/ternary.ts
 
-Interface: `docs/cleanroom/interface/core/axes/ternary.d.ts`.
+Interface: `docs/cleanroom/interface/core/axes/ternary.d.ts` in plottracer-ts.
 
 ## Purpose
 

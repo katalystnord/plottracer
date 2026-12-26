@@ -334,15 +334,15 @@ while every instrument reports green.
 ## Architecture
 
 ```
-rust/crates/plottracer-core     Calibration, the data model, extraction and analysis. No window, no files.
-rust/crates/plottracer-engine   The calibration and tool session, project files, export, import, image edits.
-rust/crates/plottracer-models   The models that read a figure: text, graph type, chart elements (onnxruntime).
-rust/crates/plottracer-pdf      PDF figures: pages and their drawn lines.
-rust/crates/plottracer-app      The app (egui), on the desktop and in a browser, and the MCP server for agents.
-rust/crates/plottracer-wasm     The core and engine for the comparison with the TypeScript (in plottracer-ts).
-rust/fixtures, rust/golden      Test figures, and what PlotTracer 2 answered for each case.
-rust/packaging, rust/web        The installers and the web version.
-icons/  samples/  build/        Icons; example figures with their ground truth; the program's own icon.
+crates/plottracer-core      Calibration, the data model, extraction and analysis. No window, no files.
+crates/plottracer-engine    The calibration and tool session, project files, export, import, image edits.
+crates/plottracer-models    The models that read a figure: text, graph type, chart elements (onnxruntime).
+crates/plottracer-pdf       PDF figures: pages and their drawn lines.
+crates/plottracer-app       The app (egui), on the desktop and in a browser, and the MCP server for agents.
+crates/plottracer-wasm      The core and engine for the comparison with the TypeScript (in plottracer-ts).
+fixtures/  golden/          Test figures, and what PlotTracer 2 answered for each case.
+packaging/  web/            The installers and the web version.
+icons/  samples/  build/    Icons; example figures with their ground truth; the program's own icon.
 ```
 
 PlotTracer 2.x, in TypeScript and Electron, is a repository of its own since 2026-12-25:
@@ -354,10 +354,9 @@ github.com/katalystnord/plottracer-ts (`~/code/plottracer-ts`). Paths such as `c
 ## Development
 
 ```bash
-cd rust
 ./capped cargo run --release -p plottracer-app --bin plottracer    # start the app
 PLOTTRACER_ORT=cpu ./capped cargo test --release --workspace        # every test
-packaging/build-deb.sh; packaging/build-appimage.sh                 # the Linux packages, in rust/dist
+packaging/build-deb.sh; packaging/build-appimage.sh                 # the Linux packages, in dist/
 web/build.sh && web/serve.py                                        # the web version
 ```
 
@@ -379,10 +378,10 @@ web/build.sh && web/serve.py                                        # the web ve
 - **Tests:** beside each crate in `tests/`. Those of the app drive the real window without a screen (egui_kittest,
   `tests/driver/mod.rs`). **Add coverage as part of the same change, not as an afterthought.** A green test proves
   nothing until it has been shown to fail *without* the fix.
-- **Packaging:** `rust/packaging/`. `.github/workflows/build.yml` tests and builds Linux, Windows, Mac and web on every
-  push that touches `rust/`, and publishes the release on a tag from `release-notes/<tag>.md`.
+- **Packaging:** `packaging/`. `.github/workflows/build.yml` tests and builds Linux, Windows, Mac and web on every
+  push to master that touches the program, and publishes the release on a tag from `release-notes/<tag>.md`.
 - ⚑⚑ **REBUILD THE LOCAL PACKAGES AFTER EVERY COMMITTED CHANGE, WITHOUT BEING
-  ASKED** - `rust/packaging/build-deb.sh`, then state the path and verify the version by
+  ASKED** - `packaging/build-deb.sh`, then state the path and verify the version by
   READING the control file (`dpkg-deb -f …`), never by executing the package.
   David, 2026-08-12: *"The best thing that has held today is me actually testing
   things, so please always rebuild the local packages… I do not trust anything

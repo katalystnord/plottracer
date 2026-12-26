@@ -1,6 +1,6 @@
 # Spec: `core/inputParser.ts`
 
-Interface: `docs/cleanroom/interface/core/inputParser.d.ts`.
+Interface: `docs/cleanroom/interface/core/inputParser.d.ts` in plottracer-ts.
 
 ## Purpose
 

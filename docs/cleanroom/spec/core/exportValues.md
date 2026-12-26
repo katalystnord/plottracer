@@ -1,6 +1,6 @@
 # Spec: `core/exportValues.ts`
 
-Interface: `docs/cleanroom/interface/core/exportValues.d.ts`.
+Interface: `docs/cleanroom/interface/core/exportValues.d.ts` in plottracer-ts.
 
 ## Purpose
 

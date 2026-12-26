@@ -1,6 +1,6 @@
 # Spec: `algorithms/blobDetect.ts`
 
-Interface: `docs/cleanroom/interface/algorithms/blobDetect.d.ts`.
+Interface: `docs/cleanroom/interface/algorithms/blobDetect.d.ts` in plottracer-ts.
 
 Provenance note for the rewrite: `detectBlobs` is the WebPlotDigitizer-adapted part. `markerCentres` is
 PlotTracer's own (v2.7) but lives in the same file, which is removed whole, so it is specified here too.

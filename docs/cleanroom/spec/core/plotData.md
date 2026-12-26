@@ -1,6 +1,6 @@
 # Spec: core/plotData
 
-Interface: `docs/cleanroom/interface/core/plotData.d.ts`.
+Interface: `docs/cleanroom/interface/core/plotData.d.ts` in plottracer-ts.
 
 ## Purpose
 

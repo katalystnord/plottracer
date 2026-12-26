@@ -9,5 +9,5 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 tools/no-em-dashes.sh || exit 1
 if git diff --cached --name-only | grep -qE '\.rs$|Cargo\.(toml|lock)$'; then
   echo "pre-commit: compiling..."
-  (cd rust && ./capped cargo check -q --release --workspace --all-targets) || { echo "pre-commit: REFUSED, it does not compile." >&2; exit 1; }
+  ./capped cargo check -q --release --workspace --all-targets || { echo "pre-commit: REFUSED, it does not compile." >&2; exit 1; }
 fi

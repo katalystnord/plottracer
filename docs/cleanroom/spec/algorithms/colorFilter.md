@@ -1,6 +1,6 @@
 # Spec: `algorithms/colorFilter.ts`
 
-Interface: `docs/cleanroom/interface/algorithms/colorFilter.d.ts`.
+Interface: `docs/cleanroom/interface/algorithms/colorFilter.d.ts` in plottracer-ts.
 
 ## Purpose
 

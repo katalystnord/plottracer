@@ -1,6 +1,6 @@
 # Spec: `core/dateConversion.ts`
 
-Interface: `docs/cleanroom/interface/core/dateConversion.d.ts`.
+Interface: `docs/cleanroom/interface/core/dateConversion.d.ts` in plottracer-ts.
 
 ## Purpose
 

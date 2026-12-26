@@ -1,6 +1,6 @@
 # Spec: core/connectedPoints
 
-Interface: `docs/cleanroom/interface/core/connectedPoints.d.ts`.
+Interface: `docs/cleanroom/interface/core/connectedPoints.d.ts` in plottracer-ts.
 
 ## Purpose
 
