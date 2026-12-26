@@ -76,6 +76,11 @@ fn values_text(v: &Option<Vec<f64>>) -> String {
     format!("({})", v.iter().map(|&d| if d.is_finite() { fmt(d) } else { "?".into() }).collect::<Vec<_>>().join(", "))
 }
 
+/// What a point is worth, in words where it has names.
+fn values_of(p: &crate::mcp::facts::Seen) -> String {
+    p.said.clone().unwrap_or_else(|| values_text(&p.values))
+}
+
 fn quoted(names: impl IntoIterator<Item = String>) -> String {
     names.into_iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", ")
 }
@@ -570,11 +575,20 @@ impl Call<'_> {
         let end = if end < 0.0 { pts.len() as f64 + end } else { end }.clamp(from as f64, pts.len() as f64) as usize;
         let line = |k: usize| {
             let p = &pts[k];
-            format!("  {}: pixel ({}, {}) \u{2192} {}{}", k + 1, fmt(p.x), fmt(p.y), values_text(&p.values), p.role.as_ref().map(|r| format!(", {r}")).unwrap_or_default())
+            format!("  {}: pixel ({}, {}) \u{2192} {}{}", k + 1, fmt(p.x), fmt(p.y), values_of(p), p.role.as_ref().map(|r| format!(", {r}")).unwrap_or_default())
         };
         let lines: Vec<String> = (from..end).map(line).collect();
         let more = if end < pts.len() { format!("\n({} more; pass from: {} to see them.)", pts.len() - end, end + 1) } else { String::new() };
-        let third = if !self.app.w.reads_bubbles() { "" } else if self.app.w.session.size_scale().is_some() { "\nThe third value is the size, by the size key." } else { "\nThe third value is the bubble's diameter in pixels; mark_size_key turns it into its size." };
+        let s = &self.app.w.session;
+        let third = if !self.app.w.reads_bubbles() {
+            String::new()
+        } else if pts.iter().any(|p| p.said.is_some()) {
+            format!("\nEach bubble: {}.", s.get_export_fields().join(", "))
+        } else if s.size_scale().is_some() {
+            "\nThe third value is the size, by the size key.".into()
+        } else {
+            "\nThe third value is the bubble's diameter in pixels; mark_size_key turns it into its size.".into()
+        };
         let worth = self.app.w.pixel_worth().map(|r| format!("\n{r}")).unwrap_or_default();
         let lines = if lines.is_empty() { "  (no points)".into() } else { lines.join("\n") };
         Ok(text(format!("{}{third}{worth}\n{lines}{more}", self.describe(i))).into())
@@ -618,7 +632,7 @@ impl Call<'_> {
             let recorded = self.app.agent_export(ExportTarget::Table(TableFormat::Csv), false, XValues::Recorded).map(|t| format!("\nAs PlotTracer records them now:\n{t}")).unwrap_or_default();
             format!("Placed {} in {}:\n{}{recorded}", counted(took, "click", "clicks"), self.named(i), clicks.join("\n"))
         } else {
-            let rows: Vec<String> = placed.iter().map(|&k| format!("  {}: pixel ({}, {}) \u{2192} {}", k + 1, fmt(all[k].x), fmt(all[k].y), values_text(&all[k].values))).collect();
+            let rows: Vec<String> = placed.iter().map(|&k| format!("  {}: pixel ({}, {}) \u{2192} {}", k + 1, fmt(all[k].x), fmt(all[k].y), values_of(&all[k]))).collect();
             let moved = took.saturating_sub(placed.len());
             let shifted = if moved > 0 { format!("\n{moved} point(s) were moved onto the axis they belong to, as a click would be; list_points shows where.") } else { String::new() };
             format!("Placed {} in {}, recorded as clicks:\n{}{shifted}", counted(took, "point", "points"), self.named(i), rows.join("\n"))

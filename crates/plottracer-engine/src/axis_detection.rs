@@ -175,6 +175,40 @@ pub fn category_label_row(labels: &[IBox], frame: &DataArea, side: CategorySide)
     Some(DataArea { x: x0, y: y0, width: x1 - x0, height: y1 - y0 })
 }
 
+/// The names along one axis of a figure: where the first and the last stand, and how many there are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DetectedNames {
+    pub first: (f64, f64),
+    pub last: (f64, f64),
+    pub count: usize,
+}
+
+/// Which axes have names in place of numbers, X and then Y: print beside the axis that makes no scale. A number among
+/// many names is a name (LY-441), or a misread one.
+pub fn names_beside_axes(read: &AxesFromLabels) -> [Option<DetectedNames>; 2] {
+    let (Some(frame), labels) = (read.data_area, read.tick_labels.clone().unwrap_or_default()) else { return [None, None] };
+    let one = |a: &AxisFromLabels, side: CategorySide| {
+        let centres = category_centres_from_labels(&labels, &frame, side);
+        if a.ok() || centres.len() < 2 || a.pairs.len() * 3 > centres.len() {
+            return None;
+        }
+        let at = |c: f64| if side == CategorySide::Left { (frame.x, c) } else { (c, frame.y + frame.height) };
+        // a label the detector missed leaves a gap, which the spacing still counts
+        let mut gaps: Vec<f64> = centres.windows(2).map(|w| (w[1] - w[0]).abs()).collect();
+        js::sort_numbers(&mut gaps);
+        let step = gaps[gaps.len() / 2];
+        let count = 1 + gaps.iter().map(|g| (g / step).round().max(1.0) as usize).sum::<usize>();
+        Some(DetectedNames { first: at(centres[0]), last: at(centres[centres.len() - 1]), count })
+    };
+    [one(&read.x, CategorySide::Bottom), one(&read.y, CategorySide::Left)]
+}
+
+/// The two points an axis of numbers is calibrated by: (px, py, value) each.
+pub fn axis_ends(a: &AxisFromLabels) -> Option<((f64, f64, f64), (f64, f64, f64))> {
+    let (p, q) = ends(a)?;
+    Some(((p.tick[0], p.tick[1], p.value), (q.tick[0], q.tick[1], q.value)))
+}
+
 /// Cat 1 and Cat n on the first and last category's tick marks, the count, and the box round the labels' row.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DetectedCategories {

@@ -35,6 +35,9 @@ pub trait ProjectSession {
     fn size_key(&self) -> Vec<KeyBubble> {
         Vec::new()
     }
+    fn axis_names(&self) -> [Vec<String>; 2] {
+        Default::default()
+    }
     fn datasets(&self) -> &[Dataset];
 }
 
@@ -200,6 +203,7 @@ pub fn serialize_project(
     pd.set_not_data_regions(&session.not_data_regions());
     pd.set_data_area(session.data_area());
     pd.size_key = session.size_key();
+    pd.axis_names = session.axis_names();
     for ds in session.datasets() {
         let id = pd.add_dataset(ds.clone());
         pd.assign_series_axes(id, Some(axes_id));
@@ -355,6 +359,7 @@ pub struct DeserializedProject {
     pub not_data_regions: Vec<NotDataRegion>,
     pub data_area: Option<Rect>,
     pub size_key: Vec<KeyBubble>,
+    pub axis_names: [Vec<String>; 2],
     pub image_data_url: String,
     pub image_file_name: Option<String>,
     pub measurements: Vec<Json>,
@@ -383,6 +388,9 @@ impl ProjectSession for DeserializedProject {
     }
     fn size_key(&self) -> Vec<KeyBubble> {
         self.size_key.clone()
+    }
+    fn axis_names(&self) -> [Vec<String>; 2] {
+        self.axis_names.clone()
     }
     fn datasets(&self) -> &[Dataset] {
         &self.datasets
@@ -669,6 +677,7 @@ pub fn deserialize_project(raw: &Value, clock: &Clock) -> Result<DeserializedPro
         not_data_regions: pd.get_not_data_regions(),
         data_area: pd.get_data_area(),
         size_key: pd.size_key.clone(),
+        axis_names: pd.axis_names.clone(),
         image_data_url: js_string(get(image, "dataURL")),
         image_file_name: get(image, "fileName").and_then(Value::as_str).map(str::to_string),
         measurements,

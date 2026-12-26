@@ -176,6 +176,14 @@ pub fn read_size_key(raw: Option<&Value>) -> Vec<KeyBubble> {
     items.iter().filter_map(one).collect()
 }
 
+/// The names along the X axis and the Y axis: an entry that is no text names nothing.
+pub fn read_axis_names(raw: Option<&Value>) -> [Vec<String>; 2] {
+    ["x", "y"].map(|k| match field(raw, k) {
+        Some(Value::Array(names)) => names.iter().map(|n| n.as_str().unwrap_or_default().to_string()).collect(),
+        _ => Vec::new(),
+    })
+}
+
 pub fn read_data_area(raw: Option<&Value>) -> Option<Rect> {
     if !is_object(raw) {
         return None;

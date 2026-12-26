@@ -648,13 +648,17 @@ impl Workspace {
             let none = e.iter().map(|_| None).collect();
             (e, none)
         };
-        let legend = self.session.get_legend_region();
+        // where a color is a value, no legend tells the series apart
+        let legend = self.session.get_legend_region().filter(|_| !self.session.color_is_value());
         let Some(legend) = legend else {
             let seen = self.reading_image().ok_or("Load an image first.")?;
             if self.reads_mosaic() || self.reads_bubbles() {
-                let (colors, what) = if self.reads_bubbles() { (crate::bubbles::bubble_colors(&self.bubbles_read(&seen)), "bubbles") } else { (mosaic_colors(&self.tiles_on(&seen)), "tiles") };
+                let (mut colors, what) = if self.reads_bubbles() { (crate::bubbles::bubble_colors(&self.bubbles_read(&seen)), "bubbles") } else { (mosaic_colors(&self.tiles_on(&seen)), "tiles") };
                 if colors.is_empty() {
                     return Err(format!("No {what} were found in the data area - pick a color with Color trace, or mark the legend (Legend, 3)."));
+                }
+                if self.session.color_is_value() {
+                    colors.truncate(1);
                 }
                 let entry = |c: Rgb| LegendEntry { name: String::new(), colour: Some(c), sample: Some(plottracer_engine::legend_read::SampleKind::Swatch), text_box: Box { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 }, sample_box: None };
                 return Ok(bare(colors.into_iter().map(entry).collect()));
@@ -716,6 +720,7 @@ impl Workspace {
         }
         let (mut entries, error_bars) = self.entries_to_read(&img)?;
         self.extraction.other_bubbles = if self.reads_bubbles() { entries.iter().filter_map(|e| e.colour).collect() } else { Vec::new() };
+        self.extraction.every_bubble = self.session.color_is_value();
         self.key_from_legend();
         // a bar's sample is a swatch, whose fill says it
         if self.drawing().is_none() && self.session.get_config().auto_extract_kind != Some(AutoExtractKind::BoundingBox) {
@@ -764,6 +769,10 @@ impl Workspace {
         let mut said: Vec<String> = run.said.into_iter().flatten().collect();
         said.push(auto_extract_footer(run.any_places));
         self.extraction.other_bubbles.clear();
+        self.extraction.every_bubble = false;
+        if self.has_names_axis() {
+            said.extend(self.read_axis_names());
+        }
         if self.reads_bubbles() && run.read_any && self.session.size_scale().is_none() {
             said.push(self.no_key_yet().trim().into());
         }
@@ -854,6 +863,25 @@ impl Workspace {
         }
         self.extraction.said.auto = Some(said);
         true
+    }
+
+    /// The names beside each axis of names that has none yet; what to say of it.
+    fn read_axis_names(&mut self) -> Vec<String> {
+        let mut said = Vec::new();
+        for (axis, target, noun) in [(0, LabelTarget::Columns, "Columns"), (1, LabelTarget::Rows, "Rows")] {
+            let Some(n) = self.session.names_along(axis) else { continue };
+            if self.session.get_axis_names()[axis].iter().any(|n| !n.is_empty()) {
+                continue;
+            }
+            said.push(match self.printed_names(target) {
+                Ok(names) => {
+                    self.name_axis(axis == 0, &names);
+                    format!("{noun}: {} of {n} names read - check them in the table", names.len())
+                }
+                Err(why) => format!("{noun}: {why}"),
+            });
+        }
+        said
     }
 
     /// The names printed beside the columns or the rows, each with the band it names.

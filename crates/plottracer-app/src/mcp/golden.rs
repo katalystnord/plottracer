@@ -223,7 +223,7 @@ fn an_agent_gives_the_size_key_and_reads_sizes() {
         let r = carried_out(app, stage);
         r.content.iter().filter_map(|c| if let Content::Text(t) = c { Some(t.as_str()) } else { None }).collect::<String>()
     };
-    app.w.session.add_bubble(150.0, 200.0, Some(20.0));
+    app.w.session.add_bubble(150.0, 200.0, Some(20.0), None);
     let said = ask(&mut app, "list_points", json!({ "series": 1 }));
     assert!(said.contains("(5, 5, 20)") && said.contains("diameter in pixels"), "{said}");
     // no circle on this blank figure
@@ -232,4 +232,22 @@ fn an_agent_gives_the_size_key_and_reads_sizes() {
     app.w.session.set_size_key(&[plottracer_core::model::plot_data_format::KeyBubble { x: 20.0, y: 20.0, diameter: 10.0, value: Some(100.0) }]);
     let said = ask(&mut app, "list_points", json!({ "series": 1 }));
     assert!(said.contains("(5, 5, 400)") && said.contains("by the size key"), "{said}");
+}
+
+/// Case 20 of docs/v3.3-bubble-cases.md.
+#[test]
+fn an_agent_is_given_names_and_told_what_each_number_of_a_bubble_is() {
+    let mut app = started(&json!({ "config": "bubble", "clicks": [[100, 250, ["0"]], [200, 250, ["10"]], [100, 250, ["0"]], [100, 150, ["10"]]], "lines": null }));
+    let w = &mut app.w;
+    w.session.set_option("yIsCategory", "true");
+    w.session.set_calibration_values("y2", &["3".into()]);
+    w.run_calibration();
+    assert!(w.session.is_calibrated(), "{:?}", w.session.get_calibration_error());
+    w.session.set_axis_name(1, 1, "Autophagy");
+    for y in [200.0, 250.0] {
+        w.session.add_bubble(150.0, y, Some(20.0), None);
+    }
+    let stage = app.agent_do("list_points", Args::new(json!({ "series": 1 }))).unwrap();
+    let said: String = carried_out(&mut app, stage).content.iter().filter_map(|c| if let Content::Text(t) = c { Some(t.as_str()) } else { None }).collect();
+    assert!(said.contains("Each bubble: X, Y, Diameter (px).") && said.contains("(5, \"Autophagy\", 20)") && said.contains("(5, 1, 20)"), "{said}");
 }

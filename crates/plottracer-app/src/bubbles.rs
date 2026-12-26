@@ -2,6 +2,8 @@
 //! key on the Legend card. Cases: docs/v3.3-bubble-cases.md.
 
 use crate::app::PlotTracerApp;
+use crate::calibration::LabelTarget;
+use crate::calibration_card::{plain, secondary, stage_row};
 use crate::extraction::RunKind;
 use crate::overlays::{BoxDrag, Mark, Overlay, Radius, TextMark};
 use crate::raster::Raster;
@@ -10,13 +12,14 @@ use crate::theme;
 use crate::widgets::name;
 use crate::workspace::Workspace;
 use egui::{vec2, Align2, Id, RichText, Stroke, Ui};
-use plottracer_core::algorithms::circles::{find_circles, line_color, Circle};
+use plottracer_core::algorithms::circles::{fill, find_circles, line_color, Circle};
 use plottracer_core::algorithms::find_lines::ink::Rgb;
 use plottracer_core::algorithms::line_style::paper_colour;
 use plottracer_core::algorithms::sample_pixel::PixelSource;
 use plottracer_core::model::math_functions::js;
 use plottracer_core::model::plot_data_format::{KeyBubble, NotDataRegion};
 use plottracer_engine::auto_extract::SAME_INK;
+use plottracer_engine::axes_type_configs::option_bool;
 use plottracer_engine::bubbles::read_size_key;
 use plottracer_engine::calibration_session::DataPointClickResult;
 use plottracer_engine::data_area::DataArea;
@@ -39,6 +42,13 @@ pub struct Seen {
 
 fn far(a: &Rgb, b: &Rgb) -> f64 {
     (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt()
+}
+
+/// The color of a bubble there; one with nothing in it has the color of its line.
+fn color_at(img: &Raster, x: f64, y: f64, r: f64) -> Rgb {
+    let source = PixelSource { data: &img.rgba, width: img.width, height: img.height };
+    let color = fill(&source, x, y, r);
+    if far(&color, &paper_colour(&img.rgba, img.width, img.height)) < SAME_INK / 2.0 { line_color(&source, &Circle { x, y, r, color, seen: 1.0 }) } else { color }
 }
 
 /// Every circle with its middle in the box. One with nothing in it has the color of its line.
@@ -76,6 +86,46 @@ fn printed(c: &Circle, words: &[OcrWord]) -> bool {
 impl Workspace {
     pub(crate) fn reads_bubbles(&self) -> bool {
         self.session.records_bubbles()
+    }
+
+    /// An axis has names, as calibrated or as it is being calibrated.
+    pub(crate) fn has_names_axis(&self) -> bool {
+        let o = self.session.get_options();
+        self.reads_bubbles() && (option_bool(o, "xIsCategory") || option_bool(o, "yIsCategory"))
+    }
+
+    /// The places halfway between the names of an axis, at the figure's edge, and whether they run along X. An axis of
+    /// numbers has the two ends of the data area.
+    pub(crate) fn names_frame(&self, columns: bool) -> Option<(Vec<(f64, f64)>, bool)> {
+        let area = self.session.get_data_area()?;
+        let (axis, start, end) = if columns { (0, area.x, area.x + area.width) } else { (1, area.y, area.y + area.height) };
+        let edge = |v: f64| if columns { (v, area.y + area.height) } else { (area.x, v) };
+        let Some(n) = self.session.names_along(axis) else { return Some((vec![edge(start), edge(end)], columns)) };
+        let at = |k: &str| self.session.get_placed_points().get(k).map(|p| if columns { p.px } else { p.py });
+        let (a, b) = if columns { (at("x1")?, at("x2")?) } else { (at("y1")?, at("y2")?) };
+        let step = (b - a) / (n - 1) as f64;
+        Some(((0..=n).map(|i| edge(a + step * (i as f64 - 0.5))).collect(), columns))
+    }
+
+    /// Write names onto an axis. False when none of them has a place there.
+    pub(crate) fn name_axis(&mut self, columns: bool, names: &[(usize, String)]) -> bool {
+        names.iter().fold(false, |wrote, (i, name)| self.session.set_axis_name(usize::from(!columns), *i, name) || wrote)
+    }
+
+    /// The colors of bubbles that have none yet: those of a project from before colors were recorded.
+    pub(crate) fn read_missing_colors(&mut self) {
+        if !self.session.color_is_value() {
+            return;
+        }
+        let Some(img) = self.image.clone() else { return };
+        for s in 0..self.session.series_count() as i64 {
+            let at: Vec<(f64, f64)> = self.session.all_series()[s as usize].all_points().iter().map(|p| (p.x, p.y)).collect();
+            for (i, (x, y)) in at.into_iter().enumerate() {
+                if let (None, Some(d)) = (self.session.bubble_color(s, i as i64), self.session.bubble_diameter(s, i as i64)) {
+                    self.session.set_bubble_color(s, i as i64, color_at(&img, x, y, d / 2.0));
+                }
+            }
+        }
     }
 
     /// Every bubble in the data area, whatever its color, without the letters printed on them.
@@ -116,9 +166,11 @@ impl Workspace {
         let others = std::mem::take(&mut self.extraction.other_bubbles);
         // where bubbles lie over each other their colors change: told from a few known ones, they may be further off
         let most = if others.is_empty() { tolerance } else { 2.0 * tolerance };
+        // where a color is a value, all of them are one series
+        let every = std::mem::take(&mut self.extraction.every_bubble);
         let mine = |c: &&Circle| {
             let off = far(&c.color, &target);
-            off <= most && others.iter().all(|o| far(&c.color, o) >= off)
+            every || off <= most && others.iter().all(|o| far(&c.color, o) >= off)
         };
         let found = self.bubbles_read(img);
         let mine: Vec<Circle> = found.iter().filter(mine).cloned().collect();
@@ -129,7 +181,7 @@ impl Workspace {
         let mut n = 0;
         for c in mine {
             if self.bubble_at(c.x, c.y, self.session.get_active_dataset_index()).is_none() {
-                self.session.add_bubble(c.x, c.y, Some(2.0 * c.r));
+                self.session.add_bubble(c.x, c.y, Some(2.0 * c.r), Some(c.color));
                 n += 1;
             }
         }
@@ -152,13 +204,13 @@ impl Workspace {
         let off = |c: &Circle| (c.x - x).hypot(c.y - y) / c.r;
         // of bubbles over each other, the one whose middle is nearest for its width
         let under = seen.iter().filter(|c| off(c) <= 1.05).min_by(|a, b| off(a).total_cmp(&off(b)));
-        let Some(c) = under else { return self.session.add_bubble(x, y, None) };
+        let Some(c) = under else { return self.session.add_bubble(x, y, None, None) };
         if let Some(i) = self.bubble_at(c.x, c.y, self.session.get_active_dataset_index()) {
             // recorded already: it is shown, not recorded twice
             self.active_point = Some(i);
             return DataPointClickResult::Ignored;
         }
-        self.session.add_bubble(c.x, c.y, Some(2.0 * c.r))
+        self.session.add_bubble(c.x, c.y, Some(2.0 * c.r), Some(c.color))
     }
 
     /// A drag from one side of a bubble to the other; a click is a click.
@@ -168,7 +220,9 @@ impl Workspace {
         if wide < 3.0 {
             return self.place_point(b.to.0, b.to.1);
         }
-        if self.session.add_bubble((b.from.0 + b.to.0) / 2.0, (b.from.1 + b.to.1) / 2.0, Some(wide)) == DataPointClickResult::PointAdded {
+        let (x, y) = ((b.from.0 + b.to.0) / 2.0, (b.from.1 + b.to.1) / 2.0);
+        let color = self.image.as_ref().map(|i| color_at(i, x, y, wide / 2.0));
+        if self.session.add_bubble(x, y, Some(wide), color) == DataPointClickResult::PointAdded {
             self.active_point = self.session.get_data_points().len().checked_sub(1);
             self.canvas.picked = None;
             self.commit();
@@ -266,6 +320,25 @@ pub fn bubble_layer(w: &Workspace, o: &mut Overlay) {
 }
 
 impl PlotTracerApp {
+    /// The names of a calibrated axis of names, on the Calibration card.
+    pub(crate) fn axis_names_row(&mut self, ui: &mut Ui) {
+        let armed = self.w.reading_labels();
+        stage_row(ui, "Names", |ui| {
+            for (axis, target, rest, drag) in [
+                (0, LabelTarget::Columns, "Read column names", "Drag a box round the column labels..."),
+                (1, LabelTarget::Rows, "Read row names", "Drag a box round the row labels..."),
+            ] {
+                let Some(n) = self.w.session.names_along(axis) else { continue };
+                if plain(ui, if armed == Some(target) { drag } else { rest }).on_hover_text("Read the names printed along this axis from a box you drag round them").clicked() {
+                    self.w.arm_labels(target);
+                }
+                let known = (0..n).filter(|&i| !self.w.session.axis_name(axis, i).is_empty()).count();
+                ui.label(secondary(format!("{known} of {n} named")));
+            }
+        });
+        ui.label(secondary("Or double-click a name in the table to type it."));
+    }
+
     /// The key's circles, on the Legend card.
     pub(crate) fn size_key_part(&mut self, ui: &mut Ui) {
         if self.w.extraction.run.as_ref().is_some_and(|r| matches!(r.kind, RunKind::ReadSizeKey(_))) {

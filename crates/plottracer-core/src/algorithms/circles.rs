@@ -313,7 +313,7 @@ pub fn line_color(src: &PixelSource, c: &Circle) -> [f64; 3] {
 }
 
 /// The commonest color part of the way out from the middle.
-fn fill(src: &PixelSource, x: f64, y: f64, r: f64) -> [f64; 3] {
+pub fn fill(src: &PixelSource, x: f64, y: f64, r: f64) -> [f64; 3] {
     let c = Circle { x, y, r, color: [0.0; 3], seen: 0.0 };
     commonest(src, &c, &[0.55 * r, 0.7 * r, 0.82 * r], |_| true).unwrap_or([0.0; 3])
 }

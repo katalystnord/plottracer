@@ -86,6 +86,8 @@ pub struct Seen {
     pub y: f64,
     pub values: Option<Vec<f64>>,
     pub role: Option<String>,
+    /// A bubble with a name or a value of its color: all of it in words.
+    pub said: Option<String>,
 }
 
 /// A bubble's values: its size after them, or with no size key its diameter in pixels.
@@ -101,10 +103,21 @@ pub fn points_of(s: &CalibrationSession, i: usize) -> Vec<Seen> {
     let Some(d) = s.all_series().get(i) else { return Vec::new() };
     let roles = s.get_data_point_roles_for(i as i64);
     let axes = s.get_axes();
+    let worded = s.color_is_value() || (0..2).any(|a| s.names_along(a).is_some());
+    let said = |k: usize| {
+        use plottracer_core::model::export_values::ExportValue;
+        let word = |v: ExportValue| match v {
+            ExportValue::Num(n) => js::number_to_string(n),
+            ExportValue::Text(t) => format!("\"{t}\""),
+            ExportValue::Null => "?".into(),
+        };
+        worded.then(|| format!("({})", s.bubble_row(i as i64, k as i64).into_iter().map(word).collect::<Vec<_>>().join(", ")))
+    };
     let one = |(k, p): (usize, &plottracer_core::model::dataset::PixelPoint)| Seen {
         x: p.x,
         y: p.y,
         values: axes.map(|a| values_at(a, p.x, p.y)).map(|v| with_width(s, i, k, v)),
+        said: said(k),
         role: roles.get(k).copied().flatten().map(|r| r.as_str().to_string()),
     };
     d.all_points().iter().enumerate().map(one).collect()

@@ -200,6 +200,10 @@ pub fn serialize_plot_data(plot: &PlotData, doc: Option<&Value>) -> Json {
     if !plot.size_key.is_empty() {
         out.set("sizeKey", Json::Arr(plot.size_key.iter().map(|k| k.to_json()).collect()));
     }
+    if plot.axis_names.iter().any(|n| !n.is_empty()) {
+        let [x, y] = &plot.axis_names;
+        out.set("axisNames", Json::Obj(vec![("x".into(), Json::strs(x)), ("y".into(), Json::strs(y))]));
+    }
     let categories = plot.get_category_axis_coll();
     if !categories.is_empty() {
         out.set("categoryAxisColl", Json::Arr(categories.iter().map(|(_, c)| category_axis_entry(c)).collect()));

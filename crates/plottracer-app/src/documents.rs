@@ -451,8 +451,11 @@ fn figure_of(p: DeserializedProject, raster: Option<Arc<Raster>>, source: Option
         not_data_regions: p.not_data_regions,
         data_area: p.data_area,
     };
+    let mut session = session_of(loaded, height);
+    session.set_size_key(&p.size_key);
+    session.set_axis_names(&p.axis_names);
     FigureState {
-        session: session_of(loaded, height),
+        session,
         graphs: Default::default(),
         image: raster.clone(),
         original: Some(Original::new(p.image_data_url.into(), raster)),

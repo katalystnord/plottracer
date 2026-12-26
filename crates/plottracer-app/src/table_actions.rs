@@ -15,6 +15,8 @@ pub enum NameOf {
     Spoke(usize),
     /// A column of a mosaic, or a row of one lying down.
     MosaicStrip(usize),
+    /// A place on an axis of names: X is 0, Y is 1.
+    Axis { axis: usize, index: usize },
 }
 
 /// Which number a cell holds: a point's coordinate, or a stacked segment's height.
@@ -24,6 +26,8 @@ pub enum ValueOf {
     StackedHeight { series: usize, tuple: usize },
     /// A bubble's size, or with no size key its diameter.
     Bubble { pixel: usize },
+    /// What a bubble's color is worth by the color key.
+    BubbleColor { pixel: usize },
 }
 
 /// A spider click that landed nearer another axis than the one it was recorded on. Only while the tool and the
@@ -264,6 +268,7 @@ impl Workspace {
             ValueOf::Point { pixel, dim } => self.session.set_data_point_value(pixel as i64, dim as i64, v),
             ValueOf::Bubble { pixel } if self.session.size_scale().is_some() => self.session.set_bubble_size(pixel as i64, v),
             ValueOf::Bubble { pixel } => self.session.set_bubble_diameter(pixel as i64, v),
+            ValueOf::BubbleColor { pixel } => self.session.set_bubble_value(pixel as i64, v),
             ValueOf::StackedHeight { series, tuple } => self.session.set_stacked_height(series, tuple as i64, v),
         };
         if moved {
@@ -281,6 +286,9 @@ impl Workspace {
                 self.session.set_tuple_label(i as i64, name);
             }
             NameOf::Point(i) => self.session.set_point_label(i as i64, name),
+            NameOf::Axis { axis, index } => {
+                self.session.set_axis_name(axis, index, name);
+            }
             NameOf::MosaicStrip(i) => self.session.name_mosaic_strip(i, name),
             NameOf::Spoke(i) => {
                 self.session.set_spoke_name(i, name);

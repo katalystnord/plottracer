@@ -184,6 +184,8 @@ pub struct Extraction {
     pub(crate) bubbles: crate::bubbles::Seen,
     /// The colors of the series a bubble chart is being read into.
     pub(crate) other_bubbles: Vec<plottracer_core::algorithms::find_lines::ink::Rgb>,
+    /// The run in hand takes every bubble, whatever its color.
+    pub every_bubble: bool,
     asked: Option<RunKind>,
     pub run: Option<Running>,
     /// The state of the document the last run left, when it changed it (`Workspace::stamp`).

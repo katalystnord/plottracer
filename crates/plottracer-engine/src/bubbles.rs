@@ -1,11 +1,15 @@
 //! The bubbles of a bubble chart. A bubble is its middle and how wide it is drawn; the size it stands for is read off the
 //! figure's own size key. Cases: docs/v3.3-bubble-cases.md.
 
+use plottracer_core::algorithms::color_bands::{band_at, band_holding, band_of_color, middle_of};
+use plottracer_core::algorithms::color_bar::{color_at_position, lookup_color};
+use plottracer_core::algorithms::color_scale::{position_at_value, value_at_position, ColorScale};
 use plottracer_core::model::dataset::PixelMetadata;
 use plottracer_core::model::plot_data_format::KeyBubble;
 use serde_json::{json, Value};
 
 const DIAMETER: &str = "diameter";
+const COLOR: &str = "color";
 
 /// The width a bubble was measured at, in pixels; None for a place clicked where no bubble was seen.
 pub fn diameter_of(m: &PixelMetadata) -> Option<f64> {
@@ -26,6 +30,60 @@ pub fn with_diameter(m: &PixelMetadata, d: Option<f64>) -> PixelMetadata {
         None => out.shift_remove(DIAMETER),
     };
     if out.is_empty() { PixelMetadata::default() } else { PixelMetadata::Map(out) }
+}
+
+/// The color a bubble was seen in; None for a place clicked where none was seen, and in a project from before 3.3.
+pub fn color_of(m: &PixelMetadata) -> Option<[f64; 3]> {
+    let PixelMetadata::Map(m) = m else { return None };
+    let c = m.get(COLOR)?.as_array()?;
+    let part = |i: usize| c.get(i)?.as_f64().filter(|v| (0.0..=255.0).contains(v));
+    Some([part(0)?, part(1)?, part(2)?])
+}
+
+/// The same point in this color.
+pub fn with_color(m: &PixelMetadata, c: [f64; 3]) -> PixelMetadata {
+    let mut out = match m {
+        PixelMetadata::Map(m) => m.clone(),
+        _ => serde_json::Map::new(),
+    };
+    out.insert(COLOR.into(), json!(c));
+    PixelMetadata::Map(out)
+}
+
+/// What a color key says of a color.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum OnKey {
+    /// A value, and how much it changes over half a pixel of the key: what its digits are worth.
+    Value(f64, f64),
+    /// The two ends of the band that has this color.
+    Band(f64, f64),
+}
+
+/// None for a color that is not on the key, or is there more than once.
+pub fn value_on_key(key: &ColorScale, color: [f64; 3]) -> Option<OnKey> {
+    if let Some(edges) = &key.edges {
+        let (low, high) = band_at(edges, middle_of(edges, band_of_color(edges, color)?))?.1;
+        return Some(OnKey::Band(low, high));
+    }
+    let t = lookup_color(&key.strip.samples, color, 0.0)?;
+    let v = value_at_position(key, t)?;
+    let half = 0.5 / (key.strip.to.x - key.strip.from.x).hypot(key.strip.to.y - key.strip.from.y);
+    let off = value_at_position(key, t + half).map_or(0.0, |w| (w - v).abs());
+    Some(OnKey::Value(v, off))
+}
+
+/// The color a value is drawn in; None for one the key does not reach.
+pub fn color_on_key(key: &ColorScale, value: f64) -> Option<[f64; 3]> {
+    if let Some(edges) = &key.edges {
+        let (band, _) = band_at(edges, band_holding(edges, value)?)?;
+        return Some(edges[band].rgb);
+    }
+    let t = position_at_value(key, value)?;
+    let s = &key.strip.samples;
+    // half a pixel past the ends is still the end: the labels there are printed at the very edge
+    let slack = 1.0 / s.len().max(1) as f64;
+    let (first, last) = (s.first()?.t, s.last()?.t);
+    (t >= first - slack && t <= last + slack).then(|| color_at_position(s, t.clamp(first, last))).flatten()
 }
 
 /// What turns a width into a size: value = a + b d + c d².

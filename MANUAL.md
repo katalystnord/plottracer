@@ -422,6 +422,18 @@ is enough, where a bubble's area stands for its size; three or more also tell a 
 whose bubbles are sized by their width. The table then has a **Size** column.
 Double-click a size to correct it, and the ring follows.
 
+Where an axis carries **names** instead of numbers, as in the enrichment charts of
+biology, choose **Categories** for that axis on the calibration card. Click the first
+name and the last one, and type how many there are. The table then says which name each
+bubble stands at. **Read row names** and **Read column names** read them off the figure,
+and a double-click on a name in the table corrects it.
+
+Where the **color** of a bubble stands for a number, tick **Color is a value, with a
+key**. Click two opposite corners of the color key, then two numbers beside it. All the
+bubbles are then one series, with a **Value** column. Where the key is drawn in bands of
+one color each, the table gives the two ends of the band. **Automatic axis detection**
+finds the names and the color key by itself where it can.
+
 ### The tiles of a mosaic chart
 
 On a **Mosaic** (Marimekko) chart the width of a column counts as much as the height of

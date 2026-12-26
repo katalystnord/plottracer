@@ -23,6 +23,7 @@
 
 use plottracer_core::algorithms::error_bar::ERROR_ROLES;
 use plottracer_core::algorithms::error_extent::{error_group_count, has_error_slots, slot_for_role};
+use plottracer_core::algorithms::color_scale::ColorScale;
 use plottracer_core::model::angle_text::parse_degrees;
 use plottracer_core::model::banded_axis::edges_from_clicks;
 use plottracer_core::model::calibration::{CalValue, Calibration};
@@ -420,6 +421,10 @@ pub struct CalibrationSession {
     not_data_regions: Vec<NotDataRegion>,
     data_area: Option<DataArea>,
     size_key: Vec<KeyBubble>,
+    /// A bubble chart's names along X and along Y, from the first.
+    axis_names: [Vec<String>; 2],
+    /// The color key as it is on the picture; never saved, the app samples it again.
+    color_key: Option<std::sync::Arc<ColorScale>>,
     /// How many times the repeating step group is unrolled (the spider's spoke count); 0 for fixed shapes.
     repeat_count: usize,
     /// Armed by "Slice is exploded": the next sector's first click places its own APEX.
@@ -461,6 +466,8 @@ impl CalibrationSession {
             not_data_regions: Vec::new(),
             data_area: None,
             size_key: Vec::new(),
+            axis_names: Default::default(),
+            color_key: None,
             repeat_count,
             exploded_apex_pending: false,
             pending_exploded_tuple: None,
@@ -960,7 +967,8 @@ impl CalibrationSession {
         let Some(filled) = fill_values(&step, values) else { return false };
         let candidate = PlacedCalibPoint { px, py, values: filled };
         let completes = self.get_steps().iter().all(|st| st.key == step.key || self.placed.has(&st.key));
-        let problem = if completes { self.problem_with(&step.key, Some(candidate.clone())) } else { None };
+        // how many names an axis has is refused where it is typed, not steps later
+        let problem = if completes || self.records_bubbles() { self.problem_with(&step.key, Some(candidate.clone())) } else { None };
         if problem.is_some() {
             self.calibration_error = problem;
             return false;
@@ -1491,6 +1499,8 @@ impl CalibrationSession {
         self.not_data_regions.clear();
         self.data_area = None;
         self.size_key.clear();
+        self.axis_names = Default::default();
+        self.color_key = None;
     }
 
     /// The project model this session's state serializes as: the axes (if calibrated), the category axis bound
@@ -1503,6 +1513,7 @@ impl CalibrationSession {
         pd.set_not_data_regions(&self.not_data_regions);
         pd.set_data_area(self.data_area.map(|a| Rect { x: a.x, y: a.y, width: a.width, height: a.height }));
         pd.size_key = self.size_key.clone();
+        pd.axis_names = self.axis_names.clone();
         for d in &self.datasets {
             let id = pd.add_dataset(d.clone());
             if let Some(a) = axes_id {
@@ -1543,6 +1554,7 @@ impl CalibrationSession {
         self.not_data_regions = pd.get_not_data_regions();
         self.data_area = pd.get_data_area().map(|r| DataArea { x: r.x, y: r.y, width: r.width, height: r.height });
         self.size_key = pd.size_key.clone();
+        self.axis_names = pd.axis_names.clone();
         self.repeat_count = match &self.config.repeating_step {
             Some(r) => r.min.max(snapshot.repeat_count),
             None => 0,
@@ -3158,7 +3170,9 @@ impl CalibrationSession {
         // A file with no data area opens with the box round its calibration points (what the searches used before
         // the data area existed), only on XY and bar axes, whose points span the data.
         if self.data_area.is_none() && matches!(self.config.axes_kind.as_str(), "xy" | "bar") {
-            let pts: Vec<(f64, f64)> = self.placed.0.iter().map(|(_, p)| (p.px, p.py)).collect();
+            let bubbles = self.records_bubbles();
+            let on_axes = |k: &str| !bubbles || !matches!(k, "k1" | "k2" | "kv1" | "kv2");
+            let pts: Vec<(f64, f64)> = self.placed.0.iter().filter(|(k, _)| on_axes(k)).map(|(_, p)| (p.px, p.py)).collect();
             self.data_area = crate::data_area::box_round_points(&pts);
         }
         self.step_index = self.get_steps().len();
@@ -4519,11 +4533,14 @@ impl CalibrationSession {
     }
 
     /// A bubble into the active series; without a diameter it is a point alone.
-    pub fn add_bubble(&mut self, x: f64, y: f64, diameter: Option<f64>) -> DataPointClickResult {
+    pub fn add_bubble(&mut self, x: f64, y: f64, diameter: Option<f64>, color: Option<[f64; 3]>) -> DataPointClickResult {
         if self.axes.is_none() {
             return DataPointClickResult::Ignored;
         }
-        let m = crate::bubbles::with_diameter(&Default::default(), diameter);
+        let mut m = crate::bubbles::with_diameter(&Default::default(), diameter);
+        if let Some(c) = color {
+            m = crate::bubbles::with_color(&m, c);
+        }
         self.datasets[self.active_dataset_index].add_pixel(x, y, m);
         DataPointClickResult::PointAdded
     }
@@ -4540,7 +4557,102 @@ impl CalibrationSession {
         self.size_scale().and_then(|s| s.diameter(size)).is_some_and(|d| self.set_bubble_diameter(point, d))
     }
 
-    /// A row's values with what its width says after them.
+    // ---------------------------------------------------------------- names on an axis, and color as a value
+
+    /// How many names stand along X (0) or Y (1); None for an axis of numbers, and before Calibrate.
+    pub fn names_along(&self, axis: usize) -> Option<usize> {
+        let meta = self.axes_any().filter(|_| self.records_bubbles())?.as_axes().get_metadata();
+        meta.get(["bubbleXNames", "bubbleYNames"][axis])?.as_str()?.parse().ok()
+    }
+
+    /// Which name a place along an axis of names stands at, from 0; past the ends, the first or the last.
+    pub fn name_place(&self, axis: usize, value: f64) -> Option<usize> {
+        let n = self.names_along(axis)?;
+        value.is_finite().then(|| (value.round().max(1.0) as usize).min(n) - 1)
+    }
+
+    pub fn axis_name(&self, axis: usize, index: usize) -> &str {
+        self.axis_names[axis].get(index).map_or("", String::as_str)
+    }
+
+    /// False where the axis has no such place.
+    pub fn set_axis_name(&mut self, axis: usize, index: usize, name: &str) -> bool {
+        if self.names_along(axis).is_none_or(|n| index >= n) {
+            return false;
+        }
+        let names = &mut self.axis_names[axis];
+        if names.len() <= index {
+            names.resize(index + 1, String::new());
+        }
+        names[index] = name.to_string();
+        true
+    }
+
+    pub fn get_axis_names(&self) -> &[Vec<String>; 2] {
+        &self.axis_names
+    }
+
+    pub fn set_axis_names(&mut self, names: &[Vec<String>; 2]) {
+        self.axis_names = names.clone();
+    }
+
+    /// Whether a color stands for a value here, not for a series.
+    pub fn color_is_value(&self) -> bool {
+        self.records_bubbles() && crate::axes_type_configs::option_bool(&self.option_values, "hasColourKey")
+    }
+
+    pub fn color_key(&self) -> Option<&std::sync::Arc<ColorScale>> {
+        self.color_key.as_ref()
+    }
+
+    pub fn set_color_key(&mut self, key: Option<std::sync::Arc<ColorScale>>) {
+        self.color_key = key;
+    }
+
+    pub fn bubble_color(&self, series: i64, point: i64) -> Option<[f64; 3]> {
+        crate::bubbles::color_of(&self.entry_at(series)?.get_pixel(point)?.metadata)
+    }
+
+    pub fn set_bubble_color(&mut self, series: i64, point: i64, color: [f64; 3]) -> bool {
+        let Some(m) = self.entry_at(series).and_then(|d| d.get_pixel(point)).map(|p| p.metadata.clone()) else { return false };
+        self.datasets[series as usize].set_point_metadata(point, crate::bubbles::with_color(&m, color));
+        true
+    }
+
+    /// What the color key makes of a bubble's color; None where there is no key, or the color is not on it.
+    pub fn bubble_value(&self, series: i64, point: i64) -> Option<crate::bubbles::OnKey> {
+        crate::bubbles::value_on_key(self.color_key.as_deref().filter(|_| self.color_is_value())?, self.bubble_color(series, point)?)
+    }
+
+    /// A value typed for a bubble: it takes the color the key has there.
+    pub fn set_bubble_value(&mut self, point: i64, value: f64) -> bool {
+        let key = self.color_key.as_deref().filter(|_| self.color_is_value());
+        let Some(c) = key.and_then(|k| crate::bubbles::color_on_key(k, value)) else { return false };
+        self.set_bubble_color(self.active_dataset_index as i64, point, c)
+    }
+
+    /// The key is drawn in bands: a color on it is worth a range.
+    pub fn color_key_has_bands(&self) -> bool {
+        self.color_is_value() && self.color_key.as_ref().is_some_and(|k| k.edges.is_some())
+    }
+
+    /// The headings of what a bubble's color says.
+    pub fn color_value_labels(&self) -> &'static [&'static str] {
+        match (self.color_is_value(), self.color_key_has_bands()) {
+            (false, _) => &[],
+            (true, false) => &["Value"],
+            (true, true) => &["Value from", "Value to"],
+        }
+    }
+
+    /// A bubble as an export writes it: where it stands, its width, its size and its value, as far as each is known.
+    pub fn bubble_row(&self, series: i64, point: i64) -> Vec<ExportValue> {
+        let (Some(p), Some(axes)) = (self.entry_at(series).and_then(|d| d.get_pixel(point)), self.axes_any()) else { return Vec::new() };
+        let mode = PrecisionMode::Auto;
+        self.with_size(plottracer_core::model::export_values::value_at_pixel(axes, p, mode, &plottracer_core::model::date_conversion::MonthNames::ENGLISH), series, point, mode)
+    }
+
+    /// A row's values with what its width and its color say after them, and names where an axis has names.
     fn with_size(&self, mut values: Vec<ExportValue>, series: i64, point: i64, mode: PrecisionMode) -> Vec<ExportValue> {
         if self.records_bubbles() {
             let d = self.bubble_diameter(series, point);
@@ -4549,6 +4661,22 @@ impl CalibrationSession {
             if let Some(s) = scale {
                 values.push(d.map_or(ExportValue::Null, |d| ExportValue::Num(if full { s.size(d) } else { s.shown(d) })));
             }
+            for axis in 0..2 {
+                let ExportValue::Num(v) = values[axis] else { continue };
+                if let Some(i) = self.name_place(axis, v) {
+                    let name = self.axis_name(axis, i);
+                    values[axis] = if name.is_empty() { ExportValue::Num((i + 1) as f64) } else { ExportValue::Text(name.to_string()) };
+                }
+            }
+            use crate::bubbles::OnKey;
+            use plottracer_core::model::export_precision::round_to_resolution;
+            let said = self.bubble_value(series, point);
+            let labels = self.color_value_labels().len();
+            values.extend(match said {
+                Some(OnKey::Value(v, half)) if labels == 1 => vec![ExportValue::Num(if full { v } else { round_to_resolution(v, half) })],
+                Some(OnKey::Band(low, high)) if labels == 2 => vec![ExportValue::Num(low), ExportValue::Num(high)],
+                _ => vec![ExportValue::Null; labels],
+            });
         }
         values
     }
@@ -4722,6 +4850,7 @@ impl CalibrationSession {
         .into_iter()
         .chain(self.records_bubbles().then(|| "Diameter (px)".to_string()))
         .chain(self.size_scale().map(|_| "Size".to_string()))
+        .chain(self.color_value_labels().iter().map(|l| l.to_string()))
         .collect()
     }
 
@@ -5606,6 +5735,9 @@ impl crate::project_file::ProjectSession for CalibrationSession {
     }
     fn size_key(&self) -> Vec<KeyBubble> {
         self.size_key.clone()
+    }
+    fn axis_names(&self) -> [Vec<String>; 2] {
+        self.axis_names.clone()
     }
     fn data_area(&self) -> Option<Rect> {
         self.data_area.map(|a| Rect { x: a.x, y: a.y, width: a.width, height: a.height })
