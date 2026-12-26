@@ -1,6 +1,6 @@
 # Spec: core/axes/circularChartRecorder.ts
 
-Interface: `docs/cleanroom/interface/core/axes/circularChartRecorder.d.ts`.
+Interface: `docs/cleanroom/interface/core/axes/circularChartRecorder.d.ts` in plottracer-ts.
 
 ## Purpose
 

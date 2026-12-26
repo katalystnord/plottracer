@@ -158,7 +158,7 @@ PlotTracer is written in Rust. With [Rust](https://rustup.rs) 1.96 or later and 
 
 ```bash
 git clone https://github.com/katalystnord/plottracer.git
-cd plottracer/rust
+cd plottracer
 cargo run --release -p plottracer-app      # builds and starts the app
 cargo test --release --workspace           # every test
 ```
@@ -168,10 +168,10 @@ The models are in the repository. The build downloads ONNX Runtime once.
 ### Installers
 
 ```bash
-rust/packaging/build-deb.sh          # .deb       (Linux)
-rust/packaging/build-appimage.sh     # AppImage   (Linux)
-rust/packaging/build-windows.sh      # .exe       (on Windows, with NSIS)
-rust/packaging/build-mac.sh          # .dmg       (on a Mac)
+packaging/build-deb.sh          # .deb       (Linux)
+packaging/build-appimage.sh     # AppImage   (Linux)
+packaging/build-windows.sh      # .exe       (on Windows, with NSIS)
+packaging/build-mac.sh          # .dmg       (on a Mac)
 ```
 
 ---
@@ -181,7 +181,7 @@ rust/packaging/build-mac.sh          # .dmg       (on a Mac)
 One program, in layers that each know only the ones above them in this list:
 
 ```
-rust/crates/
+crates/
 ├── plottracer-core/    ← calibration math, data model, and the algorithms that read a figure
 ├── plottracer-engine/  ← the calibration session, the tools, import, export and project files
 ├── plottracer-pdf/     ← PDF and multipage TIFF
@@ -197,7 +197,7 @@ Several algorithms (flood-fill curve tracing, grid-line removal, curve fitting, 
 
 The icon set is derived from **Ketcher** by EPAM Systems (Apache-2.0).
 
-Reading text off a figure (category names, axis labels) uses the **PP-OCRv6** tiny text detection and recognition models from **PaddleOCR** (Apache-2.0), run by **ONNX Runtime** (MIT). Both are **bundled**: the models ship as files inside the app, converted from PaddlePaddle's published format to ONNX (`tools/ocr-model/build.sh` in [plottracer-ts](https://github.com/katalystnord/plottracer-ts) reproduces the conversion) and stored in fewer bits, so no part of a figure, and no request of any kind, leaves the machine to read a label. The license texts and notices ship in `rust/models/ocr-model/`.
+Reading text off a figure (category names, axis labels) uses the **PP-OCRv6** tiny text detection and recognition models from **PaddleOCR** (Apache-2.0), run by **ONNX Runtime** (MIT). Both are **bundled**: the models ship as files inside the app, converted from PaddlePaddle's published format to ONNX (`tools/ocr-model/build.sh` in [plottracer-ts](https://github.com/katalystnord/plottracer-ts) reproduces the conversion) and stored in fewer bits, so no part of a figure, and no request of any kind, leaves the machine to read a label. The license texts and notices ship in `models/ocr-model/`.
 
 > PaddleOCR / PP-OCRv6 - Copyright (c) 2016 PaddlePaddle Authors
 > Licensed under the Apache License 2.0
@@ -212,14 +212,14 @@ bundled: **RF-DETR Nano** by Roboflow (Apache-2.0), fine-tuned by us. It was tra
 and on the **CHART-Info ICPR 2022** PMC training split: figures from CC BY articles in PubMed Central, with annotations
 by the CHART-Info organizers under CC BY-NC-SA 4.0 (<https://chartinfo.github.io/>). The weights are part of
 PlotTracer, under the GPL; they contain no copy of the training figures or annotations. Its model card is
-[`rust/models/figdet-model/MODEL-CARD.md`](rust/models/figdet-model/MODEL-CARD.md).
+[`models/figdet-model/MODEL-CARD.md`](models/figdet-model/MODEL-CARD.md).
 
 > RF-DETR - Copyright (c) Roboflow
 > Licensed under the Apache License 2.0
 > <https://github.com/roboflow/rf-detr>
 
 Suggesting a figure's graph type uses two bundled classifiers: **DocumentFigureClassifier** v2.5 from the **Docling**
-project (MIT), and our own fine-tune of it. See [`rust/models/figtype-model/NOTICE`](rust/models/figtype-model/NOTICE).
+project (MIT), and our own fine-tune of it. See [`models/figtype-model/NOTICE`](models/figtype-model/NOTICE).
 
 > DocumentFigureClassifier - Copyright The Docling Contributors
 > Licensed under the MIT License

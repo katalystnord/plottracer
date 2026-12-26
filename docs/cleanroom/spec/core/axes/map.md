@@ -1,6 +1,6 @@
 # Spec: core/axes/map.ts
 
-Interface: `docs/cleanroom/interface/core/axes/map.d.ts`.
+Interface: `docs/cleanroom/interface/core/axes/map.d.ts` in plottracer-ts.
 
 ## Purpose
 
