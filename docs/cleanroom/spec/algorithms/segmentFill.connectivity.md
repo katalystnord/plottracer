@@ -1,6 +1,6 @@
 # Spec: `algorithms/segmentFill.ts`, connectivity ordering only
 
-Interface: `docs/cleanroom/interface/algorithms/segmentFill.connectivity.d.ts`.
+Interface: `docs/cleanroom/interface/algorithms/segmentFill.connectivity.d.ts` in plottracer-ts.
 
 Scope: only `orderByNearestNeighbour` and `nearestNeighbourOrder`. Everything else in
 `algorithms/segmentFill.ts` (including the `Point2D` type, `floodFill`, `pointsFromColumnRuns`,

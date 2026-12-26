@@ -1,11 +1,8 @@
 node_modules/
-dist/
-dist-ui/
-out/
 
 # Python bytecode cache (samples/generators dev tool)
 __pycache__/
 
-rust/target/
-rust/dist/
+target/
+dist/
 reports/

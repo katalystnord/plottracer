@@ -1,6 +1,6 @@
 # Spec: core/dataset
 
-Interface: `docs/cleanroom/interface/core/dataset.d.ts`.
+Interface: `docs/cleanroom/interface/core/dataset.d.ts` in plottracer-ts.
 
 ## Purpose
 

@@ -1,6 +1,6 @@
 # Spec: `core/color.ts`
 
-Interface: `docs/cleanroom/interface/core/color.d.ts`.
+Interface: `docs/cleanroom/interface/core/color.d.ts` in plottracer-ts.
 
 ## Purpose
 

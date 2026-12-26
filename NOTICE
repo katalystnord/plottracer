@@ -1,0 +1,64 @@
+PlotTracer's Rust crates (crates/) are licensed GPL-3.0, as PlotTracer is.
+
+They include code from these third-party sources, kept under their own terms:
+
+fdlibm (Freely Distributable LIBM), as used by V8 for JavaScript's Math functions
+  plottracer-core: algorithms/find_lines/geom.rs, module `js` (exp, log, log10, atan, atan2, sin, cos, tan)
+  Ported so the Rust gives the same numbers as the TypeScript, bit for bit.
+
+  Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+  Developed at SunPro, a Sun Microsystems, Inc. business.
+  Permission to use, copy, modify, and distribute this
+  software is freely granted, provided that this notice
+  is preserved.
+
+fast-xml-parser 5.10.1 and the packages it uses (@nodable/entities, xml-naming, is-unsafe)
+  plottracer-engine: dig_import.rs, module `fxp`: the parts of the XML parser DigitizeIt import relies on, ported
+  so a malformed file is read or refused exactly as the app does. MIT License:
+
+  fast-xml-parser: Copyright (c) 2017 Amit Kumar Gupta
+  @nodable/entities: Amit Gupta (https://solothought.com)
+  xml-naming, is-unsafe: Copyright (c) 2026 Natural Intelligence
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+  the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and
+  to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all copies or substantial portions of
+  the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+  THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+  CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+  IN THE SOFTWARE.
+
+exceljs 4.4.0
+  plottracer-engine: xlsx_export.rs writes the workbook exceljs writes, with exceljs's theme part copied word for
+  word and its refusals and XML encoding reproduced. MIT License, Copyright (c) 2014-2019 Guyon Roche; the license
+  text is as for fast-xml-parser above.
+
+pdf.js 4.10.38, Copyright Mozilla Foundation, Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+  plottracer-pdf: the operator walk (drawing.rs, content.rs, color.rs) and the cutting of text into pieces (text.rs)
+  are rewritten in Rust from its getOperatorList, getTextContent, _simpleFontToUnicode and color spaces, so the engine
+  is handed what the app's pdf.js hands it.
+
+utif2 4.1.0, Copyright (c) 2017 Photopea, MIT License (text as for fast-xml-parser above)
+  plottracer-pdf: tiff_pages.rs makes a page's colors as its toRGBA8 does.
+
+PaddleX 3, Copyright (c) PaddlePaddle Authors, Apache License 2.0
+  plottracer-models: paddle.rs is ported from the app's own port of its text detection and recognition steps.
+
+smithay-clipboard 0.7.3, Copyright (c) 2018 Lucas Timmins & Victor Berger, MIT License (vendor/smithay-clipboard/LICENSE)
+  vendor/smithay-clipboard: egui's Wayland clipboard, changed to report files dropped on the window (its CHANGES says how).
+
+Dawn, Copyright 2017-2026 The Dawn & Tint Authors, BSD 3-Clause License (text in models/ocr-model/onnxruntime/ThirdPartyNotices.txt)
+  libwebgpu_dawn.so beside the program: speaks to the graphics card, unchanged from the ONNX Runtime build ort provides.
+
+Third-party crates the Rust depends on: serde, serde_json, roxmltree, png and wasm-bindgen are "MIT OR Apache-2.0";
+miniz_oxide is "MIT OR Zlib OR Apache-2.0" (read from each crate's Cargo.toml, 2026-12-22).
+hayro, hayro-font (and the hayro crates and vello_cpu under them), ort, unicode-properties, unicode-bidi and unicode-normalization
+are "MIT OR Apache-2.0"; tiff and fax are "MIT". ort links ONNX Runtime, Copyright (c) Microsoft Corporation, MIT; its
+third-party notices are in models/ocr-model/onnxruntime/ThirdPartyNotices.txt.

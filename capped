@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Runs one heavy command (a build, a test run) in its own memory limit, one at a time for the whole machine.
+#
+#   capped cargo test -p plottracer-app
+#
+# On 2026-12-22 several builds at once put brick under memory pressure and systemd-oomd closed the terminal they were
+# started from. Here a run that needs too much is stopped by itself, and the next one waits for it to finish.
+# CAPPED_MAX sets the limit (default 9G). Build output and scratch copies belong on the disk, never in /tmp: that is
+# memory.
+set -euo pipefail
+# called by something that runs in one already: it has the limit and the lock, and would wait for itself
+if [ -n "${CAPPED_HELD:-}" ]; then exec "$@"; fi
+export CAPPED_HELD=1
+exec 9>"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/plottracer-capped.lock"
+flock 9
+export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-6} CARGO_INCREMENTAL=${CARGO_INCREMENTAL:-1}
+systemd-run --user --scope -q -p MemoryMax="${CAPPED_MAX:-9G}" -p MemorySwapMax=0 -- "$@"
