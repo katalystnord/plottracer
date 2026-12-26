@@ -1,6 +1,6 @@
 # Spec: core/calibration.ts
 
-Interface: `docs/cleanroom/interface/core/calibration.d.ts`.
+Interface: `docs/cleanroom/interface/core/calibration.d.ts` in plottracer-ts.
 
 ## Purpose
 

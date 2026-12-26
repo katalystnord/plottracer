@@ -1,6 +1,6 @@
 # Spec: core/axes/polar.ts
 
-Interface: `docs/cleanroom/interface/core/axes/polar.d.ts`.
+Interface: `docs/cleanroom/interface/core/axes/polar.d.ts` in plottracer-ts.
 
 ## Purpose
 

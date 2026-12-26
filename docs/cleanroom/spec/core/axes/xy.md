@@ -1,6 +1,6 @@
 # Spec: core/axes/xy.ts
 
-Interface: `docs/cleanroom/interface/core/axes/xy.d.ts`.
+Interface: `docs/cleanroom/interface/core/axes/xy.d.ts` in plottracer-ts.
 
 ## Purpose
 

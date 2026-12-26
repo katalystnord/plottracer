@@ -67,7 +67,7 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 - [ ] A "Try it in your browser" button on the website (*suggested*)
 
 **Before the release**
-- [x] The accuracy benchmark run on the Rust app (`rust/benchmark/engine-shim`): on all 1,726 figures of the two corpora
+- [x] The accuracy benchmark run on the Rust app (`benchmark/engine-shim`): on all 1,726 figures of the two corpora
       the Rust readers and today's give the same answer, figure by figure. Lines 69.3% and 92.0%, scatter 93.6% and
       60.8%, as on the accuracy page; bars with the detector 79.3% on the real figures, where the page says 79.5%
 - [ ] The manual and the website brought up to date
@@ -88,7 +88,7 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       names beside its columns and rows, and every cell. A spider's series were read once its legend was marked; now
       without one too
 - [x] **Smaller models**, on the branch `smaller-models`: 42 MB, was 150. The detector and the graph-type models in 8
-      bits, the text reader in 16-bit floats (`rust/models/build.sh`). On 887 published charts 92.4% of the axes are
+      bits, the text reader in 16-bit floats (`models/build.sh`). On 887 published charts 92.4% of the axes are
       within 1%, against 92.8% with the originals, and 21 are wrong against 22; on 197 real heatmaps 94 color keys are
       read, against 91. The first reading takes 0.1 to 0.2 s longer and memory rises some 60 MB; after that the speed is
       the same. The largest file is 29 MB
@@ -139,7 +139,7 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       left to right. On 25 figures it gave 420 of 1398 true points their own name at best, the app 437, so it was not
       built. It does better on some figures and worse on others, and nothing seen tells which beforehand
 - [x] **Photographed, blurred and heavily compressed figures** measured on 200 charts made worse on purpose
-      (`rust/benchmark/degrade.py`): 100 line charts, and 100 bar charts of which the 47 with a legend are scored for
+      (`benchmark/degrade.py`): 100 line charts, and 100 bar charts of which the 47 with a legend are scored for
       their bars. The lines are from before their pieces were joined:
 
       | | axis within 1% | points on lines | bars in their series |

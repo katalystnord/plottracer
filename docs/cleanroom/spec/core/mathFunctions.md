@@ -1,6 +1,6 @@
 # Spec: core/mathFunctions.ts
 
-Interface: `docs/cleanroom/interface/core/mathFunctions.d.ts`.
+Interface: `docs/cleanroom/interface/core/mathFunctions.d.ts` in plottracer-ts.
 
 ## Purpose
 
