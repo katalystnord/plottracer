@@ -643,13 +643,11 @@ impl Workspace {
     }
 
     /// The series to read: from the legend, or with none from the bars or the inks themselves.
-    fn entries_to_read(&mut self, img: &Raster) -> Result<(Vec<LegendEntry>, Vec<Option<ErrorBarsSeen>>), String> {
+    fn entries_to_read(&mut self, img: &Raster, legend: Option<DataArea>) -> Result<(Vec<LegendEntry>, Vec<Option<ErrorBarsSeen>>), String> {
         let bare = |e: Vec<LegendEntry>| {
             let none = e.iter().map(|_| None).collect();
             (e, none)
         };
-        // where a color is a value, no legend tells the series apart
-        let legend = self.session.get_legend_region().filter(|_| !self.session.color_is_value());
         let Some(legend) = legend else {
             let seen = self.reading_image().ok_or("Load an image first.")?;
             if self.reads_mosaic() || self.reads_bubbles() {
@@ -718,7 +716,18 @@ impl Workspace {
         if self.session.get_axes().is_none() {
             return Err("Calibrate the axes first - Auto-extract gives the series their values from the calibration.".into());
         }
-        let (mut entries, error_bars) = self.entries_to_read(&img)?;
+        // where a color is a value, no legend tells the series apart
+        let legend = self.session.get_legend_region().filter(|_| !self.session.color_is_value());
+        let (mut entries, mut error_bars) = self.entries_to_read(&img, legend)?;
+        if self.reads_bubbles() && legend.is_some() {
+            // the circles of the size key are no series
+            let mut size = plottracer_engine::bubbles::told_by_size(&entries).into_iter();
+            entries.retain(|_| !size.next().unwrap_or_default());
+            error_bars.truncate(entries.len());
+            if entries.is_empty() {
+                (entries, error_bars) = self.entries_to_read(&img, None)?;
+            }
+        }
         self.extraction.other_bubbles = if self.reads_bubbles() { entries.iter().filter_map(|e| e.colour).collect() } else { Vec::new() };
         self.extraction.every_bubble = self.session.color_is_value();
         self.key_from_legend();
@@ -866,10 +875,22 @@ impl Workspace {
     }
 
     /// The names beside each axis of names that has none yet; what to say of it.
+    /// More than a quarter of the bubbles stand at no name of an axis: its names were miscounted, or it has none.
+    fn stand_between_names(&self, axis: usize, names: usize) -> bool {
+        let Some(axes) = self.session.get_axes() else { return false };
+        let at: Vec<f64> = self.session.all_series().iter().flat_map(|s| s.all_points()).filter_map(|p| axes.as_axes().pixel_to_data(p.x, p.y).get(axis).copied()).collect();
+        let off = at.iter().filter(|v| (*v - v.round()).abs() > 0.25 || v.round() < 1.0 || v.round() > names as f64).count();
+        off * 4 > at.len()
+    }
+
     fn read_axis_names(&mut self) -> Vec<String> {
         let mut said = Vec::new();
         for (axis, target, noun) in [(0, LabelTarget::Columns, "Columns"), (1, LabelTarget::Rows, "Rows")] {
             let Some(n) = self.session.names_along(axis) else { continue };
+            if self.stand_between_names(axis, n) {
+                let of = if axis == 0 { "X" } else { "Y" };
+                said.push(format!("{noun}: many bubbles stand between the names. Check on the Calibration card that {of}1 is the first name, {of}2 the last, and how many there are."));
+            }
             if self.session.get_axis_names()[axis].iter().any(|n| !n.is_empty()) {
                 continue;
             }

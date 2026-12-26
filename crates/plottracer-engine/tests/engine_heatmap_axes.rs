@@ -2,7 +2,7 @@
 
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
 use plottracer_engine::data_area::DataArea;
-use plottracer_engine::heatmap_axes::{heatmap_from_labels, key_crops, key_from_labels, HeatmapAxis, KeyFromLabels};
+use plottracer_engine::heatmap_axes::{heatmap_from_labels, key_crops, key_from_labels, with_key_labels, HeatmapAxis, KeyFromLabels};
 use plottracer_engine::label_calibration::{AxesFromLabels, AxisFromLabels, AxisRead, LabelPair, Side};
 use plottracer_engine::picture_axes::{CropRead, Detection, Picture};
 
@@ -79,6 +79,27 @@ fn a_key_in_bands_has_the_numbers_at_its_edges_and_a_figure_without_a_key_has_no
     assert_eq!(k.corners, [(40.0, 115.0), (260.0, 100.0)]);
     assert_eq!(k.edges, [(0.0, 0.0), (1.0, 100.0)]);
     assert_eq!(key(&mut Figure::new(300, 200), &[]), None);
+}
+
+/// A bubble chart's size key stands over its color key, and the detector calls the numbers of both a legend's.
+#[test]
+fn a_legends_numbers_beside_a_strip_of_changing_color_are_a_color_keys() {
+    let mut f = Figure::new(300, 300);
+    f.fill([200, 140, 220, 240], |_, y| ramp((y - 140) as f64 / 100.0));
+    for (y, r) in [(40usize, 4), (70, 6), (100, 8)] {
+        f.fill([210 - r, y - r, 210 + r, y + r], |_, _| [0; 3]);
+    }
+    let at = [40.0, 70.0, 100.0, 150.0, 190.0, 230.0];
+    let mut dets = Vec::new();
+    for cy in at {
+        f.fill([232, cy as usize - 5, 248, cy as usize + 5], |x, _| if x % 3 == 0 { [255; 3] } else { [0; 3] });
+        dets.push(Detection { cls: "legend_label".into(), r#box: IBox { x0: 229.0, y0: cy - 8.0, x1: 251.0, y1: cy + 8.0 }, score: 0.7 });
+    }
+    let named: Vec<bool> = with_key_labels(&dets, f.src()).iter().map(|d| d.cls == "key_tick_label").collect();
+    assert_eq!(named, [false, false, false, true, true, true]);
+    let mut no_strip = Figure::new(300, 300);
+    no_strip.fill([200, 140, 220, 240], |_, _| [90, 90, 200]);
+    assert_eq!(with_key_labels(&dets, no_strip.src()), dets, "a legend's own swatch is no color key");
 }
 
 fn no_numbers(axis: char) -> AxisFromLabels {

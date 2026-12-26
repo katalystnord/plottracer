@@ -61,3 +61,34 @@ fn a_key_takes_the_numbers_beside_its_circles() {
     let wrong = [word("9", 90.0, 21.0), word("4", 90.0, 50.0), word("16", 90.0, 99.0)];
     assert_eq!(v(read_size_key(&circles, &wrong)), [None, None, None]);
 }
+
+/// Published charts print the size key in the legend's own box, under the colors.
+#[test]
+fn a_legends_circles_of_one_color_with_a_number_each_are_the_size_key() {
+    use plottracer_core::algorithms::find_lines::ink::Box as IBox;
+    use plottracer_engine::legend_read::LegendEntry;
+    let zero = IBox { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 };
+    let e = |name: &str, c: [f64; 3]| LegendEntry { name: name.into(), colour: Some(c), sample: None, text_box: zero, sample_box: None };
+    let black = [0.0; 3];
+    let legend = [e("0", [230.0, 120.0, 110.0]), e("A", [0.0, 160.0, 80.0]), e("0.1", black), e("50 papers", [8.0; 3]), e("1,200", black), e("Control", black)];
+    assert_eq!(plottracer_engine::bubbles::told_by_size(&legend), [false, false, true, true, true, false]);
+}
+
+/// A picture blurs a key's last colors into its frame: the bubble drawn in the end's own color is found all the same.
+#[test]
+fn a_color_just_past_the_end_of_the_key_is_worth_the_end() {
+    use plottracer_core::algorithms::color_bar::{ColorBarSample, ColorBarStrip, Point2D};
+    use plottracer_core::algorithms::color_scale::{ColorScale, ColorScaleTick};
+    use plottracer_engine::bubbles::{value_on_key, OnKey};
+    let at = |x: f64| Point2D { x, y: 0.0 };
+    // from red to green, its first 13 levels lost
+    let samples = (0..=200).map(|i| i as f64 / 200.0).map(|t| ColorBarSample { t, rgb: [255.0 * (1.0 - t), 13.0 + 242.0 * t, 0.0], noise: 0.0 }).collect();
+    let key = ColorScale { strip: ColorBarStrip { samples, from: at(0.0), to: at(200.0), thickness: 9.0 }, ticks: [ColorScaleTick { point: at(0.0), value: 0.0 }, ColorScaleTick { point: at(200.0), value: 10.0 }], log: false, edges: None };
+    let Some(OnKey::Value(v, off)) = value_on_key(&key, [255.0, 0.0, 0.0]) else { panic!("no value") };
+    assert!(v == 0.0 && off > 0.2 && off < 0.5, "{v} give or take {off}");
+    let Some(OnKey::Value(v, off)) = value_on_key(&key, [127.5, 134.0, 0.0]) else { panic!("no value") };
+    assert!((v - 5.0).abs() < 0.05 && off < 0.05, "{v} give or take {off}");
+    for none in [[128.0, 128.0, 128.0], [255.0, 0.0, 90.0], [255.0; 3], [0.0; 3]] {
+        assert_eq!(value_on_key(&key, none), None, "{none:?}");
+    }
+}

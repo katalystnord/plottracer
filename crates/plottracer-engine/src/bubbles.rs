@@ -2,7 +2,8 @@
 //! figure's own size key. Cases: docs/v3.3-bubble-cases.md.
 
 use plottracer_core::algorithms::color_bands::{band_at, band_holding, band_of_color, middle_of};
-use plottracer_core::algorithms::color_bar::{color_at_position, lookup_color};
+use plottracer_core::algorithms::color_bar::{color_at_position, color_distance, lookup_color, ColorBarSample};
+use plottracer_core::algorithms::find_lines::ink::Rgb;
 use plottracer_core::algorithms::color_scale::{position_at_value, value_at_position, ColorScale};
 use plottracer_core::model::dataset::PixelMetadata;
 use plottracer_core::model::plot_data_format::KeyBubble;
@@ -59,16 +60,33 @@ pub enum OnKey {
     Band(f64, f64),
 }
 
+/// The part of a key at each of its ends where a picture blurs its colors into what is round it.
+const AT_END: f64 = 0.03;
+
+/// The end of the key a color is just past: no further from its last color than the key itself changes near there.
+fn at_the_end(samples: &[ColorBarSample], color: [f64; 3]) -> Option<f64> {
+    let near = |end: f64| {
+        let last = samples.iter().min_by(|a, b| (a.t - end).abs().total_cmp(&(b.t - end).abs()))?;
+        let part = samples.iter().filter(|s| (s.t - end).abs() <= 2.0 * AT_END);
+        let nearest = part.clone().map(|s| color_distance(s.rgb, color)).fold(f64::INFINITY, f64::min);
+        let changes = part.map(|s| color_distance(s.rgb, last.rgb)).fold(0.0, f64::max);
+        (nearest <= changes).then_some((nearest, end))
+    };
+    let best = [near(0.0), near(1.0)].into_iter().flatten().min_by(|a, b| a.0.total_cmp(&b.0))?;
+    // the nearest color of the whole key is there
+    samples.iter().all(|s| (s.t - best.1).abs() <= 2.0 * AT_END || color_distance(s.rgb, color) >= best.0).then_some(best.1)
+}
+
 /// None for a color that is not on the key, or is there more than once.
 pub fn value_on_key(key: &ColorScale, color: [f64; 3]) -> Option<OnKey> {
     if let Some(edges) = &key.edges {
         let (low, high) = band_at(edges, middle_of(edges, band_of_color(edges, color)?))?.1;
         return Some(OnKey::Band(low, high));
     }
-    let t = lookup_color(&key.strip.samples, color, 0.0)?;
+    let (t, past) = lookup_color(&key.strip.samples, color, 0.0).map(|t| (t, 0.0)).or_else(|| at_the_end(&key.strip.samples, color).map(|t| (t, AT_END)))?;
     let v = value_at_position(key, t)?;
-    let half = 0.5 / (key.strip.to.x - key.strip.from.x).hypot(key.strip.to.y - key.strip.from.y);
-    let off = value_at_position(key, t + half).map_or(0.0, |w| (w - v).abs());
+    let half = past + 0.5 / (key.strip.to.x - key.strip.from.x).hypot(key.strip.to.y - key.strip.from.y);
+    let off = value_at_position(key, if t > 0.5 { t - half } else { t + half }).map_or(0.0, |w| (w - v).abs());
     Some(OnKey::Value(v, off))
 }
 
@@ -171,6 +189,28 @@ pub fn size_scale(key: &[KeyBubble]) -> Option<SizeScale> {
     }
 }
 
+/// Which entries of a legend are its size key: circles of one color, told apart by the number at each.
+pub fn told_by_size(entries: &[crate::legend_read::LegendEntry]) -> Vec<bool> {
+    let numbered = |e: &crate::legend_read::LegendEntry| e.name.split_whitespace().next().is_some_and(|t| number(t).is_some());
+    let one = |a: &Option<Rgb>, b: &Option<Rgb>| matches!((a, b), (Some(a), Some(b)) if color_distance(*a, *b) <= crate::auto_extract::SAME_INK);
+    let with = |i: usize, e: &crate::legend_read::LegendEntry| numbered(e) && entries.iter().enumerate().any(|(k, o)| k != i && numbered(o) && one(&e.colour, &o.colour));
+    entries.iter().enumerate().map(|(i, e)| with(i, e)).collect()
+}
+
+/// A printed number: `1,200`, `5%`, `20k`.
+fn number(t: &str) -> Option<f64> {
+    let t = t.trim().trim_end_matches('%').replace('\u{2212}', "-");
+    let (t, times) = match t.chars().last() {
+        Some('k' | 'K') => (t[..t.len() - 1].to_string(), 1e3),
+        Some('M') => (t[..t.len() - 1].to_string(), 1e6),
+        _ => (t, 1.0),
+    };
+    // a comma before three digits parts thousands
+    let parts: Vec<&str> = t.split(',').collect();
+    let t = if parts.len() > 1 && parts[1..].iter().all(|p| p.len() == 3) { parts.concat() } else { t.replace(',', ".") };
+    t.parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| v * times)
+}
+
 /// The circles of a key: they stand in a column or a row, or one inside the other, lined up by their middles or by a side.
 /// What does not line up with the largest is something else, such as a round digit.
 fn in_line(circles: &[(f64, f64, f64)]) -> Vec<(f64, f64, f64)> {
@@ -185,18 +225,6 @@ fn in_line(circles: &[(f64, f64, f64)]) -> Vec<(f64, f64, f64)> {
 /// none. `words`: each with its box, x0, y0, x1, y1.
 pub fn read_size_key(circles: &[(f64, f64, f64)], words: &[(String, [f64; 4])]) -> Vec<KeyBubble> {
     let circles = in_line(circles);
-    let number = |t: &str| {
-        let t = t.trim().trim_end_matches('%').replace('\u{2212}', "-");
-        let (t, times) = match t.chars().last() {
-            Some('k' | 'K') => (t[..t.len() - 1].to_string(), 1e3),
-            Some('M') => (t[..t.len() - 1].to_string(), 1e6),
-            _ => (t, 1.0),
-        };
-        // a comma before three digits parts thousands
-        let parts: Vec<&str> = t.split(',').collect();
-        let t = if parts.len() > 1 && parts[1..].iter().all(|p| p.len() == 3) { parts.concat() } else { t.replace(',', ".") };
-        t.parse::<f64>().ok().map(|v| v * times)
-    };
     let numbers: Vec<(f64, f64, f64)> = words.iter().filter_map(|(t, b)| Some((number(t)?, (b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0))).collect();
     let mut free: Vec<bool> = vec![true; numbers.len()];
     // from the smallest: a number inside a large bubble's ring can be a small one's beside it

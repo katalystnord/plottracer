@@ -127,6 +127,55 @@ pub fn category_centres_from_labels(labels: &[IBox], frame: &DataArea, side: Cat
     centres
 }
 
+/// How far a name may stand from its even place, as a part of the distance between two.
+const EVEN: f64 = 0.12;
+
+/// Names beside a figure, one box each, where they are evenly spaced: the places of the first and the last along the
+/// axis, and how many there are, those the detector missed between them counted too. A name is placed by its middle or,
+/// printed at a slant, by the end nearest the axis. Close rows and slanted names are not joined for being near.
+fn evenly_named(labels: &[IBox], frame: &DataArea, side: CategorySide) -> Option<(f64, f64, usize)> {
+    let below = side == CategorySide::Bottom;
+    let height = |b: &IBox| b.y1 - b.y0;
+    let out = |b: &IBox| if below { b.y0 - (frame.y + frame.height) } else { frame.x - b.x1 };
+    let (lo, hi) = if below { (frame.x, frame.x + frame.width) } else { (frame.y, frame.y + frame.height) };
+    let along = |b: &IBox| if below { (b.x0, b.x1) } else { (b.y0, b.y1) };
+    let area = |x0: f64, y0: f64, x1: f64, y1: f64| js::max(0.0, x1 - x0) * js::max(0.0, y1 - y0);
+    // the detector can box one name twice
+    let same = |a: &IBox, b: &IBox| {
+        let both = area(js::max(a.x0, b.x0), js::max(a.y0, b.y0), js::min(a.x1, b.x1), js::min(a.y1, b.y1));
+        both > 0.7 * (area(a.x0, a.y0, a.x1, a.y1) + area(b.x0, b.y0, b.x1, b.y1) - both)
+    };
+    let mut beside: Vec<&IBox> = Vec::new();
+    for b in labels.iter().filter(|b| along(b).1 > lo && along(b).0 < hi && out(b) >= -height(b) / 4.0) {
+        if !beside.iter().any(|k| same(k, b)) {
+            beside.push(b);
+        }
+    }
+    let nearest = js::min_of(beside.iter().map(|b| out(b)));
+    let row: Vec<(f64, f64)> = beside.into_iter().filter(|b| out(b) - nearest <= height(b)).map(along).collect();
+    if row.len() < 3 {
+        return None;
+    }
+    let by: [fn(&(f64, f64)) -> f64; 3] = [|b| (b.0 + b.1) / 2.0, |b| b.1, |b| b.0];
+    let [middles, far, near] = by.map(|at| {
+        let mut p: Vec<f64> = row.iter().map(at).collect();
+        js::sort_numbers(&mut p);
+        let mut gaps: Vec<f64> = p.windows(2).map(|w| w[1] - w[0]).collect();
+        js::sort_numbers(&mut gaps);
+        let (first, last) = (p[0], p[p.len() - 1]);
+        let nth = |step: f64, x: f64| ((x - first) / step).round();
+        let steps = nth(gaps[gaps.len() / 2], last);
+        let step = (last - first) / steps;
+        let each = p.windows(2).all(|w| nth(step, w[1]) > nth(step, w[0]));
+        let off = p.iter().map(|x| (x - first - step * nth(step, *x)).abs()).fold(0.0, f64::max) / step;
+        (if each { off } else { f64::INFINITY }, first, last, steps)
+    });
+    let end = if far.0 <= near.0 { far } else { near };
+    // the middles, unless an end is clearly more even; rows are never slanted
+    let (off, first, last, steps) = if below && end.0 < middles.0 / 2.0 { end } else { middles };
+    (off <= EVEN).then(|| if below { (first, last, steps as usize + 1) } else { (last, first, steps as usize + 1) })
+}
+
 /// The labels in the row nearest the category axis, and the labels' size (their median height): without an axis
 /// title further out or the value axis's numbers.
 fn category_row(labels: &[IBox], frame: &DataArea, side: CategorySide) -> Option<(Vec<IBox>, f64)> {
@@ -189,10 +238,14 @@ pub fn names_beside_axes(read: &AxesFromLabels) -> [Option<DetectedNames>; 2] {
     let (Some(frame), labels) = (read.data_area, read.tick_labels.clone().unwrap_or_default()) else { return [None, None] };
     let one = |a: &AxisFromLabels, side: CategorySide| {
         let centres = category_centres_from_labels(&labels, &frame, side);
+        let at = |c: f64| if side == CategorySide::Left { (frame.x, c) } else { (c, frame.y + frame.height) };
+        let even = evenly_named(&labels, &frame, side).filter(|(.., count)| !a.ok() && a.pairs.len() * 3 <= *count);
+        if let Some((first, last, count)) = even {
+            return Some(DetectedNames { first: at(first), last: at(last), count });
+        }
         if a.ok() || centres.len() < 2 || a.pairs.len() * 3 > centres.len() {
             return None;
         }
-        let at = |c: f64| if side == CategorySide::Left { (frame.x, c) } else { (c, frame.y + frame.height) };
         // a label the detector missed leaves a gap, which the spacing still counts
         let mut gaps: Vec<f64> = centres.windows(2).map(|w| (w[1] - w[0]).abs()).collect();
         js::sort_numbers(&mut gaps);

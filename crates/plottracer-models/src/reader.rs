@@ -7,7 +7,7 @@ use crate::runtime::{Gpu, Model, Place, Stop, CANCELLED, OUT_OF_TIME};
 use crate::{figdet, figtype};
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
 use plottracer_engine::figure_type::{suggest_graph_type, OwnModel, OWN};
-use plottracer_engine::heatmap_axes::{key_crops, key_from_labels};
+use plottracer_engine::heatmap_axes::{key_crops, key_from_labels, with_key_labels};
 use plottracer_engine::image_edit::CropRect;
 use plottracer_engine::label_calibration::AxesFromLabels;
 use plottracer_engine::legend_read::whiten_colour;
@@ -252,6 +252,7 @@ impl Reader {
         }
         let src = plottracer_engine::picture_axes::Picture { data: img.data, width: img.width, height: img.height };
         let axes = picture_axes(dets, &crop_reads, &band_words, w, h, Some(src));
+        let dets = &with_key_labels(dets, src);
         let crops = key_crops(dets, w, h);
         let key_reads = self.read_crops(img, &crops, stop)?;
         Ok(AxesFromLabels { key: key_from_labels(dets, &crops, &key_reads, src), ..axes })

@@ -36,6 +36,45 @@ fn is_key_label(cls: &str) -> bool {
     cls == "key_tick_label"
 }
 
+/// The same detections with a color key's numbers named as such. The detector takes those of a key beside another one, as
+/// on a bubble chart, for a legend's: they are a color key's when they stand beside a strip of changing color.
+pub fn with_key_labels(dets: &[Detection], src: Picture) -> Vec<Detection> {
+    let mut dets = dets.to_vec();
+    if dets.iter().filter(|d| is_key_label(&d.cls) && d.score >= DETECTION_AT).count() >= 2 {
+        return dets;
+    }
+    let legend: Vec<(usize, IBox)> = (0..dets.len())
+        .filter(|&i| dets[i].cls == "legend_label" && dets[i].score >= DETECTION_AT)
+        .map(|i| (i, ink_box(src.data, src.width, src.height, &dets[i].r#box)))
+        .collect();
+    for across in [false, true] {
+        let along = |b: &IBox| if across { middle(b).0 } else { middle(b).1 };
+        let mut line = legend.clone();
+        line.sort_by(|a, b| along(&a.1).total_cmp(&along(&b.1)));
+        for two in line.windows(2) {
+            let pair = [two[0].1, two[1].1];
+            if label_row(&pair).1 != across {
+                continue;
+            }
+            let Ok(strip) = find_strip(src, &pair, across) else { continue };
+            let (from, to) = if across { (strip.x0, strip.x1) } else { (strip.y0, strip.y1) };
+            // the outermost numbers stand at the strip's very ends
+            let at_strip = |b: &IBox| {
+                let half = if across { b.x1 - b.x0 } else { b.y1 - b.y0 } / 2.0;
+                along(b) >= from - half && along(b) <= to + half
+            };
+            let row = |b: &IBox| label_row(&[pair[0], *b]) .0.len() == 2 && label_row(&[pair[0], *b]).1 == across;
+            for (i, b) in &line {
+                if *b == pair[0] || at_strip(b) && row(b) {
+                    dets[*i].cls = "key_tick_label".into();
+                }
+            }
+            return dets;
+        }
+    }
+    dets
+}
+
 /// The key's label crops to read, in the order `key_from_labels` expects their reads.
 pub fn key_crops(dets: &[Detection], width: f64, height: f64) -> Vec<LabelCrop> {
     crops_of(dets, width, height, is_key_label)
