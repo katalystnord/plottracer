@@ -1,0 +1,164 @@
+//! The bubbles of a bubble chart. A bubble is its middle and how wide it is drawn; the size it stands for is read off the
+//! figure's own size key. Cases: docs/v3.3-bubble-cases.md.
+
+use plottracer_core::model::dataset::PixelMetadata;
+use plottracer_core::model::plot_data_format::KeyBubble;
+use serde_json::{json, Value};
+
+const DIAMETER: &str = "diameter";
+
+/// The width a bubble was measured at, in pixels; None for a place clicked where no bubble was seen.
+pub fn diameter_of(m: &PixelMetadata) -> Option<f64> {
+    match m {
+        PixelMetadata::Map(m) => m.get(DIAMETER).and_then(Value::as_f64).filter(|d| *d > 0.0),
+        _ => None,
+    }
+}
+
+/// The same point with another width.
+pub fn with_diameter(m: &PixelMetadata, d: Option<f64>) -> PixelMetadata {
+    let mut out = match m {
+        PixelMetadata::Map(m) => m.clone(),
+        _ => serde_json::Map::new(),
+    };
+    match d {
+        Some(d) => out.insert(DIAMETER.into(), json!(d)),
+        None => out.shift_remove(DIAMETER),
+    };
+    if out.is_empty() { PixelMetadata::default() } else { PixelMetadata::Map(out) }
+}
+
+/// What turns a width into a size: value = a + b d + c d².
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SizeScale {
+    a: f64,
+    b: f64,
+    c: f64,
+}
+
+impl SizeScale {
+    pub fn size(&self, d: f64) -> f64 {
+        self.a + (self.b + self.c * d) * d
+    }
+
+    /// How wide a size is drawn; None where the key has no such size.
+    pub fn diameter(&self, v: f64) -> Option<f64> {
+        let (a, b, c) = (self.a - v, self.b, self.c);
+        let roots = if c.abs() < 1e-15 {
+            vec![-a / b]
+        } else {
+            let root = (b * b - 4.0 * a * c).sqrt();
+            vec![(-b + root) / (2.0 * c), (-b - root) / (2.0 * c)]
+        };
+        // of two, the one where a wider circle is the larger
+        roots.into_iter().filter(|d| d.is_finite() && *d > 0.0).max_by(|p, q| (self.b + 2.0 * c * p).total_cmp(&(self.b + 2.0 * c * q)))
+    }
+
+    /// The size with the digits half a pixel of width is worth.
+    pub fn shown(&self, d: f64) -> f64 {
+        plottracer_core::model::export_precision::round_to_resolution(self.size(d), self.half_pixel(d))
+    }
+
+    /// How much the size changes over half a pixel of width: what its digits are worth.
+    pub fn half_pixel(&self, d: f64) -> f64 {
+        ((self.b + 2.0 * self.c * d) * 0.5).abs()
+    }
+}
+
+/// The scale the key's bubbles give. One says how much an area is worth. Two say where the areas begin as well, for a
+/// figure whose smallest bubble is not nothing. Three or more say how the widths run, by area or not.
+pub fn size_scale(key: &[KeyBubble]) -> Option<SizeScale> {
+    let mut at: Vec<(f64, f64)> = key.iter().filter_map(|k| Some((k.diameter, k.value?))).filter(|k| k.0 > 0.0 && k.1.is_finite()).collect();
+    at.sort_by(|p, q| p.0.total_cmp(&q.0));
+    // two of one width are one
+    at.dedup_by(|p, q| (p.0 - q.0).abs() < 0.5);
+    match at[..] {
+        [] => None,
+        [(d, v)] => Some(SizeScale { a: 0.0, b: 0.0, c: v / (d * d) }),
+        [(d, v), (e, w)] => {
+            let c = (w - v) / (e * e - d * d);
+            Some(SizeScale { a: v - c * d * d, b: 0.0, c })
+        }
+        _ => {
+            // least squares, about the middle width in units of the widest, so that nothing is lost to large numbers
+            let unit = at[at.len() - 1].0;
+            let mut m = [[0.0; 4]; 3];
+            for &(d, v) in &at {
+                let t = d / unit;
+                let p = [1.0, t, t * t];
+                for i in 0..3 {
+                    for j in 0..3 {
+                        m[i][j] += p[i] * p[j];
+                    }
+                    m[i][3] += p[i] * v;
+                }
+            }
+            for i in 0..3 {
+                let best = (i..3).max_by(|&p, &q| m[p][i].abs().total_cmp(&m[q][i].abs()))?;
+                m.swap(i, best);
+                if m[i][i].abs() < 1e-12 {
+                    return None;
+                }
+                for r in 0..3 {
+                    if r != i {
+                        let f = m[r][i] / m[i][i];
+                        for k in i..4 {
+                            m[r][k] -= f * m[i][k];
+                        }
+                    }
+                }
+            }
+            Some(SizeScale { a: m[0][3] / m[0][0], b: m[1][3] / m[1][1] / unit, c: m[2][3] / m[2][2] / (unit * unit) })
+        }
+    }
+}
+
+/// The circles of a key: they stand in a column or a row, or one inside the other, lined up by their middles or by a side.
+/// What does not line up with the largest is something else, such as a round digit.
+fn in_line(circles: &[(f64, f64, f64)]) -> Vec<(f64, f64, f64)> {
+    let Some(largest) = circles.iter().max_by(|a, b| a.2.total_cmp(&b.2)) else { return Vec::new() };
+    let lines: [fn(&(f64, f64, f64)) -> f64; 6] = [|c| c.0, |c| c.1, |c| c.0 - c.2, |c| c.0 + c.2, |c| c.1 + c.2, |c| c.1 - c.2];
+    let on = |at: fn(&(f64, f64, f64)) -> f64| circles.iter().filter(|c| (at(c) - at(largest)).abs() < 2.0).copied().collect::<Vec<_>>();
+    // of two as long, the first: the middles
+    lines.into_iter().map(on).rev().max_by_key(Vec::len).unwrap_or_default()
+}
+
+/// The size key read off the picture: circles, and the number printed nearest each. A bubble whose number is not found has
+/// none. `words`: each with its box, x0, y0, x1, y1.
+pub fn read_size_key(circles: &[(f64, f64, f64)], words: &[(String, [f64; 4])]) -> Vec<KeyBubble> {
+    let circles = in_line(circles);
+    let number = |t: &str| {
+        let t = t.trim().trim_end_matches('%').replace('\u{2212}', "-");
+        let (t, times) = match t.chars().last() {
+            Some('k' | 'K') => (t[..t.len() - 1].to_string(), 1e3),
+            Some('M') => (t[..t.len() - 1].to_string(), 1e6),
+            _ => (t, 1.0),
+        };
+        // a comma before three digits parts thousands
+        let parts: Vec<&str> = t.split(',').collect();
+        let t = if parts.len() > 1 && parts[1..].iter().all(|p| p.len() == 3) { parts.concat() } else { t.replace(',', ".") };
+        t.parse::<f64>().ok().map(|v| v * times)
+    };
+    let numbers: Vec<(f64, f64, f64)> = words.iter().filter_map(|(t, b)| Some((number(t)?, (b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0))).collect();
+    let mut free: Vec<bool> = vec![true; numbers.len()];
+    // from the smallest: a number inside a large bubble's ring can be a small one's beside it
+    let mut order: Vec<usize> = (0..circles.len()).collect();
+    order.sort_by(|&p, &q| circles[p].2.total_cmp(&circles[q].2));
+    let mut out = Vec::new();
+    for i in order {
+        let (x, y, r) = circles[i];
+        // one key in a column has its numbers beside it, one in a row under it: what is level or plumb with it is nearer
+        let off = |n: &(f64, f64, f64)| { let (dx, dy) = ((n.1 - x).abs(), (n.2 - y).abs()); dx.max(dy) + 3.0 * dx.min(dy) };
+        let best = (0..numbers.len()).filter(|&k| free[k]).min_by(|&p, &q| off(&numbers[p]).total_cmp(&off(&numbers[q])));
+        if let Some(k) = best {
+            free[k] = false;
+        }
+        out.push(KeyBubble { x, y, diameter: 2.0 * r, value: best.map(|k| numbers[k].0) });
+    }
+    // larger bubbles stand for more: numbers that do not say so were misread, and are left to be typed
+    let said: Vec<(f64, f64)> = out.iter().filter_map(|k| Some((k.diameter, k.value?))).collect();
+    if !said.windows(2).all(|w| w[0].1 < w[1].1 || (w[0].0 - w[1].0).abs() < 1.0) {
+        out.iter_mut().for_each(|k| k.value = None);
+    }
+    out
+}

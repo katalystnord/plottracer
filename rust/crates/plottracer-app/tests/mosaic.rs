@@ -3,7 +3,6 @@
 mod driver;
 
 use driver::{close, truth, App};
-use egui_kittest::kittest::Queryable;
 use egui::Key;
 use plottracer_app::export_menu::Rendered;
 use plottracer_engine::export_capability::ExportTarget;

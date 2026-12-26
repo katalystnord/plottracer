@@ -41,7 +41,7 @@ pub fn tools() -> &'static Value {
 /// Leaves out what only this app offers, for the comparison with the web app's tools.
 #[doc(hidden)]
 pub fn only_the_web_apps(tools: &mut Vec<Value>) {
-    tools.retain(|t| !["keep_markers", "add_graph", "go_to_graph", "set_shape"].iter().any(|ours| t["name"] == *ours));
+    tools.retain(|t| !["keep_markers", "add_graph", "go_to_graph", "set_shape", "mark_size_key"].iter().any(|ours| t["name"] == *ours));
     for t in tools.iter_mut().filter(|t| t["name"] == "export") {
         if let Some(p) = t["inputSchema"]["properties"].as_object_mut() {
             for ours in ["x_values", "x_values_of", "x_step"] {

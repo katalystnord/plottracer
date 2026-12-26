@@ -760,7 +760,10 @@ impl Workspace {
     /// The point alone, not yet a step of its own. Whether it was placed.
     pub(crate) fn place_point_like_a_click(&mut self, x: f64, y: f64) -> bool {
         self.note_off_axis(x, y);
-        let placed = if self.shape_in_hand() == plottracer_engine::shapes::ShapeKind::Points {
+        let before = self.session.get_data_points().len();
+        let placed = if self.reads_bubbles() {
+            Ok(self.place_bubble(x, y))
+        } else if self.shape_in_hand() == plottracer_engine::shapes::ShapeKind::Points {
             self.session.add_data_point(x, y)
         } else {
             let ring = self.ring_waits();
@@ -777,7 +780,8 @@ impl Workspace {
             }
         }
         let pts: Vec<Px> = self.session.get_data_points().iter().map(|p| (p.px, p.py)).collect();
-        self.active_point = index_of_placed_point(&pts, x, y, true).and_then(|i| usize::try_from(i).ok());
+        // a bubble's point stands in its middle, wherever on it the click was
+        self.active_point = if self.reads_bubbles() { Some(before) } else { index_of_placed_point(&pts, x, y, true).and_then(|i| usize::try_from(i).ok()) };
         self.canvas.picked = None;
         if self.config_id == "contour" && self.closes_on_its_ink() {
             let line = self.session.get_active_dataset_index() as i64;

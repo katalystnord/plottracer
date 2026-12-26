@@ -76,6 +76,7 @@ pub mod region_handles;
 pub mod segment_fill_run;
 pub mod series_line;
 pub mod series_names;
+pub mod bubbles;
 pub mod mosaic;
 pub mod shapes;
 pub mod spider_trace_run;

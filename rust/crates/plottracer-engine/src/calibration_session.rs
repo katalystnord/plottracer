@@ -33,7 +33,7 @@ use plottracer_core::model::date_conversion::{Clock, TimeZone, Utc};
 use plottracer_core::model::math_functions::js;
 use plottracer_core::model::plot_data::PlotData;
 use plottracer_core::model::plot_data_axes::{AnyAxes, PlotAxes};
-use plottracer_core::model::plot_data_format::{HeatmapLayer, NotDataRegion, Rect};
+use plottracer_core::model::plot_data_format::{HeatmapLayer, KeyBubble, NotDataRegion, Rect};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
@@ -419,6 +419,7 @@ pub struct CalibrationSession {
     heatmap_layer: Option<HeatmapLayer>,
     not_data_regions: Vec<NotDataRegion>,
     data_area: Option<DataArea>,
+    size_key: Vec<KeyBubble>,
     /// How many times the repeating step group is unrolled (the spider's spoke count); 0 for fixed shapes.
     repeat_count: usize,
     /// Armed by "Slice is exploded": the next sector's first click places its own APEX.
@@ -459,6 +460,7 @@ impl CalibrationSession {
             heatmap_layer: None,
             not_data_regions: Vec::new(),
             data_area: None,
+            size_key: Vec::new(),
             repeat_count,
             exploded_apex_pending: false,
             pending_exploded_tuple: None,
@@ -1488,6 +1490,7 @@ impl CalibrationSession {
         self.heatmap_layer = None;
         self.not_data_regions.clear();
         self.data_area = None;
+        self.size_key.clear();
     }
 
     /// The project model this session's state serializes as: the axes (if calibrated), the category axis bound
@@ -1499,6 +1502,7 @@ impl CalibrationSession {
         pd.set_heatmap_layer(self.heatmap_layer.clone());
         pd.set_not_data_regions(&self.not_data_regions);
         pd.set_data_area(self.data_area.map(|a| Rect { x: a.x, y: a.y, width: a.width, height: a.height }));
+        pd.size_key = self.size_key.clone();
         for d in &self.datasets {
             let id = pd.add_dataset(d.clone());
             if let Some(a) = axes_id {
@@ -1538,6 +1542,7 @@ impl CalibrationSession {
         self.heatmap_layer = pd.get_heatmap_layer().cloned();
         self.not_data_regions = pd.get_not_data_regions();
         self.data_area = pd.get_data_area().map(|r| DataArea { x: r.x, y: r.y, width: r.width, height: r.height });
+        self.size_key = pd.size_key.clone();
         self.repeat_count = match &self.config.repeating_step {
             Some(r) => r.min.max(snapshot.repeat_count),
             None => 0,
@@ -3247,12 +3252,26 @@ impl CalibrationSession {
         if let Some(a) = self.data_area {
             self.data_area = Some(crate::data_area::mapped_rect(&a, &map));
         }
+        // how wide a circle at this place becomes
+        let across = |x: f64, y: f64, d: f64| {
+            let ((ax, ay), (bx, by)) = (map(x - d / 2.0, y), map(x + d / 2.0, y));
+            (bx - ax).hypot(by - ay)
+        };
+        for k in &mut self.size_key {
+            let (x, y) = map(k.x, k.y);
+            *k = KeyBubble { x, y, diameter: across(k.x, k.y, k.diameter), value: k.value };
+        }
         self.pending_apex = self.pending_apex.map(|(x, y)| map(x, y));
         for d in self.datasets.iter_mut() {
             let pts: Vec<(f64, f64)> = d.all_points().iter().map(|p| (p.x, p.y)).collect();
             for (i, (x, y)) in pts.into_iter().enumerate() {
                 let (mx, my) = map(x, y);
                 d.move_point_to(i as i64, mx, my);
+                if let Some(m) = d.get_pixel(i as i64).map(|p| p.metadata.clone()) {
+                    if let Some(w) = crate::bubbles::diameter_of(&m) {
+                        d.set_point_metadata(i as i64, crate::bubbles::with_diameter(&m, Some(across(x, y, w))));
+                    }
+                }
                 // the tip an exploded slice is measured about is a place on the figure too
                 let at = |k: &str| meta_of(d, i as i64, k).map_or(f64::NAN, js_number_of);
                 let (ax, ay) = (at("apexX"), at("apexY"));
@@ -4474,6 +4493,66 @@ impl CalibrationSession {
         bins_from_corners(&corners)
     }
 
+    /// Whether this type's points have a width that counts.
+    pub fn records_bubbles(&self) -> bool {
+        self.config.id == "bubble"
+    }
+
+    pub fn get_size_key(&self) -> &[KeyBubble] {
+        &self.size_key
+    }
+
+    /// Only circles with a place and a width.
+    pub fn set_size_key(&mut self, key: &[KeyBubble]) {
+        self.size_key = key.iter().filter(|k| [k.x, k.y, k.diameter].iter().all(|v| v.is_finite()) && k.diameter > 0.0).copied().collect();
+        self.size_key.sort_by(|a, b| a.diameter.total_cmp(&b.diameter));
+    }
+
+    /// What the size key makes of a diameter; None without a key.
+    pub fn size_scale(&self) -> Option<crate::bubbles::SizeScale> {
+        self.records_bubbles().then(|| crate::bubbles::size_scale(&self.size_key)).flatten()
+    }
+
+    /// How wide a point's bubble was measured, in pixels.
+    pub fn bubble_diameter(&self, series: i64, point: i64) -> Option<f64> {
+        crate::bubbles::diameter_of(&self.entry_at(series)?.get_pixel(point)?.metadata)
+    }
+
+    /// A bubble into the active series; without a diameter it is a point alone.
+    pub fn add_bubble(&mut self, x: f64, y: f64, diameter: Option<f64>) -> DataPointClickResult {
+        if self.axes.is_none() {
+            return DataPointClickResult::Ignored;
+        }
+        let m = crate::bubbles::with_diameter(&Default::default(), diameter);
+        self.datasets[self.active_dataset_index].add_pixel(x, y, m);
+        DataPointClickResult::PointAdded
+    }
+
+    pub fn set_bubble_diameter(&mut self, point: i64, diameter: f64) -> bool {
+        let d = &mut self.datasets[self.active_dataset_index];
+        let Some(m) = d.get_pixel(point).map(|p| p.metadata.clone()).filter(|_| diameter.is_finite() && diameter > 0.0) else { return false };
+        d.set_point_metadata(point, crate::bubbles::with_diameter(&m, Some(diameter)));
+        true
+    }
+
+    /// A size typed for a bubble: it becomes as wide as the key says that size is drawn.
+    pub fn set_bubble_size(&mut self, point: i64, size: f64) -> bool {
+        self.size_scale().and_then(|s| s.diameter(size)).is_some_and(|d| self.set_bubble_diameter(point, d))
+    }
+
+    /// A row's values with what its width says after them.
+    fn with_size(&self, mut values: Vec<ExportValue>, series: i64, point: i64, mode: PrecisionMode) -> Vec<ExportValue> {
+        if self.records_bubbles() {
+            let d = self.bubble_diameter(series, point);
+            let (scale, full) = (self.size_scale(), mode == PrecisionMode::Full);
+            values.push(d.map_or(ExportValue::Null, |d| ExportValue::Num(if full { d } else { (d * 10.0).round() / 10.0 })));
+            if let Some(s) = scale {
+                values.push(d.map_or(ExportValue::Null, |d| ExportValue::Num(if full { s.size(d) } else { s.shown(d) })));
+            }
+        }
+        values
+    }
+
     /// The whole tiles of every series of a mosaic, in the columns (or rows) they stand in.
     pub fn get_mosaic(&self) -> crate::mosaic::Mosaic {
         if self.config.id != "mosaic" || self.axes.is_none() {
@@ -4640,6 +4719,10 @@ impl CalibrationSession {
             Some(a) => plottracer_core::model::export_values::export_labels_for(a),
             None => self.config.value_labels.iter().map(|s| s.to_string()).collect(),
         }
+        .into_iter()
+        .chain(self.records_bubbles().then(|| "Diameter (px)".to_string()))
+        .chain(self.size_scale().map(|_| "Size".to_string()))
+        .collect()
     }
 
     /// The table's value headings: the axes' last `data_dim` labels.
@@ -4761,7 +4844,7 @@ impl CalibrationSession {
                 Some(ExportRow {
                     px: p.x,
                     py: p.y,
-                    values: plottracer_core::model::export_values::value_at_pixel(axes, p, mode, &plottracer_core::model::date_conversion::MonthNames::ENGLISH),
+                    values: self.with_size(plottracer_core::model::export_values::value_at_pixel(axes, p, mode, &plottracer_core::model::date_conversion::MonthNames::ENGLISH), dataset_index, i, mode),
                     role: role_at(i),
                     supplied: supplied_at(i, &|dm| Some(dm + label_column)),
                 })
@@ -5520,6 +5603,9 @@ impl crate::project_file::ProjectSession for CalibrationSession {
     }
     fn not_data_regions(&self) -> Vec<NotDataRegion> {
         self.not_data_regions.clone()
+    }
+    fn size_key(&self) -> Vec<KeyBubble> {
+        self.size_key.clone()
     }
     fn data_area(&self) -> Option<Rect> {
         self.data_area.map(|a| Rect { x: a.x, y: a.y, width: a.width, height: a.height })

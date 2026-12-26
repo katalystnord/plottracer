@@ -106,6 +106,9 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       `more-graph-types` (2026-12-25): they opened as XY before. On 536 published figures checked by hand 445 get the
       right type, or rightly none, and 31 a wrong one (332 and 94 before): spider 47 of 53, ternary 19 of 26, contour 12
       of 33, polar 7 of 15, heatmaps 28 of 33 (13 before), and the common charts about as often as before. Not in today's app
+      Taught again 2026-12-26 with 100 more contour and 185 more polar figures, picked by eye: no better on the same 536
+      (contour 6 of 33, polar 5 of 15, and 435 right in all), so the first one stays. Contour figures in papers differ more
+      from each other than the ones found by searching for them
 - [x] *Suggested, from walking the web version cold* (3.1): where axis detection finds no points to fix, it asks whether
       the graph type is right. And "Keep only the markers" is pressed once per series: one press takes all the
       listed ones
@@ -183,7 +186,8 @@ cases: `docs/v3.2-graphs-cases.md` (*suggested by Claude, for David to try and c
       the words suggested by Claude, for David to try and correct*)
 - [x] **Mosaic charts:** each tile by its four edges, read automatically with the columns' names. Cases:
       `docs/v3.3-mosaic-cases.md` (*suggested by Claude, for David to try and correct*)
-- [ ] **Bubble charts**
+- [x] **Bubble charts:** each bubble's middle and width, and its size by the figure's own key. Cases:
+      `docs/v3.3-bubble-cases.md` (*suggested by Claude, for David to try and correct*)
 
 ## Not placed
 

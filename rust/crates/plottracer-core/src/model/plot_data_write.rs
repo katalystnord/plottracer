@@ -197,6 +197,9 @@ pub fn serialize_plot_data(plot: &PlotData, doc: Option<&Value>) -> Json {
     if let Some(area) = plot.get_data_area() {
         out.set("dataArea", area.to_json());
     }
+    if !plot.size_key.is_empty() {
+        out.set("sizeKey", Json::Arr(plot.size_key.iter().map(|k| k.to_json()).collect()));
+    }
     let categories = plot.get_category_axis_coll();
     if !categories.is_empty() {
         out.set("categoryAxisColl", Json::Arr(categories.iter().map(|(_, c)| category_axis_entry(c)).collect()));

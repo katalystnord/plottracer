@@ -22,7 +22,7 @@ use plottracer_core::model::export_precision::PixelReadableAxes;
 use plottracer_core::model::measurement_values::RECORDED_MEASURE_TOOLS;
 use plottracer_core::model::plot_data::{DeserializeResult, PlotData};
 use plottracer_core::model::plot_data_axes::{AnyAxes, PlotAxes};
-use plottracer_core::model::plot_data_format::{js_string, js_truthy, HeatmapLayer, Json, NotDataRegion, Rect};
+use plottracer_core::model::plot_data_format::{js_string, js_truthy, HeatmapLayer, Json, KeyBubble, NotDataRegion, Rect};
 use serde_json::{Map, Value};
 
 /// What a project saves from the calibration session.
@@ -32,6 +32,9 @@ pub trait ProjectSession {
     fn heatmap_layer(&self) -> Option<&HeatmapLayer>;
     fn not_data_regions(&self) -> Vec<NotDataRegion>;
     fn data_area(&self) -> Option<Rect>;
+    fn size_key(&self) -> Vec<KeyBubble> {
+        Vec::new()
+    }
     fn datasets(&self) -> &[Dataset];
 }
 
@@ -196,6 +199,7 @@ pub fn serialize_project(
     pd.set_heatmap_layer(session.heatmap_layer().cloned());
     pd.set_not_data_regions(&session.not_data_regions());
     pd.set_data_area(session.data_area());
+    pd.size_key = session.size_key();
     for ds in session.datasets() {
         let id = pd.add_dataset(ds.clone());
         pd.assign_series_axes(id, Some(axes_id));
@@ -350,6 +354,7 @@ pub struct DeserializedProject {
     pub heatmap_layer: Option<HeatmapLayer>,
     pub not_data_regions: Vec<NotDataRegion>,
     pub data_area: Option<Rect>,
+    pub size_key: Vec<KeyBubble>,
     pub image_data_url: String,
     pub image_file_name: Option<String>,
     pub measurements: Vec<Json>,
@@ -375,6 +380,9 @@ impl ProjectSession for DeserializedProject {
     }
     fn data_area(&self) -> Option<Rect> {
         self.data_area
+    }
+    fn size_key(&self) -> Vec<KeyBubble> {
+        self.size_key.clone()
     }
     fn datasets(&self) -> &[Dataset] {
         &self.datasets
@@ -660,6 +668,7 @@ pub fn deserialize_project(raw: &Value, clock: &Clock) -> Result<DeserializedPro
         heatmap_layer: pd.get_heatmap_layer().cloned(),
         not_data_regions: pd.get_not_data_regions(),
         data_area: pd.get_data_area(),
+        size_key: pd.size_key.clone(),
         image_data_url: js_string(get(image, "dataURL")),
         image_file_name: get(image, "fileName").and_then(Value::as_str).map(str::to_string),
         measurements,

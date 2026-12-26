@@ -6,6 +6,7 @@ use crate::cell_editor::Edit;
 use crate::format::{edit_seed, fmt_value, value_text};
 use crate::table_actions::{NameOf, ValueOf};
 use egui::Align;
+use plottracer_engine::bubbles::SizeScale;
 use plottracer_engine::shapes::ring_indices;
 use std::collections::HashMap;
 use plottracer_core::model::date_conversion::{date_text, MonthNames};
@@ -23,6 +24,8 @@ enum Part {
     /// An error series' offset from the reading it belongs to.
     Delta,
     Error(usize),
+    /// What a bubble's width says.
+    Size,
 }
 
 pub(super) struct Points {
@@ -31,6 +34,9 @@ pub(super) struct Points {
     parts: Vec<(usize, Part)>,
     /// By series: which ring each vertex is on, from 1.
     rings: Vec<(usize, HashMap<usize, usize>)>,
+    /// By series: how wide each bubble is, in pixels; and what the size key makes of it.
+    widths: Vec<(usize, Vec<Option<f64>>)>,
+    scale: Option<SizeScale>,
     dates: Vec<Option<String>>,
     editable: bool,
     greyed: bool,
@@ -56,6 +62,8 @@ pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
     let number = Column { min: 0.0, align: Align::Max, pad: (8.0, 8.0), rule: false, title: "#".into() };
     let mut columns = vec![number];
     let mut parts = Vec::new();
+    let scale = s.size_scale();
+    let mut widths: Vec<(usize, Vec<Option<f64>>)> = Vec::new();
     let mut ring_numbers: Vec<(usize, HashMap<usize, usize>)> = Vec::new();
     let (mut groups, mut names, mut subs): (Vec<Head>, Vec<Head>, Vec<Head>) = Default::default();
     let mut corner = Head { tall: 2, ..Head::new(0, "#", Align::Max) };
@@ -94,6 +102,10 @@ pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
         } else {
             add(Part::Delta, "\u{394}");
         }
+        if s.records_bubbles() {
+            add(Part::Size, if scale.is_some() { "Size" } else { "Diameter (px)" });
+            widths.push((x.index, (0..s.all_series().get(x.index).map_or(0, |d| d.get_count())).map(|i| s.bubble_diameter(x.index as i64, i as i64)).collect()));
+        }
         for (e, c) in x.error_columns.iter().enumerate() {
             add(Part::Error(e), &c.label);
         }
@@ -118,7 +130,7 @@ pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
         heads.insert(0, groups);
     }
     let rows = spreadsheet_max_rows(&series);
-    let points = Points { series, parts, rings: ring_numbers, dates: s.get_table_date_formats(), editable, greyed };
+    let points = Points { series, parts, rings: ring_numbers, widths, scale, dates: s.get_table_date_formats(), editable, greyed };
     Sheet { id: "points", columns, heads, rows, boxed: true, empty: rows == 0, body: Body::Points(points) }
 }
 
@@ -181,6 +193,18 @@ impl Points {
             Part::Delta => beside(s.deltas.get(row).copied().flatten().map_or(String::new(), |d| format!("{}{}", if d > 0.0 { "+" } else { "" }, fmt_value(d)))),
             Part::Error(e) => beside(super::error_text(s.error_values.get(row).and_then(|r| r.get(e).copied().flatten()))),
             Part::Value(dim) => self.value(s, row, pixel, dim),
+            Part::Size => {
+                let Some(d) = self.widths.iter().find(|w| w.0 == s.index).and_then(|w| w.1.get(pixel).copied().flatten()) else {
+                    return beside("-".into()).ink(Ink::Legend).tip("No bubble was seen where this point is: drag from one side of it to the other with Place points");
+                };
+                let (value, shown) = self.scale.map_or((d, (d * 10.0).round() / 10.0), |k| (k.size(d), k.shown(d)));
+                let mut cell = beside(fmt_value(shown));
+                if s.active && self.editable && !self.greyed {
+                    cell.edit = Some(Edit::Value { at: ValueOf::Bubble { pixel }, seed: edit_seed(value) });
+                    return cell.tip(if self.scale.is_some() { format!("{} px wide. Double-click to edit - makes the bubble as wide as that size is drawn", fmt_value((d * 10.0).round() / 10.0)) } else { "Double-click to edit. Mark the size key (Legend) to read sizes".into() });
+                }
+                cell
+            }
         }
     }
 

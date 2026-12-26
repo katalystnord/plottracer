@@ -88,6 +88,15 @@ pub struct Seen {
     pub role: Option<String>,
 }
 
+/// A bubble's values: its size after them, or with no size key its diameter in pixels.
+fn with_width(s: &CalibrationSession, series: usize, point: usize, mut v: Vec<f64>) -> Vec<f64> {
+    if s.records_bubbles() {
+        let d = s.bubble_diameter(series as i64, point as i64);
+        v.push(d.map_or(f64::NAN, |d| s.size_scale().map_or((d * 10.0).round() / 10.0, |k| k.shown(d))));
+    }
+    v
+}
+
 pub fn points_of(s: &CalibrationSession, i: usize) -> Vec<Seen> {
     let Some(d) = s.all_series().get(i) else { return Vec::new() };
     let roles = s.get_data_point_roles_for(i as i64);
@@ -95,7 +104,7 @@ pub fn points_of(s: &CalibrationSession, i: usize) -> Vec<Seen> {
     let one = |(k, p): (usize, &plottracer_core::model::dataset::PixelPoint)| Seen {
         x: p.x,
         y: p.y,
-        values: axes.map(|a| values_at(a, p.x, p.y)),
+        values: axes.map(|a| values_at(a, p.x, p.y)).map(|v| with_width(s, i, k, v)),
         role: roles.get(k).copied().flatten().map(|r| r.as_str().to_string()),
     };
     d.all_points().iter().enumerate().map(one).collect()

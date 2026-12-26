@@ -15,7 +15,7 @@ use super::date_conversion::Clock;
 use super::plot_data::{AxesId, CategoryAxisId, DatasetId, MeasurementId, PlotData};
 use super::plot_data_axes::axes_from_entry;
 use super::plot_data_format::{iterate_or_empty, js_integer, js_string, missing, prop, real_finite, ReadError};
-use super::plot_data_layers::{read_data_area, read_heatmap_layer, read_not_data_regions};
+use super::plot_data_layers::{read_data_area, read_heatmap_layer, read_not_data_regions, read_size_key};
 use super::plot_data_read_v3::connection;
 use serde_json::{Map, Value};
 
@@ -279,6 +279,7 @@ pub fn read_version4(plot: &mut PlotData, data: &Value, clock: &Clock) -> Result
     plot.set_heatmap_layer(read_heatmap_layer(prop(data, "heatmapLayer")?));
     plot.set_not_data_regions(&read_not_data_regions(prop(data, "notDataRegions")?));
     plot.set_data_area(read_data_area(prop(data, "dataArea")?));
+    plot.size_key = read_size_key(prop(data, "sizeKey")?);
     for e in iterate_or_empty(prop(data, "categoryAxisColl")?)? {
         let ax = category_axis_from(&e)?;
         plot.add_category_axis(ax);

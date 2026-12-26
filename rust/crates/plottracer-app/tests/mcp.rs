@@ -303,7 +303,7 @@ fn turning_agents_on_shows_how_to_connect_and_disconnect_keeps_an_agent_out() {
     // today's tools word for word, and four for what only this app does
     let mut tools = listed.body["result"]["tools"].as_array().unwrap().clone();
     plottracer_app::mcp::bridge::only_the_web_apps(&mut tools);
-    assert_eq!(tools.len() + 4, listed.body["result"]["tools"].as_array().unwrap().len());
+    assert_eq!(tools.len() + 5, listed.body["result"]["tools"].as_array().unwrap().len());
     assert_eq!(json!(tools), golden["cases"][0]["output"]);
 
     let state = call(&mut app, &c, "get_state", json!({}));

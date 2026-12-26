@@ -126,6 +126,8 @@ pub enum RunKind {
     FindOne([f64; 2]),
     AutoExtract,
     DetectLegend,
+    /// A bubble chart's size key, in this box: x, y, width, height.
+    ReadSizeKey([f64; 4]),
 }
 
 enum News {
@@ -178,6 +180,10 @@ pub struct Extraction {
     /// The settings the tolerance and the threshold were last started from.
     pub(crate) started_from: Option<(f64, f64)>,
     pub(crate) pictures: crate::extraction_card::Pictures,
+    /// The figure's bubbles, found once for every click on it.
+    pub(crate) bubbles: crate::bubbles::Seen,
+    /// The colors of the series a bubble chart is being read into.
+    pub(crate) other_bubbles: Vec<plottracer_core::algorithms::find_lines::ink::Rgb>,
     asked: Option<RunKind>,
     pub run: Option<Running>,
     /// The state of the document the last run left, when it changed it (`Workspace::stamp`).
@@ -297,7 +303,7 @@ impl Workspace {
                 self.extraction.said.fill_notice = None;
             }
             RunKind::AutoExtract => self.extraction.said.auto = None,
-            RunKind::DetectLegend => {}
+            RunKind::DetectLegend | RunKind::ReadSizeKey(_) => {}
         }
         self.calib.refusal = None;
         self.extraction.asked = Some(kind);
@@ -409,6 +415,7 @@ impl Workspace {
             RunKind::AutoExtract if self.is_heatmap() => self.auto_extract_cells(),
             RunKind::AutoExtract => self.auto_extract(),
             RunKind::DetectLegend => self.detect_legend(),
+            &RunKind::ReadSizeKey([x, y, width, height]) => self.read_key_box(DataArea { x, y, width, height }),
         }
     }
 
@@ -435,7 +442,7 @@ impl Workspace {
         match kind {
             RunKind::Trace => self.extraction.said.info = Some(why),
             RunKind::FindLines | RunKind::FindOne(_) => self.extraction.said.summary = Some(why),
-            RunKind::AutoExtract | RunKind::DetectLegend => self.calib.refusal = Some(why),
+            RunKind::AutoExtract | RunKind::DetectLegend | RunKind::ReadSizeKey(_) => self.calib.refusal = Some(why),
         }
     }
 
@@ -718,6 +725,7 @@ fn what_ran(kind: &RunKind) -> &'static str {
         RunKind::FindLines | RunKind::FindOne(_) => "Find lines",
         RunKind::AutoExtract => "Auto-extract",
         RunKind::DetectLegend => "Auto detect legend",
+        RunKind::ReadSizeKey(_) => "Mark size key",
     }
 }
 

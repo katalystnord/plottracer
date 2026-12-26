@@ -335,6 +335,9 @@ pub fn guidance_tip_base(input: &GuidanceTipInput) -> String {
                         "Drag from one corner of the {tuple_noun} to the opposite corner - {middle}{tail}. A single click still works too, filling one end at a time."
                     );
                 }
+                if config.id == "bubble" {
+                    return "Click a bubble: its middle and its width are recorded. One that is not taken whole: drag from one side of it to the other.".into();
+                }
                 if config.id == "mosaic" && i.has_slots {
                     let open = if i.current_tuple_index.is_some() { " One corner is placed: click the opposite one." } else { "" };
                     return format!("Drag from one corner of a tile to the opposite corner: its width and its height are both recorded.{open}");

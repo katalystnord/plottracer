@@ -49,7 +49,7 @@ the picture, use **Mask an area** on the Legend card (section 4).
 
 Pick the graph type from the **card picker** in the top bar - each type shows its
 own icon, so a bar chart and a histogram are told apart by their shape rather than
-by reading two similar names. The types are **XY** (linear/log/date), **Contour**,
+by reading two similar names. The types are **XY** (linear/log/date), **Bubble**, **Contour**,
 **Bar**, **Span chart**, **Stacked bar**, **Mosaic**, **Polar**, **Spider / Radar**,
 **Pie / Donut**, **Heatmap**, **Ternary**, **Area** (maps and
 micrographs), **Circular chart recorder**,
@@ -404,6 +404,23 @@ stopped, so nothing is recorded and the message says which axis and what to chec
 (usually a known point calibrated on an inner ring). Those axes stay empty and the
 capture cursor lands on them, so what the trace refused is what you are asked for
 next. A reading you placed by hand is never overwritten.
+
+### The bubbles of a bubble chart
+
+A **Bubble** chart is calibrated as an XY graph is. Each bubble is recorded by its middle
+and its width, and a ring shows on the figure how wide it was measured.
+
+**Auto-extract all series** reads every bubble, one series for each color or legend
+entry, also where they are see-through, drawn in outline, or lie over each other. **Color
+trace** reads the bubbles of one color. With **Place points**, click anywhere on a bubble;
+one the tool does not see is drawn by dragging from one side of it to the other.
+
+To turn widths into sizes, open **Legend** (`3`), press **Mark size key** and drag a box
+round the key: its circles and the numbers beside them. They are listed on the card. Type
+the number of a circle that was not read, or take a circle out with its cross. One circle
+is enough, where a bubble's area stands for its size; three or more also tell a chart
+whose bubbles are sized by their width. The table then has a **Size** column.
+Double-click a size to correct it, and the ring follows.
 
 ### The tiles of a mosaic chart
 

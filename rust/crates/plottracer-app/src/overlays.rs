@@ -46,6 +46,7 @@ pub const UNDER: &[Layer] = &[crate::extraction_card::preview_layer, crate::grap
 pub const OVER: &[Layer] = &[
     crate::calibration_marks::heatmap_layer,
     crate::shapes::shape_layer,
+    crate::bubbles::bubble_layer,
     crate::analysis::fit_layer,
     crate::analysis::geometry_layer,
     crate::challenge::reveal_layer,

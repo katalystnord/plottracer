@@ -27,7 +27,7 @@ macro_rules! sample {
     };
 }
 
-pub static EXAMPLES: [Example; 31] = [
+pub static EXAMPLES: [Example; 32] = [
     image("xy", "Stress-strain curve", "xy", sample!("xy-stress-strain.png")),
     image("xy-multi", "Multiseries - 4 curves", "xy", sample!("xy-multiseries-modulus.png")),
     image("scatter", "Scatter - modulus vs. crosslinker", "xy", sample!("scatter-crosslink-modulus.png")),
@@ -43,6 +43,7 @@ pub static EXAMPLES: [Example; 31] = [
     image("bar-grouped", "Cell viability - control vs. treatment", "bar", sample!("bar-grouped-viability.png")),
     image("bar-grouped-missing", "Enzyme activity - a series with a missing bar", "bar", sample!("bar-grouped-missing-assay.png")),
     image("bar-stacked", "Quarterly cost breakdown", "stacked", sample!("bar-stacked-cost.png")),
+    image("bubble", "Catalyst screening - size counts", "bubble", sample!("bubble-catalyst-screening.png")),
     image("mosaic", "Packaging market - column widths count", "mosaic", sample!("mosaic-packaging-market.png")),
     image("bar-floating", "Monthly temperature range", "span", sample!("bar-floating-temperature.png")),
     image("candlestick", "Trading week", "candlestick", sample!("candlestick-trading-week.png")),

@@ -1834,6 +1834,50 @@ def gen_mosaic():
     })
 
 
+def gen_bubble():
+    """Catalysts - a BUBBLE chart (v3.3): x is the reaction temperature, y the
+    yield, and a bubble's area the surface area of the catalyst, with a size key
+    outside the plot. Truth = each bubble's x, y and size."""
+    name = "bubble-catalyst-screening"
+    parts = [
+        ("Zeolites", "#1f77b4", [(120, 22, 310), (155, 38, 420), (190, 55, 560), (225, 63, 480), (262, 58, 250)]),
+        ("Oxides", "#d95f02", [(135, 12, 60), (178, 24, 95), (214, 37, 140), (249, 45, 110), (288, 41, 45)]),
+        ("Carbons", "#2ca02c", [(128, 47, 900), (170, 66, 780), (205, 78, 650), (243, 81, 720), (281, 70, 380)]),
+    ]
+    fig, ax = plt.subplots(figsize=(9, 6), dpi=100)
+    fig.patch.set_facecolor("white")
+    # points squared for each m2/g
+    per = 2.0
+    series = []
+    handles = []
+    for label, color, vals in parts:
+        ax.scatter([v[0] for v in vals], [v[1] for v in vals], s=[v[2] * per for v in vals], color=color, alpha=0.6, edgecolors="black", linewidths=0.8)
+        handles.append(plt.Line2D([], [], marker="o", linestyle="", color=color, alpha=0.6, markeredgecolor="black", markersize=8, label=label))
+        series.append({"name": label, "points": [{"x": x, "y": y, "size": s} for x, y, s in vals]})
+    ax.set_xlim(100, 320)
+    ax.set_ylim(0, 100)
+    ax.grid(True, color="#dddddd", linewidth=0.8)
+    ax.set_axisbelow(True)
+    ax.set_xlabel("Temperature (°C)", fontsize=13)
+    ax.set_ylabel("Yield (%)", fontsize=13)
+    ax.set_title("Catalyst screening", fontsize=15)
+    ax.tick_params(labelsize=11)
+    ax.add_artist(ax.legend(handles=handles, fontsize=11, loc="upper left", bbox_to_anchor=(1.01, 1)))
+    sizes = [ax.scatter([], [], s=v * per, color="white", edgecolors="black", linewidths=0.8, label=str(v)) for v in (100, 400, 800)]
+    ax.legend(handles=sizes, title="Surface (m²/g)", fontsize=11, loc="upper left", bbox_to_anchor=(1.01, 0.68), labelspacing=1.6, borderpad=1.2, handletextpad=1.4)
+    fig.tight_layout()
+    calib = _xy_calibration(fig, ax, 100, 320, 0, 100)
+    _save(fig, name)
+    _write_truth(name, {
+        "source": {"imagePath": name + ".png", "note": "Synthetic ground truth - each bubble's middle and size; its area on the figure is in proportion to the size."},
+        "graphType": "bubble",
+        "axes": {"x": {"label": "Temperature (°C)", "min": 100, "max": 320},
+                 "y": {"label": "Yield (%)", "min": 0, "max": 100}},
+        "calibration": calib,
+        "series": series,
+    })
+
+
 if __name__ == "__main__":
     gen_scatter()
     gen_multiseries()
@@ -1869,4 +1913,5 @@ if __name__ == "__main__":
     gen_heatmap_timecourse()
     gen_contour()
     gen_mosaic()
+    gen_bubble()
     print("generated all 25 examples (+ .truth.json each): 11 PNG series types, ternary, map, multipage-pdf, spider, pie, exploded pie, donut, grouped bar, grouped bar with a missing category, stacked bar, floating bar.")

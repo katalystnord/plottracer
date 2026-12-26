@@ -29,6 +29,7 @@ fn the_examples_open_as_what_they_are() {
             "histogram" => "bar",
             // not taught either: what it is nearest to
             "mosaic" => "bar",
+            "bubble" => "xy",
             t => t,
         };
         let got = said(&file);

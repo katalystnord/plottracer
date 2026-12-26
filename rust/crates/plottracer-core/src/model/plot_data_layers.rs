@@ -7,7 +7,7 @@
 
 use super::plot_data_format::{
     js_string, js_to_number, real_finite, AxisStamp, AxisStampKey, HeatmapGridRecord, HeatmapLabelsRecord,
-    HeatmapLayer, NotDataRegion, PixelPair, Rect,
+    HeatmapLayer, KeyBubble, NotDataRegion, PixelPair, Rect,
 };
 use serde_json::Value;
 
@@ -163,6 +163,17 @@ pub fn read_not_data_regions(raw: Option<&Value>) -> Vec<NotDataRegion> {
         out.push(NotDataRegion { x, y, width, height, legend });
     }
     out
+}
+
+/// A size key: only bubbles with a place and a width.
+pub fn read_size_key(raw: Option<&Value>) -> Vec<KeyBubble> {
+    let Some(Value::Array(items)) = raw else { return Vec::new() };
+    let one = |i: &Value| {
+        let i = Some(i);
+        let n = |k: &str| real_finite(field(i, k));
+        Some(KeyBubble { x: n("x")?, y: n("y")?, diameter: n("diameter").filter(|d| *d > 0.0)?, value: n("value") })
+    };
+    items.iter().filter_map(one).collect()
 }
 
 pub fn read_data_area(raw: Option<&Value>) -> Option<Rect> {

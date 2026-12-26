@@ -259,23 +259,37 @@ pub fn find_circles(src: &PixelSource, area: (f64, f64, f64, f64), radii: (f64, 
     out
 }
 
+/// The color a circle's line is drawn in: the commonest along its edge that its fill is not.
+pub fn line_color(src: &PixelSource, c: &Circle) -> [f64; 3] {
+    commonest(src, c, &[c.r - 1.0, c.r - 0.5, c.r, c.r + 0.5], |p| (0..3).map(|k| (p[k] - c.color[k]).powi(2)).sum::<f64>() > 1600.0).unwrap_or(c.color)
+}
+
 /// The commonest color part of the way out from the middle.
 fn fill(src: &PixelSource, x: f64, y: f64, r: f64) -> [f64; 3] {
+    let c = Circle { x, y, r, color: [0.0; 3], seen: 0.0 };
+    commonest(src, &c, &[0.55 * r, 0.7 * r, 0.82 * r], |_| true).unwrap_or([0.0; 3])
+}
+
+/// The commonest color of those wanted, on rings of these radii.
+fn commonest(src: &PixelSource, c: &Circle, radii: &[f64], wanted: impl Fn(&[f64; 3]) -> bool) -> Option<[f64; 3]> {
     let mut seen: Vec<([f64; 3], usize)> = Vec::new();
-    for out in [0.55, 0.7, 0.82] {
+    for r in radii {
         for k in 0..48 {
             let turn = std::f64::consts::TAU * f64::from(k) / 48.0;
-            let (px, py) = ((x + out * r * turn.cos()).floor(), (y + out * r * turn.sin()).floor());
+            let (px, py) = ((c.x + r * turn.cos()).floor(), (c.y + r * turn.sin()).floor());
             if px < 0.0 || py < 0.0 || px >= src.width as f64 || py >= src.height as f64 {
                 continue;
             }
             let i = (py as usize * src.width + px as usize) * 4;
-            let c = [0, 1, 2].map(|k| f64::from(src.data[i + k]));
-            match seen.iter_mut().find(|s| (0..3).map(|k| (s.0[k] - c[k]).powi(2)).sum::<f64>() < 150.0) {
+            let p = [0, 1, 2].map(|k| f64::from(src.data[i + k]));
+            if !wanted(&p) {
+                continue;
+            }
+            match seen.iter_mut().find(|s| (0..3).map(|k| (s.0[k] - p[k]).powi(2)).sum::<f64>() < 150.0) {
                 Some(s) => s.1 += 1,
-                None => seen.push((c, 1)),
+                None => seen.push((p, 1)),
             }
         }
     }
-    seen.into_iter().max_by_key(|s| s.1).map_or([0.0; 3], |s| s.0)
+    seen.into_iter().max_by_key(|s| s.1).map(|s| s.0)
 }

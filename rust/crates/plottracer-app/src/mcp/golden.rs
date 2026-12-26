@@ -61,7 +61,7 @@ pub fn carried_out(app: &mut PlotTracerApp, stage: Stage) -> Reply {
 
 /// What the web app says where this one has more: the Map type is Area here, and exports GeoJSON.
 fn as_the_web_app(text: &str) -> String {
-    text.replace("map (Area)", "map (Map)").replace(" mosaic (Mosaic),", "").replace("csv, tsv, json, geojson.", "csv, tsv, json.")
+    text.replace("map (Area)", "map (Map)").replace(" mosaic (Mosaic),", "").replace(" bubble (Bubble),", "").replace("csv, tsv, json, geojson.", "csv, tsv, json.")
 }
 
 #[test]
@@ -212,4 +212,24 @@ fn an_agent_draws_an_area_with_a_hole_and_reads_its_measures() {
     let (_, said) = ask(&mut app, "export", json!({ "format": "geojson" }));
     let j: Value = serde_json::from_str(&said[said.find('{').unwrap()..=said.rfind('}').unwrap()]).unwrap();
     assert_eq!(j["features"][0]["geometry"]["coordinates"].as_array().unwrap().len(), 2, "{said}");
+}
+
+/// Case 10 of docs/v3.3-bubble-cases.md.
+#[test]
+fn an_agent_gives_the_size_key_and_reads_sizes() {
+    let mut app = started(&json!({ "config": "bubble", "clicks": [[100, 250, ["0"]], [200, 250, ["10"]], [100, 250, ["0"]], [100, 150, ["10"]]], "lines": null }));
+    let ask = |app: &mut PlotTracerApp, name: &str, args: Value| {
+        let stage = app.agent_do(name, Args::new(args)).unwrap();
+        let r = carried_out(app, stage);
+        r.content.iter().filter_map(|c| if let Content::Text(t) = c { Some(t.as_str()) } else { None }).collect::<String>()
+    };
+    app.w.session.add_bubble(150.0, 200.0, Some(20.0));
+    let said = ask(&mut app, "list_points", json!({ "series": 1 }));
+    assert!(said.contains("(5, 5, 20)") && said.contains("diameter in pixels"), "{said}");
+    // no circle on this blank figure
+    let said = ask(&mut app, "mark_size_key", json!({ "region": { "x": 10, "y": 10, "width": 60, "height": 60 } }));
+    assert!(said.contains("No circles"), "{said}");
+    app.w.session.set_size_key(&[plottracer_core::model::plot_data_format::KeyBubble { x: 20.0, y: 20.0, diameter: 10.0, value: Some(100.0) }]);
+    let said = ask(&mut app, "list_points", json!({ "series": 1 }));
+    assert!(said.contains("(5, 5, 400)") && said.contains("by the size key"), "{said}");
 }

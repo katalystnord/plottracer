@@ -20,6 +20,8 @@ pub enum Card {
     Calibrate,
     DetectLegend,
     MarkLegend(Region),
+    /// Its box, and the values of its circles from the smallest, where they were given.
+    MarkSizeKey(Region, Vec<f64>),
     AutoExtract,
     ColorTrace { color: String, scattered: bool },
     Erase(Region),
@@ -139,6 +141,24 @@ impl PlotTracerApp {
                 self.w.mark_legend(area(r));
                 self.agent_step("Marked the legend");
                 text(legend_is(&box_text(&r))).into()
+            }
+            Card::MarkSizeKey(r, values) => {
+                let b = area(r);
+                self.agent_run(|app| app.w.set_mode(ToolMode::Legend), RunKind::ReadSizeKey([b.x, b.y, b.width, b.height]), "Marked the size key".into(), move |app, did| {
+                    if !did {
+                        return app.said_or("No circles were found in that box.");
+                    }
+                    let n = app.w.session.get_size_key().len();
+                    if !values.is_empty() && values.len() != n {
+                        return refuse(format!("The key has {n} circles, and {} values were given: one for each, from the smallest circle, or none.", values.len())).into();
+                    }
+                    for (i, v) in values.iter().enumerate() {
+                        app.w.set_key_value(i, &plottracer_core::model::math_functions::js::number_to_string(*v));
+                    }
+                    let rows: Vec<String> = app.w.session.get_size_key().iter().map(|k| format!("  {:.1} px wide: {}", k.diameter, k.value.map_or("its number was not read".into(), plottracer_core::model::math_functions::js::number_to_string))).collect();
+                    let more = if app.w.session.get_size_key().iter().all(|k| k.value.is_some()) { "" } else { "\nCall again with values, from the smallest circle, to give what was not read." };
+                    text(format!("The size key, masked for every reader:\n{}{more}", rows.join("\n"))).into()
+                })
             }
             Card::AutoExtract => self.agent_run(|app| app.w.set_mode(ToolMode::Extract), RunKind::AutoExtract, if self.w.is_heatmap() { "Auto-extracted all cells" } else { "Auto-extracted all series" }.into(), |app, _| {
                 let Some(said) = app.w.extraction.said.auto.clone() else { return app.said_or("Auto-extract read nothing.") };

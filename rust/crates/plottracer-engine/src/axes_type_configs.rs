@@ -374,6 +374,7 @@ pub enum GraphType {
     Pie,
     Heatmap,
     Mosaic,
+    Bubble,
     Map,
     Spider,
     Polar,
@@ -954,6 +955,20 @@ pub fn histogram_axes_config() -> AxesTypeConfig {
     }
 }
 
+/// A bubble chart: points whose width counts too, one series for each color.
+pub fn bubble_axes_config() -> AxesTypeConfig {
+    AxesTypeConfig {
+        graph_type: GraphType::Bubble,
+        id: "bubble",
+        label: "Bubble",
+        supports_curve_fit: Some(false),
+        supports_geometry: Some(false),
+        auto_extract_kind: Some(AutoExtractKind::BoundingBox),
+        tuple_noun: Some("bubble"),
+        ..xy_axes_config()
+    }
+}
+
 /// A mosaic (Marimekko) chart: tiles whose width and height both count, one series for each color.
 pub fn mosaic_axes_config() -> AxesTypeConfig {
     AxesTypeConfig {
@@ -1306,6 +1321,7 @@ pub fn pie_axes_config() -> AxesTypeConfig {
 pub fn all_axes_type_configs() -> Vec<AxesTypeConfig> {
     vec![
         xy_axes_config(),
+        bubble_axes_config(),
         categorical_line_config(),
         histogram_axes_config(),
         bar_axes_config(),
@@ -1825,7 +1841,7 @@ impl AxesTypeConfig {
     }
 
     pub fn has_check_values(&self) -> bool {
-        !matches!(self.graph_type, GraphType::Xy | GraphType::Histogram | GraphType::Mosaic | GraphType::Ternary | GraphType::Spider)
+        !matches!(self.graph_type, GraphType::Xy | GraphType::Histogram | GraphType::Mosaic | GraphType::Bubble | GraphType::Ternary | GraphType::Spider)
     }
 
     /// The type's own refusal of the typed VALUES (`checkValues`), or None when usable or undeclared. Runs inside
@@ -1841,7 +1857,7 @@ impl AxesTypeConfig {
             GraphType::Map => map_check_values(cal),
             GraphType::Ccr => ccr_check_values(cal, global_values, clock),
             GraphType::Pie => pie_check_values(cal, options, global_values),
-            GraphType::Xy | GraphType::Histogram | GraphType::Mosaic | GraphType::Ternary | GraphType::Spider => None,
+            GraphType::Xy | GraphType::Histogram | GraphType::Mosaic | GraphType::Bubble | GraphType::Ternary | GraphType::Spider => None,
         }
     }
 
@@ -1868,7 +1884,7 @@ impl AxesTypeConfig {
                 set_graph_type(&mut axes, &[(GRAPH_TYPE_METADATA_KEY, "contour"), ("contourLogLevel", &level), ("contourColourKey", &key)]);
                 Ok(AnyAxes::XY(axes))
             }
-            GraphType::Histogram | GraphType::Mosaic => {
+            GraphType::Histogram | GraphType::Mosaic | GraphType::Bubble => {
                 let mut axes = build_xy(cal, ctx)?;
                 set_graph_type(&mut axes, &[(GRAPH_TYPE_METADATA_KEY, self.id)]);
                 Ok(AnyAxes::XY(axes))
@@ -1985,7 +2001,7 @@ impl AxesTypeConfig {
             opts(&[("isLogX", bool_str(a.is_log_x())), ("isLogY", bool_str(a.is_log_y())), ("skipRotation", bool_str(a.no_rotation()))])
         };
         match (self.graph_type, axes) {
-            (GraphType::Xy | GraphType::Histogram | GraphType::Mosaic, AnyAxes::XY(a)) => Some(xy_opts(a)),
+            (GraphType::Xy | GraphType::Histogram | GraphType::Mosaic | GraphType::Bubble, AnyAxes::XY(a)) => Some(xy_opts(a)),
             (GraphType::Contour, AnyAxes::XY(a)) => {
                 let meta = a.get_metadata();
                 let mut m = xy_opts(a);

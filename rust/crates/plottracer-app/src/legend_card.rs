@@ -21,6 +21,8 @@ use plottracer_engine::tool_mode::ToolMode;
 pub enum LegendDrag {
     Legend,
     Mask,
+    /// A bubble chart's size key.
+    SizeKey,
 }
 
 /// The armed drag. It answers only while the Legend card is open, so folding the card puts it down.
@@ -34,6 +36,7 @@ impl Workspace {
         match self.legend_drag.take() {
             Some(LegendDrag::Legend) => self.mark_legend(rect),
             Some(LegendDrag::Mask) => self.mask_area(rect),
+            Some(LegendDrag::SizeKey) => self.ask_run(RunKind::ReadSizeKey([rect.x, rect.y, rect.width, rect.height])),
             None => {}
         }
     }
@@ -62,6 +65,7 @@ impl Workspace {
 pub fn legend_tip(w: &Workspace) -> Option<&'static str> {
     match w.legend_drag.filter(|_| w.mode == ToolMode::Legend)? {
         LegendDrag::Legend => Some("Mark the legend: drag a box from one corner of it to the opposite corner."),
+        LegendDrag::SizeKey => Some("Mark the size key: drag a box round its circles and the numbers beside them."),
         LegendDrag::Mask => Some("Mask an area: drag a box from one corner of it to the opposite corner. Every tool leaves it out."),
     }
 }
@@ -79,10 +83,17 @@ impl PlotTracerApp {
                 self.w.legend_drag = None;
                 self.w.ask_run(RunKind::DetectLegend);
             }
-            for (label, drag) in [("Mark legend", LegendDrag::Legend), ("Mask an area", LegendDrag::Mask)] {
+            let bubbles = self.w.reads_bubbles();
+            for (label, drag) in [("Mark legend", LegendDrag::Legend), ("Mask an area", LegendDrag::Mask), ("Mark size key", LegendDrag::SizeKey)] {
+                if drag == LegendDrag::SizeKey && !bubbles {
+                    continue;
+                }
                 if pick_button(ui, wide, label, self.w.legend_drag == Some(drag), None).clicked() {
                     self.w.legend_drag = Some(drag);
                 }
+            }
+            if bubbles {
+                self.size_key_part(ui);
             }
         });
     }

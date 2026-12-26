@@ -22,6 +22,8 @@ pub enum NameOf {
 pub enum ValueOf {
     Point { pixel: usize, dim: usize },
     StackedHeight { series: usize, tuple: usize },
+    /// A bubble's size, or with no size key its diameter.
+    Bubble { pixel: usize },
 }
 
 /// A spider click that landed nearer another axis than the one it was recorded on. Only while the tool and the
@@ -260,6 +262,8 @@ impl Workspace {
         }
         let moved = match at {
             ValueOf::Point { pixel, dim } => self.session.set_data_point_value(pixel as i64, dim as i64, v),
+            ValueOf::Bubble { pixel } if self.session.size_scale().is_some() => self.session.set_bubble_size(pixel as i64, v),
+            ValueOf::Bubble { pixel } => self.session.set_bubble_diameter(pixel as i64, v),
             ValueOf::StackedHeight { series, tuple } => self.session.set_stacked_height(series, tuple as i64, v),
         };
         if moved {

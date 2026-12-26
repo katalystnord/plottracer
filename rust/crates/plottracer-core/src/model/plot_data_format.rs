@@ -359,6 +359,28 @@ pub struct HeatmapLayer {
     pub key_edges: Option<Vec<(f64, f64)>>,
 }
 
+/// A bubble of a bubble chart's size key: its middle and width on the picture, and the number printed beside it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KeyBubble {
+    pub x: f64,
+    pub y: f64,
+    pub diameter: f64,
+    pub value: Option<f64>,
+}
+
+impl KeyBubble {
+    pub fn to_json(&self) -> Json {
+        let mut o = Json::obj();
+        o.set("x", Json::Num(self.x));
+        o.set("y", Json::Num(self.y));
+        o.set("diameter", Json::Num(self.diameter));
+        if let Some(v) = self.value {
+            o.set("value", Json::Num(v));
+        }
+        o
+    }
+}
+
 /// A region of the figure that holds no data (a legend, say).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NotDataRegion {

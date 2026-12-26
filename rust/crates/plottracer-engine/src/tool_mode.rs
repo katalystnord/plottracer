@@ -156,6 +156,9 @@ pub fn data_extraction_tool_greyed(m: ToolMode, config: &ToolModeConfig, by_hand
     if (m == T::FindLines || m == T::Cut) && find_lines_kind(&config.id).is_none() {
         return Some("Only where lines are the record (XY, Contour).".into());
     }
+    if config.id == "bubble" {
+        return Some("A bubble is recorded by its middle and its width, and a fill or a guide curve gives neither. Color trace reads every bubble of one color; Place points takes the one you click.".into());
+    }
     let noun = config.tuple_noun.as_deref().unwrap_or("bar");
     Some(match config.auto_extract_kind.unwrap_or(AutoExtractKind::Curve) {
         AutoExtractKind::BoundingBox => format!(

@@ -278,3 +278,31 @@ fn a_mosaic_is_read_by_its_legend_and_its_columns_are_named() {
     let infos = w.session.get_dataset_infos();
     assert_eq!(infos.iter().map(|d| (d.name.as_str(), d.point_count)).collect::<Vec<_>>(), [("Paper", 8), ("Plastics", 8), ("Glass", 8), ("Metal", 8)]);
 }
+
+#[test]
+fn bubbles_are_read_by_their_legend_and_sized_by_their_key() {
+    let t = json("samples/bubble-catalyst-screening.truth.json");
+    let a = |k: &str, f: &str| t["calibration"]["anchors"][k][f].as_f64().unwrap();
+    let mut w = open("samples/bubble-catalyst-screening.png", "bubble", [a("x1", "px"), a("y2", "py"), a("x2", "px"), a("x1", "py")]);
+    walk(
+        &mut w,
+        &[(a("x1", "px"), a("x1", "py"), &[100.0]), (a("x2", "px"), a("x2", "py"), &[320.0, 0.0]), (a("y2", "px"), a("y2", "py"), &[100.0])],
+    );
+    mark(&mut w, [748.0, 48.0, 865.0, 119.0]);
+    w.run_now(RunKind::ReadSizeKey([748.0, 207.0, 137.0, 168.0]));
+    assert_eq!(w.session.get_size_key().iter().map(|k| k.value).collect::<Vec<_>>(), [Some(100.0), Some(400.0), Some(800.0)], "{:?}", w.calib.refusal);
+    auto_extract(&mut w);
+    let infos = w.session.get_dataset_infos();
+    assert_eq!(infos.iter().map(|d| (d.name.as_str(), d.point_count)).collect::<Vec<_>>(), [("Zeolites", 5), ("Oxides", 5), ("Carbons", 5)], "{:?}", w.extraction.said.auto);
+    let (mut worst, scale) = (0.0f64, w.session.size_scale().unwrap());
+    for (s, want) in t["series"].as_array().unwrap().iter().enumerate() {
+        for p in want["points"].as_array().unwrap() {
+            let v = |k: &str| p[k].as_f64().unwrap();
+            let at = |q: &plottracer_core::model::dataset::PixelPoint| w.session.get_axes().unwrap().pixel_to_data(q.x, q.y);
+            let i = w.session.all_series()[s].all_points().iter().position(|q| (at(q)[0] - v("x")).abs() < 0.5 && (at(q)[1] - v("y")).abs() < 0.4).unwrap_or_else(|| panic!("no {p}"));
+            worst = worst.max((scale.size(w.session.bubble_diameter(s as i64, i as i64).unwrap()) - v("size")).abs() / v("size"));
+        }
+    }
+    // half a pixel of a diameter of 14 is seven percent of its area
+    assert!(worst < 0.1, "a size is {worst} of itself off");
+}

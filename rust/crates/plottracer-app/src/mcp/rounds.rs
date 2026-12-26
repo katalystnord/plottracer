@@ -15,9 +15,9 @@ pub enum Mode {
 pub const HOLD_LIMIT: Duration = Duration::from_secs(60);
 pub const STILL_WAITING: &str = "Waiting for the user; call again to keep waiting.";
 
-const STEPS: [&str; 35] = [
+const STEPS: [&str; 36] = [
     "add_graph", "add_series", "rename_series", "remove_series", "place_points", "place_guide_points", "move_point", "delete_points", "split_line", "keep_markers", "join_lines", "move_to_line", "set_level", "set_shape",
-    "use_label_read", "find_lines", "mask_area", "capture_figure", "set_graph_type", "mark_data_area", "detect_axes", "calibrate", "detect_legend", "mark_legend", "auto_extract", "colour_trace",
+    "use_label_read", "find_lines", "mask_area", "capture_figure", "set_graph_type", "mark_data_area", "detect_axes", "calibrate", "detect_legend", "mark_legend", "mark_size_key", "auto_extract", "colour_trace",
     "fill_region", "erase", "use_category_names", "curve_fit", "clear_curve_fit", "geometry", "clear_geometry", "measure", "set_scale",
 ];
 

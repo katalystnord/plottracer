@@ -1,0 +1,137 @@
+{
+  "source": {
+    "imagePath": "bubble-catalyst-screening.png",
+    "note": "Synthetic ground truth - each bubble's middle and size; its area on the figure is in proportion to the size."
+  },
+  "graphType": "bubble",
+  "axes": {
+    "x": {
+      "label": "Temperature (\u00b0C)",
+      "min": 100,
+      "max": 320
+    },
+    "y": {
+      "label": "Yield (%)",
+      "min": 0,
+      "max": 100
+    }
+  },
+  "calibration": {
+    "imageWidth": 900,
+    "imageHeight": 600,
+    "anchors": {
+      "x1": {
+        "px": 77.53,
+        "py": 536.72,
+        "value": 100
+      },
+      "x2": {
+        "px": 732.97,
+        "py": 536.72,
+        "value": 320
+      },
+      "y1": {
+        "px": 77.53,
+        "py": 536.72,
+        "value": 0
+      },
+      "y2": {
+        "px": 77.53,
+        "py": 39.33,
+        "value": 100
+      }
+    }
+  },
+  "series": [
+    {
+      "name": "Zeolites",
+      "points": [
+        {
+          "x": 120,
+          "y": 22,
+          "size": 310
+        },
+        {
+          "x": 155,
+          "y": 38,
+          "size": 420
+        },
+        {
+          "x": 190,
+          "y": 55,
+          "size": 560
+        },
+        {
+          "x": 225,
+          "y": 63,
+          "size": 480
+        },
+        {
+          "x": 262,
+          "y": 58,
+          "size": 250
+        }
+      ]
+    },
+    {
+      "name": "Oxides",
+      "points": [
+        {
+          "x": 135,
+          "y": 12,
+          "size": 60
+        },
+        {
+          "x": 178,
+          "y": 24,
+          "size": 95
+        },
+        {
+          "x": 214,
+          "y": 37,
+          "size": 140
+        },
+        {
+          "x": 249,
+          "y": 45,
+          "size": 110
+        },
+        {
+          "x": 288,
+          "y": 41,
+          "size": 45
+        }
+      ]
+    },
+    {
+      "name": "Carbons",
+      "points": [
+        {
+          "x": 128,
+          "y": 47,
+          "size": 900
+        },
+        {
+          "x": 170,
+          "y": 66,
+          "size": 780
+        },
+        {
+          "x": 205,
+          "y": 78,
+          "size": 650
+        },
+        {
+          "x": 243,
+          "y": 81,
+          "size": 720
+        },
+        {
+          "x": 281,
+          "y": 70,
+          "size": 380
+        }
+      ]
+    }
+  ]
+}

@@ -29,7 +29,7 @@ icons! {
     SelectSeries = "custom/select-series.svg", SelectPoint = "custom/select-point.svg", PlacePoint = "custom/place-point.svg",
     ChevronDown = "custom/chevron-down.svg", CutLine = "custom/cut-line.svg", SegmentFill = "custom/segment-fill.svg",
     MarksVisible = "custom/marks-visible.svg", MarksHidden = "custom/marks-hidden.svg", Eyedropper = "custom/eyedropper.svg",
-    GraphXy = "custom/graph-xy.svg", GraphHistogram = "custom/graph-histogram.svg", GraphMosaic = "custom/graph-mosaic.svg", GraphHeatmap = "custom/graph-heatmap.svg",
+    GraphXy = "custom/graph-xy.svg", GraphHistogram = "custom/graph-histogram.svg", GraphMosaic = "custom/graph-mosaic.svg", GraphBubble = "custom/graph-bubble.svg", GraphHeatmap = "custom/graph-heatmap.svg",
     GraphBar = "custom/graph-bar.svg", GraphLine = "custom/graph-categorical-line.svg", BoxPlot = "custom/box-plot.svg",
     GraphCandlestick = "custom/graph-candlestick.svg", GraphSpan = "custom/graph-span.svg", GraphStacked = "custom/graph-stacked.svg",
     GraphPolar = "custom/graph-polar.svg", GraphTernary = "custom/graph-ternary.svg", GraphMap = "custom/graph-map.svg",
@@ -91,6 +91,7 @@ pub fn graph_type_icon(id: &str) -> Icon {
     match id {
         "histogram" => Icon::GraphHistogram,
         "mosaic" => Icon::GraphMosaic,
+        "bubble" => Icon::GraphBubble,
         "heatmap" => Icon::GraphHeatmap,
         "contour" => Icon::GraphContour,
         "bar" => Icon::GraphBar,

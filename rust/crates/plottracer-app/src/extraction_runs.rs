@@ -200,6 +200,7 @@ impl Workspace {
         };
         let read = match kind {
             Some(AutoExtractKind::AlongAxes) => self.trace_spider(&img, target),
+            Some(AutoExtractKind::BoundingBox) if self.reads_bubbles() => self.trace_bubbles(&img, target),
             Some(AutoExtractKind::BoundingBox) if self.reads_mosaic() => self.trace_tiles(&img, target),
             Some(AutoExtractKind::BoundingBox) => self.trace_bars(&img, target, detected),
             _ if scattered => self.trace_markers(&img, target),
@@ -647,10 +648,10 @@ impl Workspace {
         let legend = self.session.get_legend_region();
         let Some(legend) = legend else {
             let seen = self.reading_image().ok_or("Load an image first.")?;
-            if self.reads_mosaic() {
-                let colors = mosaic_colors(&self.tiles_on(&seen));
+            if self.reads_mosaic() || self.reads_bubbles() {
+                let (colors, what) = if self.reads_bubbles() { (crate::bubbles::bubble_colors(&self.bubbles_read(&seen)), "bubbles") } else { (mosaic_colors(&self.tiles_on(&seen)), "tiles") };
                 if colors.is_empty() {
-                    return Err("No tiles were found in the data area - pick a color with Color trace, or mark the legend (Legend, 3).".into());
+                    return Err(format!("No {what} were found in the data area - pick a color with Color trace, or mark the legend (Legend, 3)."));
                 }
                 let entry = |c: Rgb| LegendEntry { name: String::new(), colour: Some(c), sample: Some(plottracer_engine::legend_read::SampleKind::Swatch), text_box: Box { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 }, sample_box: None };
                 return Ok(bare(colors.into_iter().map(entry).collect()));
@@ -711,6 +712,8 @@ impl Workspace {
             return Err("Calibrate the axes first - Auto-extract gives the series their values from the calibration.".into());
         }
         let (mut entries, error_bars) = self.entries_to_read(&img)?;
+        self.extraction.other_bubbles = if self.reads_bubbles() { entries.iter().filter_map(|e| e.colour).collect() } else { Vec::new() };
+        self.key_from_legend();
         // a bar's sample is a swatch, whose fill says it
         if self.drawing().is_none() && self.session.get_config().auto_extract_kind != Some(AutoExtractKind::BoundingBox) {
             tell_apart_by_second_ink(&mut entries, &img.rgba, img.width, img.height);
@@ -725,7 +728,7 @@ impl Workspace {
         }
         let bars = match self.session.get_config().auto_extract_kind {
             // the detector is not asked about a figure whose bars are in its drawing
-            Some(AutoExtractKind::BoundingBox) if self.drawing().is_some() || self.reads_mosaic() => Vec::new(),
+            Some(AutoExtractKind::BoundingBox) if self.drawing().is_some() || self.reads_mosaic() || self.reads_bubbles() => Vec::new(),
             Some(AutoExtractKind::BoundingBox) => self.bars_on_figure().unwrap_or_default(),
             _ => Vec::new(),
         };
@@ -757,6 +760,10 @@ impl Workspace {
         append_places(&mut self.extraction.places, std::mem::take(&mut run.places));
         let mut said: Vec<String> = run.said.into_iter().flatten().collect();
         said.push(auto_extract_footer(run.any_places));
+        self.extraction.other_bubbles.clear();
+        if self.reads_bubbles() && run.read_any && self.session.size_scale().is_none() {
+            said.push(self.no_key_yet().trim().into());
+        }
         self.extraction.said.auto = Some(said);
         if !run.read_any {
             self.extraction.said.refusal = Some("No series could be read: none of the legend\u{2019}s colors was found inside the data area.".into());
@@ -957,7 +964,7 @@ impl Workspace {
     /// where it cannot be asked: no legend, a drawn figure, no bars seen, or an entry whose sample was not.
     fn bars_by_fill(&mut self, entries: &[LegendEntry]) -> Option<BarsByFill> {
         let kind = self.session.get_config().auto_extract_kind;
-        if kind != Some(AutoExtractKind::BoundingBox) || self.reads_mosaic() || self.drawing().is_some() || entries.len() < 2 {
+        if kind != Some(AutoExtractKind::BoundingBox) || self.reads_mosaic() || self.reads_bubbles() || self.drawing().is_some() || entries.len() < 2 {
             return None;
         }
         let legend = as_box(&self.session.get_legend_region()?);

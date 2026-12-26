@@ -48,8 +48,8 @@ const BEFORE_CALIBRATE: [&str; 4] = ["capture_figure", "set_graph_type", "detect
 const DURING_CHALLENGE: [&str; 5] = ["list_folder", "list_points", "select_points", "export", "undo"];
 
 /// Every tool of this file, so that a name that is none of them is told apart before anything else is said.
-const TOOLS: [&str; 40] = [
-    "add_graph", "go_to_graph", "list_folder", "open_figure", "capture_figure", "set_graph_type", "mark_data_area", "detect_axes", "calibrate", "detect_legend", "mark_legend", "auto_extract", "colour_trace", "fill_region", "erase",
+const TOOLS: [&str; 41] = [
+    "add_graph", "go_to_graph", "list_folder", "open_figure", "capture_figure", "set_graph_type", "mark_data_area", "detect_axes", "calibrate", "detect_legend", "mark_legend", "mark_size_key", "auto_extract", "colour_trace", "fill_region", "erase",
     "use_category_names", "add_series", "rename_series", "remove_series", "list_points", "place_points", "place_guide_points", "move_point", "select_points", "delete_points", "split_line", "keep_markers", "join_lines",
     "move_to_line", "set_level", "set_shape", "use_label_read", "find_lines", "mask_area", "curve_fit", "clear_curve_fit", "geometry", "clear_geometry", "measure", "set_scale",
 ];
@@ -367,15 +367,21 @@ impl PlotTracerApp {
             }
             "add_graph" => c.add_graph(),
             "go_to_graph" => c.go_to_graph(),
-            "mark_data_area" | "mark_legend" | "erase" => {
+            "mark_data_area" | "mark_legend" | "mark_size_key" | "erase" => {
+                if name == "mark_size_key" && !c.app.w.reads_bubbles() {
+                    let label = c.app.w.session.get_config().label;
+                    return Err(format!("A {label} figure has no size key; mark_size_key is for Bubble charts."));
+                }
                 let r = c.args.region("region").ok_or(NEEDS_REGION)?;
                 if !c.app.w.in_figure((r.x, r.y)) || !c.app.w.in_figure((r.x + r.width, r.y + r.height)) {
                     let (w, h) = c.app.w.image.as_ref().map_or((0, 0), |i| (i.width, i.height));
                     return Err(format!("That rectangle is not inside the figure, which is {w} × {h} pixels."));
                 }
+                let values = c.args.get("values").and_then(Value::as_array).map(|v| v.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
                 c.card(match name {
                     "mark_data_area" => Card::DataArea(r),
                     "mark_legend" => Card::MarkLegend(r),
+                    "mark_size_key" => Card::MarkSizeKey(r, values),
                     _ => Card::Erase(r),
                 })
             }
@@ -568,9 +574,10 @@ impl Call<'_> {
         };
         let lines: Vec<String> = (from..end).map(line).collect();
         let more = if end < pts.len() { format!("\n({} more; pass from: {} to see them.)", pts.len() - end, end + 1) } else { String::new() };
+        let third = if !self.app.w.reads_bubbles() { "" } else if self.app.w.session.size_scale().is_some() { "\nThe third value is the size, by the size key." } else { "\nThe third value is the bubble's diameter in pixels; mark_size_key turns it into its size." };
         let worth = self.app.w.pixel_worth().map(|r| format!("\n{r}")).unwrap_or_default();
         let lines = if lines.is_empty() { "  (no points)".into() } else { lines.join("\n") };
-        Ok(text(format!("{}{worth}\n{lines}{more}", self.describe(i))).into())
+        Ok(text(format!("{}{third}{worth}\n{lines}{more}", self.describe(i))).into())
     }
 
     fn not_taken(&self, what: &str) -> String {
@@ -597,6 +604,10 @@ impl Call<'_> {
             if let Some(k) = (0..all.len()).find(|k| !placed.contains(k) && all[*k].x == x && all[*k].y == y) {
                 placed.push(k);
             }
+        }
+        // a bubble's point stands in its middle, not where the click was
+        if self.app.w.reads_bubbles() {
+            placed = (before..all.len()).collect();
         }
         self.step(format!("Placed {} in \"{}\"", counted(took, "point", "points"), self.name(i)));
         self.app.w.show_selection(i, &placed);
