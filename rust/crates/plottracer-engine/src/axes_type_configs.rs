@@ -290,6 +290,8 @@ pub enum ExportShape {
     Bins,
     Heatmap,
     Contour,
+    /// An Area figure with a line or an area on it.
+    Shapes,
 }
 
 impl ExportShape {
@@ -300,6 +302,7 @@ impl ExportShape {
             ExportShape::Bins => "bins",
             ExportShape::Heatmap => "heatmap",
             ExportShape::Contour => "contour",
+            ExportShape::Shapes => "shapes",
         }
     }
 }
@@ -1182,7 +1185,7 @@ pub fn map_axes_config() -> AxesTypeConfig {
             step("p1", "P1", "#e0a458", "Click one end of a reference line of known real-world length", vec![]),
             step("p2", "P2", "#5fb4e0", "Click the other end of the reference line", vec![vf("scaleLength", "length", ValueSlot::Dx)]),
         ],
-        ..base(GraphType::Map, "map", "Map", AxesKind::Map)
+        ..base(GraphType::Map, "map", "Area", AxesKind::Map)
     }
 }
 

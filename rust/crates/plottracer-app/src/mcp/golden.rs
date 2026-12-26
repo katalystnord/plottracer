@@ -59,6 +59,11 @@ pub fn carried_out(app: &mut PlotTracerApp, stage: Stage) -> Reply {
     }
 }
 
+/// What the web app says where this one has more: the Map type is Area here, and exports GeoJSON.
+fn as_the_web_app(text: &str) -> String {
+    text.replace("map (Area)", "map (Map)").replace("csv, tsv, json, geojson.", "csv, tsv, json.")
+}
+
 #[test]
 fn every_call_is_answered_as_the_web_app_answers_it() {
     let mut wrong = Vec::new();
@@ -70,7 +75,7 @@ fn every_call_is_answered_as_the_web_app_answers_it() {
             let name = call[0].as_str().unwrap();
             let stage = app.agent_do(name, Args::new(call[1].clone())).unwrap_or_else(|| panic!("no tool {name}"));
             let got = carried_out(&mut app, stage);
-            let content: Vec<Value> = got.content.iter().map(|c| if let Content::Text(t) = c { json!(t) } else { json!("[picture]") }).collect();
+            let content: Vec<Value> = got.content.iter().map(|c| if let Content::Text(t) = c { json!(as_the_web_app(t)) } else { json!("[picture]") }).collect();
             let got = json!({ "refused": got.refused, "content": content });
             asked += 1;
             if got != *want {
@@ -170,7 +175,7 @@ fn the_state_is_described_the_same() {
             }
             _ => {}
         }
-        assert_eq!(describe_state(&f), c["output"].as_str().unwrap(), "{name}");
+        assert_eq!(as_the_web_app(&describe_state(&f)), c["output"].as_str().unwrap(), "{name}");
     }
 }
 
@@ -182,4 +187,29 @@ fn the_tools_offered_are_the_web_apps_and_one_of_our_own() {
     let mut tools = crate::mcp::bridge::tools().clone();
     crate::mcp::bridge::only_the_web_apps(tools.as_array_mut().unwrap());
     assert_eq!(tools.to_string(), all["cases"][0]["output"].to_string());
+}
+
+/// Case 13 of docs/v3.3-area-cases.md.
+#[test]
+fn an_agent_draws_an_area_with_a_hole_and_reads_its_measures() {
+    let mut app = started(&json!({ "config": "map", "clicks": [[100, 250, []], [200, 250, ["50"]]], "lines": null }));
+    let ask = |app: &mut PlotTracerApp, name: &str, args: Value| {
+        let stage = app.agent_do(name, Args::new(args)).unwrap();
+        let r = carried_out(app, stage);
+        let said = r.content.iter().filter_map(|c| if let Content::Text(t) = c { Some(t.as_str()) } else { None }).collect::<String>();
+        (r.refused, said)
+    };
+    let square = |x: i32, side: i32| json!([{ "x": x, "y": x }, { "x": x + side, "y": x }, { "x": x + side, "y": x + side }, { "x": x, "y": x + side }]);
+    let (refused, said) = ask(&mut app, "set_shape", json!({ "series": 1, "another_ring": true }));
+    assert!(refused && said.contains("no area yet"), "{said}");
+    assert!(!ask(&mut app, "set_shape", json!({ "series": 1, "shape": "area" })).0);
+    ask(&mut app, "place_points", json!({ "series": 1, "points": square(50, 100) }));
+    let (refused, said) = ask(&mut app, "set_shape", json!({ "series": 1, "another_ring": true }));
+    assert!(!refused && said.contains("Area 2500"), "half a unit to the pixel: {said}");
+    ask(&mut app, "place_points", json!({ "series": 1, "points": square(80, 20) }));
+    let said = describe_state(&app.agent_facts());
+    assert!(said.contains("an area of 8 vertices (area 2400.00"), "{said}");
+    let (_, said) = ask(&mut app, "export", json!({ "format": "geojson" }));
+    let j: Value = serde_json::from_str(&said[said.find('{').unwrap()..=said.rfind('}').unwrap()]).unwrap();
+    assert_eq!(j["features"][0]["geometry"]["coordinates"].as_array().unwrap().len(), 2, "{said}");
 }

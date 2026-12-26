@@ -51,14 +51,15 @@ Pick the graph type from the **card picker** in the top bar - each type shows it
 own icon, so a bar chart and a histogram are told apart by their shape rather than
 by reading two similar names. The types are **XY** (linear/log/date), **Contour**,
 **Bar**, **Span chart**, **Stacked bar**, **Polar**, **Spider / Radar**,
-**Pie / Donut**, **Heatmap**, **Ternary**, **Map**, **Circular chart recorder**,
+**Pie / Donut**, **Heatmap**, **Ternary**, **Area** (maps and
+micrographs), **Circular chart recorder**,
 **Histogram**, **Box plot**, **Candlestick**, or **Line** (categorical X).
 
 PlotTracer looks at a picture the moment it is opened, dropped or pasted, and at a page
 of a document once its figure is captured, and may **suggest** a graph type: that type's
 card in the picker is outlined green with **Suggested** under its name. While nothing has
 been done to the figure yet, the type switches to it. A type you pick yourself, even the
-same one, is your choice and is never overridden. It can suggest XY, Bar, Box plot, Pie, Map, Heatmap, Spider,
+same one, is your choice and is never overridden. It can suggest XY, Bar, Box plot, Pie, Area, Heatmap, Spider,
 Ternary, Polar and Contour, and says nothing when it is not sure or when the figure
 is of a type it cannot name. Polar and contour figures are the ones it misses most.
 
@@ -297,7 +298,7 @@ the graph type is grayed).
   - **Color trace** - every pixel of the picked color inside the data area, in
     one pass; on XY and Contour it reads markers (one point per marker, and markers
     drawn over each other taken apart into one point each), where Find lines reads
-    the lines. On Polar, Ternary, Map and the circular chart recorder,
+    the lines. On Polar, Ternary, Area and the circular chart recorder,
     where Find lines does not run, its **Shape** choice reads a curve or scattered
     points. The series then **takes that color**.
   - **Fill a region** - click one point on a solid curve; it spreads along the
@@ -403,6 +404,34 @@ stopped, so nothing is recorded and the message says which axis and what to chec
 (usually a known point calibrated on an inner ring). Those axes stay empty and the
 capture cursor lands on them, so what the trace refused is what you are asked for
 next. A reading you placed by hand is never overwritten.
+
+### Points, lines and areas on a map or micrograph
+
+On an **Area** figure, calibrated by its scale bar, each series is one of three
+things, picked with **Points | Line | Area** on the Data extraction card or over the
+table:
+
+- **Points**: each click is a place of its own.
+- **Line**: the clicks are joined, and the **length** is shown.
+- **Area**: the clicks go round it, the last joined to the first. The inside is
+  shaded, and the **area** and the length of the outline are shown.
+
+Changing the kind keeps the points. A click on the line itself puts a point in
+between; drag, nudge and delete work as for any point. **Next area** (or **Next
+line**, or `Enter`) finishes the one in hand: the next click begins another, in a
+series of its own.
+
+**Another ring** gives an area a further outline. One drawn inside is taken off, a
+lake in a park; one drawn beside is added, an island. What is shaded is what is
+counted.
+
+**Fill a region** on an Area series takes the outline of the region you click, with
+names and symbols printed on it left in. The next region you click is an area of its
+own.
+
+The export has a row for every point, with its shape and ring, and a second table with
+the length and area of each. **GeoJSON** in the Export menu writes the same shapes for
+mapping programs.
 
 ## 6. Correct
 

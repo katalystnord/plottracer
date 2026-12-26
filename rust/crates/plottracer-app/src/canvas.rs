@@ -760,7 +760,15 @@ impl Workspace {
     /// The point alone, not yet a step of its own. Whether it was placed.
     pub(crate) fn place_point_like_a_click(&mut self, x: f64, y: f64) -> bool {
         self.note_off_axis(x, y);
-        match self.session.add_data_point(x, y) {
+        let placed = if self.shape_in_hand() == plottracer_engine::shapes::ShapeKind::Points {
+            self.session.add_data_point(x, y)
+        } else {
+            let ring = self.ring_waits();
+            self.canvas.new_ring = None;
+            // a line's own width on the screen, and a little: what looks like a click on it is one
+            Ok(self.session.add_shape_vertex(x, y, ring, 5.0 / self.view.scale))
+        };
+        match placed {
             Ok(DataPointClickResult::PointAdded) => {}
             Ok(DataPointClickResult::Ignored) => return false,
             Err(e) => {

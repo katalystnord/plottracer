@@ -21,7 +21,7 @@ use plottracer_engine::common_x::{apart_note, at_common_x, go_back, same_x_axis,
 use plottracer_engine::colour_measure::colour_measure_reading;
 use plottracer_engine::csv_export::{HeatmapExportCell, HeatmapKeyExport, HeatmapValueSource, MeasurementCsvRow};
 use plottracer_engine::curve_fit_panel::get_curve_fit_state;
-use plottracer_engine::export_assembly::{build_export_json, build_export_sections, rows_on_axes, ExportAssemblyInput, ExportScope};
+use plottracer_engine::export_assembly::{build_export_json, build_export_sections, build_geojson, rows_on_axes, ExportAssemblyInput, ExportScope};
 use plottracer_engine::export_capability::{export_omission_note, format_limitation_note, ExportContent, ExportTarget};
 use plottracer_engine::export_naming::{export_base_name, export_filter_name, NamedExportFormat};
 use plottracer_engine::geometry_panel::get_geometry_state;
@@ -44,10 +44,11 @@ impl ExportFormat {
 }
 
 /// In the menu's order; a spreadsheet is no text, so it has no copy button.
-const FORMATS: [(ExportTarget, &str, bool); 9] = [
+const FORMATS: [(ExportTarget, &str, bool); 10] = [
     (ExportTarget::Table(TableFormat::Csv), "CSV (.csv)", true),
     (ExportTarget::Table(TableFormat::Tsv), "TSV (.tsv)", true),
     (ExportTarget::Json, "JSON (.json)", true),
+    (ExportTarget::GeoJson, "GeoJSON (.geojson)", true),
     (ExportTarget::Ods, "OpenDocument (.ods)", false),
     (ExportTarget::Xlsx, "Excel (.xlsx)", false),
     (ExportTarget::Table(TableFormat::Latex), "LaTeX table (.tex)", true),
@@ -55,6 +56,9 @@ const FORMATS: [(ExportTarget, &str, bool); 9] = [
     (ExportTarget::Table(TableFormat::Python), "Python (.py)", true),
     (ExportTarget::Table(TableFormat::R), "R (.R)", true),
 ];
+
+/// The refusal for GeoJSON off the Area type.
+pub const NO_GEOJSON: &str = "GeoJSON holds the shapes of an Area figure; this one is of another graph type.";
 
 /// The part of the sidebar's grip that stands on the canvas.
 const GRIP: f32 = 4.0;
@@ -100,6 +104,7 @@ impl Rendered {
 pub(crate) fn file_kind(t: ExportTarget) -> (&'static str, &'static str) {
     match t {
         ExportTarget::Json => (export_filter_name(NamedExportFormat::Json), "json"),
+        ExportTarget::GeoJson => ("GeoJSON", "geojson"),
         ExportTarget::Ods => ("OpenDocument spreadsheet", "ods"),
         ExportTarget::Xlsx => ("Excel workbook", "xlsx"),
         ExportTarget::Table(f) => (export_filter_name(NamedExportFormat::Table(f)), f.extension()),
@@ -139,7 +144,7 @@ impl Workspace {
 
     pub fn render_export(&mut self, target: ExportTarget, full_precision: bool, decimal_comma: bool) -> Result<Rendered, String> {
         self.refresh_color_key();
-        if self.exports_every_graph() {
+        if self.exports_every_graph() && target != ExportTarget::GeoJson {
             return self.render_every_graph(target, full_precision, decimal_comma);
         }
         let Some(axes) = self.session.get_axes() else { return Err("Calibrate the axes before exporting data.".into()) };
@@ -160,6 +165,8 @@ impl Workspace {
         };
         Ok(match target {
             ExportTarget::Json => Rendered::Text(build_export_json(&input)),
+            ExportTarget::GeoJson if self.session.records_shapes() => Rendered::Text(build_geojson(&input)),
+            ExportTarget::GeoJson => return Err(NO_GEOJSON.into()),
             ExportTarget::Ods => Rendered::Ods(build_export_sections(&input)),
             ExportTarget::Xlsx => Rendered::Xlsx(build_export_sections(&input)),
             ExportTarget::Table(f) => Rendered::Text(render_table(&build_export_sections(&input), f, RenderOptions { decimal_comma })),
@@ -200,7 +207,7 @@ impl Workspace {
             }
         }
         Ok(match target {
-            ExportTarget::Json => Rendered::Text(graphs_json(&json)),
+            ExportTarget::Json | ExportTarget::GeoJson => Rendered::Text(graphs_json(&json)),
             ExportTarget::Ods => Rendered::Ods(sections),
             ExportTarget::Xlsx => Rendered::Xlsx(sections),
             ExportTarget::Table(f) => Rendered::Text(render_table(&sections, f, RenderOptions { decimal_comma })),
@@ -483,7 +490,8 @@ impl PlotTracerApp {
             let content = self.w.export_content();
             ui.add(small(export_omission_note(&content)));
             ui.add_space(4.0);
-            for (target, label, copyable) in FORMATS {
+            let shapes = self.w.session.records_shapes();
+            for (target, label, copyable) in FORMATS.into_iter().filter(|f| shapes || f.0 != ExportTarget::GeoJson) {
                 ui.horizontal(|ui| {
                     let width = ui.available_width() - if copyable { 31.0 } else { 0.0 };
                     let r = menu_row(ui, label, width);

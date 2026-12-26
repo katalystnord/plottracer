@@ -12,6 +12,8 @@ use crate::table_formats::TableFormat;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExportTarget {
     Json,
+    /// Shapes for a map program; the Area type's alone.
+    GeoJson,
     Xlsx,
     Ods,
     Table(TableFormat),
@@ -21,6 +23,7 @@ impl ExportTarget {
     pub fn from_id(id: &str) -> Option<ExportTarget> {
         Some(match id {
             "json" => ExportTarget::Json,
+            "geojson" => ExportTarget::GeoJson,
             "xlsx" => ExportTarget::Xlsx,
             "ods" => ExportTarget::Ods,
             other => ExportTarget::Table(TableFormat::from_id(other)?),

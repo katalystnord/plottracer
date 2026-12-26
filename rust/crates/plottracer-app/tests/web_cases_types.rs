@@ -141,7 +141,7 @@ fn ternary_names_its_corners_and_follows_a_moved_one() {
 
 #[test]
 fn a_map_needs_one_length_and_follows_a_moved_end() {
-    let mut a = App::web("Map");
+    let mut a = App::web("Area");
     a.tick(Role::RadioButton, "Top left");
     a.mark_area((90.0, 150.0), (420.0, 450.0));
     a.assert_says("1/2 - P1");

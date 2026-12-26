@@ -176,11 +176,13 @@ cases: `docs/v3.2-graphs-cases.md` (*suggested by Claude, for David to try and c
 - [x] Automatic axis detection of a Y axis at the right
 - [x] Rows at common X values over graphs that share their X axis
 
-## Later, in this order
+## 3.3: more kinds of figure
 
-1. **Area:** the Map type becomes points, lines and areas
-2. **Mosaic charts**
-3. **Bubble charts**
+- [x] **Area:** the Map type becomes points, lines and areas, with their lengths and areas, holes and islands, a region's
+      outline in one click, and GeoJSON. Cases: `docs/v3.3-area-cases.md` (*the record agreed 2026-10-07; the buttons and
+      the words suggested by Claude, for David to try and correct*)
+- [ ] **Mosaic charts**
+- [ ] **Bubble charts**
 
 ## Not placed
 

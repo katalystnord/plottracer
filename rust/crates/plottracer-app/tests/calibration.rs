@@ -268,7 +268,7 @@ fn a_ternary_figure_with_its_corners_named() {
 
 #[test]
 fn a_map_from_its_scale_bar() {
-    let mut a = App::over("Map", "map-collection-sites");
+    let mut a = App::over("Area", "map-collection-sites");
     a.mark((70.0, 170.0), (910.0, 640.0));
     a.step("p1", (90.0, 730.0), &[]);
     a.step("p2", (290.0, 730.0), &["200"]);

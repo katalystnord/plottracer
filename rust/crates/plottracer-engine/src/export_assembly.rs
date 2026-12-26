@@ -27,6 +27,7 @@ use plottracer_core::algorithms::geometry::GeometryResult;
 use plottracer_core::algorithms::histogram::HistogramBin;
 use plottracer_core::model::dataset::Dataset;
 use plottracer_core::model::export_precision::{make_rounder, PrecisionMode};
+use crate::shapes::{geojson, ring_indices, shape_of, NamedShape, ShapeKind, ShapeMeasure};
 use plottracer_core::model::plot_data_axes::AnyAxes;
 use plottracer_core::model::plot_data_format::Json;
 
@@ -45,6 +46,7 @@ pub enum ExportShape {
     Bins,
     Heatmap,
     Contour,
+    Shapes,
 }
 
 /// What an export reads from the calibration session. `index: None` asks about the active series, as the
@@ -74,6 +76,13 @@ pub trait ExportSession {
     fn error_rows_by_tuple(&self, index: usize, precision: PrecisionMode) -> Vec<Option<Vec<Option<f64>>>>;
     fn error_delta_rows_by_tuple(&self, index: usize, precision: PrecisionMode) -> Vec<Option<Vec<Option<f64>>>>;
     fn contour_level(&self, index: usize) -> Option<ContourLevel>;
+    /// A line's or an area's measures.
+    fn shape_measure(&self, _index: usize) -> Option<ShapeMeasure> {
+        None
+    }
+    fn shape_units(&self) -> Option<String> {
+        None
+    }
 }
 
 /// One export's inputs.
@@ -182,30 +191,19 @@ pub fn build_export_json(input: &ExportAssemblyInput) -> String {
     let active_name = infos.iter().find(|i| i.active).map(|i| i.name.clone()).unwrap_or_default();
     match session.export_shape() {
         ExportShape::Contour => {
-            let block = contour_section(session, input.scope, input.precision);
-            let keys: Vec<String> = block.header.iter().map(cell_string).collect();
-            let rows = block
-                .rows
-                .iter()
-                .map(|row| {
-                    let mut o = Json::obj();
-                    for (k, key) in keys.iter().enumerate() {
-                        o.set(
-                            key,
-                            match row.get(k) {
-                                None => Json::Null,
-                                Some(Cell::Text(t)) if t.is_empty() => Json::Null,
-                                Some(Cell::Text(t)) => Json::Str(t.clone()),
-                                Some(Cell::Num(n)) => Json::Num(*n),
-                            },
-                        );
-                    }
-                    o
-                })
-                .collect();
             let mut doc = Json::obj();
             doc.set("type", Json::Str("contour".into()));
-            doc.set("rows", Json::Arr(rows));
+            doc.set("rows", rows_json(&contour_section(session, input.scope, input.precision)));
+            if !input.measures.is_empty() {
+                doc.set("measurements", measurements_json(input.measures));
+            }
+            stringify_pretty(&doc)
+        }
+        ExportShape::Shapes => {
+            let mut doc = Json::obj();
+            doc.set("type", Json::Str("shapes".into()));
+            doc.set("shapes", rows_json(&shapes_section(session, input.scope)));
+            doc.set("vertices", rows_json(&vertices_section(session, input.scope, input.precision)));
             if !input.measures.is_empty() {
                 doc.set("measurements", measurements_json(input.measures));
             }
@@ -359,6 +357,90 @@ pub fn contour_section(session: &dyn ExportSession, scope: ExportScope, precisio
     TableSection { title: None, header, rows }
 }
 
+/// A block's rows as objects keyed by its header; an empty cell is null.
+fn rows_json(block: &TableSection) -> Json {
+    let keys: Vec<String> = block.header.iter().map(cell_string).collect();
+    let row = |row: &Vec<Cell>| {
+        let mut o = Json::obj();
+        for (k, key) in keys.iter().enumerate() {
+            o.set(
+                key,
+                match row.get(k) {
+                    None => Json::Null,
+                    Some(Cell::Text(t)) if t.is_empty() => Json::Null,
+                    Some(Cell::Text(t)) => Json::Str(t.clone()),
+                    Some(Cell::Num(n)) => Json::Num(*n),
+                },
+            );
+        }
+        o
+    };
+    Json::Arr(block.rows.iter().map(row).collect())
+}
+
+fn text_cells(texts: &[&str]) -> Vec<Cell> {
+    texts.iter().map(|t| Cell::Text(t.to_string())).collect()
+}
+
+/// An Area figure's series that hold anything.
+fn drawn_shapes(session: &dyn ExportSession, scope: ExportScope) -> Vec<(DatasetInfo, ShapeKind)> {
+    let active = session.active_dataset_index();
+    let kind = |i: &DatasetInfo| session.datasets().get(i.index).filter(|d| d.get_count() > 0).map(shape_of);
+    session.dataset_infos().into_iter().filter(|i| scope == ExportScope::All || i.index == active).filter_map(|i| kind(&i).map(|k| (i, k))).collect()
+}
+
+/// The shapes' record: one row per vertex, ring by ring, the long form `geom_polygon(group, subgroup)` takes. The rings
+/// are numbered from 1.
+fn vertices_section(session: &dyn ExportSession, scope: ExportScope, precision: PrecisionMode) -> TableSection {
+    let mut rows = Vec::new();
+    for (info, kind) in drawn_shapes(session, scope) {
+        let read = session.export_rows(info.index, precision);
+        for (n, (_, at)) in ring_indices(&session.datasets()[info.index]).into_iter().enumerate() {
+            for r in at.into_iter().filter_map(|i| read.get(i)) {
+                let value = |d: usize| match r.values.get(d) {
+                    Some(plottracer_core::model::export_values::ExportValue::Num(n)) => Cell::Num(*n),
+                    _ => Cell::Text(String::new()),
+                };
+                rows.push(vec![Cell::Text(info.name.clone()), Cell::Text(kind.as_str().into()), Cell::Num(n as f64 + 1.0), value(0), value(1)]);
+            }
+        }
+    }
+    TableSection { title: None, header: text_cells(&["Shape", "Kind", "Ring", "X", "Y"]), rows }
+}
+
+/// What each shape measures. The length of an area is its outline's.
+fn shapes_section(session: &dyn ExportSession, scope: ExportScope) -> TableSection {
+    let figures = |v: f64| Cell::Num(plottracer_core::algorithms::curve_fit::js_to_precision(v, 6).parse().unwrap_or(v));
+    let units = session.shape_units().unwrap_or_default();
+    let rows = drawn_shapes(session, scope)
+        .into_iter()
+        .map(|(info, kind)| {
+            let m = session.shape_measure(info.index);
+            let cell = |v: Option<f64>| v.map_or(Cell::Text(String::new()), figures);
+            vec![Cell::Text(info.name), Cell::Text(kind.as_str().into()), cell(m.map(|m| m.length)), cell(m.and_then(|m| m.area)), Cell::Text(units.clone())]
+        })
+        .collect();
+    TableSection { title: Some("Shapes".into()), header: text_cells(&["Shape", "Kind", "Length", "Area", "Unit"]), rows }
+}
+
+/// The figure as GeoJSON; for the Area type alone.
+pub fn build_geojson(input: &ExportAssemblyInput) -> String {
+    let session = input.session;
+    let number = |v: Option<&plottracer_core::model::export_values::ExportValue>| match v {
+        Some(plottracer_core::model::export_values::ExportValue::Num(n)) => *n,
+        _ => f64::NAN,
+    };
+    let shapes: Vec<NamedShape> = drawn_shapes(session, input.scope)
+        .into_iter()
+        .map(|(info, kind)| {
+            let read = session.export_rows(info.index, input.precision);
+            let ring = |at: Vec<usize>| at.into_iter().filter_map(|i| read.get(i)).map(|r| (number(r.values.first()), number(r.values.get(1)))).filter(|p| p.0.is_finite() && p.1.is_finite()).collect();
+            NamedShape { rings: ring_indices(&session.datasets()[info.index]).into_iter().map(|(_, at)| ring(at)).collect(), name: info.name, kind }
+        })
+        .collect();
+    stringify_pretty(&geojson(&shapes, session.shape_units().as_deref()))
+}
+
 /// The section list every non-JSON format renders from.
 pub fn build_export_sections(input: &ExportAssemblyInput) -> Vec<TableSection> {
     let session = input.session;
@@ -373,6 +455,10 @@ pub fn build_export_sections(input: &ExportAssemblyInput) -> Vec<TableSection> {
     let mut geometries: Vec<(String, GeometryResult)> = Vec::new();
     match session.export_shape() {
         ExportShape::Contour => sections.push(contour_section(session, input.scope, input.precision)),
+        ExportShape::Shapes => {
+            sections.push(vertices_section(session, input.scope, input.precision));
+            sections.push(shapes_section(session, input.scope));
+        }
         ExportShape::Heatmap => {
             let cells = input.heatmap_cells.unwrap_or(&[]);
             let round_value = key_value_rounder(input.heatmap_key, input.precision == PrecisionMode::Full);

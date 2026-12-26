@@ -6,6 +6,8 @@ use crate::cell_editor::Edit;
 use crate::format::{edit_seed, fmt_value, value_text};
 use crate::table_actions::{NameOf, ValueOf};
 use egui::Align;
+use plottracer_engine::shapes::ring_indices;
+use std::collections::HashMap;
 use plottracer_core::model::date_conversion::{date_text, MonthNames};
 use plottracer_core::model::math_functions::js;
 use plottracer_engine::axes_type_configs::ExportShape;
@@ -15,6 +17,8 @@ use plottracer_engine::spreadsheet_model::{build_spreadsheet_series, is_cell_edi
 #[derive(Clone, Copy)]
 enum Part {
     Category,
+    /// The ring of an area the vertex is on, where a shape has several.
+    Ring,
     Value(usize),
     /// An error series' offset from the reading it belongs to.
     Delta,
@@ -25,6 +29,8 @@ pub(super) struct Points {
     series: Vec<SpreadsheetSeries>,
     /// Column 1 and on: whose it is, and what.
     parts: Vec<(usize, Part)>,
+    /// By series: which ring each vertex is on, from 1.
+    rings: Vec<(usize, HashMap<usize, usize>)>,
     dates: Vec<Option<String>>,
     editable: bool,
     greyed: bool,
@@ -50,6 +56,7 @@ pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
     let number = Column { min: 0.0, align: Align::Max, pad: (8.0, 8.0), rule: false, title: "#".into() };
     let mut columns = vec![number];
     let mut parts = Vec::new();
+    let mut ring_numbers: Vec<(usize, HashMap<usize, usize>)> = Vec::new();
     let (mut groups, mut names, mut subs): (Vec<Head>, Vec<Head>, Vec<Head>) = Default::default();
     let mut corner = Head { tall: 2, ..Head::new(0, "#", Align::Max) };
     corner.ink = Ink::Legend;
@@ -74,6 +81,11 @@ pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
         };
         if category {
             add(Part::Category, "Category");
+        }
+        let rings = if s.records_shapes() { s.all_series().get(x.index).map(ring_indices).unwrap_or_default() } else { Vec::new() };
+        if rings.len() > 1 {
+            add(Part::Ring, "Ring");
+            ring_numbers.push((x.index, rings.into_iter().enumerate().flat_map(|(n, (_, at))| at.into_iter().map(move |i| (i, n + 1))).collect()));
         }
         if x.deltas.is_empty() {
             for (d, label) in labels.iter().enumerate() {
@@ -106,7 +118,7 @@ pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
         heads.insert(0, groups);
     }
     let rows = spreadsheet_max_rows(&series);
-    let points = Points { series, parts, dates: s.get_table_date_formats(), editable, greyed };
+    let points = Points { series, parts, rings: ring_numbers, dates: s.get_table_date_formats(), editable, greyed };
     Sheet { id: "points", columns, heads, rows, boxed: true, empty: rows == 0, body: Body::Points(points) }
 }
 
@@ -165,6 +177,7 @@ impl Points {
                     beside(stored.to_string())
                 }
             }
+            Part::Ring => beside(self.rings.iter().find(|r| r.0 == s.index).and_then(|r| r.1.get(&pixel)).map_or(String::new(), usize::to_string)),
             Part::Delta => beside(s.deltas.get(row).copied().flatten().map_or(String::new(), |d| format!("{}{}", if d > 0.0 { "+" } else { "" }, fmt_value(d)))),
             Part::Error(e) => beside(super::error_text(s.error_values.get(row).and_then(|r| r.get(e).copied().flatten()))),
             Part::Value(dim) => self.value(s, row, pixel, dim),

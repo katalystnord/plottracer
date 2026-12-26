@@ -75,7 +75,7 @@ impl App {
     /// A bundled figure under this graph type, picked in the top bar, and captured.
     pub fn over(kind: &str, sample: &str) -> App {
         let mut a = App::opened(kind, &repo().join(format!("samples/{sample}.png")));
-        if !matches!(kind, "XY" | "Histogram" | "Contour" | "Map") && !sample.starts_with("bar") {
+        if !matches!(kind, "XY" | "Histogram" | "Contour" | "Area") && !sample.starts_with("bar") {
             a.clear_of_the_card();
         }
         a

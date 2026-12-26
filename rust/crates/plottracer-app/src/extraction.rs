@@ -546,7 +546,7 @@ impl Workspace {
     }
 
     pub fn add_series(&mut self) {
-        self.session.add_dataset(None);
+        self.session.add_shape();
         self.clear_selection();
         self.commit();
     }
@@ -575,12 +575,29 @@ impl Workspace {
     pub(crate) fn fill_points(&mut self, x: f64, y: f64) -> Result<usize, String> {
         let img = self.reading_image().ok_or("No image loaded.")?;
         let region = self.search_region().map(|r| Region { x: r.x, y: r.y, width: r.width, height: r.height });
+        if self.shape_in_hand() == plottracer_engine::shapes::ShapeKind::Area {
+            return self.fill_outline(x, y, region);
+        }
         let i = &self.extraction.inputs;
         let r = run_segment_fill(&img.rgba, img.width, img.height, x, y, i.fill_threshold, i.points_per_trace, region)?;
         self.extraction.fill_error = None;
         let before = self.session.get_data_points().len();
         self.session.add_segment_fill_points(&r.points.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>());
         Ok(self.session.get_data_points().len().saturating_sub(before))
+    }
+
+    /// The outline of the region at a pixel: the active area's, a ring more of it, or the next area's.
+    fn fill_outline(&mut self, x: f64, y: f64, region: Option<Region>) -> Result<usize, String> {
+        let img = self.reading_image().ok_or("No image loaded.")?;
+        let mask = plottracer_engine::segment_fill_run::fill_region(&img.rgba, img.width, img.height, x, y, self.extraction.inputs.fill_threshold, region)?;
+        // the stairs of its pixels, two high where the edge is blurred, are the picture's and not the outline's
+        let outline = plottracer_engine::shapes::outline_of(&mask, img.width, img.height, 1.5);
+        self.extraction.fill_error = None;
+        let ring = self.ring_waits();
+        self.canvas.new_ring = None;
+        self.session.add_outline(&outline, ring);
+        self.clear_selection();
+        Ok(outline.len())
     }
 
     /// Follow guide points: another anchor, and the curve through all of them drawn again.

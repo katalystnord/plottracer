@@ -115,6 +115,13 @@ pub fn flood_fill(
     threshold: f64,
     bounds: Option<FillBounds>,
 ) -> FloodFillResult {
+    flood_fill_up_to(data, width, height, seed_x, seed_y, threshold, bounds, MAX_FILL_PX)
+}
+
+/// [`flood_fill`] with a limit of its own: a curve's fill is stopped where it is no longer a curve's, a region on a map
+/// may be most of the picture.
+#[allow(clippy::too_many_arguments)]
+pub fn flood_fill_up_to(data: &[u8], width: usize, height: usize, seed_x: usize, seed_y: usize, threshold: f64, bounds: Option<FillBounds>, most: usize) -> FloodFillResult {
     let mut mask = vec![0u8; width * height];
     if seed_x >= width || seed_y >= height {
         return FloodFillResult { mask, filled: 0 };
@@ -134,7 +141,7 @@ pub fn flood_fill(
     mask[seed_y * width + seed_x] = 1; // the seed defines the color, so it always matches
     let mut head = 0;
     let mut filled = 0;
-    while head < queue.len() && filled < MAX_FILL_PX {
+    while head < queue.len() && filled < most {
         let (cx, cy) = queue[head];
         head += 1;
         filled += 1;

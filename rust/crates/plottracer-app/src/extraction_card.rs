@@ -173,6 +173,7 @@ impl PlotTracerApp {
             card::divider(ui);
             ui.label(small("Find individual series"));
             self.series_part(ui);
+            self.shape_part(ui);
             ui.scope(|ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 self.tool_row(ui, &[ToolMode::FindLines, ToolMode::ColorTrace]);

@@ -61,7 +61,7 @@ fn its_chip_asks_for_it_again_and_is_put_down_with_the_card() {
 
 #[test]
 fn every_type_asks_for_it_first_and_a_change_of_type_keeps_it() {
-    for kind in ["Polar", "Ternary", "Map", "Circular Chart Recorder", "Spider / Radar", "Pie / Donut"] {
+    for kind in ["Polar", "Ternary", "Area", "Circular Chart Recorder", "Spider / Radar", "Pie / Donut"] {
         let a = App::web(kind);
         a.assert_says("drag on image");
         a.assert_says("Mark the data area: drag a box from one corner of the plot to the opposite corner");

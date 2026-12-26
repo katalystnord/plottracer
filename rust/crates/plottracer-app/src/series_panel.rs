@@ -102,6 +102,7 @@ impl PlotTracerApp {
         if self.w.session.get_export_shape() == ExportShape::Contour {
             self.level_row(ui, active.index);
         }
+        self.shape_part(ui);
         let others = self.w.other_lines();
         if !others.is_empty() {
             ui.horizontal(|ui| {

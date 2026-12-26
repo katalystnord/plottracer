@@ -70,7 +70,7 @@ impl To {
     }
 
     fn is_text(self) -> bool {
-        matches!(self, To::Data(ExportTarget::Json | ExportTarget::Table(_)))
+        matches!(self, To::Data(ExportTarget::Json | ExportTarget::GeoJson | ExportTarget::Table(_)))
     }
 }
 
@@ -88,7 +88,7 @@ struct Wish {
 }
 
 fn types() -> Vec<String> {
-    plottracer_engine::axes_type_configs::all_axes_type_configs().into_iter().map(|c| c.id.to_string()).collect()
+    plottracer_engine::axes_type_configs::all_axes_type_configs().into_iter().map(|c| if c.id == "map" { "area".to_string() } else { c.id.to_string() }).collect()
 }
 
 fn understood(args: &[String]) -> Result<Wish, String> {
@@ -114,7 +114,9 @@ fn understood(args: &[String]) -> Result<Wish, String> {
             "--out" => w.out = Some(value("a file or a folder")?),
             "--type" => {
                 let v = value("a graph type")?;
-                if !types().contains(&v) {
+                // as the window calls it; projects keep the name the type had before it held areas
+                let v = if v == "area" { "map".to_string() } else { v };
+                if v != "map" && !types().contains(&v) {
                     return Err(format!("There is no graph type \"{v}\". The types are {}.", types().join(", ")));
                 }
                 w.kind = Some(v);

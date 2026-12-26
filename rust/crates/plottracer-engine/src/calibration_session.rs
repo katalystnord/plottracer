@@ -4636,6 +4636,9 @@ impl CalibrationSession {
         if let Some(s) = self.config.export_shape {
             return s;
         }
+        if self.records_shapes() && self.datasets.iter().any(|d| crate::shapes::shape_of(d) != crate::shapes::ShapeKind::Points) {
+            return ExportShape::Shapes;
+        }
         if self.has_slots() && self.config.tuple_members != Some(crate::axes_type_configs::TupleMembers::Independent) {
             ExportShape::Tuples
         } else {
@@ -4643,10 +4646,10 @@ impl CalibrationSession {
         }
     }
 
-    /// Whether the record is points (flat or contour) rather than tuples, bins or a grid.
+    /// Whether the record is points (flat, contour or shapes) rather than tuples, bins or a grid.
     pub fn records_points(&self) -> bool {
         use crate::axes_type_configs::ExportShape;
-        matches!(self.get_export_shape(), ExportShape::Flat | ExportShape::Contour)
+        matches!(self.get_export_shape(), ExportShape::Flat | ExportShape::Contour | ExportShape::Shapes)
     }
 
     /// One row per DATUM of a series, its cells rounded to half a pixel (unless `Full`); the categorical type
@@ -5542,6 +5545,7 @@ impl crate::export_assembly::ExportSession for CalibrationSession {
             A::Bins => E::Bins,
             A::Heatmap => E::Heatmap,
             A::Contour => E::Contour,
+            A::Shapes => E::Shapes,
         }
     }
     fn histogram_bins(&self) -> Vec<Option<plottracer_core::algorithms::histogram::HistogramBin>> {
@@ -5596,6 +5600,12 @@ impl crate::export_assembly::ExportSession for CalibrationSession {
     }
     fn contour_level(&self, index: usize) -> Option<crate::contour_level::ContourLevel> {
         self.get_contour_level(index as i64)
+    }
+    fn shape_measure(&self, index: usize) -> Option<crate::shapes::ShapeMeasure> {
+        self.measure_shape(index as i64)
+    }
+    fn shape_units(&self) -> Option<String> {
+        CalibrationSession::shape_units(self)
     }
 }
 
@@ -5836,6 +5846,9 @@ impl CalibrationSession {
     pub fn series_lines(&self, fallback_color: &str) -> Vec<crate::canvas_overlays::SeriesLine> {
         let points: Vec<(f64, f64)> = self.get_data_points().iter().map(|p| (p.px, p.py)).collect();
         let (all, infos) = self.overlay_series();
+        if self.get_export_shape() == crate::axes_type_configs::ExportShape::Shapes {
+            return Vec::new();
+        }
         crate::canvas_overlays::build_series_lines(&crate::canvas_overlays::SeriesLineInput {
             has_slots: self.has_slots(),
             all_datasets_data: &all,
@@ -5843,6 +5856,121 @@ impl CalibrationSession {
             dataset_infos: &infos,
             fallback_color,
         })
+    }
+
+    // ---------------------------------------------------------------- shapes (the Area type); new in the Rust app
+
+    /// Whether this type records shapes: points, lines and areas.
+    pub fn records_shapes(&self) -> bool {
+        self.config.id == "map"
+    }
+
+    pub fn get_shape(&self, index: i64) -> crate::shapes::ShapeKind {
+        if !self.records_shapes() {
+            return Default::default();
+        }
+        self.entry_at(index).map(crate::shapes::shape_of).unwrap_or_default()
+    }
+
+    /// Say what a series' points are. The vertices stay. Whether anything changed.
+    pub fn set_shape(&mut self, index: i64, kind: crate::shapes::ShapeKind) -> bool {
+        if !self.records_shapes() || self.get_shape(index) == kind {
+            return false;
+        }
+        let Some(d) = usize::try_from(index).ok().and_then(|i| self.datasets.get_mut(i)) else { return false };
+        crate::shapes::set_shape(d, kind);
+        true
+    }
+
+    /// Another series for the next shape, of the same kind as the active one.
+    pub fn add_shape(&mut self) -> usize {
+        let kind = self.get_shape(self.active_dataset_index as i64);
+        let i = self.add_dataset(None);
+        self.set_shape(i as i64, kind);
+        i
+    }
+
+    /// A vertex of the active line or area: into the edge it was clicked on, where that is no farther than `near` pixels
+    /// away, or else after the last one of the newest ring. `new_ring`: it begins one.
+    pub fn add_shape_vertex(&mut self, px: f64, py: f64, new_ring: bool, near: f64) -> DataPointClickResult {
+        if self.axes.is_none() || self.get_dataset().has_slots() {
+            return DataPointClickResult::Ignored;
+        }
+        let closed = self.get_shape(self.active_dataset_index as i64) == crate::shapes::ShapeKind::Area;
+        let d = &mut self.datasets[self.active_dataset_index];
+        let rings = crate::shapes::ring_indices(d);
+        let newest = rings.last().map_or(0, |r| r.0);
+        if new_ring && !rings.is_empty() {
+            d.add_pixel(px, py, crate::shapes::on_ring(newest + 1));
+            return DataPointClickResult::PointAdded;
+        }
+        let p = d.all_points();
+        let mut best: Option<(f64, usize, u64)> = None;
+        for (ring, at) in &rings {
+            let edges = at.windows(2).map(|w| (w[0], w[1], w[1])).chain((closed && at.len() > 2).then(|| (at[at.len() - 1], at[0], at[at.len() - 1] + 1)));
+            for (a, b, into) in edges {
+                let (a, b) = (&p[a], &p[b]);
+                let (ux, uy) = (b.x - a.x, b.y - a.y);
+                let along = ((px - a.x) * ux + (py - a.y) * uy) / (ux * ux + uy * uy);
+                // past an edge's end it is the next vertex, not one between
+                if along > 0.0 && along < 1.0 {
+                    let off = (px - a.x - along * ux).hypot(py - a.y - along * uy);
+                    if off <= near && best.is_none_or(|b| off < b.0) {
+                        best = Some((off, into, *ring));
+                    }
+                }
+            }
+        }
+        match best {
+            Some((_, into, ring)) => d.insert_point(into as i64, px, py, crate::shapes::on_ring(ring)),
+            None => {
+                d.add_pixel(px, py, crate::shapes::on_ring(newest));
+            }
+        }
+        DataPointClickResult::PointAdded
+    }
+
+    /// An outline read off the picture: a ring more of the active area, or the whole of one. Where the active series holds
+    /// an outline already it is the next area's, in a series of its own.
+    pub fn add_outline(&mut self, outline: &[plottracer_core::algorithms::geometry::Point2D], as_ring: bool) -> usize {
+        if self.axes.is_none() || outline.len() < 3 {
+            return self.active_dataset_index;
+        }
+        let begun = self.get_dataset().get_count() > 0;
+        if begun && !as_ring {
+            self.add_shape();
+        }
+        let i = self.active_dataset_index;
+        let d = &mut self.datasets[i];
+        let ring = crate::shapes::ring_indices(d).last().map_or(0, |r| r.0 + 1);
+        for p in outline {
+            d.add_pixel(p.x, p.y, crate::shapes::on_ring(ring));
+        }
+        i
+    }
+
+    /// The shape's rings in data coordinates.
+    pub fn shape_rings(&self, index: i64) -> Vec<Vec<plottracer_core::algorithms::geometry::Point2D>> {
+        use plottracer_core::algorithms::geometry::Point2D;
+        let (Some(d), Some(axes)) = (self.entry_at(index), self.axes_any()) else { return Vec::new() };
+        let read = |p: Point2D| {
+            let v = axes.pixel_to_data(p.x, p.y);
+            Point2D { x: v.first().copied().unwrap_or(f64::NAN), y: v.get(1).copied().unwrap_or(f64::NAN) }
+        };
+        crate::shapes::rings(d).into_iter().map(|r| r.into_iter().map(read).collect()).collect()
+    }
+
+    /// How long the line is, or how large the area and how long its outline.
+    pub fn measure_shape(&self, index: i64) -> Option<crate::shapes::ShapeMeasure> {
+        crate::shapes::measure(self.get_shape(index), &self.shape_rings(index))
+    }
+
+    /// The unit the figure's scale bar counts in.
+    pub fn shape_units(&self) -> Option<String> {
+        match self.axes_any()? {
+            AnyAxes::Map(m) => m.get_units().map(|u| js::trim(u).to_string()).filter(|u| !u.is_empty()),
+            _ => None,
+        }
     }
 
     /// The category axis's line and tick marks, one glyph per mark with its grip.
@@ -5943,7 +6071,12 @@ impl CalibrationSession {
 
     /// The tips bar's sentence for this state and the Workspace's.
     pub fn guidance_tip(&self, ui: &GuidanceUi) -> String {
-        crate::guidance_tip::guidance_tip(&self.guidance_facts().tip_input(ui))
+        let tip = crate::guidance_tip::guidance_tip(&self.guidance_facts().tip_input(ui));
+        let kind = self.get_shape(self.active_dataset_index as i64);
+        if kind == crate::shapes::ShapeKind::Points || self.axes.is_none() || ui.eyedropper.is_some() {
+            return tip;
+        }
+        crate::shapes::shape_tip(kind, ui.mode, self.get_dataset().get_count()).map_or(tip, str::to_string)
     }
 
     /// The metadata the heatmap frame reads off the axes; None before calibration.

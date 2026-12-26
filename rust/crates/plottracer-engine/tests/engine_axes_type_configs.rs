@@ -92,7 +92,15 @@ fn opt_num(v: Option<f64>) -> Value {
 fn run(c: &Case, clock: &Clock) -> Option<Value> {
     let i = &c.input;
     Some(match c.fn_name.as_str() {
-        "config" => config(i).to_json(),
+        "config" => {
+            let mut o = config(i).to_json();
+            // the Map type holds lines and areas too since 3.3, and is called Area
+            if o["id"] == "map" {
+                assert_eq!(o["label"], "Area");
+                o["label"] = json!("Map");
+            }
+            o
+        }
         "defaultOptionValues" => map_json(&default_option_values(&config(i))),
         "commonOriginPairs" => Value::Array(
             common_origin_pairs(&config(i))
