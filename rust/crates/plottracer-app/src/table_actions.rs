@@ -13,6 +13,8 @@ pub enum NameOf {
     Tuple(usize),
     Point(usize),
     Spoke(usize),
+    /// A column of a mosaic, or a row of one lying down.
+    MosaicStrip(usize),
 }
 
 /// Which number a cell holds: a point's coordinate, or a stacked segment's height.
@@ -275,6 +277,7 @@ impl Workspace {
                 self.session.set_tuple_label(i as i64, name);
             }
             NameOf::Point(i) => self.session.set_point_label(i as i64, name),
+            NameOf::MosaicStrip(i) => self.session.name_mosaic_strip(i, name),
             NameOf::Spoke(i) => {
                 self.session.set_spoke_name(i, name);
             }

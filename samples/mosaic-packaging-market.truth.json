@@ -1,0 +1,179 @@
+{
+  "source": {
+    "imagePath": "mosaic-packaging-market.png",
+    "note": "Synthetic ground truth - each tile's edges in percent: x is the share of the market, y the share of the region."
+  },
+  "graphType": "mosaic",
+  "axes": {
+    "x": {
+      "label": "Share of the market (%)",
+      "min": 0,
+      "max": 100
+    },
+    "y": {
+      "label": "Share of the region (%)",
+      "min": 0,
+      "max": 100
+    }
+  },
+  "calibration": {
+    "imageWidth": 900,
+    "imageHeight": 700,
+    "anchors": {
+      "x1": {
+        "px": 77.53,
+        "py": 636.72,
+        "value": 0
+      },
+      "x2": {
+        "px": 768.83,
+        "py": 636.72,
+        "value": 100
+      },
+      "y1": {
+        "px": 77.53,
+        "py": 636.72,
+        "value": 0
+      },
+      "y2": {
+        "px": 77.53,
+        "py": 78.22,
+        "value": 100
+      }
+    }
+  },
+  "series": [
+    {
+      "name": "Paper",
+      "tiles": [
+        {
+          "column": "Europe",
+          "xStart": 0,
+          "xEnd": 34,
+          "yStart": 0,
+          "yEnd": 42
+        },
+        {
+          "column": "Asia",
+          "xStart": 34,
+          "xEnd": 64,
+          "yStart": 0,
+          "yEnd": 28
+        },
+        {
+          "column": "Americas",
+          "xStart": 64,
+          "xEnd": 88,
+          "yStart": 0,
+          "yEnd": 35
+        },
+        {
+          "column": "Africa",
+          "xStart": 88,
+          "xEnd": 100,
+          "yStart": 0,
+          "yEnd": 22
+        }
+      ]
+    },
+    {
+      "name": "Plastics",
+      "tiles": [
+        {
+          "column": "Europe",
+          "xStart": 0,
+          "xEnd": 34,
+          "yStart": 42,
+          "yEnd": 69
+        },
+        {
+          "column": "Asia",
+          "xStart": 34,
+          "xEnd": 64,
+          "yStart": 28,
+          "yEnd": 73
+        },
+        {
+          "column": "Americas",
+          "xStart": 64,
+          "xEnd": 88,
+          "yStart": 35,
+          "yEnd": 68
+        },
+        {
+          "column": "Africa",
+          "xStart": 88,
+          "xEnd": 100,
+          "yStart": 22,
+          "yEnd": 73
+        }
+      ]
+    },
+    {
+      "name": "Glass",
+      "tiles": [
+        {
+          "column": "Europe",
+          "xStart": 0,
+          "xEnd": 34,
+          "yStart": 69,
+          "yEnd": 87
+        },
+        {
+          "column": "Asia",
+          "xStart": 34,
+          "xEnd": 64,
+          "yStart": 73,
+          "yEnd": 85
+        },
+        {
+          "column": "Americas",
+          "xStart": 64,
+          "xEnd": 88,
+          "yStart": 68,
+          "yEnd": 82
+        },
+        {
+          "column": "Africa",
+          "xStart": 88,
+          "xEnd": 100,
+          "yStart": 73,
+          "yEnd": 92
+        }
+      ]
+    },
+    {
+      "name": "Metal",
+      "tiles": [
+        {
+          "column": "Europe",
+          "xStart": 0,
+          "xEnd": 34,
+          "yStart": 87,
+          "yEnd": 100
+        },
+        {
+          "column": "Asia",
+          "xStart": 34,
+          "xEnd": 64,
+          "yStart": 85,
+          "yEnd": 100
+        },
+        {
+          "column": "Americas",
+          "xStart": 64,
+          "xEnd": 88,
+          "yStart": 82,
+          "yEnd": 100
+        },
+        {
+          "column": "Africa",
+          "xStart": 88,
+          "xEnd": 100,
+          "yStart": 92,
+          "yEnd": 100
+        }
+      ]
+    }
+  ]
+}

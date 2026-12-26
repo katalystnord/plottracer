@@ -4474,6 +4474,48 @@ impl CalibrationSession {
         bins_from_corners(&corners)
     }
 
+    /// The whole tiles of every series of a mosaic, in the columns (or rows) they stand in.
+    pub fn get_mosaic(&self) -> crate::mosaic::Mosaic {
+        if self.config.id != "mosaic" || self.axes.is_none() {
+            return Default::default();
+        }
+        let ordered = |a: f64, b: f64| if a <= b { (a, b) } else { (b, a) };
+        let mut tiles = Vec::new();
+        for (series, d) in self.datasets.iter().enumerate() {
+            for (tuple, t) in d.tuples_snapshot().iter().enumerate() {
+                let views = self.tuple_views(d, t.as_deref().unwrap_or(&[]));
+                let (Some(Some(a)), Some(Some(b))) = (views.first(), views.get(1)) else { continue };
+                let read = |v: &DataPointView, k: usize| v.data.as_ref().and_then(|d| d.get(k).copied()).unwrap_or(f64::NAN);
+                let ((x0, x1), (y0, y1)) = (ordered(a.px, b.px), ordered(a.py, b.py));
+                let name = t.iter().flatten().flatten().find_map(|&i| tile_name(&d.get_pixel(i)?.metadata));
+                tiles.push(crate::mosaic::Tile { series, tuple, px: [x0, y0, x1, y1], x: ordered(read(a, 0), read(b, 0)), y: ordered(read(a, 1), read(b, 1)), name });
+            }
+        }
+        crate::mosaic::arrange(&tiles)
+    }
+
+    /// Names a mosaic's column or row. The name is kept by its tiles, so it stays theirs when others are added or taken
+    /// away.
+    pub fn name_mosaic_strip(&mut self, index: usize, name: &str) {
+        let Some(strip) = self.get_mosaic().strips.into_iter().nth(index) else { return };
+        for t in strip.tiles {
+            let d = &mut self.datasets[t.series];
+            let corners: Vec<i64> = d.tuple_points(t.tuple as i64).into_iter().flatten().flatten().copied().collect();
+            for i in corners {
+                let mut m = match d.get_pixel(i).map(|p| p.metadata.clone()) {
+                    Some(plottracer_core::model::dataset::PixelMetadata::Map(m)) => m,
+                    _ => serde_json::Map::new(),
+                };
+                if name.is_empty() {
+                    m.shift_remove(TILE_NAME_KEY);
+                } else {
+                    m.insert(TILE_NAME_KEY.into(), serde_json::Value::from(name));
+                }
+                d.set_point_metadata(i, if m.is_empty() { plottracer_core::model::dataset::PixelMetadata::default() } else { plottracer_core::model::dataset::PixelMetadata::Map(m) });
+            }
+        }
+    }
+
     fn bar_orientation(&self) -> Option<crate::box_plot_glyph::BoxPlotOrientation> {
         use crate::box_plot_glyph::BoxPlotOrientation;
         use plottracer_core::model::axes::bar::OrientationAxes;
@@ -5433,6 +5475,15 @@ fn sheet_column(c: ErrorColumn) -> crate::spreadsheet_model::ErrorColumn {
     crate::spreadsheet_model::ErrorColumn { role: c.role, value_index: c.value_index, label: c.label }
 }
 
+const TILE_NAME_KEY: &str = "column";
+
+fn tile_name(m: &plottracer_core::model::dataset::PixelMetadata) -> Option<String> {
+    match m {
+        plottracer_core::model::dataset::PixelMetadata::Map(m) => m.get(TILE_NAME_KEY).and_then(serde_json::Value::as_str).map(str::to_string),
+        _ => None,
+    }
+}
+
 impl CalibrationSession {
     /// Every series' points in the spreadsheet's own shape (a point without a reading reads as no values).
     pub fn spreadsheet_points(&self) -> Vec<crate::spreadsheet_model::DatasetPointsView> {
@@ -5546,6 +5597,7 @@ impl crate::export_assembly::ExportSession for CalibrationSession {
             A::Heatmap => E::Heatmap,
             A::Contour => E::Contour,
             A::Shapes => E::Shapes,
+            A::Tiles => E::Tiles,
         }
     }
     fn histogram_bins(&self) -> Vec<Option<plottracer_core::algorithms::histogram::HistogramBin>> {
@@ -5600,6 +5652,9 @@ impl crate::export_assembly::ExportSession for CalibrationSession {
     }
     fn contour_level(&self, index: usize) -> Option<crate::contour_level::ContourLevel> {
         self.get_contour_level(index as i64)
+    }
+    fn mosaic(&self) -> crate::mosaic::Mosaic {
+        self.get_mosaic()
     }
     fn shape_measure(&self, index: usize) -> Option<crate::shapes::ShapeMeasure> {
         self.measure_shape(index as i64)

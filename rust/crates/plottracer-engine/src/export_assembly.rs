@@ -26,7 +26,7 @@ use crate::table_formats::{Cell, TableSection};
 use plottracer_core::algorithms::geometry::GeometryResult;
 use plottracer_core::algorithms::histogram::HistogramBin;
 use plottracer_core::model::dataset::Dataset;
-use plottracer_core::model::export_precision::{make_rounder, PrecisionMode};
+use plottracer_core::model::export_precision::{make_rounder, PrecisionMode, ValueRounder};
 use crate::shapes::{geojson, ring_indices, shape_of, NamedShape, ShapeKind, ShapeMeasure};
 use plottracer_core::model::plot_data_axes::AnyAxes;
 use plottracer_core::model::plot_data_format::Json;
@@ -47,6 +47,7 @@ pub enum ExportShape {
     Heatmap,
     Contour,
     Shapes,
+    Tiles,
 }
 
 /// What an export reads from the calibration session. `index: None` asks about the active series, as the
@@ -76,6 +77,10 @@ pub trait ExportSession {
     fn error_rows_by_tuple(&self, index: usize, precision: PrecisionMode) -> Vec<Option<Vec<Option<f64>>>>;
     fn error_delta_rows_by_tuple(&self, index: usize, precision: PrecisionMode) -> Vec<Option<Vec<Option<f64>>>>;
     fn contour_level(&self, index: usize) -> Option<ContourLevel>;
+    /// A mosaic's tiles, in their columns.
+    fn mosaic(&self) -> crate::mosaic::Mosaic {
+        Default::default()
+    }
     /// A line's or an area's measures.
     fn shape_measure(&self, _index: usize) -> Option<ShapeMeasure> {
         None
@@ -204,6 +209,15 @@ pub fn build_export_json(input: &ExportAssemblyInput) -> String {
             doc.set("type", Json::Str("shapes".into()));
             doc.set("shapes", rows_json(&shapes_section(session, input.scope)));
             doc.set("vertices", rows_json(&vertices_section(session, input.scope, input.precision)));
+            if !input.measures.is_empty() {
+                doc.set("measurements", measurements_json(input.measures));
+            }
+            stringify_pretty(&doc)
+        }
+        ExportShape::Tiles => {
+            let mut doc = Json::obj();
+            doc.set("type", Json::Str("mosaic".into()));
+            doc.set("tiles", rows_json(&tiles_section(session, input.scope, &rounder)));
             if !input.measures.is_empty() {
                 doc.set("measurements", measurements_json(input.measures));
             }
@@ -423,6 +437,25 @@ fn shapes_section(session: &dyn ExportSession, scope: ExportScope) -> TableSecti
     TableSection { title: Some("Shapes".into()), header: text_cells(&["Shape", "Kind", "Length", "Area", "Unit"]), rows }
 }
 
+/// A mosaic's tiles, one row each: the column it stands in, its series, its four edges, and how wide and high it is.
+fn tiles_section(session: &dyn ExportSession, scope: ExportScope, rounder: &ValueRounder) -> TableSection {
+    let (m, infos, active) = (session.mosaic(), session.dataset_infos(), session.active_dataset_index());
+    let mut rows = Vec::new();
+    for (i, strip) in m.strips.iter().enumerate() {
+        for t in strip.tiles.iter().filter(|t| scope == ExportScope::All || t.series == active) {
+            let at = [t.x.0, t.y.0];
+            let (x, y) = (|v: f64| rounder.at(&[v, at[1]], 0), |v: f64| rounder.at(&[at[0], v], 1));
+            let mut row = vec![
+                strip.name.clone().map_or(Cell::Num((i + 1) as f64), Cell::Text),
+                Cell::Text(infos.iter().find(|d| d.index == t.series).map(|d| d.name.clone()).unwrap_or_default()),
+            ];
+            row.extend([x(t.x.0), x(t.x.1), y(t.y.0), y(t.y.1), rounder.scalar_at(t.x.1 - t.x.0, &at, 0), rounder.scalar_at(t.y.1 - t.y.0, &at, 1)].map(Cell::Num));
+            rows.push(row);
+        }
+    }
+    TableSection { title: None, header: text_cells(&[m.noun(), "Series", "X start", "X end", "Y start", "Y end", "Width", "Height"]), rows }
+}
+
 /// The figure as GeoJSON; for the Area type alone.
 pub fn build_geojson(input: &ExportAssemblyInput) -> String {
     let session = input.session;
@@ -455,6 +488,7 @@ pub fn build_export_sections(input: &ExportAssemblyInput) -> Vec<TableSection> {
     let mut geometries: Vec<(String, GeometryResult)> = Vec::new();
     match session.export_shape() {
         ExportShape::Contour => sections.push(contour_section(session, input.scope, input.precision)),
+        ExportShape::Tiles => sections.push(tiles_section(session, input.scope, &rounder)),
         ExportShape::Shapes => {
             sections.push(vertices_section(session, input.scope, input.precision));
             sections.push(shapes_section(session, input.scope));

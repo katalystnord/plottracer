@@ -335,6 +335,10 @@ pub fn guidance_tip_base(input: &GuidanceTipInput) -> String {
                         "Drag from one corner of the {tuple_noun} to the opposite corner - {middle}{tail}. A single click still works too, filling one end at a time."
                     );
                 }
+                if config.id == "mosaic" && i.has_slots {
+                    let open = if i.current_tuple_index.is_some() { " One corner is placed: click the opposite one." } else { "" };
+                    return format!("Drag from one corner of a tile to the opposite corner: its width and its height are both recorded.{open}");
+                }
                 // a type with capture labels already says where to click, so the place is named, not the slot
                 if i.has_slots && config.has_capture_labels {
                     return format!("Click to add a point - {}{}.", i.current_group_label, tuple_at(format!(" (new {tuple_noun})")));

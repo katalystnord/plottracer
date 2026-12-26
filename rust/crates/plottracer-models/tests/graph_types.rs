@@ -27,6 +27,8 @@ fn the_examples_open_as_what_they_are() {
             "categorical" | "errorbar" | "scatter" | "xy" => "xy",
             "donut" => "pie",
             "histogram" => "bar",
+            // not taught either: what it is nearest to
+            "mosaic" => "bar",
             t => t,
         };
         let got = said(&file);

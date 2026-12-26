@@ -260,3 +260,21 @@ fn a_spider_s_series_are_read_with_its_legend_marked_and_without() {
         }
     }
 }
+
+/// docs/v3.3-mosaic-cases.md: the legend gives the series their names, and the columns take those printed over them.
+#[test]
+fn a_mosaic_is_read_by_its_legend_and_its_columns_are_named() {
+    let t = json("samples/mosaic-packaging-market.truth.json");
+    let a = |k: &str, f: &str| t["calibration"]["anchors"][k][f].as_f64().unwrap();
+    let mut w = open("samples/mosaic-packaging-market.png", "mosaic", [a("x1", "px") - 3.0, a("y2", "py") - 3.0, a("x2", "px") + 3.0, a("x1", "py") + 3.0]);
+    walk(
+        &mut w,
+        &[(a("x1", "px"), a("x1", "py"), &[0.0]), (a("x2", "px"), a("x2", "py"), &[100.0, 0.0]), (a("y2", "px"), a("y2", "py"), &[100.0])],
+    );
+    mark(&mut w, [784.0, 86.0, 886.0, 173.0]);
+    auto_extract(&mut w);
+    let m = w.session.get_mosaic();
+    assert_eq!(m.strips.iter().map(|s| s.name.as_deref().unwrap_or("-")).collect::<Vec<_>>(), ["Europe", "Asia", "Americas", "Africa"]);
+    let infos = w.session.get_dataset_infos();
+    assert_eq!(infos.iter().map(|d| (d.name.as_str(), d.point_count)).collect::<Vec<_>>(), [("Paper", 8), ("Plastics", 8), ("Glass", 8), ("Metal", 8)]);
+}

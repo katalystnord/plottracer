@@ -181,7 +181,8 @@ cases: `docs/v3.2-graphs-cases.md` (*suggested by Claude, for David to try and c
 - [x] **Area:** the Map type becomes points, lines and areas, with their lengths and areas, holes and islands, a region's
       outline in one click, and GeoJSON. Cases: `docs/v3.3-area-cases.md` (*the record agreed 2026-10-07; the buttons and
       the words suggested by Claude, for David to try and correct*)
-- [ ] **Mosaic charts**
+- [x] **Mosaic charts:** each tile by its four edges, read automatically with the columns' names. Cases:
+      `docs/v3.3-mosaic-cases.md` (*suggested by Claude, for David to try and correct*)
 - [ ] **Bubble charts**
 
 ## Not placed

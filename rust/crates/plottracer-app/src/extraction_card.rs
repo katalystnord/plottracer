@@ -378,6 +378,7 @@ impl PlotTracerApp {
         let kind = self.w.session.get_config().auto_extract_kind;
         let bars = kind == Some(AutoExtractKind::BoundingBox);
         let curve = matches!(kind, None | Some(AutoExtractKind::Curve));
+        let mosaic = self.w.reads_mosaic();
         let i = &mut self.w.extraction.inputs;
         if curve && !points_only {
             ui.horizontal(|ui| {
@@ -390,7 +391,7 @@ impl PlotTracerApp {
                 name(ui, &c.response, "Shape");
             });
         }
-        if bars || (curve && (points_only || i.scattered)) {
+        if (bars && !mosaic) || (curve && (points_only || i.scattered)) {
             ui.horizontal(|ui| {
                 let what = format!("Min {} \u{2300}:", if bars { self.w.session.tuple_noun() } else { "marker" });
                 ui.label(small(&what));

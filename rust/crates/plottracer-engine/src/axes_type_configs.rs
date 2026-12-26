@@ -292,6 +292,8 @@ pub enum ExportShape {
     Contour,
     /// An Area figure with a line or an area on it.
     Shapes,
+    /// A mosaic's tiles, by their four edges.
+    Tiles,
 }
 
 impl ExportShape {
@@ -303,6 +305,7 @@ impl ExportShape {
             ExportShape::Heatmap => "heatmap",
             ExportShape::Contour => "contour",
             ExportShape::Shapes => "shapes",
+            ExportShape::Tiles => "tiles",
         }
     }
 }
@@ -313,6 +316,7 @@ pub enum OutputPanel {
     Bins,
     Spider,
     Bar,
+    Tiles,
 }
 
 impl OutputPanel {
@@ -322,6 +326,7 @@ impl OutputPanel {
             OutputPanel::Bins => "bins",
             OutputPanel::Spider => "spider",
             OutputPanel::Bar => "bar",
+            OutputPanel::Tiles => "tiles",
         }
     }
 }
@@ -368,6 +373,7 @@ pub enum GraphType {
     Candlestick,
     Pie,
     Heatmap,
+    Mosaic,
     Map,
     Spider,
     Polar,
@@ -948,6 +954,29 @@ pub fn histogram_axes_config() -> AxesTypeConfig {
     }
 }
 
+/// A mosaic (Marimekko) chart: tiles whose width and height both count, one series for each color.
+pub fn mosaic_axes_config() -> AxesTypeConfig {
+    AxesTypeConfig {
+        output_panel: Some(OutputPanel::Tiles),
+        export_shape: Some(ExportShape::Tiles),
+        auto_extract_kind: Some(AutoExtractKind::BoundingBox),
+        captures_as_box: Some(true),
+        default_slots: Some(OPPOSITE_CORNER_SLOTS.to_vec()),
+        tuple_noun: Some("tile"),
+        error_bars_refusal: Some("A mosaic's tiles have no error bars: a tile is measured by its four edges."),
+        derived_tuple_value: None,
+        fixed_steps: vec![
+            step("x1", "X1", "#e0a458", "Click a point of known X: a tick on the X axis or, where none is printed, the left side of the first tile, with the value 0. With Common origin ticked, click the corner both axes start from", vec![vf("x1", "X", ValueSlot::Dx)]),
+            step("x2", "X2", "#e0a458", "Click a second point of known X: another tick or, where none is printed, the right side of the last tile, with the value 100", vec![vf("x2", "X", ValueSlot::Dx)]),
+            step("y1", "Y1", "#5fb4e0", "Click a point of known Y: a tick on the Y axis or, where none is printed, the foot of the tiles, with the value 0", vec![vf("y1", "Y", ValueSlot::Dy)]),
+            step("y2", "Y2", "#5fb4e0", "Click a second point of known Y: another tick or, where none is printed, the top of the tiles, with the value 100", vec![vf("y2", "Y", ValueSlot::Dy)]),
+        ],
+        options: Some(vec![checkbox("skipRotation", "Skip rotation", false)]),
+        log_scale_guards: None,
+        ..AxesTypeConfig { graph_type: GraphType::Mosaic, id: "mosaic", label: "Mosaic", ..histogram_axes_config() }
+    }
+}
+
 pub fn heatmap_axes_config() -> AxesTypeConfig {
     let kinds: &[(&str, &str)] = &[("false", "Values"), ("true", "Categories")];
     let conventions: &[(&str, &str)] = &[("false", CONVENTION_LABELS.edge), ("true", CONVENTION_LABELS.centred)];
@@ -1286,6 +1315,7 @@ pub fn all_axes_type_configs() -> Vec<AxesTypeConfig> {
         candlestick_axes_config(),
         pie_axes_config(),
         heatmap_axes_config(),
+        mosaic_axes_config(),
         map_axes_config(),
         spider_axes_config(),
         polar_axes_config(),
@@ -1795,7 +1825,7 @@ impl AxesTypeConfig {
     }
 
     pub fn has_check_values(&self) -> bool {
-        !matches!(self.graph_type, GraphType::Xy | GraphType::Histogram | GraphType::Ternary | GraphType::Spider)
+        !matches!(self.graph_type, GraphType::Xy | GraphType::Histogram | GraphType::Mosaic | GraphType::Ternary | GraphType::Spider)
     }
 
     /// The type's own refusal of the typed VALUES (`checkValues`), or None when usable or undeclared. Runs inside
@@ -1811,7 +1841,7 @@ impl AxesTypeConfig {
             GraphType::Map => map_check_values(cal),
             GraphType::Ccr => ccr_check_values(cal, global_values, clock),
             GraphType::Pie => pie_check_values(cal, options, global_values),
-            GraphType::Xy | GraphType::Histogram | GraphType::Ternary | GraphType::Spider => None,
+            GraphType::Xy | GraphType::Histogram | GraphType::Mosaic | GraphType::Ternary | GraphType::Spider => None,
         }
     }
 
@@ -1838,9 +1868,9 @@ impl AxesTypeConfig {
                 set_graph_type(&mut axes, &[(GRAPH_TYPE_METADATA_KEY, "contour"), ("contourLogLevel", &level), ("contourColourKey", &key)]);
                 Ok(AnyAxes::XY(axes))
             }
-            GraphType::Histogram => {
+            GraphType::Histogram | GraphType::Mosaic => {
                 let mut axes = build_xy(cal, ctx)?;
-                set_graph_type(&mut axes, &[(GRAPH_TYPE_METADATA_KEY, "histogram")]);
+                set_graph_type(&mut axes, &[(GRAPH_TYPE_METADATA_KEY, self.id)]);
                 Ok(AnyAxes::XY(axes))
             }
             GraphType::Heatmap => build_heatmap(cal, ctx).map(AnyAxes::XY),
@@ -1955,7 +1985,7 @@ impl AxesTypeConfig {
             opts(&[("isLogX", bool_str(a.is_log_x())), ("isLogY", bool_str(a.is_log_y())), ("skipRotation", bool_str(a.no_rotation()))])
         };
         match (self.graph_type, axes) {
-            (GraphType::Xy | GraphType::Histogram, AnyAxes::XY(a)) => Some(xy_opts(a)),
+            (GraphType::Xy | GraphType::Histogram | GraphType::Mosaic, AnyAxes::XY(a)) => Some(xy_opts(a)),
             (GraphType::Contour, AnyAxes::XY(a)) => {
                 let meta = a.get_metadata();
                 let mut m = xy_opts(a);

@@ -50,7 +50,7 @@ the picture, use **Mask an area** on the Legend card (section 4).
 Pick the graph type from the **card picker** in the top bar - each type shows its
 own icon, so a bar chart and a histogram are told apart by their shape rather than
 by reading two similar names. The types are **XY** (linear/log/date), **Contour**,
-**Bar**, **Span chart**, **Stacked bar**, **Polar**, **Spider / Radar**,
+**Bar**, **Span chart**, **Stacked bar**, **Mosaic**, **Polar**, **Spider / Radar**,
 **Pie / Donut**, **Heatmap**, **Ternary**, **Area** (maps and
 micrographs), **Circular chart recorder**,
 **Histogram**, **Box plot**, **Candlestick**, or **Line** (categorical X).
@@ -404,6 +404,19 @@ stopped, so nothing is recorded and the message says which axis and what to chec
 (usually a known point calibrated on an inner ring). Those axes stay empty and the
 capture cursor lands on them, so what the trace refused is what you are asked for
 next. A reading you placed by hand is never overwritten.
+
+### The tiles of a mosaic chart
+
+On a **Mosaic** (Marimekko) chart the width of a column counts as much as the height of
+its parts. Where no scale is printed, calibrate on the tiles themselves: the prompts
+say how.
+
+**Auto-extract all series** reads every tile, one series for each color or legend
+entry, and the names printed under or over the columns. **Color trace** reads the
+tiles of one color, and with **Place points** you drag from one corner of a tile to
+the opposite one. The table has a row for each column with its width and the height of
+each tile; double-click a name to edit it. The export gives every tile's four edges, its
+width and its height.
 
 ### Points, lines and areas on a map or micrograph
 

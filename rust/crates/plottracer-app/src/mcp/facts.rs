@@ -52,7 +52,7 @@ pub fn record_count(s: &CalibrationSession, i: usize) -> Option<String> {
         });
         return Some(format!("{} of {} ({measure})", if kind == ShapeKind::Area { "an area" } else { "a line" }, crate::mcp::state::counted(vertices, "vertex", "vertices")));
     }
-    if !matches!(s.get_export_shape(), ExportShape::Tuples | ExportShape::Bins) {
+    if !matches!(s.get_export_shape(), ExportShape::Tuples | ExportShape::Bins | ExportShape::Tiles) {
         return None;
     }
     let noun = s.get_config().tuple_noun.unwrap_or("box");

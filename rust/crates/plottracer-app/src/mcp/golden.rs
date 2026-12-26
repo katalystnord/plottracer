@@ -61,7 +61,7 @@ pub fn carried_out(app: &mut PlotTracerApp, stage: Stage) -> Reply {
 
 /// What the web app says where this one has more: the Map type is Area here, and exports GeoJSON.
 fn as_the_web_app(text: &str) -> String {
-    text.replace("map (Area)", "map (Map)").replace("csv, tsv, json, geojson.", "csv, tsv, json.")
+    text.replace("map (Area)", "map (Map)").replace(" mosaic (Mosaic),", "").replace("csv, tsv, json, geojson.", "csv, tsv, json.")
 }
 
 #[test]

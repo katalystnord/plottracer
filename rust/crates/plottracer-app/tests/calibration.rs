@@ -119,6 +119,20 @@ fn a_log_axis_is_an_option_under_its_axis() {
 }
 
 #[test]
+fn a_mosaic_shares_the_xy_walk() {
+    let t = truth("mosaic-packaging-market");
+    let mut a = App::over("Mosaic", "mosaic-packaging-market");
+    let (from, to) = frame(&t);
+    a.mark(from, to);
+    a.walk_anchors(&t);
+    a.shot("cal-mosaic");
+    a.calibrate();
+    let got = a.reads((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+    close(got[0], 50.0, 0.1);
+    close(got[1], 50.0, 0.1);
+}
+
+#[test]
 fn a_histogram_shares_the_xy_walk() {
     let t = truth("histogram-pore-size");
     let mut a = App::over("Histogram", "histogram-pore-size");

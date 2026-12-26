@@ -32,6 +32,10 @@ use plottracer_engine::auto_extract::{
 };
 use plottracer_engine::axis_detection::{category_label_row, CategorySide};
 use plottracer_engine::axes_type_configs::{option_bool, AutoExtractKind, ExportShape};
+use plottracer_core::algorithms::mosaic_read::{mosaic_colors, read_mosaic, MosaicTile, OTHER as SAME_TILE};
+use plottracer_core::algorithms::sample_pixel::PixelSource;
+use plottracer_engine::axes_type_configs::GraphType;
+use plottracer_engine::mosaic::strip_names;
 use plottracer_engine::bar_detect_run::{partition_swatch_suspects, run_bar_detect, standing_bars, BarDetectBaseline, BarDetectCategories, BarDetectSuccess};
 use plottracer_engine::bars_from_drawing::bars_from_drawing;
 use plottracer_engine::blob_detect_run::run_blob_detect;
@@ -196,6 +200,7 @@ impl Workspace {
         };
         let read = match kind {
             Some(AutoExtractKind::AlongAxes) => self.trace_spider(&img, target),
+            Some(AutoExtractKind::BoundingBox) if self.reads_mosaic() => self.trace_tiles(&img, target),
             Some(AutoExtractKind::BoundingBox) => self.trace_bars(&img, target, detected),
             _ if scattered => self.trace_markers(&img, target),
             _ => self.trace_curve(&img, target),
@@ -284,6 +289,60 @@ impl Workspace {
             }
         }
         bars
+    }
+
+    pub(crate) fn reads_mosaic(&self) -> bool {
+        self.session.get_config().graph_type == GraphType::Mosaic
+    }
+
+    /// Every tile of a mosaic, whatever its color.
+    fn tiles_on(&self, img: &Raster) -> Vec<MosaicTile> {
+        let r = self.region_box(img.width, img.height);
+        let source = PixelSource { data: &img.rgba, width: img.width, height: img.height };
+        read_mosaic(&source, (r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0), paper_colour(&img.rgba, img.width, img.height))
+    }
+
+    /// The tiles of a color, each by its four edges.
+    fn trace_tiles(&mut self, img: &Raster, target: Rgb) -> Result<(String, bool), String> {
+        let tiles = self.tiles_on(img);
+        let off = |c: &Rgb| v8::hypot(&[c[0] - target[0], c[1] - target[1], c[2] - target[2]]);
+        let near = mosaic_colors(&tiles).into_iter().min_by(|a, b| off(a).total_cmp(&off(b))).filter(|c| off(c) <= self.extraction.inputs.tolerance);
+        let Some(near) = near else {
+            return Err("No tile of this color was found - pick the color inside a tile, away from its name, or drag a box over each tile with Place points.".into());
+        };
+        let same = |t: &&MosaicTile| (0..3).map(|k| (t.color[k] - near[k]).powi(2)).sum::<f64>().sqrt() <= SAME_TILE;
+        let boxes: Vec<_> = tiles.iter().filter(same).map(|t| ((t.x0, t.y0), (t.x1, t.y1))).collect();
+        let n = self.session.add_bar_detect_boxes(&boxes);
+        Ok((format!("Placed {n} tile{}, each by its four edges.", s(n)), true))
+    }
+
+    /// The names printed along a mosaic's columns, where none is written yet.
+    fn name_tiles(&mut self) {
+        let m = self.session.get_mosaic();
+        if m.strips.is_empty() || m.strips.iter().any(|s| s.name.is_some()) {
+            return;
+        }
+        let (Some(img), Some(readers)) = (self.reading_image(), self.extraction.inputs.readers.clone()) else { return };
+        let all = m.strips.iter().flat_map(|s| &s.tiles).map(|t| t.px).reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
+        let Some(b) = all else { return };
+        let (w, h) = (img.width as f64, img.height as f64);
+        // a line of names or two, clear of the title
+        let (dx, dy) = (0.2 * w, 0.09 * h);
+        let sides = if m.lying {
+            [CropRect { x: (b[0] - dx).max(0.0), y: b[1], width: b[0].min(dx), height: b[3] - b[1] }, CropRect { x: b[2] + 1.0, y: b[1], width: dx.min(w - b[2] - 1.0), height: b[3] - b[1] }]
+        } else {
+            [CropRect { x: b[0], y: b[3] + 1.0, width: b[2] - b[0], height: dy.min(h - b[3] - 1.0) }, CropRect { x: b[0], y: (b[1] - dy).max(0.0), width: b[2] - b[0], height: b[1].min(dy) }]
+        };
+        let read = sides.map(|r| {
+            let big = r.width > 8.0 && r.height > 8.0;
+            let words = if big { readers.words(&img, &r, false).unwrap_or_default() } else { Vec::new() };
+            words.into_iter().map(|w| (w.text, [w.bbox.x0, w.bbox.y0, w.bbox.x1, w.bbox.y1])).collect::<Vec<_>>()
+        });
+        for (i, name) in strip_names(&m, [&read[0], &read[1]]).into_iter().enumerate() {
+            if let Some(n) = name {
+                self.session.name_mosaic_strip(i, &n);
+            }
+        }
     }
 
     /// One box per bar, both its ends measured, filed through the door a dragged box uses.
@@ -588,6 +647,14 @@ impl Workspace {
         let legend = self.session.get_legend_region();
         let Some(legend) = legend else {
             let seen = self.reading_image().ok_or("Load an image first.")?;
+            if self.reads_mosaic() {
+                let colors = mosaic_colors(&self.tiles_on(&seen));
+                if colors.is_empty() {
+                    return Err("No tiles were found in the data area - pick a color with Color trace, or mark the legend (Legend, 3).".into());
+                }
+                let entry = |c: Rgb| LegendEntry { name: String::new(), colour: Some(c), sample: Some(plottracer_engine::legend_read::SampleKind::Swatch), text_box: Box { x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 }, sample_box: None };
+                return Ok(bare(colors.into_iter().map(entry).collect()));
+            }
             if self.session.get_config().auto_extract_kind == Some(AutoExtractKind::BoundingBox) {
                 let bars = if self.drawing().is_some() { None } else { self.bars_on_figure() };
                 let bars = bars.ok_or("The bar detector could not run on this figure, and no legend is marked - pick each bar color with Color trace, or mark the legend (Legend, 3).")?;
@@ -658,7 +725,7 @@ impl Workspace {
         }
         let bars = match self.session.get_config().auto_extract_kind {
             // the detector is not asked about a figure whose bars are in its drawing
-            Some(AutoExtractKind::BoundingBox) if self.drawing().is_some() => Vec::new(),
+            Some(AutoExtractKind::BoundingBox) if self.drawing().is_some() || self.reads_mosaic() => Vec::new(),
             Some(AutoExtractKind::BoundingBox) => self.bars_on_figure().unwrap_or_default(),
             _ => Vec::new(),
         };
@@ -686,6 +753,7 @@ impl Workspace {
             None => (0..run.plan.len()).for_each(|n| self.auto_step(&mut run, n)),
         }
         self.leave_out_floating(&mut run);
+        self.name_tiles();
         append_places(&mut self.extraction.places, std::mem::take(&mut run.places));
         let mut said: Vec<String> = run.said.into_iter().flatten().collect();
         said.push(auto_extract_footer(run.any_places));
@@ -816,7 +884,7 @@ impl Workspace {
 
     /// A bar is two corners in the record, and is said as one bar.
     fn shapes_in(&self, series: usize) -> Option<(f64, &'static str)> {
-        matches!(self.session.get_export_shape(), ExportShape::Tuples | ExportShape::Bins).then(|| {
+        matches!(self.session.get_export_shape(), ExportShape::Tuples | ExportShape::Bins | ExportShape::Tiles).then(|| {
             let rows = self.session.get_tuple_rows(Some(series));
             (rows.iter().filter(|r| r.points.iter().all(Option::is_some)).count() as f64, self.session.get_config().tuple_noun.unwrap_or("box"))
         })
@@ -889,7 +957,7 @@ impl Workspace {
     /// where it cannot be asked: no legend, a drawn figure, no bars seen, or an entry whose sample was not.
     fn bars_by_fill(&mut self, entries: &[LegendEntry]) -> Option<BarsByFill> {
         let kind = self.session.get_config().auto_extract_kind;
-        if kind != Some(AutoExtractKind::BoundingBox) || self.drawing().is_some() || entries.len() < 2 {
+        if kind != Some(AutoExtractKind::BoundingBox) || self.reads_mosaic() || self.drawing().is_some() || entries.len() < 2 {
             return None;
         }
         let legend = as_box(&self.session.get_legend_region()?);

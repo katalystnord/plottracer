@@ -1786,6 +1786,54 @@ def gen_contour():
         "series": series,
     })
 
+def gen_mosaic():
+    """Packaging market - a MOSAIC (Marimekko, v3.3): the column's width is the
+    region's share of the market, a tile's height the material's share within the
+    region. Truth = each tile's four edges, in percent."""
+    name = "mosaic-packaging-market"
+    regions = [("Europe", 34), ("Asia", 30), ("Americas", 24), ("Africa", 12)]
+    parts = [
+        ("Paper", "#1f4e79", [42, 28, 35, 22]),
+        ("Plastics", "#5fb4e0", [27, 45, 33, 51]),
+        ("Glass", "#e0a458", [18, 12, 14, 19]),
+        ("Metal", "#8e44ad", [13, 15, 18, 8]),
+    ]
+    fig, ax = plt.subplots(figsize=(9, 7), dpi=100)
+    fig.patch.set_facecolor("white")
+    series = []
+    left = np.cumsum([0] + [w for _, w in regions])
+    bottom = np.zeros(len(regions))
+    for label, color, vals in parts:
+        tiles = []
+        for i, (region, w) in enumerate(regions):
+            ax.bar(left[i], vals[i], width=w, bottom=bottom[i], align="edge", color=color, edgecolor="white", linewidth=1.5, label=label if i == 0 else None)
+            ax.text(left[i] + w / 2, bottom[i] + vals[i] / 2, f"{vals[i]}%", ha="center", va="center", color="white", fontsize=11)
+            tiles.append({"column": region, "xStart": int(left[i]), "xEnd": int(left[i + 1]), "yStart": int(bottom[i]), "yEnd": int(bottom[i] + vals[i])})
+        bottom += np.array(vals, dtype=float)
+        series.append({"name": label, "tiles": tiles})
+    ax.set_xlim(0, 100)
+    ax.set_ylim(0, 100)
+    ax.set_ylabel("Share of the region (%)", fontsize=13)
+    ax.set_title("Packaging market by region and material", fontsize=15, pad=34)
+    ax.set_xticks([0, 20, 40, 60, 80, 100])
+    ax.set_xlabel("Share of the market (%)", fontsize=13)
+    for i, (region, w) in enumerate(regions):
+        ax.text(left[i] + w / 2, 101.5, region, ha="center", va="bottom", fontsize=12)
+    ax.legend(fontsize=10, loc="upper left", bbox_to_anchor=(1.01, 1))
+    ax.tick_params(labelsize=11)
+    fig.tight_layout()
+    calib = _xy_calibration(fig, ax, 0, 100, 0, 100)
+    _save(fig, name)
+    _write_truth(name, {
+        "source": {"imagePath": name + ".png", "note": "Synthetic ground truth - each tile's edges in percent: x is the share of the market, y the share of the region."},
+        "graphType": "mosaic",
+        "axes": {"x": {"label": "Share of the market (%)", "min": 0, "max": 100},
+                 "y": {"label": "Share of the region (%)", "min": 0, "max": 100}},
+        "calibration": calib,
+        "series": series,
+    })
+
+
 if __name__ == "__main__":
     gen_scatter()
     gen_multiseries()
@@ -1820,4 +1868,5 @@ if __name__ == "__main__":
     gen_heatmap_assay()
     gen_heatmap_timecourse()
     gen_contour()
+    gen_mosaic()
     print("generated all 25 examples (+ .truth.json each): 11 PNG series types, ternary, map, multipage-pdf, spider, pie, exploded pie, donut, grouped bar, grouped bar with a missing category, stacked bar, floating bar.")
