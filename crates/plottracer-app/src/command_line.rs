@@ -9,6 +9,7 @@ use crate::extraction::RunKind;
 use plottracer_core::model::export_precision::PrecisionMode;
 use plottracer_engine::common_x::{apart_note, go_back, XValues};
 use plottracer_engine::export_capability::ExportTarget;
+use plottracer_engine::image_edit::CropRect;
 use plottracer_models::Models;
 use std::collections::HashSet;
 use std::io::Write;
@@ -269,7 +270,9 @@ impl Run<'_> {
         if self.wish.kind.is_none() && app.w.suggestion.shown.is_none() {
             self.say(file, &format!("its graph type was not recognized, so it is read as {kind}. --type names another."));
         }
-        app.w.capture_figure();
+        // no window is open to look at a part of it: the whole picture
+        let (width, height) = app.w.image.as_ref().map_or((0.0, 0.0), |i| (i.width as f64, i.height as f64));
+        app.w.capture_rect(&CropRect { x: 0.0, y: 0.0, width, height })?;
         // the capture asks for the type again
         if self.wish.kind.is_some() {
             app.w.suggestion.forget();

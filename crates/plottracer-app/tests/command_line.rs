@@ -227,6 +227,7 @@ fn case_9_10_and_11_pictures_are_read_into_projects_to_check() {
     assert_eq!(r.code, 1);
     assert!(r.err.contains("pie-filler-composition.png: not read, as Pie") && r.err.contains("2 of 3 done"), "{}", r.err);
     assert!(!d.join("pie-filler-composition.zip").exists());
+    assert!(!r.err.contains("capturing"), "nothing is said of a window there is not: {}", r.err);
     assert!(r.err.contains("check: Blend A has 9 markers") && !r.err.contains("Undo"), "{}", r.err);
     let mut app = opened(&d.join("xy-multiseries-modulus.zip"));
     let names: Vec<String> = app.w.session.all_series().iter().map(|s| s.name.clone()).collect();
