@@ -56,6 +56,25 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: linux, path: "dist/*.deb\ndist/*.AppImage", if-no-files-found: error, retention-days: 1 }
 
+  # over PlotTracer 2.9.8, on the oldest systems it is said to run on and the newest
+  deb-upgrade:
+    name: Upgrade, ${{ matrix.image }}
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:22.04', 'ubuntu:24.04', 'debian:12', 'debian:13']
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: linux }
+      - run: apt-get update -q >/dev/null && apt-get install -yq curl ca-certificates >/dev/null
+      - run: curl -fsSLO https://github.com/katalystnord/plottracer/releases/download/v2.9.8/plottracer_2.9.8_amd64.deb
+      - run: packaging/tests/deb-upgrade.sh plottracer_2.9.8_amd64.deb "$(ls plottracer_*_amd64.deb | grep -v _2.9.8_)"
+
   windows:
     name: Windows
     runs-on: windows-latest
@@ -71,13 +90,24 @@ jobs:
       - name: Install it, start it, look at it, remove it
         shell: pwsh
         run: |
+          $list = { Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'PlotTracer*' }
+          # over PlotTracer 2.9.8, with the settings it leaves
+          curl.exe -fsSLo two.exe https://github.com/katalystnord/plottracer/releases/download/v2.9.8/plottracer_2.9.8_x64.exe
+          Start-Process ./two.exe -ArgumentList '/S' -Wait
+          $two = & $list
+          $two | Format-List DisplayName, DisplayVersion, UninstallString
+          if (@($two).Count -ne 1) { throw 'PlotTracer 2.9.8 did not install' }
+          & 'C:\Program Files\Git\bin\bash.exe' packaging/tests/agent-answers.sh write "$env:APPDATA/plottracer"
           $setup = Get-ChildItem dist/*.exe | Select-Object -First 1
           Start-Process $setup.FullName -ArgumentList '/S' -Wait
-          $key = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -like 'PlotTracer*'
+          $key = & $list
+          if (@($key).Count -ne 1 -or $key.DisplayVersion -like '2.*') { $key | Format-List; throw 'Windows does not list one PlotTracer, the new one' }
           $key | Format-List DisplayName, InstallLocation, UninstallString
           $exe = Get-ChildItem $env:LOCALAPPDATA -Recurse -Filter plottracer.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           $p = Start-Process $exe.FullName -ArgumentList (Resolve-Path samples/xy-multiseries-modulus.png) -PassThru -RedirectStandardError err.txt
-          Start-Sleep 25
+          & 'C:\Program Files\Git\bin\bash.exe' packaging/tests/agent-answers.sh ask
+          if ($LASTEXITCODE) { Get-Content err.txt; throw 'the settings of 2.9 are not in use' }
+          Start-Sleep 15
           Get-Content err.txt
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -111,14 +141,22 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: mac }
+      # PlotTracer 2.9.8 in its place first, and its settings
       - run: |
+          curl -fsSLo two.zip https://github.com/katalystnord/plottracer/releases/download/v2.9.8/plottracer_2.9.8_arm64.zip
+          ditto -xk two.zip /tmp/apps
+          ls -d /tmp/apps/PlotTracer.app
+          packaging/tests/agent-answers.sh write "$HOME/Library/Application Support/plottracer"
           hdiutil attach -nobrowse -mountpoint /tmp/pt plottracer_*.dmg
-          cp -R /tmp/pt/PlotTracer.app /tmp/PlotTracer.app
-          codesign --verify --deep /tmp/PlotTracer.app
-          /tmp/PlotTracer.app/Contents/MacOS/plottracer & pid=$!
-          sleep 20; kill -0 $pid && screencapture -x /tmp/shot.png; kill $pid
+          rm -r /tmp/apps/PlotTracer.app
+          cp -R /tmp/pt/PlotTracer.app /tmp/apps/PlotTracer.app
+          codesign --verify --deep /tmp/apps/PlotTracer.app
+          /tmp/apps/PlotTracer.app/Contents/MacOS/plottracer & pid=$!
+          packaging/tests/agent-answers.sh ask
+          sleep 15; kill -0 $pid && screencapture -x /tmp/shot.png; kill $pid
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: mac-shot, path: /tmp/shot.png, retention-days: 1 }

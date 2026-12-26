@@ -2,7 +2,7 @@
 //! broken or endless request does, and that the token stays with its owner. No window: the calls are answered here.
 //! Everything stays on this computer, on a free port of its own.
 
-use plottracer_app::mcp::server::{read_or_create_token, OnCall, Server, ServerSetup, TOKEN_FILE};
+use plottracer_app::mcp::server::{read_or_create_token, OnCall, Server, ServerSetup, QUIET, TOKEN_FILE};
 use serde_json::json;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
@@ -18,13 +18,21 @@ struct Place {
 }
 
 fn listening() -> Place {
+    keeping_place(QUIET)
+}
+
+/// A silent agent keeps its place this long; a call named "slow" takes a second.
+fn keeping_place(quiet: Duration) -> Place {
     let calls = Arc::new(AtomicUsize::new(0));
     let c = calls.clone();
-    let on_call: OnCall = Arc::new(move |_, _, args| {
+    let on_call: OnCall = Arc::new(move |_, name, args| {
+        if name == "slow" {
+            std::thread::sleep(Duration::from_secs(1));
+        }
         c.fetch_add(1, Ordering::SeqCst);
         Ok(args)
     });
-    let setup = ServerSetup { token: TOKEN.into(), version: "1".into(), on_call, tools: json!([]), changed: Arc::new(|| {}) };
+    let setup = ServerSetup { token: TOKEN.into(), version: "1".into(), on_call, tools: json!([]), changed: Arc::new(|| {}), quiet };
     Place { server: Server::start(setup, 0).unwrap(), calls }
 }
 
@@ -203,6 +211,34 @@ fn a_name_of_a_megabyte_is_cut() {
     assert_eq!(p.request("POST", &[], &hello(&format!("a\n\u{0}{}", "b".repeat(900_000)))).0, 200);
     let name = p.server.status().client.unwrap().name;
     assert!(name.starts_with("abb") && name.len() == 100, "{} {:?}", name.len(), &name[..10]);
+}
+
+/// A program that ended without signing off does not keep the next agent out for good.
+#[test]
+fn an_agent_silent_for_long_loses_its_place_to_the_next() {
+    let p = keeping_place(Duration::from_millis(400));
+    let session = |said: &str| said.lines().find_map(|l| l.strip_prefix("mcp-session-id: ").or(l.strip_prefix("Mcp-Session-Id: "))).unwrap().trim().to_string();
+    let first = session(&p.hello().1);
+    let ping = json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" }).to_string();
+    let slow = json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "slow" } }).to_string();
+    // one that goes on talking keeps it, however long ago it came
+    for _ in 0..4 {
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(p.request("POST", &[("Mcp-Session-Id", &first)], &ping).0, 200);
+    }
+    assert_eq!(p.request("POST", &[], &hello("next")).0, 409);
+    // and so does one whose call is being answered
+    std::thread::scope(|s| {
+        let call = s.spawn(|| p.request("POST", &[("Mcp-Session-Id", &first)], &slow).0);
+        std::thread::sleep(Duration::from_millis(700));
+        assert_eq!(p.request("POST", &[], &hello("next")).0, 409);
+        assert_eq!(call.join().unwrap(), 200);
+    });
+    assert_eq!(p.request("POST", &[], &hello("next")).0, 409, "it has just been answered");
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(p.request("POST", &[], &hello("next")).0, 200);
+    assert_eq!(p.server.status().client.unwrap().name, "next");
+    assert_eq!(p.request("POST", &[("Mcp-Session-Id", &first)], &ping).0, 404, "the first is told, should it come back");
 }
 
 /// A line end in what an agent says must not start a header in what is answered.
