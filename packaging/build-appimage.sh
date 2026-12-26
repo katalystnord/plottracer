@@ -28,6 +28,11 @@ mkdir -p "$lib/models"
 (cd "$root/models" && git ls-files NOTICE ocr-model figtype-model figdet-model) | while read -r f; do
   install -D -m 644 "$root/models/$f" "$lib/models/$f"
 done
+# not every system with X11 has these two; the rest of the window libraries come with X11 itself
+for l in libxkbcommon-x11.so.0 libxcb-xkb.so.1; do
+  install -m 644 "$(realpath "$(ldconfig -p | awk -v l="$l" '$1 == l && /x86-64/ { print $NF; exit }')")" "$lib/$l"
+done
+objdump -p "$lib/plottracer" | grep ' RPATH.*\$ORIGIN' >/dev/null || { echo "the program does not look beside itself for its libraries" >&2; exit 1; }
 ln -s usr/lib/plottracer/plottracer "$dir/AppRun"
 install -m 644 "$here/io.katalystnord.plottracer.desktop" "$dir/io.katalystnord.plottracer.desktop"
 install -m 644 "$root/build/icon.svg" "$dir/plottracer.svg"
@@ -35,6 +40,7 @@ ln -s plottracer.svg "$dir/.DirIcon"
 doc=$dir/usr/share/doc/plottracer
 install -D -m 644 "$root/LICENSE" "$doc/copyright"
 install -m 644 "$root/NOTICE" "$doc/NOTICE"
+for l in libxkbcommon-x11-0 libxcb-xkb1; do install -m 644 "/usr/share/doc/$l/copyright" "$doc/copyright.$l"; done
 install -m 644 "$root/icons/NOTICE" "$doc/NOTICE.icons"
 
 out=$root/dist/PlotTracer-$version-x86_64.AppImage
