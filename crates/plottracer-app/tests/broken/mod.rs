@@ -108,10 +108,17 @@ pub fn contents(zip: &[u8]) -> Vec<(String, Vec<u8>)> {
 /// A file that names no data area opens with the box round its calibration points: said by neither, it is the same.
 fn without_a_box_of_its_own(saved: &[u8], opened: &[u8]) -> Vec<u8> {
     let (Ok(x), Ok(mut y)) = (serde_json::from_slice::<Value>(saved), serde_json::from_slice::<Value>(opened)) else { return opened.to_vec() };
-    if x["plotData"]["dataArea"].is_null() {
-        if let Some(p) = y["plotData"].as_object_mut() {
-            p.shift_remove("dataArea");
+    let without = |x: &Value, y: &mut Value| {
+        if x["plotData"]["dataArea"].is_null() {
+            if let Some(p) = y.get_mut("plotData").and_then(Value::as_object_mut) {
+                p.shift_remove("dataArea");
+            }
         }
+    };
+    // a project of several figures has them in a list, each with its own
+    match (x["figures"].as_array(), y.get_mut("figures").and_then(Value::as_array_mut)) {
+        (Some(x), Some(y)) => x.iter().zip(y).for_each(|(x, y)| without(x, y)),
+        _ => without(&x, &mut y),
     }
     serde_json::to_vec_pretty(&y).unwrap()
 }
