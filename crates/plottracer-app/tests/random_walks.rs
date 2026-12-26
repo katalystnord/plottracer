@@ -319,10 +319,11 @@ fn walks_by_chance_break_nothing() {
 }
 
 /// 87: a series without a bar plot's columns, in its table (`index out of bounds`).
+/// 261: two graphs on one figure, which the walks compared wrongly.
 #[test]
 fn walks_that_once_broke_it() {
     let starts = starts();
-    for seed in [87] {
+    for seed in [87, 261] {
         go(&starts, seed).unwrap_or_else(|e| panic!("{e}"));
     }
 }
