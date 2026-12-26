@@ -188,6 +188,9 @@ cases: `docs/v3.2-graphs-cases.md` (*suggested by Claude, for David to try and c
       `docs/v3.3-mosaic-cases.md` (*suggested by Claude, for David to try and correct*)
 - [x] **Bubble charts:** each bubble's middle and width, and its size by the figure's own key. Cases:
       `docs/v3.3-bubble-cases.md` (*suggested by Claude, for David to try and correct*)
+- [ ] **Bubbles beside names, and color as a value** (*suggested by Claude*): many published bubble charts have a row of
+      names on one axis and a color bar for a further value, as in enrichment plots. The Bubble type needs numbers on
+      both axes and makes a series of each color
 
 ## Not placed
 

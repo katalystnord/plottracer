@@ -26,11 +26,20 @@ fn enough(r: f64) -> f64 {
 }
 
 /// And this much of it not already part of a circle seen better.
-const OWN: f64 = 0.3;
+const OWN: f64 = 0.5;
 /// The way round is looked at in this many steps.
 const STEPS: usize = 72;
 /// An edge belongs to a circle no further than this from it.
 const NEAR: f64 = 1.6;
+
+/// From this radius on, middles are looked for in a wider square too.
+const LARGE: f64 = 40.0;
+
+/// The same for a circle of this radius: a figure scaled a little more one way than the other has large circles that are
+/// not quite round.
+fn close_to(r: f64) -> f64 {
+    NEAR.max(0.015 * r)
+}
 
 struct EdgePoint {
     x: f64,
@@ -82,8 +91,9 @@ fn edges(src: &PixelSource, area: (usize, usize, usize, usize)) -> Vec<EdgePoint
     out
 }
 
-/// Where most edges point: the middles to try, the best first.
-fn middles(edges: &[EdgePoint], area: (usize, usize, usize, usize), r: (f64, f64)) -> Vec<(f64, f64)> {
+/// Where most edges point: the middles to try, the best first. `reach`: how far from it they may point past it. The edge of
+/// a large circle points less truly at a middle that is far away.
+fn middles(edges: &[EdgePoint], area: (usize, usize, usize, usize), r: (f64, f64), reach: usize) -> Vec<(f64, f64)> {
     let (x0, y0, w, h) = area;
     let mut votes = vec![0.0f32; w * h];
     for e in edges {
@@ -100,16 +110,26 @@ fn middles(edges: &[EdgePoint], area: (usize, usize, usize, usize), r: (f64, f64
             }
         }
     }
-    let sum = |x: usize, y: usize| -> f32 {
-        let mut s = 0.0;
-        for j in y.saturating_sub(1)..=(y + 1).min(h - 1) {
-            for i in x.saturating_sub(1)..=(x + 1).min(w - 1) {
-                s += votes[j * w + i];
+    // the sum over the square round each place: along the rows, then down the columns
+    let along = |v: &[f32], n: usize, step: usize, lines: usize, next: usize| {
+        let mut out = vec![0.0f32; v.len()];
+        for l in 0..lines {
+            let mut sum = 0.0f64;
+            for i in 0..n + reach {
+                if i < n {
+                    sum += f64::from(v[l * next + i * step]);
+                }
+                if i > 2 * reach {
+                    sum -= f64::from(v[l * next + (i - 2 * reach - 1) * step]);
+                }
+                if i >= reach {
+                    out[l * next + (i - reach) * step] = sum as f32;
+                }
             }
         }
-        s
+        out
     };
-    let smooth: Vec<f32> = (0..w * h).map(|i| sum(i % w, i / w)).collect();
+    let smooth = along(&along(&votes, w, 1, h, w), h, w, w, 1);
     let need = (0.3 * std::f64::consts::TAU) as f32;
     let mut found: Vec<(f32, usize)> = Vec::new();
     for y in 0..h {
@@ -118,7 +138,7 @@ fn middles(edges: &[EdgePoint], area: (usize, usize, usize, usize), r: (f64, f64
             if v < need {
                 continue;
             }
-            let peak = (y.saturating_sub(2)..=(y + 2).min(h - 1)).all(|j| (x.saturating_sub(2)..=(x + 2).min(w - 1)).all(|i| smooth[j * w + i] <= v));
+            let peak = (y.saturating_sub(2 * reach)..=(y + 2 * reach).min(h - 1)).all(|j| (x.saturating_sub(2 * reach)..=(x + 2 * reach).min(w - 1)).all(|i| smooth[j * w + i] <= v));
             if peak {
                 found.push((v, y * w + x));
             }
@@ -131,12 +151,14 @@ fn middles(edges: &[EdgePoint], area: (usize, usize, usize, usize), r: (f64, f64
 
 /// The edges of one circle, by step of the way round.
 fn around(edges: &[EdgePoint], near: &[usize], x: f64, y: f64, r: f64, within: f64) -> Vec<(usize, usize)> {
+    // the edge of a large circle faces its middle more truly than that of a small one, drawn in few pixels
+    let faces = if r > LARGE { 0.97 } else { 0.9 };
     let mut out = Vec::new();
     for &i in near {
         let e = &edges[i];
         let (dx, dy) = (e.x - x, e.y - y);
         let d = dx.hypot(dy);
-        if (d - r).abs() > within || (dx * e.dx + dy * e.dy).abs() < 0.9 * d {
+        if (d - r).abs() > within || (dx * e.dx + dy * e.dy).abs() < faces * d {
             continue;
         }
         let turn = dy.atan2(dx) / std::f64::consts::TAU + 0.5;
@@ -145,12 +167,35 @@ fn around(edges: &[EdgePoint], near: &[usize], x: f64, y: f64, r: f64, within: f
     out
 }
 
-/// How much of the way round a circle of this radius the steps cover: a small one has fewer pixels than steps.
-fn share(steps: impl Iterator<Item = usize>, r: f64) -> f64 {
+/// How many edges make a step of a circle of this radius part of it: half as many as the step is pixels long. The line of a
+/// circle runs all along a step, where print only has an edge here and there.
+fn run(r: f64) -> u32 {
+    (0.5 * std::f64::consts::TAU * r / STEPS as f64).round().max(1.0) as u32
+}
+
+/// Which steps of the way round a circle of this radius are there: a small one has fewer pixels than steps.
+fn covered(steps: impl Iterator<Item = usize>, r: f64) -> Vec<bool> {
     let n = ((4.0 * r) as usize).clamp(12, STEPS);
-    let mut has = [false; STEPS];
-    steps.for_each(|s| has[s * n / STEPS] = true);
-    has.iter().filter(|h| **h).count() as f64 / n as f64
+    let mut has = vec![0; n];
+    steps.for_each(|s| has[s * n / STEPS] += 1);
+    has.into_iter().map(|k| k >= run(r)).collect()
+}
+
+/// How much of the way round they cover.
+fn share(steps: impl Iterator<Item = usize>, r: f64) -> f64 {
+    let has = covered(steps, r);
+    has.iter().filter(|h| **h).count() as f64 / has.len() as f64
+}
+
+/// Whether what is seen is in many short pieces, as where a circle is laid through print. One with another bubble over it
+/// is seen in a few long ones.
+fn in_pieces(has: &[bool]) -> bool {
+    // rings crossing each other cut a small one in as many
+    if has.len() < STEPS {
+        return false;
+    }
+    let turns = (0..has.len()).filter(|&i| has[i] != has[(i + 1) % has.len()]).count();
+    turns as f64 > 0.17 * has.len() as f64
 }
 
 /// The circle that lies nearest its edges (Kasa's fit).
@@ -208,32 +253,35 @@ pub fn find_circles(src: &PixelSource, area: (f64, f64, f64, f64), radii: (f64, 
         out
     };
     let mut seen: Vec<(f64, f64, f64, f64)> = Vec::new();
-    for (x, y) in middles(&edges, area, radii) {
-        let close = near(x, y, radii.1 + NEAR);
+    // a place in a wide peak is as far off as the peak is wide
+    let wide = if radii.1 > LARGE { middles(&edges, area, (LARGE, radii.1), 3).into_iter().take(200).collect() } else { Vec::new() };
+    let tried = middles(&edges, area, radii, 1).into_iter().map(|m| (m, 1.0)).chain(wide.into_iter().map(|m| (m, 4.0)));
+    for ((x, y), off) in tried {
+        let close = near(x, y, radii.1 + close_to(radii.1));
         // how much of the way round is edge, at each distance
         let most = radii.1.ceil() as usize + 3;
-        let mut rings = vec![[false; STEPS]; most];
+        let mut rings = vec![[0u32; STEPS]; most];
         for (i, step) in around(&edges, &close, x, y, 0.0, radii.1 + NEAR) {
             let d = (edges[i].x - x).hypot(edges[i].y - y);
-            for ring in [(d - 1.0).round(), d.round(), (d + 1.0).round()] {
-                if ring >= 0.0 && (ring as usize) < most {
-                    rings[ring as usize][step] = true;
-                }
+            for ring in (d - off).round().max(0.0) as usize..=((d + off).round() as usize).min(most - 1) {
+                rings[ring][step] += 1;
             }
         }
-        let count: Vec<f64> = rings.iter().enumerate().map(|(r, has)| share((0..STEPS).filter(|&s| has[s]), r as f64)).collect();
+        let count: Vec<f64> = rings.iter().enumerate().map(|(r, has)| share((0..STEPS).flat_map(|s| std::iter::repeat_n(s, has[s].min(run(r as f64)) as usize)), r as f64)).collect();
         // a name inside or a bubble beside it can have an edge at any distance: each distance that is a circle is tried
-        for r in (radii.0.round() as usize..=radii.1 as usize).filter(|&r| count[r] >= enough(r as f64) && (1..=2).all(|k| count[r] >= count[r - k.min(r)] && count[r] >= count.get(r + k).copied().unwrap_or(0.0))) {
+        let least = if off > 1.0 { LARGE } else { radii.0 };
+        for r in (least.round() as usize..=radii.1 as usize).filter(|&r| count[r] >= enough(r as f64) && (1..=2).all(|k| count[r] >= count[r - k.min(r)] && count[r] >= count.get(r + k).copied().unwrap_or(0.0))) {
             let mut c = (x, y, r as f64);
-            for within in [2.5, NEAR, NEAR] {
+            for within in [2.5 * off, 1.5 * off, 0.0, 0.0].map(|w: f64| w.max(close_to(c.2))) {
                 let of = around(&edges, &close, c.0, c.1, c.2, within);
                 match fitted(&edges, &of) {
-                    Some(f) if (f.0 - x).hypot(f.1 - y) < 4.0 && f.2 >= radii.0 && f.2 <= radii.1 => c = f,
+                    Some(f) if (f.0 - x).hypot(f.1 - y) < 4.0 * off.sqrt() && f.2 >= radii.0 && f.2 <= radii.1 => c = f,
                     _ => break,
                 }
             }
-            let s = share(around(&edges, &close, c.0, c.1, c.2, NEAR).into_iter().map(|e| e.1), c.2);
-            if s >= enough(c.2) {
+            let has = covered(around(&edges, &close, c.0, c.1, c.2, close_to(c.2)).into_iter().map(|e| e.1), c.2);
+            let s = has.iter().filter(|h| **h).count() as f64 / has.len() as f64;
+            if s >= enough(c.2) && !in_pieces(&has) {
                 seen.push((c.0, c.1, c.2, s));
             }
         }
@@ -249,7 +297,7 @@ pub fn find_circles(src: &PixelSource, area: (f64, f64, f64, f64), radii: (f64, 
             }
             continue;
         }
-        let of = around(&edges, &near(x, y, r + NEAR), x, y, r, NEAR);
+        let of = around(&edges, &near(x, y, r + close_to(r)), x, y, r, close_to(r));
         if share(of.iter().filter(|e| !taken[e.0]).map(|e| e.1), r) < OWN {
             continue;
         }

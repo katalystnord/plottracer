@@ -106,3 +106,57 @@ fn the_fill_is_the_bubble_s_and_not_its_name_s() {
     check(&got, &[(200.0, 200.0, 40.0)], "with a name");
     assert!((0..3).all(|k| (got[0].color[k] - BLUE[k]).abs() < 4.0), "{got:?}");
 }
+
+/// As in a chart of agreement: the largest bubbles lie under their neighbors, which hide much of their edge.
+#[test]
+fn a_large_bubble_under_its_neighbors_is_found() {
+    let mut p = Page::new();
+    let all = [(300.0, 225.0, 95.0, BLUE), (420.0, 225.0, 80.0, RED), (300.0, 350.0, 70.0, [250.0, 180.0, 70.0])];
+    for &(x, y, r, c) in &all {
+        p.disc(x, y, r, c, 0.92, None);
+    }
+    check(&p.found((4.0, 112.0)), &all.map(|(x, y, r, _)| (x, y, r)), "in a heap");
+}
+
+/// A figure stretched a little one way has bubbles that are not quite round, which shows on large ones.
+#[test]
+fn a_large_faint_bubble_a_little_out_of_round_is_found() {
+    let mut p = Page::new();
+    for y in 0..H {
+        for x in 0..W {
+            let d = ((x as f64 + 0.5 - 300.0) / 1.028).hypot(y as f64 + 0.5 - 225.0);
+            let cover = (150.0 - d + 0.5).clamp(0.0, 1.0);
+            let to = [214.0, 228.0, 240.0];
+            let at = &mut p.0[y * W + x];
+            (0..3).for_each(|c| at[c] += (to[c] - at[c]) * cover);
+        }
+    }
+    let got = p.found((4.0, 200.0));
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!((got[0].x - 300.0).hypot(got[0].y - 225.0) < 2.0 && (got[0].r - 152.0).abs() < 2.5, "{got:?}");
+}
+
+/// Lines of print have edges everywhere, so that a large circle laid through them meets one at most of its steps.
+#[test]
+fn print_is_no_large_bubble() {
+    let mut p = Page::new();
+    let mut n = 7u64;
+    let mut next = |k: u64| {
+        n = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (n >> 33) % k
+    };
+    for line in 0..18 {
+        for letter in 0..60 {
+            let (x, y) = (60 + letter * 8, 60 + line * 18);
+            for _ in 0..3 {
+                let (dx, dy, down) = (next(6) as usize, next(9) as usize, next(2) == 0);
+                for i in 0..if down { 10 - dy } else { 6 - dx } {
+                    let (px, py) = if down { (x + dx, y + dy + i) } else { (x + dx + i, y + dy) };
+                    p.0[py * W + px] = [20.0; 3];
+                }
+            }
+        }
+    }
+    let got = p.found((20.0, 200.0));
+    assert!(got.is_empty(), "{got:?}");
+}

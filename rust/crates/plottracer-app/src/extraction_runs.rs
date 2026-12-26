@@ -300,7 +300,10 @@ impl Workspace {
     fn tiles_on(&self, img: &Raster) -> Vec<MosaicTile> {
         let r = self.region_box(img.width, img.height);
         let source = PixelSource { data: &img.rgba, width: img.width, height: img.height };
-        read_mosaic(&source, (r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0), paper_colour(&img.rgba, img.width, img.height))
+        let area = CropRect { x: r.x0, y: r.y0, width: r.x1 - r.x0, height: r.y1 - r.y0 };
+        // looked at round the tiles: they cover more of a figure cut close than its paper does
+        let paper = plottracer_engine::image_edit::paper_colour_around(&img.rgba, img.width, img.height, &area, 12).map(f64::from);
+        read_mosaic(&source, (area.x, area.y, area.width, area.height), paper)
     }
 
     /// The tiles of a color, each by its four edges.

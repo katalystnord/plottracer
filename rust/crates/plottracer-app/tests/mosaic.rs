@@ -5,6 +5,7 @@ mod driver;
 use driver::{close, truth, App};
 use egui::Key;
 use plottracer_app::export_menu::Rendered;
+use plottracer_app::raster::Raster;
 use plottracer_engine::export_capability::ExportTarget;
 use plottracer_engine::table_formats::TableFormat;
 
@@ -31,6 +32,18 @@ fn exported(a: &mut App, t: ExportTarget) -> String {
     }
 }
 
+fn read_all(a: &mut App) {
+    a.press("Auto-extract all series");
+    for _ in 0..3000 {
+        if !a.w().extraction.busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        a.0.step();
+    }
+    a.0.run_steps(3);
+}
+
 /// Every tile of the truth, against the session's.
 fn agrees(a: &App) {
     let m = a.w().session.get_mosaic();
@@ -53,15 +66,7 @@ fn agrees(a: &App) {
 #[test]
 fn auto_extract_reads_every_tile_into_a_series_for_each_color() {
     let mut a = figure();
-    a.press("Auto-extract all series");
-    for _ in 0..3000 {
-        if !a.w().extraction.busy() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        a.0.step();
-    }
-    a.0.run_steps(3);
+    read_all(&mut a);
     a.shot("mosaic-auto");
     assert_eq!(a.w().session.get_dataset_infos().iter().filter(|d| d.point_count == 8).count(), 4, "{:?}", a.w().extraction.said.auto);
     agrees(&a);
@@ -88,4 +93,31 @@ fn a_tile_is_dragged_by_hand_and_its_column_named() {
     assert_eq!((m.strips.len(), m.strips[0].tiles.len(), m.strips[0].name.as_deref()), (1, 2, Some("Europe")));
     let csv = exported(&mut a, ExportTarget::Table(TableFormat::Csv));
     assert!(csv.lines().filter(|l| l.starts_with("Europe,Series 1,")).count() == 2, "{csv}");
+}
+
+/// A figure cut close has more of its commonest tile than of its paper, which is what a figure's paper is told by.
+#[test]
+fn a_figure_cut_close_keeps_the_tiles_of_its_commonest_color() {
+    let (w, h) = (440usize, 340usize);
+    let mut r = Raster { rgba: vec![255; w * h * 4], width: w, height: h };
+    for y in 20..320 {
+        for x in 20..420 {
+            let red = if x < 260 { y < 80 } else { y < 140 };
+            r.rgba[(y * w + x) * 4..][..3].copy_from_slice(if red { &[214, 39, 40] } else { &[31, 119, 180] });
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("plottracer-mosaic-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("cut-close.png");
+    std::fs::write(&file, r.to_png().unwrap()).unwrap();
+    let mut a = App::opened("Mosaic", &file);
+    a.mark((20.0, 20.0), (420.0, 320.0));
+let at = |px: u32, py: u32, value: u32| serde_json::json!({ "px": px, "py": py, "value": value });
+    a.walk_anchors(&serde_json::json!({ "calibration": { "anchors": { "x1": at(20, 320, 0), "x2": at(420, 320, 100), "y1": at(20, 320, 0), "y2": at(20, 20, 100) } } }));
+    a.calibrate();
+    a.0.key_press(Key::Num4);
+    a.0.run_steps(3);
+    read_all(&mut a);
+    let m = a.w().session.get_mosaic();
+    assert_eq!(m.strips.iter().map(|s| s.tiles.len()).collect::<Vec<_>>(), [2, 2], "{:?}", a.w().extraction.said.auto);
 }
