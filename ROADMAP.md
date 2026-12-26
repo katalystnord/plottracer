@@ -28,7 +28,8 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 - [x] macOS, Apple chips: built and started on GitHub (2026-12-25). Not used by a person yet; no Intel version
 - [x] On the apt server under the name `plottracer`, as an ordinary update (3.0.0-rc.1, 2026-12-25)
       (the preview package asked for the newest glibc, 2.43, and would have been refused on older systems; since
-      2026-12-24 it asks for 2.35, as the AppImage does. Not installed on an older system yet)
+      2026-12-24 it asks for 2.35, as the AppImage does. Installed over 2.9.8 and started on Ubuntu 22.04 and 24.04 and Debian 12 and 13,
+      2026-12-27)
 
 **Gaps against today's app**
 - [x] The usual kinds of error bars listed with what they stand for, the one a figure prints first (David, 2026-12-24).
