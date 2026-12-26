@@ -141,6 +141,10 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       Tried the same day: finding each legend marker's likes in the plot and keeping the chain of them the ink joins from
       left to right. On 25 figures it gave 420 of 1398 true points their own name at best, the app 437, so it was not
       built. It does better on some figures and worse on others, and nothing seen tells which beforehand
+      Looked at once more 2026-12-27, on the same 25 figures: matching the legend's markers finds only 363 of the 1398 true
+      points at all, so no better way of sharing them out can pass the app's 437. Used only for the 28 series the app
+      leaves empty it adds 43 right points, and 21 of its 76 lie on no true line. Not built. What is missing is a way to *see*
+      markers: a detector trained on them (*suggested by Claude*)
 - [x] **Photographed, blurred and heavily compressed figures** measured on 200 charts made worse on purpose
       (`benchmark/degrade.py`): 100 line charts, and 100 bar charts of which the 47 with a legend are scored for
       their bars. The lines are from before their pieces were joined:
