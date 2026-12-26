@@ -10,8 +10,8 @@ dpkg-query -W plottracer
 "$here/agent-answers.sh" write "$HOME/.config/plottracer"
 apt-get install -yq "$(realpath "$2")" >/dev/null
 dpkg-query -W plottracer
-ldd --version | head -1
-! ldd /usr/lib/plottracer/plottracer | grep 'not found'
+ldd --version | sed -n 1p
+if ldd /usr/lib/plottracer/plottracer | grep 'not found'; then exit 1; fi
 Xvfb :7 -screen 0 1280x900x24 >/dev/null 2>&1 & x=$!
 sleep 2
 DISPLAY=:7 plottracer "$here/../../samples/xy-multiseries-modulus.png" & p=$!

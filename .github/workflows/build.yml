@@ -48,7 +48,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
-      - run: sudo apt-get update -q && sudo apt-get install -yq libxkbcommon-dev libwayland-dev libvulkan1 squashfs-tools
+      - run: sudo apt-get update -q && sudo apt-get install -yq libxkbcommon-dev libxkbcommon-x11-0 libxcb-xkb1 libwayland-dev libvulkan1 squashfs-tools
       - run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           packaging/build-deb.sh "${v/-/\~}"

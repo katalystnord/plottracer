@@ -38,7 +38,7 @@ Version: $version
 Section: science
 Priority: optional
 Architecture: amd64
-Depends: $linked, libxkbcommon0, libwayland-client0, libvulkan1 | libgl1
+Depends: $linked, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libwayland-client0, libegl1, libvulkan1 | libgl1
 Recommends: xdg-desktop-portal
 Installed-Size: $(du -sk "$stage/usr" | cut -f1)
 Maintainer: Katalyst Nord <https://github.com/katalystnord>
