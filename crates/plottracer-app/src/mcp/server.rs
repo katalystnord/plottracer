@@ -14,11 +14,13 @@ use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const TOKEN_FILE: &str = "agent-token";
 pub const HOST: &str = "127.0.0.1";
 pub const DEFAULT_PORT: u16 = 47821;
+/// An agent whose program ended without signing off keeps its place this long. After that the next one gets it.
+pub const QUIET: Duration = Duration::from_secs(600);
 const SUPPORTED_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const MAX_BODY: usize = 1024 * 1024;
 /// The longest name an agent goes by, in characters.
@@ -144,6 +146,7 @@ struct Shared {
     tools: Value,
     /// Something of the status changed.
     changed: Arc<dyn Fn() + Send + Sync>,
+    quiet: Duration,
     state: Mutex<State>,
     /// Every connection, and whether it has shown the token.
     open: Mutex<HashMap<u64, (TcpStream, bool)>>,
@@ -155,6 +158,9 @@ struct State {
     session: Option<(String, Client)>,
     connections: u64,
     blocked: bool,
+    /// Calls of the connected agent being answered now, and when it last said something.
+    busy: usize,
+    heard: Option<Instant>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -174,6 +180,8 @@ pub struct ServerSetup {
     pub on_call: OnCall,
     pub tools: Value,
     pub changed: Arc<dyn Fn() + Send + Sync>,
+    /// How long a silent agent keeps its place: QUIET.
+    pub quiet: Duration,
 }
 
 impl Server {
@@ -186,8 +194,8 @@ impl Server {
             }
         })?;
         let address = listener.local_addr().map_err(|e| e.to_string())?;
-        let ServerSetup { token, version, on_call, tools, changed } = setup;
-        let shared = Arc::new(Shared { token, version, on_call, tools, changed, state: Mutex::default(), open: Mutex::default(), stopping: AtomicBool::new(false) });
+        let ServerSetup { token, version, on_call, tools, changed, quiet } = setup;
+        let shared = Arc::new(Shared { token, version, on_call, tools, changed, quiet, state: Mutex::default(), open: Mutex::default(), stopping: AtomicBool::new(false) });
         let s = shared.clone();
         let listening = std::thread::Builder::new().name("agents".into()).spawn(move || accept(&listener, &s, address.port())).map_err(|e| e.to_string())?;
         Ok(Server { shared, address, listening: Some(listening) })
@@ -367,7 +375,14 @@ fn message(body: &[u8], head: &Head, shared: &Shared) -> Answer {
     }
     let id = msg.get("id");
     let Some(sid) = head.header("mcp-session-id").filter(|s| !s.is_empty()) else { return give(400, &rpc_error(id, -32000, "No session: call initialize first")) };
-    let connection = lock(&shared.state).session.as_ref().filter(|(mine, _)| *mine == sid).map(|(_, c)| c.connection);
+    let connection = {
+        let mut s = lock(&shared.state);
+        let its = s.session.as_ref().filter(|(mine, _)| *mine == sid).map(|(_, c)| c.connection);
+        if its.is_some() {
+            s.heard = Some(Instant::now());
+        }
+        its
+    };
     let Some(connection) = connection else { return give(404, &rpc_error(id, -32001, "This session has ended")) };
     let Some(id) = id else { return Answer { status: 202, kind: "application/json", extra: Vec::new(), body: Vec::new() } };
     let result = match method.and_then(Value::as_str) {
@@ -377,11 +392,30 @@ fn message(body: &[u8], head: &Head, shared: &Shared) -> Answer {
             let params = msg.get("params");
             let name = as_text(params.and_then(|p| p.get("name")));
             let args = params.and_then(|p| p.get("arguments")).filter(|a| !a.is_null()).cloned().unwrap_or_else(|| json!({}));
+            let _busy = Busy::with(shared);
             (shared.on_call)(connection, &name, args).unwrap_or_else(|e| json!({ "isError": true, "content": [{ "type": "text", "text": e }] }))
         }
         _ => return give(200, &rpc_error(Some(id), -32601, &format!("PlotTracer has no method \"{}\".", as_text(method)))),
     };
     give(200, &json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+}
+
+/// While it lives a call is being answered, also one that ends in a panic.
+struct Busy<'a>(&'a Shared);
+
+impl<'a> Busy<'a> {
+    fn with(shared: &'a Shared) -> Self {
+        lock(&shared.state).busy += 1;
+        Busy(shared)
+    }
+}
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        let mut s = lock(&self.0.state);
+        s.busy -= 1;
+        s.heard = Some(Instant::now());
+    }
 }
 
 fn initialize(msg: &Map<String, Value>, shared: &Shared) -> Answer {
@@ -397,7 +431,8 @@ fn initialize(msg: &Map<String, Value>, shared: &Shared) -> Answer {
         if s.blocked {
             return say(403, "Disconnected in PlotTracer. The user has to press \"Let it reconnect\" before an agent can connect again.");
         }
-        if let Some((_, c)) = s.session.as_ref().filter(|(_, c)| c.name != name) {
+        let gone = s.busy == 0 && s.heard.is_none_or(|t| t.elapsed() >= shared.quiet);
+        if let Some((_, c)) = s.session.as_ref().filter(|(_, c)| c.name != name && !gone) {
             return say(409, &format!("Another agent ({}) is connected to PlotTracer. The user can disconnect it there.", c.name));
         }
         // the same client starting over replaces its own stale session
@@ -408,6 +443,7 @@ fn initialize(msg: &Map<String, Value>, shared: &Shared) -> Answer {
         s.connections += 1;
         let client = Client { name, since: SystemTime::now(), connection: s.connections };
         s.session = Some((sid.clone(), client));
+        s.heard = Some(Instant::now());
         sid
     };
     (shared.changed)();

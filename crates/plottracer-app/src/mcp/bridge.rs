@@ -12,7 +12,7 @@ use crate::mcp::marks::{self, Latch, MarksHeld};
 use crate::mcp::picture::Pen;
 use crate::mcp::reply::{made, refuse, settled, text, when, Content, Reply, Stage};
 use crate::mcp::rounds::{is_step, Mode, Rounds, STILL_WAITING};
-use crate::mcp::server::{read_or_create_token, Client, OnCall, Server, ServerSetup, Status, DEFAULT_PORT};
+use crate::mcp::server::{read_or_create_token, Client, OnCall, Server, ServerSetup, Status, DEFAULT_PORT, QUIET};
 use crate::mcp::state::{describe_state, fixed, num, plan_view, NOT_CALIBRATED};
 use crate::mcp::steps::StepLog;
 use crate::workspace::Workspace;
@@ -278,6 +278,7 @@ impl PlotTracerApp {
                 on_call: on_call(tx, a.allowed.clone(), wake.clone()),
                 tools: tools().clone(),
                 changed: Arc::new(wake),
+                quiet: QUIET,
             };
             Server::start(setup, port).map(|s| (s, rx))
         });

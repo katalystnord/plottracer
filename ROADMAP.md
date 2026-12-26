@@ -49,8 +49,8 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       while they were being read. Fixed in today's app too, on the branch
       `ts-detect-after-suggestion`, for its next release
 - [ ] An agent working by itself in the Rust app: David starts those sessions himself
-- [ ] *Suggested:* a program that leaves without signing off keeps the agent's seat until Disconnect is pressed, so the
-      next agent is refused. The same in today's app
+- [x] A program that leaves without signing off no longer keeps the next agent out: after ten minutes of silence its place
+      is free (2026-12-26; *the ten minutes are suggested*)
 - [x] Speed and memory of both apps on a quiet computer (2026-12-24; brick, drawn in software, models on the processor,
       three runs each, today's app 2.9.6). Empty 339 against 215 MB in Rust; a figure open 523 against 328 MB; after
       reading three figures about 1,550 against 660 MB. Ready to use after 0.76 s empty, against 0.61 s in Rust with
