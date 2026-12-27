@@ -21,7 +21,7 @@ place, shape, fill and size are known from the drawing. No published figure was 
 On 312 published line charts (CHART-Info ICPR 2022, PMC test split), which were used for measuring only. Auto-extract
 reads 16 of them differently with the model; the other 296 are read as before. The figures were split in two halves
 beforehand: one for choosing the limits, one for judging. The rules that use the markers were corrected afterwards on
-figures of both halves (2026-12-28), so the second half is no longer unseen. The table counts the 16 figures.
+figures of both halves (2026-12-27, late), so the second half is no longer unseen. The table counts the 16 figures.
 
 | | true points under their own name, before | with the model | read points on no true line, before | with the model |
 |---|---|---|---|---|

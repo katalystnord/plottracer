@@ -150,6 +150,8 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       and Auto-extract gives each to the legend entry with the same marker, where the legend shows a marker for every
       entry in that ink. It changes 15 of the 312 figures. On them, true points under their own name went from 225 to 416
       of 957, and read points on no true line from 2786 of 19166 to 612 of 10287. Two figures got a little worse
+      Reviewed 2026-12-27 and measured again: on the 16 line charts it changes, 481 of 981 true points under their own name
+      (242 without it); on the 18 scatter plots, 810 of 923 (732 without it)
 - [ ] The marker model where each series has an ink of its own, for "Keep only the markers" (*suggested by Claude, for
       David to try and correct*)
 - [x] **Photographed, blurred and heavily compressed figures** measured on 200 charts made worse on purpose
