@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use PlotTracer in your work, please cite it, with the version you used."
+type: software
+title: PlotTracer
+abstract: >-
+  A free desktop program that extracts numerical data from the figures in
+  scientific papers. It runs offline on Linux, macOS and Windows, reads axes,
+  legends and series automatically, and lets every reading be checked and
+  corrected against the figure.
+authors:
+  - family-names: Sandquist
+    given-names: David
+    affiliation: Katalyst Nord
+repository-code: "https://github.com/katalystnord/plottracer"
+url: "https://plottracer.com"
+license: GPL-3.0-only
+keywords:
+  - plot digitizer
+  - data extraction
+  - figures
+  - charts
+  - scientific papers
+  - meta-analysis
