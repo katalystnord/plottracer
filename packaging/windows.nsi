@@ -22,6 +22,32 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+; Runs the command in $0, "folder\uninstaller" and its options, and waits until it is done. An uninstaller started as it
+; is copies itself elsewhere and ends at once: its copy would then take off the new program, which is put into the same
+; folder. Told the folder with _?= it does not, but cannot remove itself, so a copy of ours is what runs.
+Function RunOldUninstaller
+  StrCpy $3 1
+  ${Do}
+    StrCpy $4 $0 1 $3
+    ${If} $4 == '"'
+    ${OrIf} $4 == ""
+      ${Break}
+    ${EndIf}
+    IntOp $3 $3 + 1
+  ${Loop}
+  IntOp $4 $3 - 1
+  StrCpy $5 $0 $4 1
+  IntOp $3 $3 + 1
+  StrCpy $6 $0 "" $3
+  ${IfNot} ${FileExists} "$5"
+    Return
+  ${EndIf}
+  ${GetParent} "$5" $7
+  InitPluginsDir
+  CopyFiles /SILENT "$5" "$PLUGINSDIR\old-uninstaller.exe"
+  ExecWait '"$PLUGINSDIR\old-uninstaller.exe" $6 _?=$7'
+FunctionEnd
+
 !macro TakeOffTwo ROOT
   ReadRegStr $0 ${ROOT} "${KEY}" "QuietUninstallString"
   ReadRegStr $1 ${ROOT} "${KEY}" "DisplayVersion"
@@ -29,7 +55,7 @@ SetCompressor /SOLID lzma
   ${If} $2 == "2."
   ${AndIf} $0 != ""
     DetailPrint "Taking off PlotTracer $1"
-    ExecWait '$0'
+    Call RunOldUninstaller
   ${EndIf}
 !macroend
 
