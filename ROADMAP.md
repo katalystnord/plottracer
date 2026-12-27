@@ -152,6 +152,10 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       of 957, and read points on no true line from 2786 of 19166 to 612 of 10287. Two figures got a little worse
       Reviewed 2026-12-27 and measured again: on the 16 line charts it changes, 481 of 981 true points under their own name
       (242 without it); on the 18 scatter plots, 810 of 923 (732 without it)
+- [ ] Scatter markers read into two series, where the color tolerance reaches the next entry's shade: 3230 of the 29,315
+      points read on 103 published scatter plots. Tried 2026-12-27: leaving a marker to the entry whose color its middle is
+      nearest took 381 of the double ones away and 193 true points with them, as colors read off a legend are often a little
+      wrong. Not kept (*suggested by Claude, for David to try and correct*)
 - [ ] The marker model where each series has an ink of its own, for "Keep only the markers" (*suggested by Claude, for
       David to try and correct*)
 - [x] **Photographed, blurred and heavily compressed figures** measured on 200 charts made worse on purpose
