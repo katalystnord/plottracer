@@ -3055,7 +3055,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "plottracer-app"
-version = "3.0.0-rc.1"
+version = "3.0.0"
 dependencies = [
  "chrono",
  "console_error_panic_hook",
@@ -3084,7 +3084,7 @@ dependencies = [
 
 [[package]]
 name = "plottracer-core"
-version = "3.0.0-rc.1"
+version = "3.0.0"
 dependencies = [
  "png 0.17.16",
  "serde",
@@ -3094,7 +3094,7 @@ dependencies = [
 
 [[package]]
 name = "plottracer-engine"
-version = "3.0.0-rc.1"
+version = "3.0.0"
 dependencies = [
  "miniz_oxide 0.8.9",
  "plottracer-core",
@@ -3106,7 +3106,7 @@ dependencies = [
 
 [[package]]
 name = "plottracer-models"
-version = "3.0.0-rc.1"
+version = "3.0.0"
 dependencies = [
  "image",
  "js-sys",
@@ -3122,7 +3122,7 @@ dependencies = [
 
 [[package]]
 name = "plottracer-pdf"
-version = "3.0.0-rc.1"
+version = "3.0.0"
 dependencies = [
  "hayro",
  "hayro-ccitt",
@@ -3138,7 +3138,7 @@ dependencies = [
 
 [[package]]
 name = "plottracer-wasm"
-version = "3.0.0-rc.1"
+version = "3.0.0"
 dependencies = [
  "plottracer-core",
  "wasm-bindgen",
