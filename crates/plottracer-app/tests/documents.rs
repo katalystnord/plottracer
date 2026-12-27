@@ -116,6 +116,7 @@ fn three_figures(dir: &Path) -> PathBuf {
         .iter()
         .map(|f| plottracer_engine::project_file::FigureToSave {
             graph: None,
+            source: Default::default(),
             name: f.name.clone(),
             session: &f.project,
             image_data_url: f.project.image_data_url.clone(),
@@ -924,6 +925,7 @@ fn closing_leaves_an_empty_window_and_asks_first_about_unsaved_work() {
     chord(&mut h, egui::Modifiers::COMMAND, egui::Key::W);
     settle(&mut h);
     h.get_by_label(LOSES);
+
     assert!(h.query_by_role_and_label(Role::Button, "Keep both").is_none());
     press(&mut h, "Cancel");
     assert!(h.state().w.image.is_some());
@@ -931,6 +933,20 @@ fn closing_leaves_an_empty_window_and_asks_first_about_unsaved_work() {
     press(&mut h, "Discard work");
     settle(&mut h);
     assert!(h.state().w.image.is_none() && !h.state().w.is_dirty());
+}
+
+#[test]
+fn ctrl_w_in_a_text_box_does_not_close_the_figure() {
+    let d = folder("ctrl-w");
+    let mut h = window();
+    h.state_mut().open_path(&three_figures(&d));
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::TextInput, "Name this figure").click();
+    h.run_steps(2);
+    assert!(h.ctx.egui_wants_keyboard_input(), "the name is being typed");
+    chord(&mut h, egui::Modifiers::COMMAND, egui::Key::W);
+    settle(&mut h);
+    assert!(h.state().w.image.is_some());
 }
 
 #[test]
@@ -950,4 +966,50 @@ fn a_pdf_opened_over_unsaved_work_stands_beside_it_with_its_pages() {
     press(&mut h, "Previous figure");
     assert_eq!(points(&h), 3);
     assert!(h.state().w.documents.source.is_none(), "the first figure did not come from that document");
+}
+
+/// Two papers: each figure keeps its own, also through a saved project.
+#[test]
+fn two_figures_from_two_pdfs_keep_each_its_own_pdf_through_save_and_open() {
+    let d = folder("two-pdfs");
+    let samples = repo().join("samples");
+    let (one, two) = (d.join("one.pdf"), d.join("two.pdf"));
+    std::fs::copy(samples.join("multipage-figures.pdf"), &one).unwrap();
+    let mut other = std::fs::read(samples.join("multipage-figures.pdf")).unwrap();
+    other.extend_from_slice(b"\n% another paper\n");
+    std::fs::write(&two, &other).unwrap();
+    let calibrated = |h: &mut Window| {
+        press(h, "Capture figure");
+        driver::say_yes(h);
+        let w = &mut h.state_mut().w;
+        for (at, value) in [((50.0, 250.0), "0"), ((350.0, 250.0), "10"), ((50.0, 250.0), "0"), ((50.0, 50.0), "100")] {
+            if w.session.get_pending_pixel().is_none() {
+                w.canvas_click(at.0, at.1);
+            }
+            w.value_inputs[0] = value.into();
+            w.confirm_value();
+        }
+        w.run_calibration();
+        assert!(w.session.is_calibrated(), "{:?}", w.session.get_calibration_error());
+    };
+    let mut h = window();
+    h.state_mut().open_path(&one);
+    h.run_steps(3);
+    calibrated(&mut h);
+    paste(&mut h, egui::Event::Paste(format!("file://{}", two.display())));
+    press(&mut h, "Keep both");
+    settle(&mut h);
+    calibrated(&mut h);
+    let to = d.join("saved.zip");
+    answer(&mut h, &to);
+    press(&mut h, "Save Project");
+    settle(&mut h);
+    assert!(to.is_file(), "{:?}", h.state().w.error);
+    let mut again = window();
+    again.state_mut().open_path(&to);
+    again.run_steps(3);
+    let name = |h: &Window| h.state().w.documents.source.as_ref().map(|s| (s.name.clone().unwrap(), s.bytes.len()));
+    assert_eq!(name(&again), Some(("two.pdf".into(), other.len())));
+    press(&mut again, "Previous figure");
+    assert_eq!(name(&again), Some(("one.pdf".into(), other.len() - 17)));
 }

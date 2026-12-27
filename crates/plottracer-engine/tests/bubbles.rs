@@ -92,3 +92,20 @@ fn a_color_just_past_the_end_of_the_key_is_worth_the_end() {
         assert_eq!(value_on_key(&key, none), None, "{none:?}");
     }
 }
+
+/// Circles of 10, 20 and 30 pixels printed 10, 40 and 90, the first number not read.
+#[test]
+fn a_key_circle_whose_number_is_unread_does_not_take_its_neighbors() {
+    let word = |t: &str, x: f64, y: f64| (t.to_string(), [x - 8.0, y - 6.0, x + 8.0, y + 6.0]);
+    let v = |c: &[(f64, f64, f64)], w: &[(String, [f64; 4])]| read_size_key(c, w).iter().map(|k| k.value).collect::<Vec<_>>();
+    let column = [(20.0, 20.0, 5.0), (20.0, 45.0, 10.0), (20.0, 80.0, 15.0)];
+    assert_eq!(v(&column, &[word("40", 60.0, 45.0), word("90", 60.0, 80.0)]), [None, Some(40.0), Some(90.0)]);
+    assert_eq!(v(&column, &[word("10", 60.0, 20.0), word("90", 60.0, 80.0)]), [Some(10.0), None, Some(90.0)]);
+    let row = [(20.0, 20.0, 5.0), (60.0, 20.0, 10.0), (120.0, 20.0, 20.0)];
+    assert_eq!(v(&row, &[word("2", 60.0, 50.0), word("5", 120.0, 50.0)]), [None, Some(2.0), Some(5.0)]);
+    // one inside the other, each number level with the top of its circle
+    let nested = [(50.0, 90.0, 10.0), (50.0, 80.0, 20.0), (50.0, 60.0, 40.0)];
+    let at_top = [word("10", 120.0, 80.0), word("40", 120.0, 60.0), word("160", 120.0, 20.0)];
+    assert_eq!(v(&nested, &at_top), [Some(10.0), Some(40.0), Some(160.0)]);
+    assert_eq!(v(&nested, &at_top[1..]), [None, Some(40.0), Some(160.0)]);
+}

@@ -162,3 +162,44 @@ fn fill_a_region_gives_the_outline_and_the_next_region_is_the_next_area() {
     let s = &a.w().session;
     assert_eq!((s.series_count(), s.get_shape(1), s.get_active_dataset_index()), (2, ShapeKind::Area, 1), "the sea is the next area");
 }
+
+/// A lake begun four pixels from the shore: its corners are its own.
+#[test]
+fn a_vertex_of_a_new_ring_never_enters_another_ring() {
+    let mut a = figure();
+    let s = &mut a.0.state_mut().w.session;
+    s.set_shape(0, plottracer_engine::shapes::ShapeKind::Area);
+    for (i, (x, y)) in [(100.0, 100.0), (300.0, 100.0), (300.0, 300.0), (100.0, 300.0), (120.0, 104.0), (180.0, 104.0), (150.0, 160.0)].into_iter().enumerate() {
+        s.add_shape_vertex(x, y, i == 4, 5.0);
+    }
+    let rings = plottracer_engine::shapes::ring_indices(&s.all_series()[0]);
+    assert_eq!(rings.iter().map(|r| r.1.len()).collect::<Vec<_>>(), [4, 3]);
+    // the lake is there: a click on the shore is a corner of the shore
+    s.add_shape_vertex(200.0, 302.0, false, 5.0);
+    assert_eq!(plottracer_engine::shapes::ring_indices(&s.all_series()[0])[0].1.len(), 5);
+}
+
+/// The shapes, their kinds and their rings, and what they measure, as saved.
+#[test]
+fn a_project_keeps_the_shapes_and_their_rings() {
+    let mut a = figure();
+    go_round(&mut a, 200.0, 200.0, 60.0);
+    let one = active(&a);
+    a.0.state_mut().w.session.set_shape(one, plottracer_engine::shapes::ShapeKind::Area);
+    a.0.state_mut().w.session.add_shape_vertex(210.0, 210.0, true, 0.0);
+    a.0.state_mut().w.session.add_shape_vertex(230.0, 210.0, false, 0.0);
+    a.0.state_mut().w.session.add_shape_vertex(230.0, 230.0, false, 0.0);
+    a.0.state_mut().w.commit();
+    let before = exported(&mut a, ExportTarget::GeoJson);
+    let path = std::env::temp_dir().join(format!("plottracer-shapes-{}.zip", std::process::id()));
+    std::fs::write(&path, a.w().project_to_save().unwrap().bytes().unwrap()).unwrap();
+    let mut again = figure();
+    // nothing to lose: it opens without a question
+    again.0.state_mut().w.mark_clean();
+    again.0.state_mut().open_path(&path);
+    again.0.run_steps(3);
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(again.w().config_id, "map");
+    assert_eq!(exported(&mut again, ExportTarget::GeoJson), before);
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&before).unwrap()["features"][0]["geometry"]["coordinates"].as_array().unwrap().len(), 2, "{before}");
+}

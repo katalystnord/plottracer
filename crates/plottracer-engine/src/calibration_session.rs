@@ -1087,6 +1087,7 @@ impl CalibrationSession {
             self.calibration_error = Some(e);
             return false;
         }
+        let named = self.names_on_picture();
         let ctx = BuildAxesContext { global_values: &self.global_values, options: &self.option_values, image_height: self.image_height, clock: &clock };
         match self.config.build_axes(&mut cal, &ctx) {
             Err(e) => {
@@ -1098,11 +1099,52 @@ impl CalibrationSession {
                 // Nothing is carried across from the old axes: the heatmap's record lives on the session.
                 self.axes = Some(PlotAxes::new(axes));
                 self.last_axes = None;
+                self.carry_names(named);
                 self.apply_axes_derived_slots();
                 if self.config.category_ticks.is_some() {
                     self.apply_calibrated_category_axis();
                 }
                 true
+            }
+        }
+    }
+
+    /// The names on each axis, with the place on the picture each stands at.
+    fn names_on_picture(&self) -> [Vec<(f64, f64, String)>; 2] {
+        let Some(any) = self.axes.as_ref().or(self.last_axes.as_ref()).map(|a| &a.axes) else { return Default::default() };
+        let AnyAxes::XY(xy) = any else { return Default::default() };
+        if self.axis_names.iter().all(Vec::is_empty) {
+            return Default::default();
+        }
+        // any place along the other axis will do
+        let Some(other) = self.placed.0.first().map(|(_, p)| any.as_axes().pixel_to_data(p.px, p.py)) else { return Default::default() };
+        [0, 1].map(|axis| {
+            let named = self.axis_names[axis].iter().enumerate().filter(|(_, n)| !n.is_empty());
+            named
+                .map(|(i, name)| {
+                    let mut at = [other[0], other[1]];
+                    at[axis] = i as f64 + 1.0;
+                    let (x, y) = xy.data_to_pixel(at[0], at[1]);
+                    (x, y, name.clone())
+                })
+                .collect()
+        })
+    }
+
+    /// A name belongs to what stands at its place on the picture. Where the names are counted otherwise, or from the other
+    /// end, each goes with its place; where those places have no whole number any more they were read for another axis,
+    /// and are let go.
+    fn carry_names(&mut self, named: [Vec<(f64, f64, String)>; 2]) {
+        for (axis, named) in named.into_iter().enumerate() {
+            self.axis_names[axis].clear();
+            let (Some(n), Some(axes)) = (self.names_along(axis), self.axes.as_ref().map(|a| a.axes.clone())) else { continue };
+            let place = |(x, y, name): (f64, f64, String)| {
+                let v = axes.as_axes().pixel_to_data(x, y)[axis];
+                ((v - v.round()).abs() < 0.2 && v.round() >= 1.0 && v.round() <= n as f64).then(|| (v.round() as usize - 1, name))
+            };
+            let Some(places) = named.into_iter().map(place).collect::<Option<Vec<_>>>() else { continue };
+            for (i, name) in places {
+                self.set_axis_name(axis, i, &name);
             }
         }
     }
@@ -4683,7 +4725,8 @@ impl CalibrationSession {
     /// How many names stand along X (0) or Y (1); None for an axis of numbers, and before Calibrate.
     pub fn names_along(&self, axis: usize) -> Option<usize> {
         let meta = self.axes_any().filter(|_| self.records_bubbles())?.as_axes().get_metadata();
-        meta.get(["bubbleXNames", "bubbleYNames"][axis])?.as_str()?.parse().ok()
+        // a file can say anything: no more names than a picture has room for
+        meta.get(["bubbleXNames", "bubbleYNames"][axis])?.as_str()?.parse().ok().filter(|n| (2..=20_000).contains(n))
     }
 
     /// Which name a place along an axis of names stands at, from 0; past the ends, the first or the last.
@@ -6290,7 +6333,8 @@ impl CalibrationSession {
         if self.axes.is_none() || self.get_dataset().has_slots() {
             return DataPointClickResult::Ignored;
         }
-        let closed = self.get_shape(self.active_dataset_index as i64) == crate::shapes::ShapeKind::Area;
+        let kind = self.get_shape(self.active_dataset_index as i64);
+        let closed = kind == crate::shapes::ShapeKind::Area;
         let d = &mut self.datasets[self.active_dataset_index];
         let rings = crate::shapes::ring_indices(d);
         let newest = rings.last().map_or(0, |r| r.0);
@@ -6300,7 +6344,9 @@ impl CalibrationSession {
         }
         let p = d.all_points();
         let mut best: Option<(f64, usize, u64)> = None;
-        for (ring, at) in &rings {
+        // while a ring is begun it is that one's vertex: another's outline can run close by
+        let begun = rings.last().is_some_and(|r| r.1.len() < kind.least());
+        for (ring, at) in &rings[if begun { rings.len() - 1 } else { 0 }..] {
             let edges = at.windows(2).map(|w| (w[0], w[1], w[1])).chain((closed && at.len() > 2).then(|| (at[at.len() - 1], at[0], at[at.len() - 1] + 1)));
             for (a, b, into) in edges {
                 let (a, b) = (&p[a], &p[b]);

@@ -121,3 +121,41 @@ let at = |px: u32, py: u32, value: u32| serde_json::json!({ "px": px, "py": py, 
     let m = a.w().session.get_mosaic();
     assert_eq!(m.strips.iter().map(|s| s.tiles.len()).collect::<Vec<_>>(), [2, 2], "{:?}", a.w().extraction.said.auto);
 }
+
+#[test]
+fn a_project_keeps_the_tiles_and_their_names() {
+    let mut a = figure();
+    read_all(&mut a);
+    let before = exported(&mut a, ExportTarget::Json);
+    let path = std::env::temp_dir().join(format!("plottracer-mosaic-{}.zip", std::process::id()));
+    std::fs::write(&path, a.w().project_to_save().unwrap().bytes().unwrap()).unwrap();
+    let mut again = figure();
+    // nothing to lose: it opens without a question
+    again.0.state_mut().w.mark_clean();
+    again.0.state_mut().open_path(&path);
+    again.0.run_steps(3);
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(again.w().config_id, "mosaic");
+    assert_eq!(exported(&mut again, ExportTarget::Json), before);
+}
+
+/// Four tiles to a column in neighboring steps of one blue, no legend: a series for each.
+#[test]
+fn a_mosaic_in_shades_of_one_blue_gives_every_series() {
+    let blues = [[222u8, 235, 247], [198, 219, 239], [158, 202, 225], [107, 174, 214]];
+    let (w, h) = (600usize, 480usize);
+    let mut rgba = vec![255u8; w * h * 4];
+    for y in 40..440 {
+        for x in 100..500 {
+            let c = (x - 100) / 100;
+            let tile = [90 + 20 * c, 190 + 25 * c, 300 + 15 * c].iter().filter(|&&q| y - 40 >= q).count();
+            rgba[(y * w + x) * 4..][..3].copy_from_slice(&blues[tile]);
+        }
+    }
+    let mut a = figure();
+    a.0.state_mut().w.image = Some(std::sync::Arc::new(plottracer_app::raster::Raster { rgba, width: w, height: h }));
+    a.0.state_mut().w.session.set_data_area(plottracer_engine::data_area::DataArea { x: 100.0, y: 40.0, width: 400.0, height: 400.0 });
+    read_all(&mut a);
+    let counts: Vec<usize> = (0..a.w().session.series_count()).map(|i| a.w().session.get_tuple_rows(Some(i)).len()).filter(|n| *n > 0).collect();
+    assert_eq!(counts, [4, 4, 4, 4], "{:?}", a.w().extraction.said.auto);
+}

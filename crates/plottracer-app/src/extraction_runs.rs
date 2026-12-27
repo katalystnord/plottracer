@@ -50,7 +50,7 @@ use plottracer_engine::heatmap_run::AxisKind;
 use plottracer_engine::image_edit::{with_masks_blanked, CropRect};
 use plottracer_engine::legend_read::{entry_of, legend_pairs, legend_samples, name_of, sample_boxes, read_legend_from_drawing, read_legend_from_pixels, LegendEntry, tell_apart_by_second_ink};
 use plottracer_engine::line_edits::{thin_found_line, FoundRole, THIN_STEP};
-use plottracer_engine::seen_markers::{share_seen_markers, Shared};
+use plottracer_engine::seen_markers::{share_seen_markers, too_few_for_lines, SeenMarker, Shared};
 use plottracer_engine::marker_series::{self, MarkerSeriesPlan, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
 use plottracer_engine::picture_axes::{legend_from_detections, Detection, DETECTION_AT};
 use plottracer_engine::spider_trace_run::run_spider_trace;
@@ -311,7 +311,11 @@ impl Workspace {
     fn trace_tiles(&mut self, img: &Raster, target: Rgb) -> Result<(String, bool), String> {
         let tiles = self.tiles_on(img);
         let off = |c: &Rgb| v8::hypot(&[c[0] - target[0], c[1] - target[1], c[2] - target[2]]);
-        let near = mosaic_colors(&tiles).into_iter().min_by(|a, b| off(a).total_cmp(&off(b))).filter(|c| off(c) <= self.extraction.inputs.tolerance);
+        let near = mosaic_colors(&tiles).into_iter().min_by(|a, b| off(a).total_cmp(&off(b))).filter(|c| {
+            // a color nearer another entry's is that one's
+            let nearest = self.extraction.other_bubbles.iter().all(|o| v8::hypot(&[c[0] - o[0], c[1] - o[1], c[2] - o[2]]) >= off(c));
+            off(c) <= self.extraction.inputs.tolerance && nearest
+        });
         let Some(near) = near else {
             return Err("No tile of this color was found - pick the color inside a tile, away from its name, or drag a box over each tile with Place points.".into());
         };
@@ -729,9 +733,9 @@ impl Workspace {
                 (entries, error_bars) = self.entries_to_read(&img, None)?;
             }
         }
-        self.extraction.other_bubbles = if self.reads_bubbles() { entries.iter().filter_map(|e| e.colour).collect() } else { Vec::new() };
+        self.extraction.other_bubbles = if self.reads_bubbles() || self.reads_mosaic() { entries.iter().filter_map(|e| e.colour).collect() } else { Vec::new() };
         self.extraction.every_bubble = self.session.color_is_value();
-        self.key_from_legend();
+        let key_said = self.key_from_legend();
         // a bar's sample is a swatch, whose fill says it
         if self.drawing().is_none() && self.session.get_config().auto_extract_kind != Some(AutoExtractKind::BoundingBox) {
             tell_apart_by_second_ink(&mut entries, &img.rgba, img.width, img.height);
@@ -763,12 +767,15 @@ impl Workspace {
             read_any: false,
             lines_read: false,
             any_places: false,
+            markers: None,
             entries,
             error_bars,
             plan,
             bars,
             img,
         };
+        // what an earlier reading left to check was about series that are read again now
+        self.extraction.places.clear();
         match by_fill {
             Some(read) => self.auto_bars(&mut run, read),
             None => (0..run.plan.len()).for_each(|n| self.auto_step(&mut run, n)),
@@ -777,13 +784,18 @@ impl Workspace {
         self.name_tiles();
         append_places(&mut self.extraction.places, std::mem::take(&mut run.places));
         let mut said: Vec<String> = run.said.into_iter().flatten().collect();
+        if let Some(Err(why)) = &run.markers {
+            said.push(format!("The markers were not looked at ({}): what has one color was told apart without them.", why.trim_end_matches('.')));
+        }
         said.push(auto_extract_footer(run.any_places));
         self.extraction.other_bubbles.clear();
         self.extraction.every_bubble = false;
         if self.has_names_axis() {
             said.extend(self.read_axis_names());
         }
-        if self.reads_bubbles() && run.read_any && self.session.size_scale().is_none() {
+        let no_key = key_said.is_none();
+        said.extend(key_said);
+        if self.reads_bubbles() && no_key && run.read_any && self.session.size_scale().is_none() {
             said.push(self.no_key_yet().trim().into());
         }
         self.extraction.said.auto = Some(said);
@@ -892,14 +904,19 @@ impl Workspace {
                 let of = if axis == 0 { "X" } else { "Y" };
                 said.push(format!("{noun}: many bubbles stand between the names. Check on the Calibration card that {of}1 is the first name, {of}2 the last, and how many there are."));
             }
-            if self.session.get_axis_names()[axis].iter().any(|n| !n.is_empty()) {
+            let empty: Vec<bool> = (0..n).map(|i| self.session.axis_name(axis, i).is_empty()).collect();
+            if !empty.contains(&true) {
                 continue;
             }
             said.push(match self.printed_names(target) {
-                Ok(names) => {
+                Ok(mut names) => {
+                    // what stands there already was read, or typed
+                    names.retain(|(i, _)| empty.get(*i) == Some(&true));
                     self.name_axis(axis == 0, &names);
-                    format!("{noun}: {} of {n} names read - check them in the table", names.len())
+                    let there = (0..n).filter(|&i| !self.session.axis_name(axis, i).is_empty()).count();
+                    format!("{noun}: {there} of {n} names read - check them in the table")
                 }
+                Err(_) if empty.contains(&false) => continue,
                 Err(why) => format!("{noun}: {why}"),
             });
         }
@@ -952,6 +969,8 @@ impl Workspace {
 
     fn auto_step(&mut self, run: &mut AutoRun, n: usize) {
         let (entry, name, colour, tool, shares) = match run.plan[n].clone() {
+            // read with the entry whose ink it has, by its marker
+            AutoExtractStep::Skip { entry, .. } if run.said[entry].is_some() => return,
             AutoExtractStep::Skip { entry, name, skip } => return run.not_read(entry, format!("{name}: {skip}")),
             // read by the step that reads its ink
             AutoExtractStep::ReadWith { .. } => return,
@@ -980,7 +999,7 @@ impl Workspace {
         let into = self.open_series(run, n, &name, colour);
         let hex = rgb_to_hex(colour);
         match tool {
-            AutoExtractTool::Lines | AutoExtractTool::Points if self.auto_seen_markers(run, into, entry, colour, &shares) => {}
+            AutoExtractTool::Lines | AutoExtractTool::Points if self.auto_seen_markers(run, into, entry, colour, &shares, tool == AutoExtractTool::Lines) => {}
             AutoExtractTool::Lines => self.auto_lines(run, n, into, entry, &name, colour, &hex, &shares),
             AutoExtractTool::Points if !shares.is_empty() => self.auto_shared_markers(run, into, entry, &name, colour, &hex, &shares),
             _ => {
@@ -1328,7 +1347,10 @@ impl Workspace {
 
     /// One ink told apart by markers, seen by the marker model, on lines or without. False where the legend does not
     /// show each entry with a marker of its own, or too few were seen: then nothing is done.
-    fn auto_seen_markers(&mut self, run: &mut AutoRun, into: usize, entry: usize, colour: Rgb, shares: &[usize]) -> bool {
+    fn auto_seen_markers(&mut self, run: &mut AutoRun, into: usize, entry: usize, colour: Rgb, shares: &[usize], lines: bool) -> bool {
+        // an entry shown by a marker alone, in the ink of lines, has a sample to tell it by too
+        let same_ink = |e: usize| matches!(run.plan[e], AutoExtractStep::Skip { .. }) && run.entries[e].colour.is_some_and(|c| v8::hypot(&[c[0] - colour[0], c[1] - colour[1], c[2] - colour[2]]) < SAME_INK);
+        let shares: Vec<usize> = shares.iter().copied().chain((0..run.plan.len()).filter(|&e| same_ink(e))).collect();
         // a drawing says where its markers are, and a contour's or a spider's lines are not data points
         if shares.is_empty() || self.drawing().is_some() || !matches!(self.session.get_axes(), Some(AnyAxes::XY(_))) || self.session.get_config().id == "contour" {
             return false;
@@ -1339,7 +1361,11 @@ impl Workspace {
             return false;
         }
         let img = run.img.clone();
-        let Some(Ok(seen)) = self.extraction.inputs.readers.as_ref().map(|r| r.markers(&img)) else { return false };
+        let Some(readers) = self.extraction.inputs.readers.clone() else { return false };
+        let seen = match run.markers.get_or_insert_with(|| readers.markers(&img)) {
+            Ok(seen) => seen,
+            Err(_) => return false,
+        };
         let other_inks: Vec<Rgb> = run.entries.iter().enumerate().filter(|(i, _)| !group.contains(i)).filter_map(|(_, e)| e.colour).collect();
         let shared = Shared {
             rgba: &img.rgba,
@@ -1352,7 +1378,7 @@ impl Workspace {
             other_inks: &other_inks,
             samples: &samples,
         };
-        let Some(plan) = share_seen_markers(&seen, &shared).filter(|p| p.empty.len() < p.per_entry.len()) else { return false };
+        let Some(plan) = share_seen_markers(seen, &shared).filter(|p| p.empty.len() < p.per_entry.len() && !(lines && too_few_for_lines(p, &shared))) else { return false };
         let names: Vec<String> = group.iter().map(|&e| run.name(e)).collect();
         self.file_markers(run, into, &group, &names, colour, &plan, &plan.per_entry);
         true
@@ -1434,6 +1460,11 @@ impl Workspace {
             run.said[e] = Some(auto_extract_line(nm, &ReadCounts { points: got.points as f64, lines: None, gaps: None, shapes: None }));
             run.read_any = true;
         }
+        for &(e, count, at) in &plan.unlike_any {
+            let nm = &names[e];
+            let (are, them) = if count == 1 { ("1 of its markers is".to_string(), "it is a point") } else { (format!("{count} of its markers are"), "they are points") };
+            run.places.push(LinePlace::new(PlaceSort::Shape, [at.x, at.y], format!("{nm}: {are} like no marker in the legend. Check that {them}, and delete what is none.")));
+        }
         for d in &plan.doubtful {
             let (nm, like) = (&names[d.entry], &names[d.like]);
             let (are, them) = if d.count == 1 { ("1 of its markers is".to_string(), "it") } else { (format!("{} of its markers are", d.count), "them") };
@@ -1493,6 +1524,8 @@ struct AutoRun {
     places: Vec<LinePlace>,
     read_any: bool,
     lines_read: bool,
+    /// What the marker model saw, asked once.
+    markers: Option<Result<Vec<SeenMarker>, String>>,
     any_places: bool,
     bars: Vec<DetectedBarProposal>,
     img: Arc<Raster>,

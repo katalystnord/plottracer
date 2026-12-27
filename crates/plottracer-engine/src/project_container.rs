@@ -459,6 +459,15 @@ pub fn serialize_multi_figure_zip(file: &MultiFigureProjectFile, clock: &Clock) 
     }
     json.set("figures", Json::Arr(figures));
     add_source(&mut json, &mut entries, file.source_document.as_ref());
+    if !file.other_sources.is_empty() {
+        let mut others = Vec::new();
+        for (i, s) in file.other_sources.iter().enumerate() {
+            let path = format!("source-{}.{}", i + 2, mime_to_ext(&s.mime));
+            entries.push((path.clone(), s.bytes.clone()));
+            others.push(entry_ref(&path, &s.mime, "name", s.name.as_deref()));
+        }
+        json.set("otherSourceDocuments", Json::Arr(others));
+    }
     entries.push((PROJECT_ENTRY.into(), json.stringify().into_bytes()));
     zip_sync(&entries, clock).map_err(|_| "Could not package the project archive.".into())
 }
@@ -493,8 +502,15 @@ pub fn deserialize_multi_figure_zip(bytes: &[u8], clock: &Clock) -> Result<Deser
     if let Some(o) = json.as_object_mut() {
         o.insert("figures".into(), Value::Array(figures));
     }
+    let other_refs = json.as_object_mut().and_then(|o| o.shift_remove("otherSourceDocuments"));
     let mut result = deserialize_multi_figure_project(&json, clock)?;
     result.source_document = source_of(&files, src_ref.as_ref());
+    // no more than the figures that can name them, and each entry once: many names of one large entry fill the memory
+    let mut taken: Vec<String> = Vec::new();
+    for r in other_refs.as_ref().and_then(Value::as_array).into_iter().flatten().take(result.figures.len()) {
+        let new = entry_of(Some(r)).is_some_and(|(path, _)| !taken.contains(&path) && { taken.push(path); true });
+        result.other_sources.push(source_of(&files, Some(r)).filter(|_| new));
+    }
     Ok(result)
 }
 

@@ -692,6 +692,36 @@ pub fn deserialize_project(raw: &Value, clock: &Clock) -> Result<DeserializedPro
 // ---------------------------------------------------------------------------------------------------------------
 // Multi-figure projects: one file for every figure of a source document.
 
+/// The document a figure was captured from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FigureSource {
+    /// The project's own, `source_document`, where the figure says it came from one.
+    #[default]
+    Projects,
+    /// Another, by its place among `other_sources`: two PDFs can stand in one project.
+    Other(usize),
+    /// It came from a document that is not in the project.
+    Missing,
+}
+
+impl FigureSource {
+    /// Nothing is written for the project's own, as before there were others. 0 is none, 1 the first of the others.
+    fn number(self) -> Option<f64> {
+        match self {
+            Self::Projects => None,
+            Self::Other(i) => Some(i as f64 + 1.0),
+            Self::Missing => Some(0.0),
+        }
+    }
+
+    fn read(v: Option<&Value>) -> Self {
+        match v {
+            None => Self::Projects,
+            Some(v) => v.as_u64().and_then(|n| usize::try_from(n).ok()?.checked_sub(1)).map_or(Self::Missing, Self::Other),
+        }
+    }
+}
+
 /// One figure of a multi-figure project, as written.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FigureFile {
@@ -703,6 +733,7 @@ pub struct FigureFile {
     pub measure_scale: Option<MeasureScale>,
     pub provenance: Option<Provenance>,
     pub graph: Option<GraphPlace>,
+    pub source: FigureSource,
 }
 
 impl FigureFile {
@@ -724,6 +755,9 @@ impl FigureFile {
         if let Some(g) = &self.graph {
             o.set("graph", g.to_json());
         }
+        if let Some(n) = self.source.number() {
+            o.set("sourceDocument", Json::Num(n));
+        }
         o
     }
 }
@@ -736,6 +770,8 @@ pub struct MultiFigureProjectFile {
     pub app_version: Option<String>,
     pub saved_at: Option<String>,
     pub source_document: Option<SourceDocument>,
+    /// The documents of the figures that did not come from `source_document`.
+    pub other_sources: Vec<SourceDocument>,
 }
 
 impl MultiFigureProjectFile {
@@ -766,12 +802,14 @@ pub struct FigureToSave<'a> {
     pub provenance: Option<Provenance>,
     /// Set where the figure is one graph of several on one picture.
     pub graph: Option<GraphPlace>,
+    pub source: FigureSource,
 }
 
 #[derive(Debug, Clone)]
 pub struct DeserializedFigure {
     pub name: String,
     pub graph: Option<GraphPlace>,
+    pub source: FigureSource,
     pub project: DeserializedProject,
 }
 
@@ -782,6 +820,8 @@ pub struct DeserializedMultiFigureProject {
     pub app_version: Option<String>,
     pub saved_at: Option<String>,
     pub source_document: Option<SourceDocument>,
+    /// One for each the file names, `None` where its bytes are not in it.
+    pub other_sources: Vec<Option<SourceDocument>>,
 }
 
 pub fn is_multi_figure_project(raw: &Value) -> bool {
@@ -818,6 +858,7 @@ pub fn serialize_multi_figure_project(
             measure_scale: single.measure_scale,
             provenance: single.provenance,
             graph: f.graph.clone(),
+            source: f.source,
         });
     }
     let active = if active_figure >= 0.0 && active_figure < out.len() as f64 { active_figure } else { 0.0 };
@@ -828,6 +869,7 @@ pub fn serialize_multi_figure_project(
         app_version: non_empty(&stamp.app_version),
         saved_at: non_empty(&stamp.saved_at),
         source_document: source_document.cloned(),
+        other_sources: Vec::new(),
     })
 }
 
@@ -855,7 +897,7 @@ pub fn deserialize_multi_figure_project(raw: &Value, clock: &Clock) -> Result<De
         let project = deserialize_project(&Value::Object(single), clock)
             .map_err(|e| format!("Figure \"{}\" - {e}", name.clone().unwrap_or_else(|| "?".into())))?;
         let name = name.unwrap_or_else(|| format!("Figure {}", figures.len() + 1));
-        figures.push(DeserializedFigure { name, graph: GraphPlace::from_value(get(Some(f), "graph")), project });
+        figures.push(DeserializedFigure { name, graph: GraphPlace::from_value(get(Some(f), "graph")), source: FigureSource::read(get(Some(f), "sourceDocument")), project });
     }
     let active = finite(raw.get("activeFigure")).filter(|&a| a >= 0.0 && a < figures.len() as f64).unwrap_or(0.0);
     let stamp = read_stamp(raw);
@@ -865,5 +907,6 @@ pub fn deserialize_multi_figure_project(raw: &Value, clock: &Clock) -> Result<De
         app_version: stamp.app_version,
         saved_at: stamp.saved_at,
         source_document: None,
+        other_sources: Vec::new(),
     })
 }

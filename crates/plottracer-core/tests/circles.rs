@@ -160,3 +160,26 @@ fn print_is_no_large_bubble() {
     let got = p.found((20.0, 200.0));
     assert!(got.is_empty(), "{got:?}");
 }
+
+/// A large picture with a light grid: every middle once looked at all of the grid, and the window stood still for it.
+#[test]
+fn a_large_figure_with_a_grid_is_searched_in_seconds() {
+    let (w, h, p) = (1600usize, 1200usize, 133usize);
+    let mut data = vec![255u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let (cx, cy) = ((x / p * p + p / 2) as f64, (y / p * p + p / 2) as f64);
+            let r = p as f64 * (0.15 + 0.06 * ((x / p * 7 + y / p * 3) % 5) as f64);
+            let cover = 0.8 * (r - (x as f64 + 0.5 - cx).hypot(y as f64 + 0.5 - cy) + 0.5).clamp(0.0, 1.0);
+            let paper = if x % 47 == 0 || y % 47 == 0 { 215.0 } else { 255.0 };
+            for (c, ink) in [60.0, 120.0, 200.0].into_iter().enumerate() {
+                data[(y * w + x) * 4 + c] = (paper + (ink - paper) * cover) as u8;
+            }
+        }
+    }
+    let start = std::time::Instant::now();
+    let found = find_circles(&PixelSource { data: &data, width: w, height: h }, (0.0, 0.0, w as f64, h as f64), (3.5, 600.0));
+    assert_eq!(found.len(), 12 * 9);
+    // 1 s here, and 6 s before: room for a slower machine
+    assert!(start.elapsed().as_secs_f64() < 5.0, "{:?}", start.elapsed());
+}

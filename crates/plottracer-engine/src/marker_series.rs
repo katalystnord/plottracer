@@ -55,6 +55,8 @@ pub struct MarkerSeriesPlan {
     pub unmeasured: Vec<usize>,
     /// (entry, as): entries whose legend marker cannot be told from an earlier entry's.
     pub same_marker_as: Vec<(usize, usize)>,
+    /// Entries given markers that are like no legend marker: how many, and where the least like one is.
+    pub unlike_any: Vec<(usize, usize, Point2D)>,
 }
 
 #[derive(Debug, Clone)]
@@ -238,6 +240,7 @@ pub fn read_marker_series(input: &MarkerSeriesInput) -> MarkerSeriesPlan {
             empty: Vec::new(),
             unmeasured,
             same_marker_as,
+            unlike_any: Vec::new(),
         };
     }
 
@@ -416,7 +419,7 @@ pub fn read_marker_series(input: &MarkerSeriesInput) -> MarkerSeriesPlan {
         doubtful.push(Doubtful { entry: e, count: mine.len(), like: like as usize, at: most.at });
     }
     let empty = (0..per_entry.len()).filter(|&e| per_entry[e].is_empty() && !same_marker_as.iter().any(|x| x.0 == e)).collect();
-    MarkerSeriesPlan { told: true, per_entry, doubtful, empty, unmeasured, same_marker_as }
+    MarkerSeriesPlan { told: true, per_entry, doubtful, empty, unmeasured, same_marker_as, unlike_any: Vec::new() }
 }
 
 /// On a figure drawn in a PDF, each point at its marker's center in the drawing, the entry still the one the

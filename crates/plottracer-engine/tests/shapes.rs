@@ -101,3 +101,46 @@ fn geojson_has_holes_turned_the_other_way_and_islands_as_polygons_of_their_own()
     };
     assert!(turn(&polygons[0][0]) > 0.0 && turn(&polygons[0][1]) < 0.0);
 }
+
+/// The area a program counts that reads the file: outlines less their holes, polygon by polygon.
+fn read_back(rings: Vec<Vec<Point2D>>) -> (f64, usize) {
+    let rings = rings.into_iter().map(|r| r.into_iter().map(|p| (p.x, p.y)).collect()).collect();
+    let text = plottracer_engine::csv_export::stringify_pretty(&geojson(&[NamedShape { name: "A".into(), kind: ShapeKind::Area, rings }], None));
+    let j: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let g = &j["features"][0]["geometry"];
+    let one = [g["coordinates"].clone()];
+    let polygons = if g["type"] == "Polygon" { &one[..] } else { g["coordinates"].as_array().unwrap() };
+    let signed = |r: &serde_json::Value| {
+        let p: Vec<(f64, f64)> = r.as_array().unwrap().iter().map(|p| (p[0].as_f64().unwrap(), p[1].as_f64().unwrap())).collect();
+        p.windows(2).map(|w| w[0].0 * w[1].1 - w[1].0 * w[0].1).sum::<f64>() / 2.0
+    };
+    let mut all = 0.0;
+    for p in polygons {
+        for (i, r) in p.as_array().unwrap().iter().enumerate() {
+            let a = signed(r);
+            assert!((a > 0.0) == (i == 0), "an outline turns left and a hole right: {p}");
+            all += a;
+        }
+    }
+    (all, polygons.len())
+}
+
+#[test]
+fn geojson_of_crossing_rings_has_the_area_shown() {
+    let cases = [
+        ("two that overlap", vec![square(0.0, 0.0, 10.0), ring(&[(5.0, 0.5), (15.0, 0.5), (15.0, 9.5), (5.0, 9.5)])]),
+        ("a hole past the edge", vec![square(0.0, 0.0, 10.0), ring(&[(5.0, 2.0), (8.0, 1.0), (14.0, 5.0), (8.0, 8.0), (5.0, 8.0)])]),
+        ("an outline across itself", vec![ring(&[(0.0, 0.0), (10.0, 10.0), (10.0, 0.0), (0.0, 10.0)])]),
+        ("a star", vec![ring(&[(50.0, 0.0), (80.0, 90.0), (5.0, 35.0), (95.0, 35.0), (20.0, 90.0)])]),
+        ("a corner on the other's side", vec![square(0.0, 0.0, 10.0), ring(&[(10.0, 5.0), (20.0, 0.0), (20.0, 10.0)])]),
+        ("a side along the other's", vec![square(0.0, 0.0, 10.0), ring(&[(10.0, 2.0), (20.0, 2.0), (20.0, 8.0), (10.0, 8.0)])]),
+        ("a hole on the edge", vec![square(0.0, 0.0, 10.0), ring(&[(0.0, 2.0), (4.0, 2.0), (4.0, 8.0), (0.0, 8.0)])]),
+        ("the same twice", vec![square(0.0, 0.0, 10.0), square(0.0, 0.0, 10.0), square(30.0, 0.0, 10.0)]),
+    ];
+    for (what, rings) in cases {
+        let shown = area(&rings);
+        let (read, _) = read_back(rings);
+        assert!((read - shown).abs() < 1e-3 * shown.max(1.0), "{what}: {read} for {shown}");
+    }
+    assert_eq!(read_back(vec![ring(&[(0.0, 0.0), (10.0, 10.0), (10.0, 0.0), (0.0, 10.0)])]).1, 2, "a bow tie is two triangles");
+}

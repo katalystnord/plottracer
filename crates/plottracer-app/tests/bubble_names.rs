@@ -274,3 +274,69 @@ fn the_axes_the_key_and_the_names_are_read_off_the_figure() {
         assert!(a.has("Read row names"));
     }
 }
+
+/// Eight names up Y, counted as seven at first: every name is read again when the count is put right.
+#[test]
+fn names_are_read_again_when_their_count_is_corrected() {
+    let mut a = by_hand("pathways", "7");
+    a.calibrate();
+    for (i, n) in ["a", "b", "c", "d", "e", "f", "g"].into_iter().enumerate() {
+        a.0.state_mut().w.session.set_axis_name(1, i, n);
+    }
+    a.0.state_mut().w.commit();
+    a.0.state_mut().w.session.set_calibration_values("y2", &["8".into()]);
+    assert!(a.0.state_mut().w.session.run_calibration());
+    assert_eq!(a.w().session.names_along(1), Some(8));
+    assert!(a.w().session.get_axis_names()[1].iter().all(String::is_empty), "names for seven places say nothing of eight: {:?}", a.w().session.get_axis_names());
+}
+
+#[test]
+fn swapping_first_and_last_name_keeps_each_bubbles_name() {
+    let t = known("pathways");
+    let mut a = by_hand("pathways", "8");
+    a.calibrate();
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    for (i, n) in names.into_iter().enumerate() {
+        a.0.state_mut().w.session.set_axis_name(1, i, n);
+    }
+    a.0.state_mut().w.commit();
+    for (key, end) in [("y1", 1), ("y2", 0)] {
+        let (x, y) = two(&t["y"][end]);
+        a.0.state_mut().w.session.update_calib_point_pixel(key, x, y);
+    }
+    assert!(a.0.state_mut().w.session.run_calibration());
+    let mut back = names;
+    back.reverse();
+    assert_eq!(a.w().session.get_axis_names()[1], back);
+}
+
+#[test]
+fn a_project_with_an_impossible_count_of_names_opens() {
+    let png = plottracer_engine::base64::bytes_to_base64(&std::fs::read(at("pathways", "png")).unwrap());
+    for count in ["0", "1", "4000000000", "-3", "x"] {
+        let project = serde_json::json!({
+            "plotTracerProject": 1,
+            "image": { "dataURL": format!("data:image/png;base64,{png}"), "fileName": "a.png" },
+            "plotData": {
+                "version": [4, 2],
+                "axesColl": [{ "name": "XY", "type": "XYAxes", "isLogX": false, "isLogY": false,
+                    "metadata": { "graphType": "bubble", "bubbleXNames": "", "bubbleYNames": count },
+                    "calibrationPoints": [
+                        { "px": 100, "py": 400, "dx": "0", "dy": "1", "dz": null }, { "px": 300, "py": 400, "dx": "10", "dy": "1", "dz": null },
+                        { "px": 100, "py": 400, "dx": "0", "dy": "1", "dz": null }, { "px": 100, "py": 100, "dx": "0", "dy": "8", "dz": null }] }],
+                "datasetColl": [{ "name": "all", "axesName": "XY", "colorRGB": [200, 0, 0, 255], "data": [{ "x": 200, "y": 200 }] }],
+                "measurementColl": []
+            }
+        });
+        let path = std::env::temp_dir().join(format!("plottracer-names-{}-{count}.json", std::process::id()));
+        std::fs::write(&path, project.to_string()).unwrap();
+        let mut a = App::opened("Bubble", &at("pathways", "png"));
+        a.0.state_mut().open_path(&path);
+        a.0.run_steps(5);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!((a.w().config_id.as_str(), a.w().session.names_along(1), a.w().session.get_data_points().len()), ("bubble", None, 1), "{count}");
+        a.0.key_press(Key::Num4);
+        a.0.run_steps(3);
+        csv(&mut a);
+    }
+}

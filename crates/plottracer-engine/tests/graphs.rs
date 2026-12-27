@@ -100,7 +100,7 @@ fn the_graphs_of_a_figure_are_saved_over_one_picture() {
     let (one, two, other) = (xy(), beside(&xy(), "xy", SharedAxes::Both), bars());
     let png = |b: &str| format!("data:image/png;base64,{b}");
     let place = |picture, name: &str| Some(GraphPlace { picture, figure: None, name: name.into() });
-    let f = |name: &str, session, image: String, graph| FigureToSave { name: name.into(), session, image_data_url: image, image_file_name: None, measures: None, provenance: None, graph };
+    let f = |name: &str, session, image: String, graph| FigureToSave { name: name.into(), session, image_data_url: image, image_file_name: None, measures: None, provenance: None, graph, source: Default::default() };
     let figures = [f("Left", &one, png("AAAA"), place(0, "Left")), f("Right", &two, png("AAAA"), place(0, "Right")), f("Bars", &other, png("AAAA"), None)];
     let zip = serialize_multi_figure_zip(&serialize_multi_figure_project(&figures, 1.0, None, None).unwrap(), &clock).unwrap();
     let text = String::from_utf8_lossy(&zip);

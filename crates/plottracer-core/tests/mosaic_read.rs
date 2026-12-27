@@ -109,3 +109,23 @@ fn paper_alone_has_no_tiles() {
     let data = vec![255u8; 200 * 200 * 4];
     assert!(read_mosaic(&PixelSource { data: &data, width: 200, height: 200 }, (0.0, 0.0, 200.0, 200.0), [255.0; 3]).is_empty());
 }
+
+/// Nothing drawn between the columns, and each column cut a little lower than the one before.
+#[test]
+fn columns_whose_tiles_nearly_line_up_are_still_columns() {
+    let blues = [[222u8, 235, 247], [158, 202, 225], [107, 174, 214], [33, 113, 181]];
+    let (w, h) = (400usize, 300usize);
+    for step in [10, 25] {
+        let mut px = vec![255u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                let c = x / 100;
+                let tile = [60 + step * c, 130 + step * c, 210 + step * c].iter().filter(|&&q| y >= q).count();
+                px[(y * w + x) * 4..][..3].copy_from_slice(&blues[tile]);
+            }
+        }
+        let got = read_mosaic(&PixelSource { data: &px, width: w, height: h }, (0.0, 0.0, w as f64, h as f64), [255.0; 3]);
+        assert_eq!(got.len(), 16, "{step} pixels lower each: {got:?}");
+        assert!(got.iter().all(|t| (t.x1 - t.x0 - 100.0).abs() < 2.0), "{got:?}");
+    }
+}

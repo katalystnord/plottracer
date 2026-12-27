@@ -230,10 +230,129 @@ fn ring_area(r: &[(f64, f64)]) -> f64 {
     (0..r.len()).map(|i| { let (a, b) = (r[i], r[(i + 1) % r.len()]); a.0 * b.1 - b.0 * a.1 }).sum::<f64>() / 2.0
 }
 
+/// The same inside in rings that do not cross, and touch at most where they have a corner: outlines turn left, holes right.
+/// None where the rings cross nowhere, and are their own outlines.
+fn uncrossed(rings: &[Vec<(f64, f64)>]) -> Option<Vec<Vec<(f64, f64)>>> {
+    let closed: Vec<&Vec<(f64, f64)>> = rings.iter().filter(|r| r.len() >= 3).collect();
+    let mut places: Vec<(f64, f64)> = Vec::new();
+    let mut known: std::collections::HashMap<(u64, u64), usize> = std::collections::HashMap::new();
+    let mut place = |p: (f64, f64)| {
+        // 0 and -0 are one place
+        let p = (p.0 + 0.0, p.1 + 0.0);
+        *known.entry((p.0.to_bits(), p.1.to_bits())).or_insert_with(|| {
+            places.push(p);
+            places.len() - 1
+        })
+    };
+    let mut edges: Vec<(usize, usize)> = Vec::new();
+    for r in &closed {
+        let at: Vec<usize> = r.iter().map(|&p| place(p)).collect();
+        edges.extend((0..at.len()).map(|i| (at[i], at[(i + 1) % at.len()])).filter(|e| e.0 != e.1));
+    }
+    if edges.len() > MOST_CROSSED || closed.iter().any(|r| r.iter().any(|p| !p.0.is_finite() || !p.1.is_finite())) {
+        return None;
+    }
+    let corners = places.clone();
+    let along = |p: (f64, f64), a: (f64, f64), b: (f64, f64)| ((p.0 - a.0) * (b.0 - a.0) + (p.1 - a.1) * (b.1 - a.1)) / ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2));
+    let mut cuts: Vec<Vec<(f64, usize)>> = vec![Vec::new(); edges.len()];
+    let near = |t: f64| t > 1e-9 && t < 1.0 - 1e-9;
+    let mut place = |p: (f64, f64)| {
+        places.push(p);
+        places.len() - 1
+    };
+    for i in 0..edges.len() {
+        let (a, b) = (corners[edges[i].0], corners[edges[i].1]);
+        let long = (b.0 - a.0).hypot(b.1 - a.1);
+        for j in i + 1..edges.len() {
+            let (c, d) = (corners[edges[j].0], corners[edges[j].1]);
+            if a.0.max(b.0) < c.0.min(d.0) || c.0.max(d.0) < a.0.min(b.0) || a.1.max(b.1) < c.1.min(d.1) || c.1.max(d.1) < a.1.min(b.1) {
+                continue;
+            }
+            let mut touch = false;
+            // a corner on the other's edge cuts it there
+            for (k, of, p, q) in [(i, edges[j].0, a, b), (i, edges[j].1, a, b), (j, edges[i].0, c, d), (j, edges[i].1, c, d)] {
+                let v = corners[of];
+                let t = along(v, p, q);
+                let off = ((q.0 - p.0) * (v.1 - p.1) - (q.1 - p.1) * (v.0 - p.0)).abs() / (q.0 - p.0).hypot(q.1 - p.1);
+                if near(t) && off <= 1e-9 * long.max((d.0 - c.0).hypot(d.1 - c.1)) {
+                    cuts[k].push((t, of));
+                    touch = true;
+                }
+            }
+            let turn = (b.0 - a.0) * (d.1 - c.1) - (b.1 - a.1) * (d.0 - c.0);
+            if touch || turn == 0.0 {
+                continue;
+            }
+            let s = ((c.0 - a.0) * (d.1 - c.1) - (c.1 - a.1) * (d.0 - c.0)) / turn;
+            let t = ((c.0 - a.0) * (b.1 - a.1) - (c.1 - a.1) * (b.0 - a.0)) / turn;
+            if near(s) && near(t) {
+                let k = place((a.0 + s * (b.0 - a.0), a.1 + s * (b.1 - a.1)));
+                cuts[i].push((s, k));
+                cuts[j].push((t, k));
+            }
+        }
+    }
+    // every piece of an edge once: one drawn twice has the same on both its sides
+    let mut pieces: std::collections::BTreeMap<(usize, usize), bool> = std::collections::BTreeMap::new();
+    for (e, cut) in edges.iter().zip(&mut cuts) {
+        cut.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let stops: Vec<usize> = std::iter::once(e.0).chain(cut.iter().map(|c| c.1)).chain([e.1]).collect();
+        for w in stops.windows(2).filter(|w| w[0] != w[1]) {
+            let one = pieces.entry((w[0].min(w[1]), w[0].max(w[1]))).or_default();
+            *one = !*one;
+        }
+    }
+    if cuts.iter().all(Vec::is_empty) && pieces.values().all(|once| *once) {
+        return None;
+    }
+    let odd = |x: f64, y: f64| {
+        let crossed = |a: (f64, f64), b: (f64, f64)| (a.1 > y) != (b.1 > y) && x < a.0 + (y - a.1) / (b.1 - a.1) * (b.0 - a.0);
+        edges.iter().filter(|e| crossed(corners[e.0], corners[e.1])).count() % 2 == 1
+    };
+    // each piece goes the way that has the inside at its left
+    let mut from: Vec<Vec<(usize, bool)>> = vec![Vec::new(); places.len()];
+    for ((a, b), _) in pieces.into_iter().filter(|p| p.1) {
+        let (p, q) = (places[a], places[b]);
+        let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+        let left = odd((p.0 + q.0) / 2.0 - 1e-6 * dy, (p.1 + q.1) / 2.0 + 1e-6 * dx);
+        let (a, b) = if left { (a, b) } else { (b, a) };
+        from[a].push((b, false));
+    }
+    let way = |a: usize, b: usize| (places[b].1 - places[a].1).atan2(places[b].0 - places[a].0);
+    let mut out = Vec::new();
+    for start in 0..from.len() {
+        for first in 0..from[start].len() {
+            if from[start][first].1 {
+                continue;
+            }
+            let (mut at, mut k, mut ring) = (start, first, Vec::new());
+            loop {
+                from[at][k].1 = true;
+                ring.push(places[at]);
+                let next = from[at][k].0;
+                if next == start {
+                    break;
+                }
+                // where rings touch, the sharpest turn to the left keeps to one of them
+                let back = way(next, at);
+                let turned = |b: usize| (back - way(next, b)).rem_euclid(std::f64::consts::TAU);
+                k = (0..from[next].len()).filter(|&i| !from[next][i].1).min_by(|&i, &j| turned(from[next][i].0).total_cmp(&turned(from[next][j].0)))?;
+                at = next;
+            }
+            if ring.len() >= 3 {
+                out.push(ring);
+            }
+        }
+    }
+    Some(out)
+}
+
 /// The rings as polygons, each an outline and its holes: GeoJSON names holes, the record does not. A ring inside an odd
 /// number of others is a hole of the smallest of them.
 fn polygons(rings: &[Vec<(f64, f64)>]) -> Vec<Vec<Vec<(f64, f64)>>> {
-    let rings: Vec<&Vec<(f64, f64)>> = rings.iter().filter(|r| r.len() >= 3).collect();
+    // an outline may cross itself or another; a polygon of the format may not, and what is inside has to stay the same
+    let own = uncrossed(rings);
+    let rings: Vec<&Vec<(f64, f64)>> = own.as_deref().unwrap_or(rings).iter().filter(|r| r.len() >= 3).collect();
     let corners: Vec<Vec<Point2D>> = rings.iter().map(|r| r.iter().map(|p| Point2D { x: p.0, y: p.1 }).collect()).collect();
     // by most of its vertices: one of them may stand on the other's edge
     let within = |i: usize, k: usize| i != k && corners[i].iter().filter(|&&p| point_in_polygon(p, &corners[k])).count() * 2 > corners[i].len();

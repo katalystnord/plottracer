@@ -13,7 +13,8 @@ const STEP: usize = 16;
 const LONGEST: usize = 1600;
 /// Less sure than this is nothing at all; how sure is sure enough is for who asks.
 const LEAST: f64 = 0.15;
-const MOST: usize = 800;
+/// More than any figure has: noise read as markers must not take the time of the rest.
+const MOST: usize = 5000;
 const PLANES: usize = 4 + FAMILIES + FILLS;
 
 struct Input {
@@ -86,11 +87,13 @@ fn markers(out: &[f32], w: usize, h: usize, scale: f64) -> Vec<SeenMarker> {
         }
     }
     found.sort_by(|a, b| b.score.total_cmp(&a.score));
-    found.truncate(MOST);
     let mut kept: Vec<SeenMarker> = Vec::new();
     for m in found {
         if kept.iter().all(|k| (m.x - k.x).hypot(m.y - k.y) > 0.3 * m.width.min(k.width).max(4.0 / scale)) {
             kept.push(m);
+            if kept.len() == MOST {
+                break;
+            }
         }
     }
     kept
@@ -129,5 +132,17 @@ mod tests {
         let m = markers(&o, w, h, 0.5);
         assert_eq!(m.iter().map(|m| (m.x, m.y)).collect::<Vec<_>>(), [(22.0, 13.0), (62.0, 33.0)]);
         assert!((m[0].width - 16.0).abs() < 1e-3 && m[0].shape[2] > 0.99);
+    }
+
+    #[test]
+    fn a_dense_scatter_keeps_all_its_markers() {
+        let (w, h) = (160, 160);
+        let mut o = vec![0f32; PLANES * w * h];
+        o[..w * h].fill(-9.0);
+        for i in 0..1600 {
+            o[(4 * (i / 40) + 2) * w + 4 * (i % 40) + 2] = 2.0;
+        }
+        (3 * w * h..4 * w * h).for_each(|i| o[i] = 6f32.ln());
+        assert_eq!(markers(&o, w, h, 1.0).len(), 1600);
     }
 }

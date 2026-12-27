@@ -57,10 +57,12 @@ const EDITING: [(&str, &str); 6] = [
     ("Del", "Delete the active point"),
 ];
 
-const DOCUMENT: [(&str, &str); 6] = [
+const DOCUMENT: &[(&str, &str)] = &[
     ("Ctrl + Z", "Undo"),
     ("Ctrl + Shift + Z", "Redo"),
     ("Ctrl + O / S", "Open / save project"),
+    // a browser closes its own tab with it
+    #[cfg(not(target_arch = "wasm32"))]
     ("Ctrl + W", "Close what is open"),
     ("Ctrl + + / \u{2212}", "Zoom in / out"),
     ("Ctrl + 0 / 1", "Fit / actual size"),
@@ -232,7 +234,7 @@ impl PlotTracerApp {
                     column(ui, unit, |ui| {
                         keys(ui, "While you work", &EDITING);
                         ui.add_space(14.0);
-                        keys(ui, "Document & view", &DOCUMENT);
+                        keys(ui, "Document & view", DOCUMENT);
                     });
                 });
                 ui.add_space(8.0);

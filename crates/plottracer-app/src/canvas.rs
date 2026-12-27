@@ -752,13 +752,14 @@ impl Workspace {
     /// Add a point where the figure was clicked. A contour clicked all the way round closes by itself, when its own ink
     /// fills the gap back to where it began.
     pub fn place_point(&mut self, x: f64, y: f64) {
-        if self.place_point_like_a_click(x, y) {
+        // a line's own width on the screen, and a little: what looks like a click on it is one
+        if self.place_point_like_a_click(x, y, 5.0 / self.view.scale) {
             self.commit();
         }
     }
 
-    /// The point alone, not yet a step of its own. Whether it was placed.
-    pub(crate) fn place_point_like_a_click(&mut self, x: f64, y: f64) -> bool {
+    /// The point alone, not yet a step of its own. Whether it was placed. `reach`: how near an outline goes into it.
+    pub(crate) fn place_point_like_a_click(&mut self, x: f64, y: f64, reach: f64) -> bool {
         self.note_off_axis(x, y);
         let before = self.session.get_data_points().len();
         let placed = if self.reads_bubbles() {
@@ -768,8 +769,7 @@ impl Workspace {
         } else {
             let ring = self.ring_waits();
             self.canvas.new_ring = None;
-            // a line's own width on the screen, and a little: what looks like a click on it is one
-            Ok(self.session.add_shape_vertex(x, y, ring, 5.0 / self.view.scale))
+            Ok(self.session.add_shape_vertex(x, y, ring, reach))
         };
         match placed {
             Ok(DataPointClickResult::PointAdded) => {}

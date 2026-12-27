@@ -607,7 +607,8 @@ impl Call<'_> {
         self.app.w.take_series(i);
         let before = self.app.w.has_points(i);
         for &(x, y) in &pts {
-            self.app.w.place_point_like_a_click(x, y);
+            // the places are given, not aimed at: they do not depend on how large the figure is on the screen
+            self.app.w.place_point_like_a_click(x, y, 0.0);
         }
         let took = self.app.w.has_points(i).saturating_sub(before);
         if took == 0 {

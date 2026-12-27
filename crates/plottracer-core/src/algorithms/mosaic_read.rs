@@ -50,32 +50,44 @@ impl View<'_> {
         [f64::from(self.src.data[i]), f64::from(self.src.data[i + 1]), f64::from(self.src.data[i + 2])]
     }
 
-    /// How much of the picture's height changes color across `x`: its longest stretch, and all of it.
-    fn change_at(&self, x: usize) -> (usize, usize) {
+    /// How much of the picture's height changes color across `x`: its longest stretch, all of it, and all where the tiles
+    /// at either side nearly line up. There a short stretch has one tile above it and the next below; a letter has its
+    /// own tile on all sides.
+    fn change_at(&self, x: usize) -> (usize, usize, usize) {
         let (a, b) = (x.saturating_sub(2), (x + 1).min(self.w - 1));
-        let (mut best, mut run, mut all) = (0, 0, 0);
+        let (mut best, mut run, mut all, mut steps) = (0, 0, 0, 0);
         for y in 0..self.h {
-            run = if far(self.at(a, y), self.at(b, y)) > OTHER { run + 1 } else { 0 };
+            let (l, r) = (self.at(a, y), self.at(b, y));
+            let changes = far(l, r) > OTHER;
+            if !changes && run >= THINNEST && y > run + 2 && y + 1 < self.h {
+                let (above, below) = (y - run - 2, y + 1);
+                let one = |y: usize| far(self.at(a, y), self.at(b, y)) <= OTHER;
+                if one(above) && one(below) && far(self.at(a, above), self.at(a, below)) > OTHER {
+                    steps += run;
+                }
+            }
+            run = if changes { run + 1 } else { 0 };
             best = best.max(run);
             all += usize::from(run > 0);
         }
-        (best, all)
+        (best, all, steps)
     }
 
     /// Where the strips begin and end, and how many meet along the whole height.
     fn strips(&self) -> (Vec<(usize, usize)>, usize) {
         let need = ((MEETING * self.h as f64) as usize).max(8);
-        let changes: Vec<(usize, usize)> = (0..=self.w).map(|x| if x == 0 || x == self.w { (0, 0) } else { self.change_at(x) }).collect();
+        let changes: Vec<(usize, usize, usize)> = (0..=self.w).map(|x| if x == 0 || x == self.w { (0, 0, 0) } else { self.change_at(x) }).collect();
         let mut cuts = vec![0];
         let mut whole = 0;
         let mut x = 1;
         while x < self.w {
-            if changes[x].0 < need {
+            let meets = |c: &(usize, usize, usize)| c.0 >= need || c.2 >= need;
+            if !meets(&changes[x]) {
                 x += 1;
                 continue;
             }
             let from = x;
-            while x < self.w && changes[x].0 >= need {
+            while x < self.w && meets(&changes[x]) {
                 x += 1;
             }
             // the change is seen from a pixel or two off it on both sides: its middle is where it is

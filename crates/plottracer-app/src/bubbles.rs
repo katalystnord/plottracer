@@ -18,7 +18,7 @@ use plottracer_core::algorithms::line_style::paper_colour;
 use plottracer_core::algorithms::sample_pixel::PixelSource;
 use plottracer_core::model::math_functions::js;
 use plottracer_core::model::plot_data_format::{KeyBubble, NotDataRegion};
-use plottracer_engine::auto_extract::SAME_INK;
+use plottracer_engine::auto_extract::{SAME_FILL, SAME_INK};
 use plottracer_engine::axes_type_configs::option_bool;
 use plottracer_engine::bubbles::read_size_key;
 use plottracer_engine::calibration_session::DataPointClickResult;
@@ -53,9 +53,14 @@ fn color_at(img: &Raster, x: f64, y: f64, r: f64) -> Rgb {
 
 /// Every circle with its middle in the box. One with nothing in it has the color of its line.
 fn circles_in(img: &Raster, area: (f64, f64, f64, f64)) -> Vec<Circle> {
+    circles_up_to(img, area, area.2.min(area.3) / 2.0)
+}
+
+/// The same for those of at most this radius.
+fn circles_up_to(img: &Raster, area: (f64, f64, f64, f64), most: f64) -> Vec<Circle> {
     let source = PixelSource { data: &img.rgba, width: img.width, height: img.height };
     let paper = paper_colour(&img.rgba, img.width, img.height);
-    let mut found = find_circles(&source, area, (NARROWEST / 2.0, area.2.min(area.3) / 2.0));
+    let mut found = find_circles(&source, area, (NARROWEST / 2.0, most));
     for c in &mut found {
         if far(&c.color, &paper) < SAME_INK / 2.0 {
             c.color = line_color(&source, c);
@@ -64,17 +69,28 @@ fn circles_in(img: &Raster, area: (f64, f64, f64, f64)) -> Vec<Circle> {
     found
 }
 
-/// The colors of the bubbles, each once, that of most bubbles first.
+/// The colors of the bubbles, each once, that of most bubbles first. Two shades near each other are two where several
+/// bubbles have each of them; a bubble that others shine through has a shade of its own, and is of the nearest.
 pub(crate) fn bubble_colors(found: &[Circle]) -> Vec<Rgb> {
     let mut seen: Vec<(Rgb, usize)> = Vec::new();
     for c in found {
-        match seen.iter_mut().find(|s| far(&s.0, &c.color) <= SAME_INK) {
+        let near = seen.iter_mut().filter(|s| far(&s.0, &c.color) <= SAME_FILL).min_by(|a, b| far(&a.0, &c.color).total_cmp(&far(&b.0, &c.color)));
+        match near {
             Some(s) => s.1 += 1,
             None => seen.push((c.color, 1)),
         }
     }
     seen.sort_by_key(|s| std::cmp::Reverse(s.1));
-    seen.into_iter().map(|s| s.0).collect()
+    let several = (found.len() / 10).max(3);
+    let mut out: Vec<(Rgb, usize)> = Vec::new();
+    for s in seen {
+        match out.iter_mut().find(|o| far(&o.0, &s.0) <= SAME_INK).filter(|_| s.1 < several) {
+            Some(o) => o.1 += s.1,
+            None => out.push(s),
+        }
+    }
+    out.sort_by_key(|s| std::cmp::Reverse(s.1));
+    out.into_iter().map(|s| s.0).collect()
 }
 
 /// A round letter or digit of a printed word is no bubble.
@@ -150,14 +166,44 @@ impl Workspace {
 
     /// The same, looked for once for each picture and place.
     fn bubbles_seen(&mut self) -> Arc<Vec<Circle>> {
-        let mut of = vec![self.image_revision];
-        of.extend(self.search_region().iter().flat_map(|r| [r.x, r.y, r.width, r.height]).map(f64::to_bits));
-        of.extend(self.session.get_not_data_regions().iter().flat_map(|r| [r.x, r.y, r.width, r.height]).map(f64::to_bits));
+        let of = self.bubbles_asked_of();
         if self.extraction.bubbles.of != of {
             let found = self.reading_image().map(|i| self.bubbles_on(&i)).unwrap_or_default();
             self.extraction.bubbles = Seen { of, found: Arc::new(found), read: false };
         }
         self.extraction.bubbles.found.clone()
+    }
+
+    /// Those that can be under a click: looked for round it alone, and wider as long as none is found. The whole of a large
+    /// figure takes seconds, and the window would stand still.
+    fn bubbles_near(&self, x: f64, y: f64) -> Arc<Vec<Circle>> {
+        if self.extraction.bubbles.of == self.bubbles_asked_of() {
+            return self.extraction.bubbles.found.clone();
+        }
+        let Some(img) = self.reading_image() else { return Arc::default() };
+        let whole = self.search_region().map_or((0.0, 0.0, img.width as f64, img.height as f64), |r| (r.x, r.y, r.width, r.height));
+        for r in [40.0, 80.0, 160.0, 320.0] {
+            let (x0, y0) = ((x - 2.0 * r).max(whole.0), (y - 2.0 * r).max(whole.1));
+            let (x1, y1) = ((x + 2.0 * r).min(whole.0 + whole.2), (y + 2.0 * r).min(whole.1 + whole.3));
+            if x1 - x0 < NARROWEST || y1 - y0 < NARROWEST {
+                break;
+            }
+            let found = circles_up_to(&img, (x0, y0, x1 - x0, y1 - y0), r);
+            if found.iter().any(|c| (c.x - x).hypot(c.y - y) <= 1.05 * c.r) {
+                return Arc::new(found);
+            }
+            if 2.0 * r > whole.2.max(whole.3) {
+                break;
+            }
+        }
+        Arc::default()
+    }
+
+    fn bubbles_asked_of(&self) -> Vec<u64> {
+        let mut of = vec![self.image_revision];
+        of.extend(self.search_region().iter().flat_map(|r| [r.x, r.y, r.width, r.height]).map(f64::to_bits));
+        of.extend(self.session.get_not_data_regions().iter().flat_map(|r| [r.x, r.y, r.width, r.height]).map(f64::to_bits));
+        of
     }
 
     /// The bubbles of a color. `others`: the colors of the other series read with it, each bubble going to the nearest.
@@ -200,7 +246,7 @@ impl Workspace {
 
     /// A click on the figure: the bubble under it, or a point alone where none is seen.
     pub(crate) fn place_bubble(&mut self, x: f64, y: f64) -> DataPointClickResult {
-        let seen = self.bubbles_seen();
+        let seen = self.bubbles_near(x, y);
         let off = |c: &Circle| (c.x - x).hypot(c.y - y) / c.r;
         // of bubbles over each other, the one whose middle is nearest for its width
         let under = seen.iter().filter(|c| off(c) <= 1.05).min_by(|a, b| off(a).total_cmp(&off(b)));
@@ -269,14 +315,23 @@ impl Workspace {
         self.session.set_size_key(key);
     }
 
-    /// A key inside the marked legend, where none was marked yet: circles of different widths, each with a number.
-    pub(crate) fn key_from_legend(&mut self) {
-        let Some(r) = self.session.get_legend_region().filter(|_| self.reads_bubbles() && self.session.get_size_key().is_empty()) else { return };
-        let Ok(mut key) = self.key_in(&r) else { return };
-        key.retain(|k| k.value.is_some());
-        if key.len() > 1 && key.windows(2).all(|k| k[1].diameter - k[0].diameter > 1.0) {
-            self.session.set_size_key(&key);
+    /// A key inside the marked legend, where none was marked yet: circles of different widths, each with a number. What was
+    /// read, or what is missing, in a sentence.
+    pub(crate) fn key_from_legend(&mut self) -> Option<String> {
+        let r = self.session.get_legend_region().filter(|_| self.reads_bubbles() && self.session.get_size_key().is_empty())?;
+        let img = self.image.clone()?;
+        let (key, rest): (Vec<_>, Vec<_>) = self.key_in(&r).ok()?.into_iter().partition(|k| k.value.is_some());
+        if key.len() < 2 || !key.windows(2).all(|k| k[1].diameter - k[0].diameter > 1.0) {
+            return None;
         }
+        let color = |k: &KeyBubble| color_at(&img, k.x, k.y, k.diameter / 2.0);
+        // the circles of the series stand in the same column, in colors of their own
+        if rest.iter().any(|k| far(&color(k), &color(&key[0])) <= SAME_INK) {
+            return Some("The legend has a size key, and the number of one of its circles could not be read: mark it on the Legend card.".into());
+        }
+        self.session.set_size_key(&key);
+        let sizes: Vec<String> = key.iter().filter_map(|k| Some(js::number_to_string(k.value?))).collect();
+        Some(format!("Size key read from the legend: {}. Check it on the Legend card.", sizes.join(", ")))
     }
 
     pub(crate) fn set_key_value(&mut self, i: usize, text: &str) {

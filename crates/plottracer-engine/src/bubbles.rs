@@ -221,26 +221,56 @@ fn in_line(circles: &[(f64, f64, f64)]) -> Vec<(f64, f64, f64)> {
     lines.into_iter().map(on).rev().max_by_key(Vec::len).unwrap_or_default()
 }
 
-/// The size key read off the picture: circles, and the number printed nearest each. A bubble whose number is not found has
+/// Which number belongs to each circle, by their places in `circles` and `numbers` (x, y, height).
+fn numbers_at(circles: &[(f64, f64, f64)], numbers: &[(f64, f64, f64)]) -> Vec<Option<usize>> {
+    let mut out = vec![None; circles.len()];
+    let Some(largest) = circles.iter().max_by(|a, b| a.2.total_cmp(&b.2)) else { return out };
+    // one in the other, resting on one side: each number is level with the far side of its circle, or led there by a line
+    let nested = circles.len() > 1 && circles.iter().all(|c| (c.0 - largest.0).hypot(c.1 - largest.1) < largest.2);
+    if nested {
+        let up = circles.iter().all(|c| (c.1 + c.2 - largest.1 - largest.2).abs() < 2.0);
+        let far = |c: &(f64, f64, f64)| if up { c.1 - c.2 } else { c.1 + c.2 };
+        if circles.len() == numbers.len() {
+            let sorted = |mut of: Vec<usize>, y: &dyn Fn(usize) -> f64| {
+                of.sort_by(|&a, &b| y(a).total_cmp(&y(b)));
+                of
+            };
+            let c = sorted((0..circles.len()).collect(), &|i| far(&circles[i]));
+            let n = sorted((0..numbers.len()).collect(), &|i| numbers[i].1);
+            c.into_iter().zip(n).for_each(|(c, n)| out[c] = Some(n));
+            return out;
+        }
+        for (k, n) in numbers.iter().enumerate() {
+            let near = (0..circles.len()).min_by(|&p, &q| (far(&circles[p]) - n.1).abs().total_cmp(&(far(&circles[q]) - n.1).abs()));
+            if let Some(i) = near.filter(|&i| (far(&circles[i]) - n.1).abs() < 0.7 * n.2) {
+                out[i] = Some(k);
+            }
+        }
+        return out;
+    }
+    // one key in a column has its numbers beside it, one in a row under it: what is level or plumb with it is nearer
+    let off = |c: usize, n: usize| {
+        let (dx, dy) = ((numbers[n].0 - circles[c].0).abs(), (numbers[n].1 - circles[c].1).abs());
+        dx.max(dy) + 3.0 * dx.min(dy)
+    };
+    // a number is that of the circle it stands at, never of the next one, whose own was not read
+    for n in 0..numbers.len() {
+        let Some(c) = (0..circles.len()).min_by(|&p, &q| off(p, n).total_cmp(&off(q, n))) else { continue };
+        if out[c].is_none_or(|o| off(c, n) < off(c, o)) {
+            out[c] = Some(n);
+        }
+    }
+    out
+}
+
+/// The size key read off the picture: circles, and the number printed at each. A bubble whose number is not found has
 /// none. `words`: each with its box, x0, y0, x1, y1.
 pub fn read_size_key(circles: &[(f64, f64, f64)], words: &[(String, [f64; 4])]) -> Vec<KeyBubble> {
     let circles = in_line(circles);
-    let numbers: Vec<(f64, f64, f64)> = words.iter().filter_map(|(t, b)| Some((number(t)?, (b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0))).collect();
-    let mut free: Vec<bool> = vec![true; numbers.len()];
-    // from the smallest: a number inside a large bubble's ring can be a small one's beside it
-    let mut order: Vec<usize> = (0..circles.len()).collect();
-    order.sort_by(|&p, &q| circles[p].2.total_cmp(&circles[q].2));
-    let mut out = Vec::new();
-    for i in order {
-        let (x, y, r) = circles[i];
-        // one key in a column has its numbers beside it, one in a row under it: what is level or plumb with it is nearer
-        let off = |n: &(f64, f64, f64)| { let (dx, dy) = ((n.1 - x).abs(), (n.2 - y).abs()); dx.max(dy) + 3.0 * dx.min(dy) };
-        let best = (0..numbers.len()).filter(|&k| free[k]).min_by(|&p, &q| off(&numbers[p]).total_cmp(&off(&numbers[q])));
-        if let Some(k) = best {
-            free[k] = false;
-        }
-        out.push(KeyBubble { x, y, diameter: 2.0 * r, value: best.map(|k| numbers[k].0) });
-    }
+    let numbers: Vec<(f64, f64, f64, f64)> = words.iter().filter_map(|(t, b)| Some((number(t)?, (b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0, b[3] - b[1]))).collect();
+    let at = numbers_at(&circles, &numbers.iter().map(|n| (n.1, n.2, n.3)).collect::<Vec<_>>());
+    let mut out: Vec<KeyBubble> = circles.iter().zip(at).map(|(&(x, y, r), n)| KeyBubble { x, y, diameter: 2.0 * r, value: n.map(|k| numbers[k].0) }).collect();
+    out.sort_by(|a, b| a.diameter.total_cmp(&b.diameter));
     // larger bubbles stand for more: numbers that do not say so were misread, and are left to be typed
     let said: Vec<(f64, f64)> = out.iter().filter_map(|k| Some((k.diameter, k.value?))).collect();
     if !said.windows(2).all(|w| w[0].1 < w[1].1 || (w[0].0 - w[1].0).abs() < 1.0) {

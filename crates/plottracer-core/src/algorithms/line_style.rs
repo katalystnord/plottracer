@@ -34,23 +34,29 @@ pub struct LineStyle {
 /// pixel along a path: a tolerance along it would close a dashed line's gaps, so the tolerance is across it, in
 /// [`runs_along`].
 pub fn ink_test<'a>(rgba: &'a [u8], w: usize, h: usize, ink: Rgb, paper: Rgb) -> impl Fn(f64, f64) -> bool + 'a {
-    let d = [ink[0] - paper[0], ink[1] - paper[1], ink[2] - paper[2]];
-    let dd0 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-    let dd = if dd0 == 0.0 || dd0.is_nan() { 1.0 } else { dd0 };
     move |x: f64, y: f64| {
         let (x, y) = (js::round(x), js::round(y));
         if !(x >= 0.0 && y >= 0.0 && x < w as f64 && y < h as f64) {
             return false;
         }
         let i = (y as usize * w + x as usize) * 4;
-        let v = [rgba[i] as f64 - paper[0], rgba[i + 1] as f64 - paper[1], rgba[i + 2] as f64 - paper[2]];
-        let a = (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / dd;
-        if a < 0.35 || a > 1.5 {
-            return false;
-        }
-        let r = js::hypot(&[v[0] - a * d[0], v[1] - a * d[1], v[2] - a * d[2]]);
-        r < 60.0
+        is_ink([rgba[i] as f64, rgba[i + 1] as f64, rgba[i + 2] as f64], ink, paper)
     }
+}
+
+/// The same for a color.
+#[inline]
+pub fn is_ink(color: Rgb, ink: Rgb, paper: Rgb) -> bool {
+    let d = [ink[0] - paper[0], ink[1] - paper[1], ink[2] - paper[2]];
+    let dd0 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    let dd = if dd0 == 0.0 || dd0.is_nan() { 1.0 } else { dd0 };
+    let v = [color[0] - paper[0], color[1] - paper[1], color[2] - paper[2]];
+    let a = (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / dd;
+    if a < 0.35 || a > 1.5 {
+        return false;
+    }
+    let r = js::hypot(&[v[0] - a * d[0], v[1] - a * d[1], v[2] - a * d[2]]);
+    r < 60.0
 }
 
 /// The paper a figure is drawn on: its commonest color (in steps of 8), every third pixel sampled. A tie goes to
