@@ -25,7 +25,7 @@ rm -rf "$dir"
 lib=$dir/usr/lib/plottracer
 mkdir -p "$lib/models"
 "$here/build-program.sh" "$lib/plottracer"
-(cd "$root/models" && git ls-files NOTICE ocr-model figtype-model figdet-model) | while read -r f; do
+(cd "$root/models" && git ls-files NOTICE ocr-model figtype-model figdet-model marker-model) | while read -r f; do
   install -D -m 644 "$root/models/$f" "$lib/models/$f"
 done
 # not every system with X11 has these two; the rest of the window libraries come with X11 itself

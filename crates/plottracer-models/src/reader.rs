@@ -4,7 +4,7 @@
 use crate::paddle::{read_pixels, Reading};
 use crate::picture::Picture;
 use crate::runtime::{Gpu, Model, Place, Stop, CANCELLED, OUT_OF_TIME};
-use crate::{figdet, figtype};
+use crate::{figdet, figtype, markers};
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
 use plottracer_engine::figure_type::{suggest_graph_type, OwnModel, OWN};
 use plottracer_engine::heatmap_axes::{key_crops, key_from_labels, with_key_labels};
@@ -16,6 +16,7 @@ use plottracer_engine::ocr_region::{crop_for_ocr, upscale_by, upscale_for_ocr, O
 use plottracer_engine::ocr_words_to_ticks::{words_to_ticks, Along, OcrWord, TickReading, WordBox};
 use plottracer_engine::printed_power::{power_crops, power_text};
 use plottracer_engine::picture_axes::{label_bands, label_crops, picture_axes, BandWord, CropRead, Detection, LabelCrop};
+use plottracer_engine::seen_markers::SeenMarker;
 use std::hash::Hasher;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -26,12 +27,13 @@ pub struct ModelDirs {
     pub ocr: PathBuf,
     pub figdet: PathBuf,
     pub figtype: PathBuf,
+    pub markers: PathBuf,
 }
 
 impl ModelDirs {
-    /// The three folders under one: `ocr-model`, `figdet-model`, `figtype-model`.
+    /// The folders under one: `ocr-model`, `figdet-model`, `figtype-model`, `marker-model`.
     pub fn under(dir: &Path) -> ModelDirs {
-        ModelDirs { ocr: dir.join("ocr-model"), figdet: dir.join("figdet-model"), figtype: dir.join("figtype-model") }
+        ModelDirs { ocr: dir.join("ocr-model"), figdet: dir.join("figdet-model"), figtype: dir.join("figtype-model"), markers: dir.join("marker-model") }
     }
 
     /// `PLOTTRACER_MODELS`, else `models` beside the program (installed; in a Mac's app, in its Resources), else the
@@ -88,6 +90,7 @@ pub struct Reader {
     text: Option<TextModels>,
     figdet: Option<Model>,
     figtype: Option<(Model, Model)>,
+    markers: Option<Model>,
     seen: LastSeen,
 }
 
@@ -166,7 +169,7 @@ impl Reader {
 
     /// One whose detections can be looked up without waiting for it.
     pub fn sharing(dirs: ModelDirs, gpu: Gpu, seen: LastSeen) -> Reader {
-        Reader { dirs, gpu, text: None, figdet: None, figtype: None, seen }
+        Reader { dirs, gpu, text: None, figdet: None, figtype: None, markers: None, seen }
     }
 
     /// Read pixels already cut and turned.
@@ -203,6 +206,18 @@ impl Reader {
             self.figdet = Some(Model::load(&self.dirs.figdet.join("detector.onnx"), Place::Measured, &self.gpu, stop)?);
         }
         figdet::detect(self.figdet.as_mut().ok_or("the detector did not start")?, img, stop)
+    }
+
+    /// Every marker on the figure, surest first, in the figure's own pixels.
+    pub fn see_markers(&mut self, img: &Picture, stop: &Stop) -> Result<Vec<SeenMarker>, String> {
+        self.see_raw(img, stop).map_err(|e| About::Axes.sentence(&e, stop))
+    }
+
+    fn see_raw(&mut self, img: &Picture, stop: &Stop) -> Result<Vec<SeenMarker>, String> {
+        if self.markers.is_none() {
+            self.markers = Some(Model::load(&self.dirs.markers.join("markers.onnx"), Place::Cpu, &self.gpu, stop)?);
+        }
+        markers::see(self.markers.as_mut().ok_or("the marker reader did not start")?, img, stop)
     }
 
     /// Each drawn bar as one box, whatever its fill.

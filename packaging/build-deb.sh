@@ -18,7 +18,7 @@ rm -rf "$stage"
 lib=$stage/usr/lib/plottracer
 mkdir -p "$lib/models" "$stage/usr/bin" "$stage/DEBIAN"
 "$here/build-program.sh" "$lib/plottracer"
-(cd "$root/models" && git ls-files NOTICE ocr-model figtype-model figdet-model) | while read -r f; do
+(cd "$root/models" && git ls-files NOTICE ocr-model figtype-model figdet-model marker-model) | while read -r f; do
   install -D -m 644 "$root/models/$f" "$lib/models/$f"
 done
 ln -s ../lib/plottracer/plottracer "$stage/usr/bin/plottracer"

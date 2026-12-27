@@ -133,7 +133,7 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       markers (2026-12-24). On the published line figures read that way, points on no true marker went from 312 of 584
       to 189 of 454, and true points under their own name from 184 to 209. On 58 scatter plots 205 points went, 4 true
       markers among them. Unlike today's app, which still reads them
-- [ ] Lines in one ink given their own names by the *markers* on them: 27% is still the weakest number of all, and
+- [x] Lines in one ink given their own names by the *markers* on them (built 2026-12-27, below): 27% is still the weakest number of all, and
       most of the figures where no line gets its name tell them apart by marker shape, not by dashes. Tried
       2026-12-24: comparing a line's markers with the legend's has little to work on yet, as such lines are read in
       pieces between their markers. Following a line *through* its markers comes first. Tried the same day: filling the
@@ -146,6 +146,12 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       points at all, so no better way of sharing them out can pass the app's 437. Used only for the 28 series the app
       leaves empty it adds 43 right points, and 21 of its 76 lie on no true line. Not built. What is missing is a way to *see*
       markers: a detector trained on them (*suggested by Claude*)
+      Built the same day (David: "start on 2"): a small model of our own sees the markers (`models/marker-model/MODEL-CARD.md`),
+      and Auto-extract gives each to the legend entry with the same marker, where the legend shows a marker for every
+      entry in that ink. It changes 15 of the 312 figures. On them, true points under their own name went from 225 to 416
+      of 957, and read points on no true line from 2786 of 19166 to 612 of 10287. Two figures got a little worse
+- [ ] The marker model where each series has an ink of its own, for "Keep only the markers" (*suggested by Claude, for
+      David to try and correct*)
 - [x] **Photographed, blurred and heavily compressed figures** measured on 200 charts made worse on purpose
       (`benchmark/degrade.py`): 100 line charts, and 100 bar charts of which the 47 with a legend are scored for
       their bars. The lines are from before their pieces were joined:

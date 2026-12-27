@@ -4,7 +4,7 @@
 //! - [`worker::Models`] is what the app holds: one thread that owns every model, loads each on first use, and answers
 //!   one request at a time. A request can be cancelled, and is bounded.
 //! - [`reader::Reader`] is what runs on that thread: the calls the app makes, each a sentence when it is refused.
-//! - `paddle`, `figdet`, `figtype`: pixels to tensors and back, ported number for number.
+//! - `paddle`, `figdet`, `figtype`: pixels to tensors and back, ported number for number. `markers` is our own.
 
 #[cfg(target_arch = "wasm32")]
 pub mod browser;
@@ -12,6 +12,7 @@ pub mod browser;
 mod dawn;
 pub mod figdet;
 pub mod figtype;
+pub mod markers;
 pub mod paddle;
 pub mod picture;
 pub mod question;

@@ -13,7 +13,7 @@ stage=$root/dist/mac
 app=$stage/PlotTracer.app/Contents
 rm -rf "$stage" && mkdir -p "$app/MacOS" "$app/Resources/models"
 cp target/$target/release/plottracer "$app/MacOS/plottracer" && strip -x "$app/MacOS/plottracer"
-(cd models && git ls-files NOTICE ocr-model figtype-model figdet-model) | while read -r f; do
+(cd models && git ls-files NOTICE ocr-model figtype-model figdet-model marker-model) | while read -r f; do
   mkdir -p "$app/Resources/models/$(dirname "$f")" && cp "models/$f" "$app/Resources/models/$f"
 done
 cp "$root/LICENSE" "$app/Resources/LICENSE.txt"; cp "$root/NOTICE" "$app/Resources/NOTICE.txt"; cp "$root/icons/NOTICE" "$app/Resources/NOTICE-icons.txt"

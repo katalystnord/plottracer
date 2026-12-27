@@ -6,5 +6,7 @@ where each folder's own LICENSE and NOTICE (copied here) or model card says whos
 
 Modification, by Katalyst Nord AB: the weights are stored in fewer bits (tools/pack.py). The detector's and the two
 graph-type models' are in 8 bits with a scale for each output channel, the text detection and recognition models' are
-16-bit floats, and ordinary nodes turn them back into 32-bit floats when the model is loaded. The sha256 sums in the
+16-bit floats, as are the marker model's, and ordinary nodes turn them back into 32-bit floats when the model is loaded. The sha256 sums in the
 folders' notices and in the model card are those of the unpacked files.
+
+The marker model (marker-model) is Katalyst Nord's own, trained from nothing on charts drawn for it; see its model card.

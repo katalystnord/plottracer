@@ -263,8 +263,9 @@ the graph type is grayed).
   **bridged**. **Bars** in one color are told apart by their **pattern**: a plain and
   a hatched bar each go to the legend entry filled the same way, and a bar that could
   be two entries', or is none's, is a place to check. Scatter series
-  in one ink are told apart by their **markers**: each marker goes to the entry
-  whose legend marker it looks like, markers drawn over each other are taken apart
+  in one ink, and lines in one ink where the legend shows each with a marker of its
+  own, are told apart by their **markers**: each marker goes to the entry
+  whose legend marker it looks like, and the markers are the series' points, markers drawn over each other are taken apart
   into one point each, and an entry whose markers look nearly as much like another
   entry's has one place to check saying how many (move any that are wrong with
   **Move selected to**). A short report

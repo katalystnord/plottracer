@@ -13,7 +13,7 @@ cp target/release/plottracer.exe "$stage/"
 # the C++ runtime beside the program: a new Windows does not have it
 crt=$(ls -d "/c/Program Files/Microsoft Visual Studio"/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT | sort -V | tail -1)
 cp "$crt"/{msvcp140,msvcp140_1,vcruntime140,vcruntime140_1}.dll "$stage/"
-(cd models && git ls-files NOTICE ocr-model figtype-model figdet-model) | while read -r f; do
+(cd models && git ls-files NOTICE ocr-model figtype-model figdet-model marker-model) | while read -r f; do
   mkdir -p "$stage/models/$(dirname "$f")" && cp "models/$f" "$stage/models/$f"
 done
 cp "$root/LICENSE" "$stage/notices/LICENSE.txt"; cp "$root/NOTICE" "$stage/notices/NOTICE.txt"; cp "$root/icons/NOTICE" "$stage/notices/NOTICE-icons.txt"
