@@ -697,7 +697,7 @@ impl Workspace {
 
     /// The document as a project file, or why it cannot be saved yet.
     pub fn project_to_save(&self) -> Result<ProjectToSave, String> {
-        let stamp = ProjectStamp { app_version: Some(env!("CARGO_PKG_VERSION").into()), saved_at: Some(clock::iso_now()) };
+        let stamp = ProjectStamp { app_version: Some(crate::help::VERSION.into()), saved_at: Some(clock::iso_now()) };
         let describe = |s: Option<&Arc<SourceDocument>>| {
             let d = source_descriptor(s.map(Arc::as_ref), |b| paged_document_format(b).map(|f| f.as_str().to_string()))?;
             Some(project_file::SourceDocument { name: d.name, mime: d.mime.into(), bytes: d.bytes })

@@ -14,9 +14,14 @@ use plottracer_engine::trace_challenge::{rounds_per_game, DEFAULT_GRADE_PLAN};
 pub const MANUAL_URL: &str = "https://github.com/katalystnord/plottracer/blob/master/MANUAL.md";
 const MANUAL_TIP: &str = "Open the full manual in your browser - every chart type, every export format, and what each tool refuses";
 
-/// The app's version, from the one place it is written down: Cargo.toml.
+/// The app's version: that of the package it was built for (packaging/), else the one in Cargo.toml.
+pub const VERSION: &str = match option_env!("PLOTTRACER_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 pub fn version() -> String {
-    env!("CARGO_PKG_VERSION").into()
+    VERSION.into()
 }
 
 /// The six steps, in the order they happen.

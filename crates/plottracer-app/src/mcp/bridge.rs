@@ -288,7 +288,7 @@ impl PlotTracerApp {
             let port = a.port.or_else(|| std::env::var("PLOTTRACER_MCP_PORT").ok()?.parse().ok().filter(|p| *p != 0)).unwrap_or(DEFAULT_PORT);
             let setup = ServerSetup {
                 token,
-                version: env!("CARGO_PKG_VERSION").into(),
+                version: crate::help::VERSION.into(),
                 on_call: on_call(tx, a.allowed.clone(), wake.clone()),
                 tools: tools().clone(),
                 changed: Arc::new(wake),

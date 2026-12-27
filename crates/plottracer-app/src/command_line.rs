@@ -199,7 +199,7 @@ struct Run<'a> {
 pub fn run(args: &[String], models: impl FnOnce() -> Models, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     match args.first().map(String::as_str) {
         Some("--version" | "-V") => {
-            let _ = writeln!(out, "PlotTracer {}", env!("CARGO_PKG_VERSION"));
+            let _ = writeln!(out, "PlotTracer {}", crate::help::VERSION);
             return 0;
         }
         Some("export" | "read") if !args.iter().any(|a| a == "--help" || a == "-h") => {}
