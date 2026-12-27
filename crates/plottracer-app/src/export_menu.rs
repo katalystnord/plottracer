@@ -117,10 +117,10 @@ impl Workspace {
             let Some(kind) = MeasureTool::parse(&tool) else {
                 let rgb = m.rgb?;
                 let read = colour_measure_reading(rgb, self.color_key());
-                return Some(MeasurementCsvRow { tool, value: read.value, unit: String::new(), colour: Some(crate::measures::rgb_to_hex(rgb)) });
+                return Some(MeasurementCsvRow { tool, value: read.value, range: read.range, unit: String::new(), colour: Some(crate::measures::rgb_to_hex(rgb)) });
             };
             let v = measurement_value(kind, &m.points, MeasureContext { scale: self.measures.scale.as_ref(), axes })?;
-            Some(MeasurementCsvRow { tool, value: v.values.first().copied(), unit: v.unit.to_string(), colour: None })
+            Some(MeasurementCsvRow { tool, value: v.values.first().copied(), range: None, unit: v.unit.to_string(), colour: None })
         };
         self.measures.list.iter().filter_map(row).collect()
     }
@@ -186,8 +186,10 @@ impl Workspace {
             }
             // by itself, as if the figure had no other
             let several = std::mem::take(&mut w.graphs);
+            // rows at common X values are of the graph they were asked for: here each is its record
+            let rows = std::mem::take(&mut w.export_x);
             let made = w.render_export(inner, full_precision, decimal_comma);
-            w.graphs = several;
+            (w.graphs, w.export_x) = (several, rows);
             made.map(|r| Some((name.to_string(), w.config_id.clone(), r)))
         });
         let parts: Vec<_> = parts.into_iter().collect::<Result<Vec<_>, String>>()?.into_iter().flatten().collect();
@@ -298,7 +300,12 @@ impl Workspace {
         if on_it.len() > 1 {
             // as the graphs' own tables are titled
             for (g, name) in on_it.iter_mut().zip(names) {
-                g.rows.iter_mut().for_each(|s| s.name = format!("{name}: {}", s.name));
+                for s in &mut g.rows {
+                    s.name = format!("{name}: {}", s.name);
+                    if let Some(r) = &mut s.relation {
+                        r.of = format!("{name}: {}", r.of);
+                    }
+                }
             }
         }
         Some(make(&on_it, wanted).map(|t| (t, apart)))

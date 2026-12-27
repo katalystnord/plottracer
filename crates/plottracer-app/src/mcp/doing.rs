@@ -327,7 +327,9 @@ impl PlotTracerApp {
             return Err("No figure is open in PlotTracer. Ask the user to open one.".into());
         }
         let calibrated = self.w.session.get_axes().is_some();
-        if BEFORE_CALIBRATE.contains(&name) && calibrated {
+        // capturing again would cut the picture under the other graphs of the figure
+        let cuts = name == "capture_figure" && self.w.waiting_graphs_have_work();
+        if BEFORE_CALIBRATE.contains(&name) && calibrated || cuts {
             return Err(CALIBRATION_IS_THE_USERS.into());
         }
         if NEEDS_CALIBRATION.contains(&name) && !calibrated {

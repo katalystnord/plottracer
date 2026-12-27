@@ -513,6 +513,8 @@ next. A reading you placed by hand is never overwritten.
     their category names.
   - **Its own axes** starts from nothing, for an inset or a panel.
 
+  Correct a shared axis on one graph, and the others on it go with it.
+
   The graphs are listed over the series: click one to work on it. The points of the
   others stay on the figure, faintly. Undo, cropping and rotating cover all of them,
   a project keeps them, and **Export: All graphs** writes each under its own name.
@@ -981,14 +983,17 @@ plottracer read figures/*.png --out read --to xlsx   read each picture, save a p
 plottracer --help                                    every option
 ```
 
-**export** writes the same file as the Export menu set to every series, one for each figure of a project. The formats are
+**export** writes the same file as the Export menu set to every series, with the digits and the decimal point the menu has
+from the start, one for each figure of a project. The formats are
 csv, tsv, json, ods, xlsx, latex, matlab, python and r. `--out` names a folder, or the file when there is one; `--out -`
-prints the text. A file that is there already is left alone unless you add `--overwrite`. `--x-values every`, or a step
+prints the text. A file that is there already is left alone unless you add `--overwrite`, and a file that is being read is
+never replaced. `--x-values every`, or a step
 such as `--x-values 0.5`, gives one table at common X values.
 
 **read** does what the automatic buttons do: it recognizes the graph type (or takes yours from `--type`), detects the axes
 and the legend, and extracts the series. It saves a project for each picture, to open and check, and prints what is
-worth checking in it. A picture whose axes it cannot read is named, with the reason, and gets no file.
+worth checking in it, such as a second Y axis whose series it read on the first one. With `--out -` or a file for `--out`
+you get the data alone. A picture whose axes it cannot read is named, with the reason, and gets no file.
 
 On Windows, `start /wait plottracer ...` makes the command prompt wait until it is done.
 

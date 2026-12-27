@@ -34,6 +34,7 @@ def one(name, edges, cmap, ext="png", horizontal=False, extra=None, frame=True):
 one("even", [0, 10, 20, 30, 40, 50], "viridis")
 one("soft", [-2, -1, 0, 1, 2], "RdBu_r", ext="jpg")
 one("unequal", [0, 1, 5, 20, 100], "YlOrRd")
+one("steps", [0, 10, 20, 50, 100], "viridis")
 one("across", [0, 25, 50, 75, 100, 125, 150, 175, 200], "Greys", horizontal=True)
 one("lines", [5, 10, 15, 20], "plasma", extra=True)
 with open(os.path.join(here, "keys.json"), "w") as f:

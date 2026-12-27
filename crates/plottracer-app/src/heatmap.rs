@@ -66,7 +66,7 @@ pub struct Heatmap {
     pub params: Option<HeatmapGridParams>,
     /// The names in READING order (left to right, top to bottom), as typed.
     pub(crate) labels: HeatmapLabels,
-    readings: HeatmapCellReadings,
+    pub(crate) readings: HeatmapCellReadings,
     pub cells: Vec<HeatmapRow>,
     pub summary: String,
     /// Where the grid came from, beside the grid.

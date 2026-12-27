@@ -158,7 +158,7 @@ impl Workspace {
     }
 
     pub(crate) fn graph_has_work(&self) -> bool {
-        self.session.is_calibrated() || !self.session.get_data_points().is_empty() || !self.measures.is_empty()
+        self.session.is_calibrated() || self.session.all_series().iter().any(|s| s.get_count() > 0) || !self.measures.is_empty()
     }
 
     /// Remove the figure in hand, asking first when it holds work.

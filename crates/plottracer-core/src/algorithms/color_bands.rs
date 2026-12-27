@@ -174,7 +174,8 @@ pub fn band_of_color(edges: &[KeyEdge], rgb: Rgb) -> Option<usize> {
     let away = |i: usize| color_distance(bands[i].rgb, rgb);
     let own = (0..bands.len()).min_by(|&i, &j| away(i).total_cmp(&away(j)))?;
     let next = (0..bands.len()).filter(|&i| i != own).map(|i| color_distance(bands[i].rgb, bands[own].rgb)).fold(f64::INFINITY, f64::min);
-    (away(own) <= IN_BAND.0.min(IN_BAND.1 * next)).then_some(own)
+    // two bands of one color: which of them it is cannot be told
+    (next > 0.0 && away(own) <= IN_BAND.0.min(IN_BAND.1 * next)).then_some(own)
 }
 
 /// The middle of a band, along the key.

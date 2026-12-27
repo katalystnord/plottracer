@@ -608,3 +608,79 @@ fn the_axes_of_another_graph_are_not_placed_twice() {
     assert!(a.w().calib.refusal.as_ref().is_some_and(|r| r.contains("those of \"Graph 1\"")), "{:?}", a.w().calib.refusal);
     assert!(!a.w().session.get_placed_points().has("y1"));
 }
+
+/// Cases 5 and 19 of docs/v3.2-graphs-cases.md: the line's own axis is the one at the right, whatever the types are called.
+#[test]
+fn a_line_over_bars_with_its_own_value_axis_gets_the_axis_at_the_right() {
+    let (mut a, said) = two_axes("Bar", "bars.png");
+    detect(&mut a);
+    stands_on(&mut a, &said["left"], false);
+    a.press("+ Add a graph");
+    let combo = a.0.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Type of the new graph").rect().center();
+    a.press_at(combo, 1);
+    a.press("Line");
+    a.press("Add graph");
+    assert_eq!(a.w().config_id, "categorical");
+    detect(&mut a);
+    assert_eq!(a.w().calib.refusal, None);
+    stands_on(&mut a, &said["right"], false);
+}
+
+/// Case 21, on a drawn figure.
+#[test]
+fn a_color_key_in_a_drawn_figure_is_no_second_axis() {
+    let (mut a, _) = two_axes("XY", "color-key.pdf");
+    detect(&mut a);
+    assert_eq!((a.w().notice.clone(), a.w().second_axis), (None, false));
+}
+
+/// The left axis read in thousands: it is still the first graph's.
+#[test]
+fn the_right_axis_is_taken_also_where_the_first_graph_has_other_units() {
+    let (mut a, said) = two_axes("XY", "lines.png");
+    detect(&mut a);
+    for k in ["y1", "y2"] {
+        let p = a.w().session.get_placed_points().get(k).unwrap().clone();
+        let value = (p.values[0].parse::<f64>().unwrap() * 1000.0).to_string();
+        let s = &mut a.0.state_mut().w.session;
+        assert!(s.choose_step(k));
+        s.handle_calibration_click(p.px, p.py);
+        s.confirm_calibration_values(&[value]);
+    }
+    a.calibrate();
+    assert!(a.reads(300.0, 200.0)[1] > 1000.0);
+    a.press("+ Add a graph");
+    a.press("Add graph");
+    detect(&mut a);
+    stands_on(&mut a, &said["right"], false);
+    // both are placed: the first one read again says nothing of an axis still to add
+    a.0.state_mut().w.notice = None;
+    a.0.state_mut().w.switch_to_graph(0);
+    a.0.state_mut().w.calib_expanded = true;
+    a.0.run_steps(2);
+    detect(&mut a);
+    assert_eq!(a.w().notice, None);
+}
+
+/// The axes asked for one graph are not placed on another.
+#[test]
+fn an_answer_about_another_graph_is_dropped() {
+    let mut fake = Fake::new();
+    fake.axes = Ok(AxesFromLabels { x: axis('x', false, &[(200.0, 640.0, 5.0), (600.0, 640.0, 10.0)]), y: axis('y', false, &[(60.0, 660.0, 0.0), (60.0, 39.0, 70.0)]), points: None, data_area: None, tick_labels: None, key: None, right: None });
+    let mut a = App::over("XY", "xy-stress-strain");
+    a.0.state_mut().auto_axes.reader = Some(Box::new(fake.clone()));
+    a.press(DETECT);
+    a.0.run_steps(3);
+    a.calibrate();
+    let was = a.w().session.get_placed_points().clone();
+    a.0.state_mut().w.add_graph(&plottracer_app::graphs::NewGraph { kind: "xy".into(), shared: Default::default() }).unwrap();
+    a.0.run_steps(2);
+    fake.ready.store(false, Ordering::Relaxed);
+    a.press(DETECT);
+    a.0.state_mut().w.switch_to_graph(0);
+    a.0.run_steps(2);
+    fake.ready.store(true, Ordering::Relaxed);
+    a.0.run_steps(4);
+    assert!(a.w().session.is_calibrated() && *a.w().session.get_placed_points() == was);
+    assert!(!a.0.state().auto_axes.busy());
+}

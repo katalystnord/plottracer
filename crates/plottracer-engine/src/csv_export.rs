@@ -746,6 +746,8 @@ pub struct MeasurementCsvRow {
     pub tool: String,
     /// None where the instrument's reading is not a number (a colour with no calibrated key): blank, never 0.
     pub value: Option<f64>,
+    /// A colour read on a key drawn in bands: the two values of its band.
+    pub range: Option<(f64, f64)>,
     pub unit: String,
     /// The colour a Colour measurement read, `#rrggbb`.
     pub colour: Option<String>,
@@ -759,6 +761,10 @@ pub fn measurements_json(rows: &[MeasurementCsvRow]) -> Json {
                 let mut o = Json::obj();
                 o.set("tool", Json::Str(m.tool.clone()));
                 o.set("value", m.value.map_or(Json::Null, Json::Num));
+                if let Some((from, to)) = m.range {
+                    o.set("valueFrom", Json::Num(from));
+                    o.set("valueTo", Json::Num(to));
+                }
                 o.set("unit", Json::Str(m.unit.clone()));
                 if let Some(c) = &m.colour {
                     o.set("colour", Json::Str(c.clone()));
@@ -772,7 +778,11 @@ pub fn measurements_json(rows: &[MeasurementCsvRow]) -> Json {
 /// The measurements as their own titled section, a separate block from the series data in every format.
 pub fn measurements_section(rows: &[MeasurementCsvRow]) -> TableSection {
     let colours = rows.iter().any(|r| r.colour.is_some());
+    let ranges = rows.iter().any(|r| r.range.is_some());
     let mut header = vec![text("tool"), text("value"), text("unit")];
+    if ranges {
+        header.extend([text("value from"), text("value to")]);
+    }
     if colours {
         header.push(text("colour"));
     }
@@ -780,6 +790,9 @@ pub fn measurements_section(rows: &[MeasurementCsvRow]) -> TableSection {
         .iter()
         .map(|r| {
             let mut row = vec![text(&r.tool), opt_num(r.value), text(&r.unit)];
+            if ranges {
+                row.extend([opt_num(r.range.map(|b| b.0)), opt_num(r.range.map(|b| b.1))]);
+            }
             if colours {
                 row.push(text(r.colour.as_deref().unwrap_or("")));
             }

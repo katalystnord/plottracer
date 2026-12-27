@@ -27,7 +27,8 @@ pub const HELP: &str = "PlotTracer reads the data out of the figures of papers.
 
   --to FORMAT       csv, tsv, json, ods, xlsx, latex, matlab, python, r, or project (a PlotTracer project)
   --out PATH        a folder, or the file to write when there is one; - writes text to the standard output.
-                    Otherwise each file is written beside the one it comes from
+                    Otherwise each file is written beside the one it comes from. With read, a file or - gets
+                    what --to names and no project is saved
   --overwrite       replace files that are there already
   --type TYPE       for read: the graph type, instead of the one recognized. One of
                     TYPES
@@ -86,6 +87,14 @@ struct Wish {
     x_values: XValues,
     full_precision: bool,
     decimal_comma: bool,
+}
+
+impl Wish {
+    /// `--out` where it is one place for one text or file: the standard output, or a name with an ending.
+    fn one_place(&self) -> Option<&str> {
+        let folder = |o: &str| o.ends_with(['/', std::path::MAIN_SEPARATOR]) || Path::new(o).is_dir();
+        self.out.as_deref().filter(|o| *o == "-" || (!folder(o) && Path::new(o).extension().is_some()))
+    }
 }
 
 fn types() -> Vec<String> {
@@ -185,6 +194,11 @@ struct Made {
     bytes: Vec<u8>,
 }
 
+/// A path as this system tells it from others: Windows and the Mac take "Run a" and "Run A" for one name.
+fn as_the_disk_has_it(p: &Path) -> PathBuf {
+    if cfg!(any(windows, target_os = "macos")) { p.to_string_lossy().to_lowercase().into() } else { p.to_path_buf() }
+}
+
 /// One run of the command: where its words go, and what it has written.
 struct Run<'a> {
     wish: Wish,
@@ -213,8 +227,12 @@ pub fn run(args: &[String], models: impl FnOnce() -> Models, out: &mut dyn Write
             return 2;
         }
     };
-    let models = wish.read.then(models);
     let files: Vec<PathBuf> = wish.files.iter().flat_map(|f| every_file_of(f)).collect();
+    if let Some(o) = wish.one_place().filter(|o| *o != "-" && files.len() > 1) {
+        let _ = writeln!(err, "{o} is one file, and there are {} to do. Name a folder.", files.len());
+        return 2;
+    }
+    let models = wish.read.then(models);
     let wish = Wish { files: files.clone(), ..wish };
     let mut run = Run { wish, out, err, written: HashSet::new() };
     let mut failed = 0;
@@ -286,7 +304,9 @@ impl Run<'_> {
             let why = refused.or_else(|| app.w.session.get_calibration_error().map(|e| e.to_string())).unwrap_or_else(|| "its axes cannot be read automatically.".into());
             return Err(format!("not read, as {kind}. {why}"));
         }
-        for said in refused.into_iter().chain(app.w.notice.take()) {
+        // the window says there what to press; here it is one of the places to check
+        let second_axis = std::mem::take(&mut app.w.second_axis);
+        for said in refused.into_iter().chain(app.w.notice.take().filter(|_| !second_axis)) {
             self.say(file, &said);
         }
         app.w.commit();
@@ -300,16 +320,18 @@ impl Run<'_> {
         // its last words are about the window: where the places are listed, and Undo
         let mut said: Vec<String> = found.said.auto.iter().flatten().filter(|s| !s.contains("Undo ")).cloned().collect();
         said.extend(found.said.refusal.clone().or_else(|| app.w.calib.refusal.clone()));
+        said.extend(second_axis.then(|| "check: there is a second Y axis at the right, and its series were read on the numbers of the left one. Open the project, add a graph for that axis and read them on it.".to_string()));
         said.extend(found.places.iter().map(|p| format!("check: {}", app.w.place_text(p))));
         self.say(file, &format!("read as {kind}"));
         for s in said {
             let _ = writeln!(self.err, "  {s}");
         }
         let mut made = Vec::new();
-        if self.wish.out.as_deref() != Some("-") {
+        let data = self.wish.to.filter(|t| *t != To::Project);
+        if data.is_none() || self.wish.one_place().is_none() {
             made.extend(self.make(&mut app, file, To::Project)?);
         }
-        if let Some(to) = self.wish.to.filter(|t| *t != To::Project) {
+        if let Some(to) = data {
             made.extend(self.make(&mut app, file, to)?);
         }
         self.put(file, made)
@@ -345,7 +367,12 @@ impl Run<'_> {
             }
             let text = app.w.render_export(target, self.wish.full_precision, self.wish.decimal_comma).map_err(of)?;
             let name = match figure {
-                Some(f) => format!("{base} - {}", f.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_")),
+                Some(f) => {
+                    let name = format!("{base} - {}", f.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_"));
+                    let taken = |n: &str| made.iter().any(|m| m.name.to_lowercase() == n.to_lowercase());
+                    let numbered = (2..).map(|i| format!("{name} ({i})"));
+                    std::iter::once(name.clone()).chain(numbered).find(|n| !taken(n)).unwrap_or(name)
+                }
                 None => base.clone(),
             };
             made.push(Made { name, to, bytes: text.bytes()? });
@@ -364,7 +391,7 @@ impl Run<'_> {
             None => own,
             Some(o) => {
                 let o = PathBuf::from(o);
-                let names_a_file = !o.is_dir() && o.extension().and_then(|e| e.to_str()).and_then(To::from_text).is_some();
+                let names_a_file = self.wish.one_place().is_some();
                 if names_a_file && !one {
                     return Err(format!("{} is one file, and there is more than one to write. Name a folder.", o.display()));
                 }
@@ -381,8 +408,13 @@ impl Run<'_> {
 
     fn write(&mut self, placed: Vec<(PathBuf, Vec<Made>)>) -> Result<(), String> {
         let mut taken = self.written.clone();
+        let whole = |p: &Path| p.canonicalize().ok();
         for (path, _) in &placed {
-            if !taken.insert(path.clone()) {
+            // also with --overwrite: a project is not worth less than its own table
+            if whole(path).is_some_and(|p| self.wish.files.iter().any(|f| whole(f).as_ref() == Some(&p))) {
+                return Err(format!("{} is the file it is read from. Name another place with --out.", path.display()));
+            }
+            if !taken.insert(as_the_disk_has_it(path)) {
                 return Err(format!("{} was written from another file just now. Nothing more was written.", path.display()));
             }
             if path.exists() && !self.wish.overwrite {
@@ -394,7 +426,7 @@ impl Run<'_> {
                 write_whole(&path, &m.bytes).map_err(|e| format!("{} could not be written: {e}", path.display()))?;
             }
             let _ = writeln!(self.out, "{}", path.display());
-            self.written.insert(path);
+            self.written.insert(as_the_disk_has_it(&path));
         }
         Ok(())
     }

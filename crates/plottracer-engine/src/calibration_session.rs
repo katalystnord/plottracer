@@ -21,6 +21,7 @@
 //! Holes: a TypeScript tuple that gained error slots after it was made has HOLES in its error tail, where the core's
 //! tuples hold None. Since v2.9.1 every slot walk reads own slots only, so the two never differ.
 
+use plottracer_core::algorithms::color_bar::{strip_from_corners, Point2D};
 use plottracer_core::algorithms::error_bar::ERROR_ROLES;
 use plottracer_core::algorithms::error_extent::{error_group_count, has_error_slots, slot_for_role};
 use plottracer_core::model::angle_text::parse_degrees;
@@ -226,6 +227,14 @@ pub struct CalibrationInputs {
     pub placed: Placed,
     pub option_values: StrMap,
     pub global_values: StrMap,
+}
+
+/// What a graph's axes are made from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Standing {
+    placed: Placed,
+    options: StrMap,
+    categories: CategoryAxis,
 }
 
 /// The placed calibration points by step key, in insertion order (the TypeScript's object key order).
@@ -685,6 +694,50 @@ impl CalibrationSession {
         }
         self.step_index = self.get_steps().iter().position(|s| !self.placed.has(&s.key)).unwrap_or(self.get_steps().len());
         shared != SharedAxes::Both || self.run_calibration()
+    }
+
+    /// The axes this graph stands on, to be compared once they have changed.
+    pub fn standing(&self) -> Standing {
+        Standing { placed: self.placed.clone(), options: self.option_values.clone(), categories: self.category_axis.clone() }
+    }
+
+    /// Another graph of the figure, which stood on `was`, is on other axes now: where this one stood on the same X axis
+    /// or the same Y axis it goes with it. True when something changed.
+    pub fn follow_axes(&mut self, was: &Standing, now: &CalibrationSession) -> bool {
+        let Some(steps) = shared_steps(&now.config, &self.config, SharedAxes::Both) else { return false };
+        let (values, along) = steps.split_at(2);
+        let mut changed = false;
+        let mut stood_along = false;
+        for (axis, is_values) in [(values, true), (along, false)] {
+            let same = axis.iter().all(|(theirs, ours)| was.placed.has(theirs) && was.placed.get(theirs) == self.placed.get(ours));
+            if !same {
+                continue;
+            }
+            stood_along |= !is_values;
+            for (theirs, ours) in axis {
+                if let Some(p) = now.placed.get(theirs).filter(|p| Some(*p) != self.placed.get(ours)) {
+                    self.placed.set(ours, p.clone());
+                    changed = true;
+                }
+            }
+            for o in self.config.options.iter().flatten().filter(|o| matches!(&*o.key, "isLogY" | "isLog") == is_values) {
+                let (before, after) = (was.options.get(&*o.key), now.option_values.get(&*o.key));
+                if before != after && self.option_values.get(&*o.key) == before {
+                    if let Some(v) = after {
+                        self.option_values.insert(o.key.to_string(), v.clone());
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if stood_along && self.supports_category_ticks() && now.supports_category_ticks() && self.category_axis == was.categories && self.category_axis != now.category_axis {
+            self.category_axis = now.category_axis.clone();
+            changed = true;
+        }
+        if changed && self.axes.is_some() {
+            self.run_calibration();
+        }
+        changed
     }
 
     /// Runs a read with the last calibration's axes while a change has left the figure not calibrated (the table
@@ -3263,6 +3316,7 @@ impl CalibrationSession {
     /// re-calibrates, so the readings stay. The category ticks are parameters along the axis, so moving the edges
     /// carries them; the ticks the user dragged are kept rather than regenerated.
     pub fn transform_all_pixels(&mut self, map: impl Fn(f64, f64) -> (f64, f64)) {
+        self.turn_places_on_the_key(&map);
         for (_, p) in self.placed.0.iter_mut() {
             let (x, y) = map(p.px, p.py);
             p.px = x;
@@ -3314,6 +3368,29 @@ impl CalibrationSession {
         }
         if self.axes.is_some() {
             self.run_calibration();
+        }
+    }
+
+    /// A place on a color key is counted from its left or its top. Where that is the other end after the picture was
+    /// turned, what was typed for the key's bands and its cells is counted from there.
+    fn turn_places_on_the_key(&mut self, map: impl Fn(f64, f64) -> (f64, f64)) {
+        let (Some(layer), Some(a), Some(b)) = (&mut self.heatmap_layer, self.placed.get("k1"), self.placed.get("k2")) else { return };
+        let strip = |a: (f64, f64), b: (f64, f64)| strip_from_corners(Point2D { x: a.0, y: a.1 }, Point2D { x: b.0, y: b.1 });
+        let (a, b) = ((a.px, a.py), (b.px, b.py));
+        let (Some(was), Some(now)) = (strip(a, b), strip(map(a.0, a.1), map(b.0, b.1))) else { return };
+        let first = map(was.0.x, was.0.y);
+        let away = |p: Point2D| (p.x - first.0).hypot(p.y - first.1);
+        if away(now.0) <= away(now.1) {
+            return;
+        }
+        for (t, _) in layer.key_edges.iter_mut().flatten() {
+            *t = 1.0 - *t;
+        }
+        if let Some(e) = &mut layer.key_edges {
+            e.reverse();
+        }
+        for (_, t) in layer.readings.iter_mut().flatten() {
+            *t = 1.0 - *t;
         }
     }
 

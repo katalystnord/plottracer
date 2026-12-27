@@ -13,7 +13,7 @@
 //!   is refused with the reason; so is an axis with a scale factor printed by it ("1e6");
 //! - "10" with a smaller raised number after it is 10 to that power, and an axis of them is log.
 
-use crate::data_area::DataArea;
+use crate::data_area::{drawn_frame, DataArea};
 use crate::drawing_placement::PlacedText;
 use plottracer_core::algorithms::find_lines::from_drawing::PlacedDrawing;
 use plottracer_core::algorithms::find_lines::geom::js;
@@ -908,8 +908,12 @@ fn vet_pairs(pairs: &[Pair], row: &[usize], ticks: &[Tick], labels: &[Label], ax
     if out.pairs.len() >= 2 { Some(out) } else { None }
 }
 
-/// `only_far`: only labels right of their Y ticks (under their X ticks).
-fn read_axis(axis_x: bool, only_far: bool, ticks: &[Tick], labels: &[Label], factors: &[PlacedText], k: f64) -> AxisFromLabels {
+/// Why numbers that were read give no axis when they are not of one scale.
+pub(crate) const NO_ONE_SCALE: &str = "the labels do not fit one linear or one log scale";
+
+/// `only_far`: only labels right of their Y ticks (under their X ticks). `corrected`: a number that does not fit the
+/// others' scale is reread or taken from its neighbors.
+fn read_axis(axis_x: bool, only_far: bool, corrected: bool, ticks: &[Tick], labels: &[Label], factors: &[PlacedText], k: f64) -> AxisFromLabels {
     let axis = if axis_x { 'x' } else { 'y' };
     let tick_box = |t: &Tick| if axis_x { IBox { x0: t.at, y0: t.from, x1: t.at, y1: t.to } } else { IBox { x0: t.from, y0: t.at, x1: t.to, y1: t.at } };
     struct Cand {
@@ -1008,8 +1012,8 @@ fn read_axis(axis_x: bool, only_far: bool, ticks: &[Tick], labels: &[Label], fac
     let scale = match p.scale {
         Some(s) => s,
         None => {
-            let Some(v) = vet_pairs(&p.pairs, row, ticks, labels, axis_x, k) else {
-                return AxisFromLabels { axis, outcome: Err("the labels do not fit one linear or one log scale".into()), pairs, unused };
+            let Some(v) = vet_pairs(&p.pairs, row, ticks, labels, axis_x, k).filter(|_| corrected) else {
+                return AxisFromLabels { axis, outcome: Err(NO_ONE_SCALE.into()), pairs, unused };
             };
             pairs = v.pairs.into_iter().map(|q| pair_of(&ticks[q.tick], &labels[q.label], q.value, q.vetted)).collect();
             js::sort_by(&mut pairs, |a, b| a.value - b.value);
@@ -1039,6 +1043,19 @@ fn box_key(b: &IBox) -> String {
 /// label by its middle: it may run a little past the page's edge). A label the OTHER axis paired is not reported
 /// as unused (the "0" at the corner belongs to one axis and sits within the other's reach).
 pub fn read_axes_from_labels(d: &PlacedDrawing, text: &[PlacedText], width: f64, height: f64) -> AxesFromLabels {
+    read_axes(d, text, width, height, true)
+}
+
+/// The same with every number as it was read, whether or not it fits the scale of the others.
+pub(crate) fn read_axes_as_printed(d: &PlacedDrawing, text: &[PlacedText], width: f64, height: f64) -> AxesFromLabels {
+    read_axes(d, text, width, height, false)
+}
+
+/// How far beyond the plot's edge the nearest label of an axis there may start, in label heights: further out it belongs
+/// to something else, such as a color key.
+pub(crate) const LABEL_GAP: f64 = 2.5;
+
+fn read_axes(d: &PlacedDrawing, text: &[PlacedText], width: f64, height: f64, corrected: bool) -> AxesFromLabels {
     let k = d.px_per_pt;
     let in_picture = |b: &IBox| {
         let (cx, cy) = ((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0);
@@ -1047,8 +1064,8 @@ pub fn read_axes_from_labels(d: &PlacedDrawing, text: &[PlacedText], width: f64,
     let inside: Vec<PlacedText> = text.iter().filter(|t| in_picture(&t.r#box)).cloned().collect();
     let (labels, factors) = labels_of(&inside);
     let (tx, ty) = ticks_of(d, width, height);
-    let x0 = read_axis(true, false, &tx, &labels, &factors, k);
-    let y0 = read_axis(false, false, &ty, &labels, &factors, k);
+    let x0 = read_axis(true, false, corrected, &tx, &labels, &factors, k);
+    let y0 = read_axis(false, false, corrected, &ty, &labels, &factors, k);
     let not_used_elsewhere = |a: &AxisFromLabels, other: &AxisFromLabels| -> AxisFromLabels {
         let used: Vec<String> = other.pairs.iter().map(|p| box_key(&p.label_box)).collect();
         let mut out = a.clone();
@@ -1058,7 +1075,12 @@ pub fn read_axes_from_labels(d: &PlacedDrawing, text: &[PlacedText], width: f64,
     let x = not_used_elsewhere(&x0, &y0);
     let y = not_used_elsewhere(&y0, &x0);
     let second = y.outcome.as_ref().is_ok_and(|r| r.second == Some(Side::Right));
-    let right = second.then(|| read_axis(false, true, &ty, &labels, &factors, k)).filter(|r| r.ok());
+    let right = second.then(|| read_axis(false, true, corrected, &ty, &labels, &factors, k)).filter(|r| r.ok());
+    // it stands on the plot's own edge
+    let beside = |r: &AxisFromLabels, plot: &DataArea| {
+        let sizes: Vec<f64> = labels.iter().filter(|l| r.pairs.iter().any(|p| box_key(&p.label_box) == box_key(&l.r#box))).map(|l| l.size).collect();
+        r.pairs[0].tick[0] - (plot.x + plot.width) <= LABEL_GAP * crate::picture_axes::median(&sizes)
+    };
     let points = if x.ok() && y.ok() {
         let (x1, x2) = (&x.pairs[0], &x.pairs[x.pairs.len() - 1]);
         let (y1, y2) = (&y.pairs[0], &y.pairs[y.pairs.len() - 1]);
@@ -1071,12 +1093,14 @@ pub fn read_axes_from_labels(d: &PlacedDrawing, text: &[PlacedText], width: f64,
     } else {
         None
     };
-    AxesFromLabels { x, y, points, data_area: None, tick_labels: None, key: None, right }
+    let mut read = AxesFromLabels { x, y, points, data_area: None, tick_labels: None, key: None, right: None };
+    read.right = right.filter(|r| drawn_frame(d, &read).is_none_or(|plot| beside(r, &plot)));
+    read
 }
 
 /// The Y axis along the right alone, from the drawing and the text there.
 pub(crate) fn read_right_axis(d: &PlacedDrawing, text: &[PlacedText], width: f64, height: f64) -> AxisFromLabels {
     let (labels, factors) = labels_of(text);
     let (_, ty) = ticks_of(d, width, height);
-    read_axis(false, true, &ty, &labels, &factors, d.px_per_pt)
+    read_axis(false, true, true, &ty, &labels, &factors, d.px_per_pt)
 }

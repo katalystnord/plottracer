@@ -11,7 +11,7 @@ use crate::widgets::{ending_button, name, quiet, radio, warning_line};
 use crate::workspace::{Confirm, Workspace};
 use egui::{vec2, Id, RichText, Stroke, Ui};
 use plottracer_engine::axes_type_configs::{all_axes_type_configs, config_by_id};
-use plottracer_engine::calibration_session::{free_series_colour, CalibrationSession, SessionSnapshot};
+use plottracer_engine::calibration_session::{free_series_colour, CalibrationSession, SessionSnapshot, Standing};
 use plottracer_engine::label_calibration::AxisFromLabels;
 use plottracer_engine::graphs::{axis_words, can_share_axes, SharedAxes};
 use plottracer_engine::series_names::{dataset_name_error, unique_dataset_name};
@@ -20,6 +20,12 @@ use std::sync::Arc;
 
 /// Two readings of one axis differ by less than this part of its range.
 const SAME_AXIS: f64 = 0.03;
+
+/// The first step of the axis a graph reads its values on, whatever its type calls it.
+pub(crate) fn first_value_step(session: &CalibrationSession) -> Option<&'static str> {
+    let steps = session.get_steps();
+    ["y1", "p1", "v1"].into_iter().find(|k| steps.iter().any(|s| s.key == *k))
+}
 
 /// A graph while another one is in hand.
 pub struct WaitingGraph {
@@ -64,6 +70,14 @@ pub struct GraphSlot {
     pub name: String,
     /// None for the graph in hand, which is the workspace itself.
     pub waiting: Option<Arc<WaitingGraph>>,
+    /// The axes it stood on when it was last calibrated.
+    standing: Option<Arc<Standing>>,
+}
+
+impl GraphSlot {
+    pub(crate) fn new(name: String, waiting: Option<Arc<WaitingGraph>>) -> Self {
+        GraphSlot { name, waiting, standing: None }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -166,12 +180,12 @@ impl Workspace {
         let used: Vec<[f64; 3]> = self.session.get_dataset_infos().iter().map(|i| i.color).chain(waiting).collect();
         next.set_dataset_color(0, free_series_colour(&used));
         if self.graphs.list.is_empty() {
-            self.graphs.list.push(GraphSlot { name: "Graph 1".into(), waiting: None });
+            self.graphs.list.push(GraphSlot::new("Graph 1".into(), None));
         }
         let names = self.graphs.names_beside(usize::MAX);
         let name = unique_dataset_name(&format!("Graph {}", names.len() + 1), &names);
         let next = WaitingGraph::of(&next, Measures { scale: self.measures.scale.clone(), ..Default::default() }, false);
-        self.graphs.list.push(GraphSlot { name, waiting: Some(Arc::new(next)) });
+        self.graphs.list.push(GraphSlot::new(name, Some(Arc::new(next))));
         self.suggestion.picked_by_hand();
         self.swap_to(self.graphs.list.len() - 1);
         if new.shared == SharedAxes::Along {
@@ -200,6 +214,18 @@ impl Workspace {
         self.graphs.list[active].waiting = Some(live);
         self.graphs.active = index;
         self.take_active_graph();
+        self.note_standing();
+    }
+
+    /// Remember the axes of the graph just taken in hand, so that a change of them can be told. One whose calibration is
+    /// being changed keeps those it had.
+    pub(crate) fn note_standing(&mut self) {
+        if self.session.is_calibrated() {
+            let now = Arc::new(self.session.standing());
+            if let Some(slot) = self.graphs.list.get_mut(self.graphs.active) {
+                slot.standing = Some(now);
+            }
+        }
     }
 
     /// The graph `graphs.active` names, out of its slot and in hand.
@@ -281,10 +307,49 @@ impl Workspace {
         let span = printed.iter().fold(f64::MIN, |a, v| a.max(*v)) - printed.iter().fold(f64::MAX, |a, v| a.min(*v));
         let stands = |g: &WaitingGraph| {
             let session = g.session(self.image_height());
-            let Some(axes) = session.get_axes().filter(|_| g.calibrated && session.get_steps().iter().any(|s| s.key == "y1" || s.key == "p1")) else { return false };
+            let Some(axes) = session.get_axes().filter(|_| g.calibrated && first_value_step(&session).is_some()) else { return false };
             axis.pairs.iter().zip(&printed).all(|(p, v)| axes.pixel_to_data(p.tick[0], p.tick[1]).last().is_some_and(|at| (scaled(*at) - v).abs() <= SAME_AXIS * span))
         };
         self.graphs.list.iter().find(|s| s.waiting.as_ref().is_some_and(|g| stands(g))).map(|s| s.name.as_str())
+    }
+
+    /// The other graph on this one's X axis whose values were clicked at the left axis and not at the right one.
+    pub(crate) fn graph_beside(&self, left: &AxisFromLabels, right: &AxisFromLabels) -> Option<&str> {
+        let column = |a: &AxisFromLabels| a.pairs.first().map(|p| p.tick[0]);
+        let (l, r) = (column(left)?, column(right)?);
+        let placed = self.session.get_placed_points();
+        let beside = |g: &WaitingGraph| {
+            let session = g.session(self.image_height());
+            let theirs = session.get_placed_points();
+            let shared = ["x1", "c1"].iter().any(|k| placed.has(k) && placed.get(k) == theirs.get(k));
+            let at = first_value_step(&session).and_then(|k| theirs.get(k)).map(|p| p.px);
+            g.calibrated && shared && at.is_some_and(|x| (x - l).abs() < (x - r).abs())
+        };
+        self.graphs.list.iter().find(|s| s.waiting.as_ref().is_some_and(|g| beside(g))).map(|s| s.name.as_str())
+    }
+
+    /// The axes of the graph in hand changed: the others that stood on them go with them, and are named.
+    pub(crate) fn graphs_follow(&mut self) {
+        let active = self.graphs.active;
+        if !self.graphs.several() || !self.session.is_calibrated() {
+            return;
+        }
+        let now = self.session.standing();
+        let Some(was) = self.graphs.list[active].standing.replace(Arc::new(now.clone())).filter(|was| **was != now) else { return };
+        let mut went = Vec::new();
+        for i in 0..self.graphs.list.len() {
+            let Some(g) = self.graphs.list[i].waiting.clone() else { continue };
+            let mut session = g.session(self.image_height());
+            if session.follow_axes(&was, &self.session) {
+                self.graphs.list[i].standing = session.is_calibrated().then(|| Arc::new(session.standing()));
+                self.graphs.list[i].waiting = Some(Arc::new(WaitingGraph::of(&session, g.measures.clone(), g.by_agent)));
+                went.push(format!("\u{201c}{}\u{201d}", self.graphs.list[i].name));
+            }
+        }
+        if let Some((last, rest)) = went.split_last() {
+            let (who, goes) = if rest.is_empty() { (last.clone(), "stands on the same axis and goes with it") } else { (format!("{} and {last}", rest.join(", ")), "stand on the same axis and go with it") };
+            self.notice = Some(format!("{who} {goes}: the values there have changed too."));
+        }
     }
 
     pub(crate) fn waiting_graphs_have_work(&self) -> bool {

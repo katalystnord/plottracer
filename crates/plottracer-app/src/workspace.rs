@@ -259,6 +259,7 @@ impl Workspace {
     /// Record the document as it now stands: one undoable step.
     pub fn commit(&mut self) {
         self.refresh_fits();
+        self.graphs_follow();
         let mut doc = self.doc();
         // a step that left the data alone shares it with the one before
         let before = self.history.present();

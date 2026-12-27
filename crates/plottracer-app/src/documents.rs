@@ -190,6 +190,8 @@ pub struct ProjectToSave {
     pictures: Vec<Picture>,
     /// What the file is called unless the person says otherwise.
     pub file_name: String,
+    /// The graphs that are not in it, in a sentence.
+    pub left_out: Option<String>,
 }
 
 enum ProjectKind {
@@ -473,6 +475,7 @@ impl Workspace {
 
     /// Undo starts here: the document as it stands is the first state.
     pub(crate) fn start_history(&mut self) {
+        self.note_standing();
         let doc = self.doc();
         self.history.reset(doc);
     }
@@ -580,7 +583,7 @@ impl Workspace {
                 if waiting.is_none() {
                     in_hand = Some(state);
                 }
-                graphs.list.push(GraphSlot { name: graph, waiting });
+                graphs.list.push(GraphSlot::new(graph, waiting));
             }
             let Some(mut state) = in_hand else { continue };
             if graphs.several() {
@@ -628,7 +631,7 @@ impl Workspace {
                 let state = figure_of_foreign(f, name.clone(), raster.clone().filter(|_| i == 0));
                 let waiting = in_hand.is_some().then(|| Arc::new(WaitingGraph::of(&state.session, Measures::default(), false)));
                 let taken: Vec<String> = slots.iter().map(|g: &GraphSlot| g.name.clone()).collect();
-                slots.push(GraphSlot { name: unique_dataset_name(&name, &taken), waiting });
+                slots.push(GraphSlot::new(unique_dataset_name(&name, &taken), waiting));
                 in_hand.get_or_insert(state);
             }
             let Some(mut state) = in_hand else { continue };
@@ -663,19 +666,32 @@ impl Workspace {
             };
             let height = |image: &Option<Arc<Raster>>| image.as_ref().map_or(0, |i| i.height);
             let waiting: Vec<Vec<Option<CalibrationSession>>> = all.iter().map(|(_, f)| f.6.list.iter().map(|g| Some(g.waiting.as_ref()?.session(height(f.1)))).collect()).collect();
-            let (mut pictures, mut graphs, mut active) = (Vec::new(), Vec::new(), 0);
+            let (mut pictures, mut graphs, mut active, mut left_out) = (Vec::new(), Vec::new(), 0, Vec::new());
             for (n, ((figure, (session, image, original, image_name, measures, provenance, others)), waiting)) in all.iter().zip(&waiting).enumerate() {
-                if n == docs.figures.active {
-                    active = graphs.len() + others.active;
-                }
                 let picture = || picture_of(image.as_ref(), original.as_ref()).unwrap_or_else(|| Picture::AsOpened("".into()));
+                if n == docs.figures.active {
+                    active = graphs.len();
+                }
                 if !others.several() {
                     pictures.push(picture());
                     graphs.push(SavedGraph { name: figure.cloned().unwrap_or_default(), session, measures, image_name, provenance, graph: None });
                     continue;
                 }
+                let before = graphs.len();
                 for (k, (g, was)) in others.list.iter().zip(waiting).enumerate() {
-                    pictures.push(if k == 0 { picture() } else { Picture::TheSame });
+                    let in_it = was.as_ref().unwrap_or(session);
+                    if !in_it.is_calibrated() {
+                        // one just added holds nothing yet, and must not keep the others from being saved
+                        if in_it.all_series().iter().any(|s| s.get_count() > 0) {
+                            return Err(format!("Can't save \u{201c}{}\u{201d}: it holds points and its axes are not calibrated. Calibrate them, or delete that graph.", g.name));
+                        }
+                        left_out.push(format!("\u{201c}{}\u{201d}", g.name));
+                        continue;
+                    }
+                    if n == docs.figures.active && k == others.active {
+                        active = graphs.len();
+                    }
+                    pictures.push(if graphs.len() == before { picture() } else { Picture::TheSame });
                     let name = figure.map_or_else(|| g.name.clone(), |f| format!("{f}: {}", g.name));
                     let place = GraphPlace { picture: n, figure: figure.map(|f| f.to_string()), name: g.name.clone() };
                     let (session, measures) = (was.as_ref().unwrap_or(session), g.waiting.as_ref().map_or(*measures, |w| &w.measures));
@@ -706,7 +722,8 @@ impl Workspace {
                 None if self.image_name.is_empty() => project_file_name("figure"),
                 None => project_file_name(stem(&self.image_name)),
             };
-            return Ok(ProjectToSave { file: ProjectKind::Several(file), pictures, file_name });
+            let left_out = (!left_out.is_empty()).then(|| format!("{} not in the project yet: its axes are not calibrated.", if left_out.len() == 1 { format!("{} is", left_out[0]) } else { format!("{} are", left_out.join(", ")) }));
+            return Ok(ProjectToSave { file: ProjectKind::Several(file), pictures, file_name, left_out });
         }
         let Some(picture) = picture_of(self.image.as_ref(), docs.original.as_ref()) else {
             return Err("Load an image before saving a project.".into());
@@ -714,7 +731,7 @@ impl Workspace {
         let source = describe(docs.source.as_ref());
         let file = serialize_project(&*self.session, "", Some(&self.image_name), Some(&self.measures.to_project()), Some(&self.provenance), source.as_ref(), Some(&stamp))?;
         let name = if self.image_name.is_empty() { "figure" } else { stem(&self.image_name) };
-        Ok(ProjectToSave { file: ProjectKind::One(file), pictures: vec![picture], file_name: project_file_name(name) })
+        Ok(ProjectToSave { file: ProjectKind::One(file), pictures: vec![picture], file_name: project_file_name(name), left_out: None })
     }
 
     pub(crate) fn edits(&self) -> u64 {
@@ -975,6 +992,9 @@ impl PlotTracerApp {
                 Err(e) => self.w.error = Some(e),
                 Ok(p) => {
                     self.w.error = None;
+                    if p.left_out.is_some() {
+                        self.w.notice = p.left_out.clone();
+                    }
                     let asked = self.dialogs.save_file(&p.file_name, &[("PlotTracer Project", vec!["zip"]), ("All Files", vec!["*"])], frame);
                     self.write_out(ctx, asked, "Could not save the project", true, move || p.bytes());
                 }

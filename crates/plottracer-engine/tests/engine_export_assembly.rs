@@ -228,6 +228,7 @@ fn matches_the_typescript() {
                 let o = &i[1];
                 let axes = AnyAxes::XY(axes_of(&i[0]["axes"]));
                 let measures: Vec<MeasurementCsvRow> = per(&o["measures"], |m| MeasurementCsvRow {
+                    range: None,
                     tool: s(&m["tool"]),
                     value: onum(&m["value"]),
                     unit: s(&m["unit"]),
