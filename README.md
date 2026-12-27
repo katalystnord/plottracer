@@ -6,7 +6,7 @@ A fully offline, cross-platform desktop application for extracting quantitative 
 
 ![PlotTracer screenshot](docs/assets/shot-hero.png)
 
-> **New: [3.0.0-rc.1](https://plottracer.com/3.0-rc1.html), the release candidate of PlotTracer 3.0.** Rebuilt in Rust, a quarter of the size, and it reads more of the figure by itself. The stable version is [2.9.8](https://github.com/katalystnord/plottracer/releases/tag/v2.9.8).
+> **New: [PlotTracer 3.0](https://plottracer.com/3.0.html).** Rebuilt in Rust, a quarter of the size, and it reads more of the figure by itself.
 
 ---
 
@@ -18,7 +18,7 @@ A fully offline, cross-platform desktop application for extracting quantitative 
 - **Series told apart by pattern,** such as a plain and a hatched bar in one color.
 - **Spider charts** read without marking the legend first, **labels printed as powers of ten**, and **legend names read one by one**.
 
-Everything new, with pictures and measurements: [plottracer.com/3.0-rc1.html](https://plottracer.com/3.0-rc1.html).
+Everything new, with pictures and measurements: [plottracer.com/3.0.html](https://plottracer.com/3.0.html).
 
 ---
 
@@ -94,8 +94,8 @@ No account required, no data sent to any server, and no dependency on any compan
 
 Installers for **Linux** (AppImage + `.deb`), **Windows** (`.exe`), and **macOS** (`.dmg`, for Apple chips) are on the [releases page](https://github.com/katalystnord/plottracer/releases):
 
-- **[3.0.0-rc.1](https://github.com/katalystnord/plottracer/releases/tag/v3.0.0-rc.1)**, the release candidate of 3.0
-- **[2.9.8](https://github.com/katalystnord/plottracer/releases/tag/v2.9.8)**, the stable version, and the last of PlotTracer 2. Its code is in [plottracer-ts](https://github.com/katalystnord/plottracer-ts).
+- **[3.0.0](https://github.com/katalystnord/plottracer/releases/tag/v3.0.0)**
+- **[2.9.8](https://github.com/katalystnord/plottracer/releases/tag/v2.9.8)**, the last version of PlotTracer 2. Its code is in [plottracer-ts](https://github.com/katalystnord/plottracer-ts).
 
 > The mac and Windows builds are currently **unsigned** - on first launch macOS Gatekeeper needs a right-click → *Open*, and Windows SmartScreen a *More info → Run anyway*. Code-signing is a planned follow-up.
 
