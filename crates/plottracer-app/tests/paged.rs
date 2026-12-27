@@ -19,7 +19,7 @@ fn repo() -> PathBuf {
 }
 
 fn window<'a>() -> Window<'a> {
-    let mut h = Harness::builder().with_max_steps(60).with_size(egui::vec2(1440.0, 940.0)).wgpu_setup(driver::gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
+    let mut h = driver::on_gpu(Harness::builder().with_max_steps(60).with_size(egui::vec2(1440.0, 940.0))).build_eframe(|cc| PlotTracerApp::new(cc));
     h.run_steps(3);
     h
 }

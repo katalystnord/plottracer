@@ -30,7 +30,7 @@ impl App {
 
     /// The window with nothing in it.
     pub fn web_empty() -> App {
-        let mut h = Harness::builder().with_size(vec2(1780.0, 1000.0)).with_step_dt(1.0 / 60.0).wgpu_setup(gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
+        let mut h = on_gpu(Harness::builder().with_size(vec2(1780.0, 1000.0)).with_step_dt(1.0 / 60.0)).build_eframe(|cc| PlotTracerApp::new(cc));
         h.run_steps(3);
         App(h)
     }

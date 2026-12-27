@@ -4,7 +4,7 @@
 
 mod driver;
 
-use driver::{close, gpu, repo, truth, App};
+use driver::{close, on_gpu, repo, truth, App};
 use egui::{vec2, Key, Modifiers, Pos2};
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
@@ -51,7 +51,7 @@ fn models() -> Models {
 }
 
 fn window(own: &Folder) -> App {
-    let mut h = Harness::builder().with_size(vec2(1440.0, 940.0)).with_step_dt(1.0 / 60.0).wgpu_setup(gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
+    let mut h = on_gpu(Harness::builder().with_size(vec2(1440.0, 940.0)).with_step_dt(1.0 / 60.0)).build_eframe(|cc| PlotTracerApp::new(cc));
     let s = h.state_mut();
     s.agents.port = Some(0);
     s.use_config_dir(own.0.clone());
