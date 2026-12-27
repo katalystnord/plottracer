@@ -693,7 +693,7 @@ fn a_minus_sign_drawn_as_a_shape_is_read() {
     let placed = |file: &str| {
         let mut a = with_models("XY", "xy-stress-strain");
         a.0.state_mut().open_path(&driver::repo().join("fixtures/negative").join(file));
-        a.0.run_steps(3);
+        wait(&mut a, "the page's drawing", |a| a.w().extraction.inputs.drawing.is_some());
         a.0.state_mut().w.capture_figure();
         a.0.run_steps(3);
         a.press(DETECT);
