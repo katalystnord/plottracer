@@ -117,7 +117,7 @@ nav.top a { font-size: 0.92rem; color: var(--ink-soft); text-decoration: none; }
 nav.top a:hover { color: var(--teal-deep); }
 @media (max-width: 720px) { nav.top a.hideable { display: none; } }
 /* Phone width: four links overflowed a 390px screen. Each page hides the ones it can spare. */
-@media (max-width: 480px) { nav.top { gap: 14px; } nav.top a.hide-narrow { display: none; } }
+@media (max-width: 600px) { nav.top { gap: 14px; } nav.top a.hide-narrow { display: none; } }
 
 /* ---- buttons ---- */
 .btn {

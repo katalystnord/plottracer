@@ -356,7 +356,9 @@ struct NumberStyle {
 
 /// A printed number, the minus sign (U+2212) understood, and commas and dots as the figure uses them.
 fn parse_number(s: &str, style: NumberStyle) -> Option<f64> {
-    if let Some(degrees) = parse_degrees(s) {
+    let number = s.find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '\u{2212}' | '+' | ' '))).unwrap_or(s.len());
+    let thousands = !style.decimal_comma && is_comma_thousands(trim(&s[..number]));
+    if let Some(degrees) = parse_degrees(&if thousands { s.replace(',', "") } else { s.to_string() }) {
         return Some(degrees);
     }
     let mut t: String = unsigned(s).replace('\u{2212}', "-").chars().filter(|c| !matches!(c, '\u{2009}' | '\u{202f}' | '\u{a0}')).collect();
@@ -504,6 +506,7 @@ fn labels_of(pieces: &[PlacedText]) -> (Vec<Label>, Vec<PlacedText>) {
             alternatives: Vec::new(),
         });
     }
+    let powers = labels.iter().any(|l| l.exponent) || text.iter().any(|t| trim(&t.str).starts_with("10^"));
     for (i, t) in text.iter().enumerate() {
         if used[i] {
             continue;
@@ -525,6 +528,10 @@ fn labels_of(pieces: &[PlacedText]) -> (Vec<Label>, Vec<PlacedText>) {
             });
             continue;
         }
+        // beside other powers of ten a ring is a small 0: ten to the power 0, or a misread one, but not ten degrees
+        if powers && matches!(trim(&t.str).strip_prefix("10"), Some("\u{b0}" | "\u{ba}" | "\u{2da}")) {
+            continue;
+        }
         if let Some(v) = parse_number(&t.str, style) {
             labels.push(Label {
                 str: trim(&t.str).to_string(),
@@ -537,7 +544,18 @@ fn labels_of(pieces: &[PlacedText]) -> (Vec<Label>, Vec<PlacedText>) {
             });
         }
     }
+    over_the_date_line(&mut labels);
     (labels, factors)
+}
+
+/// A map with west to the right of east goes over the 180th meridian: 170° W is 190 there, so that the values run on.
+fn over_the_date_line(labels: &mut [Label]) {
+    let side = |l: &Label, c: char| parse_degrees(&l.str).is_some() && l.str.contains(c);
+    let east = labels.iter().filter(|l| side(l, 'E')).map(|l| l.r#box.x1).fold(f64::NEG_INFINITY, f64::max);
+    let west = labels.iter().filter(|l| side(l, 'W')).map(|l| l.r#box.x0).fold(f64::INFINITY, f64::min);
+    if east.is_finite() && west.is_finite() && east < west {
+        labels.iter_mut().filter(|l| side(l, 'W')).for_each(|l| l.value += 360.0);
+    }
 }
 
 /// The straight strokes across each axis: vertical ones for X, horizontal ones for Y.

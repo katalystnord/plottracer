@@ -22,7 +22,7 @@ use plottracer_core::model::math_functions::js;
 use plottracer_core::model::measurement_values::RecordedMeasureTool;
 use plottracer_engine::graphs::SharedAxes;
 use plottracer_engine::contour_level::ContourLevelSource;
-use plottracer_engine::common_x::{apart_note, go_back, CommonX, XValues};
+use plottracer_engine::common_x::{apart_note, several_y, XValues};
 use plottracer_engine::export_capability::ExportTarget;
 use plottracer_engine::curve_fit_panel::{curve_fit_report, run_curve_fit, set_curve_fit_state, RunCurveFitOptions, POLYNOMIAL};
 use plottracer_engine::geometry_panel::{geometry_summary, run_geometry, set_geometry_state, GeometryState};
@@ -981,11 +981,9 @@ impl Call<'_> {
         let rows_at = self.rows_at()?;
         let content = self.app.agent_export(target, !one, rows_at)?;
         let common = if rows_at == XValues::Recorded { String::new() } else {
-            let made = self.app.agent_common_x(!one, rows_at);
-            let apart = made.as_ref().and_then(apart_note).map(|n| format!(" {n}")).unwrap_or_default();
-            let left_out = made.map(|c| c.left_out).unwrap_or_default();
-            let left = if left_out.is_empty() { String::new() } else { format!(" {} in X and so has no single Y at an X: not in this table.", go_back(&left_out)) };
-            format!(" One table at common X values: between two recorded points Y is read off the straight line joining them, and it is blank past a series' ends. It is not the recorded points themselves.{left}{apart}")
+            let left_out = self.app.agent_left_out(!one, rows_at);
+            let left = left_out.join("");
+            format!(" One table at common X values: between two recorded points Y is read off the straight line joining them, and it is blank past a series' ends. It is not the recorded points themselves.{left}")
         };
         let now = &self.app.settings.now;
         let shaped = format!(
@@ -1023,11 +1021,20 @@ impl Call<'_> {
 }
 
 impl PlotTracerApp {
-    fn agent_common_x(&mut self, all: bool, rows_at: XValues) -> Option<CommonX> {
+    /// Sentences on what a table at common X values leaves out: series, and what hangs on them.
+    fn agent_left_out(&mut self, all: bool, rows_at: XValues) -> Vec<String> {
         let was = (std::mem::replace(&mut self.w.export_all, all), std::mem::replace(&mut self.w.export_x, rows_at));
-        let c = self.w.common_x(plottracer_core::model::export_precision::PrecisionMode::Auto).and_then(Result::ok);
+        let (series, apart) = self.w.common_x_left_out().and_then(Result::ok).unwrap_or_default();
+        let other = self.w.left_out_of_common_x();
         (self.w.export_all, self.w.export_x) = was;
-        c
+        let mut said: Vec<String> = apart_note(&apart).map(|n| format!(" {n}")).into_iter().collect();
+        if !series.is_empty() {
+            said.push(format!(" {}: not in this table.", several_y(&series)));
+        }
+        if !other.is_empty() {
+            said.push(format!(" Not in it either: {}.", other.join(", ")));
+        }
+        said
     }
 
     /// The export's text: every series, or the active one alone.

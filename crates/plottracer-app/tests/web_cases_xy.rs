@@ -38,6 +38,26 @@ fn a_value_typed_in_degrees_minutes_and_seconds_is_its_decimal_degrees() {
 }
 
 #[test]
+fn a_pacific_map_from_170_e_to_170_w_is_not_read_through_zero() {
+    let mut a = App::web("XY");
+    a.mark_area((100.0, 100.0), (400.0, 250.0));
+    a.tap(100.0, 250.0);
+    a.say("170\u{b0}E");
+    a.tap(400.0, 250.0);
+    a.say("170\u{b0}W");
+    a.assert_says("West is to the right of east here, so the map goes over the 180th meridian. Type 190 for 170\u{b0} W.");
+    a.say("190");
+    a.tap(100.0, 250.0);
+    a.say("0");
+    a.tap(100.0, 100.0);
+    a.say("10");
+    a.calibrate();
+    a.points_tool();
+    a.tap(250.0, 175.0);
+    a.assert_row(0, &[180.0, 5.0]);
+}
+
+#[test]
 fn a_click_on_a_placed_handle_is_the_next_step_s_click() {
     let mut a = App::web("XY");
     a.mark_area((100.0, 100.0), (400.0, 250.0));

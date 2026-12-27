@@ -393,6 +393,7 @@ impl PlotTracerApp {
             let entered = r.lost_focus() && ui.input(|k| k.key_pressed(Key::Enter));
             let takes = match (f.field, self.w.config_id.as_str()) {
                 (ValueSlot::Dz, _) => "",
+                (ValueSlot::Dx, "polar") => ": a number",
                 (_, "xy" | "contour") => ": a number, a date or time (2020/01/31, 12:30), or degrees (12\u{b0}30'15\", 45\u{b0}W)",
                 _ => ": a number, or degrees (12\u{b0}30'15\")",
             };
