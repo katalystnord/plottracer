@@ -183,7 +183,7 @@ fn measures(v: &Value) -> Vec<MeasurementCsvRow> {
     v.as_array()
         .unwrap()
         .iter()
-        .map(|m| MeasurementCsvRow { tool: s(&m["tool"]), value: onum(&m["value"]), unit: s(&m["unit"]), colour: ostr(m.get("colour")) })
+        .map(|m| MeasurementCsvRow { range: None, tool: s(&m["tool"]), value: onum(&m["value"]), unit: s(&m["unit"]), colour: ostr(m.get("colour")) })
         .collect()
 }
 fn geometry(v: &Value) -> GeometryResult {

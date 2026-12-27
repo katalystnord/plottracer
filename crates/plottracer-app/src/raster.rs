@@ -66,6 +66,15 @@ impl Raster {
         if let Some(why) = too_large(w.into(), h.into()) {
             return Err(why);
         }
+        // every color plane is unpacked as a sheet of its own, four bytes a pixel
+        if u64::from(w) * u64::from(h) * planes_of_jpeg2000(bytes) * 4 > 2 * MAX_BYTES {
+            return Err(TOO_LARGE.into());
+        }
+        // the letters at 16 of a color profile say what its numbers are
+        let lab = matches!(picture.color_space(), ColorSpace::Icc { profile, .. } if profile.get(16..20) == Some(b"Lab "));
+        if lab {
+            return Err("its colors are written as Lab, which PlotTracer does not read".into());
+        }
         let mut context = DecoderContext::default();
         let data = picture.decode(&mut context).map_err(|e| e.to_string())?.data_u8().map_err(|_| "it was stopped")?;
         let (n, pixels) = (usize::from(picture.color_space().num_channels()) + usize::from(picture.has_alpha()), w as usize * h as usize);
@@ -78,7 +87,7 @@ impl Raster {
             .flat_map(|p| {
                 let alpha = if picture.has_alpha() { p[n - 1] } else { 255 };
                 match (picture.color_space(), n - usize::from(picture.has_alpha())) {
-                    (ColorSpace::CMYK, 4) => [ink(p[0], p[3]), ink(p[1], p[3]), ink(p[2], p[3]), alpha],
+                    (ColorSpace::CMYK | ColorSpace::Icc { .. }, 4) => [ink(p[0], p[3]), ink(p[1], p[3]), ink(p[2], p[3]), alpha],
                     (_, 3..) => [p[0], p[1], p[2], alpha],
                     _ => [p[0], p[0], p[0], alpha],
                 }
@@ -216,6 +225,12 @@ impl Layers {
     }
 }
 
+/// How many color planes a JPEG 2000 file says it has, after the size of its picture.
+fn planes_of_jpeg2000(bytes: &[u8]) -> u64 {
+    let start = bytes.windows(4).position(|w| w == [0xff, 0x4f, 0xff, 0x51]);
+    start.and_then(|s| bytes.get(s + 40..s + 42)).map_or(1, |n| u64::from(u16::from_be_bytes([n[0], n[1]])))
+}
+
 /// A JPEG 2000 file, or the bare stream inside one.
 fn is_jpeg2000(bytes: &[u8]) -> bool {
     bytes.starts_with(b"\0\0\0\x0cjP  ") || bytes.starts_with(&[0xff, 0x4f, 0xff, 0x51])
@@ -256,6 +271,33 @@ mod tests {
         assert!(off(&open("lossy.jp2"), &|p| p[0]) < 3.0);
         let clear = open("alpha.jp2");
         assert!(clear.rgba.chunks(4).any(|p| p[3] == 0) && clear.rgba.chunks(4).zip(png.rgba.chunks(4)).all(|(a, b)| a[..3] == b[..3]));
+    }
+
+    #[test]
+    fn a_jpeg_2000_with_many_planes_is_refused_before_it_is_unpacked() {
+        let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/jpeg2000/grey.j2k");
+        let mut bytes = std::fs::read(at).unwrap();
+        assert_eq!(planes_of_jpeg2000(&bytes), 1);
+        // 16000 by 16000 in one tile, and 200 planes of it: 200 GB
+        for (at, v) in [(8, 16000u32), (12, 16000), (24, 16000), (28, 16000)] {
+            bytes[at..at + 4].copy_from_slice(&v.to_be_bytes());
+        }
+        let plane = bytes[42..45].to_vec();
+        bytes[40..42].copy_from_slice(&200u16.to_be_bytes());
+        bytes[4..6].copy_from_slice(&(38 + 3 * 200u16).to_be_bytes());
+        bytes.splice(42..45, plane.repeat(200));
+        let r = Raster::decode(&bytes);
+        assert_eq!(r.err().as_deref(), Some(TOO_LARGE));
+    }
+
+    #[test]
+    fn a_cmyk_jpeg_2000_with_a_profile_has_white_paper() {
+        let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/jpeg2000/cmyk-profile.jp2");
+        let r = Raster::open(&at).unwrap();
+        let at = |x: usize, y: usize| r.rgba[(y * r.width + x) * 4..][..4].to_vec();
+        assert_eq!(at(2, 2), [255, 255, 255, 255], "the paper");
+        assert_eq!(at(20, 16), [0, 255, 255, 255], "a line in cyan");
+        assert_eq!(at(20, 24), [0, 0, 0, 255], "a line in black");
     }
 
     #[test]

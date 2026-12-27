@@ -15,7 +15,7 @@
 
 use crate::data_area::DataArea;
 use crate::drawing_placement::PlacedText;
-use crate::label_calibration::{read_axes_from_labels, read_right_axis, AxesFromLabels, AxisFromLabels, CalPoint, Side};
+use crate::label_calibration::{read_axes_from_labels, read_right_axis, AxesFromLabels, AxisFromLabels, CalPoint, Side, LABEL_GAP};
 use crate::printed_power::powers_in_line;
 use plottracer_core::algorithms::color_bar::Point2D;
 use plottracer_core::algorithms::find_lines::from_drawing::{PlacedDrawing, PlacedShape};
@@ -372,19 +372,15 @@ pub fn picture_axes(dets: &[Detection], crop_reads: &[Vec<CropRead>], band_words
     let area = |b: &IBox| DataArea { x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 };
     let right = right_axis(dets, &text, &pa, px_per_pt, width, height);
     let Some(p) = src else {
-        return with_right(AxesFromLabels { data_area: Some(area(&pa)), tick_labels: Some(tick_labels), ..with_second_axes(read, dets, &pa) }, right);
+        return with_right(AxesFromLabels { data_area: Some(area(&pa)), tick_labels: Some(tick_labels), ..with_second_axes(read, dets, &pa) }, right, dets, &pa);
     };
     // A) the corners of the data area: the detector's plot area, on the lines the figure draws; B) each axis's
     // range at them, from its labels
     let lines = axis_lines_near(p, dets);
     let corners = IBox { x0: lines.y.unwrap_or(pa.x0), y0: lines.top.unwrap_or(pa.y0), x1: lines.right.unwrap_or(pa.x1), y1: lines.x.unwrap_or(pa.y1) };
     let right = right.map(|r| across(r, lines.right));
-    with_right(AxesFromLabels { data_area: Some(area(&corners)), tick_labels: Some(tick_labels), ..with_second_axes(at_corners(&on_axis_lines(&read, &lines), &corners), dets, &pa) }, right)
+    with_right(AxesFromLabels { data_area: Some(area(&corners)), tick_labels: Some(tick_labels), ..with_second_axes(at_corners(&on_axis_lines(&read, &lines), &corners), dets, &pa) }, right, dets, &pa)
 }
-
-/// How far beyond the plot's edge the nearest label of an axis there may start, in label heights: further out it belongs
-/// to something else, such as a color key.
-const LABEL_GAP: f64 = 2.5;
 
 /// The Y axis along the plot's right edge, from the labels the detector found there; None when it does not read.
 fn right_axis(dets: &[Detection], text: &[PlacedText], pa: &IBox, px_per_pt: f64, width: f64, height: f64) -> Option<AxisFromLabels> {
@@ -416,10 +412,12 @@ fn across(mut a: AxisFromLabels, column: Option<f64>) -> AxisFromLabels {
     a
 }
 
-/// The right axis beside the left one, or in its place where the left has none.
-fn with_right(mut read: AxesFromLabels, right: Option<AxisFromLabels>) -> AxesFromLabels {
+/// The right axis beside the left one, or in its place where the left has no numbers printed. Numbers there that could
+/// not be read are said to be so, and the right axis does not pass for the left one.
+fn with_right(mut read: AxesFromLabels, right: Option<AxisFromLabels>, dets: &[Detection], pa: &IBox) -> AxesFromLabels {
+    let printed_left = dets.iter().filter(|d| d.cls == "y_tick_label" && d.score >= DETECTION_AT && d.r#box.x1 <= pa.x0 + 4.0).count() >= SECOND_AXIS_LABELS;
     match right {
-        Some(r) if !read.y.ok() && read.y.pairs.is_empty() => read.y = r,
+        Some(r) if !read.y.ok() && read.y.pairs.is_empty() && !printed_left => read.y = r,
         r => read.right = r,
     }
     read

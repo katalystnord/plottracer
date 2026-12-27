@@ -160,6 +160,12 @@ fn an_agent_adds_a_graph_and_goes_between_the_two() {
     assert!(told(&mut app, "add_graph", json!({ "type": kind, "axes": "some" })).0);
     let (refused, said) = told(&mut app, "add_graph", json!({ "type": kind, "axes": "same" }));
     assert!(!refused && said.contains("\"Graph 2\"") && said.contains("It is calibrated"), "{said}");
+    // a graph not calibrated in hand: the picture is still under the first one, and is not cut
+    let picture = app.w.image.clone().unwrap();
+    assert!(!told(&mut app, "add_graph", json!({ "type": kind, "axes": "own" })).0 && !app.w.session.is_calibrated());
+    let (refused, said) = told(&mut app, "capture_figure", json!({ "region": { "x": 10, "y": 10, "width": 100, "height": 100 } }));
+    assert!(refused && std::sync::Arc::ptr_eq(&picture, app.w.image.as_ref().unwrap()), "{said}");
+    assert!(!told(&mut app, "undo", json!({})).0);
     let state = crate::mcp::state::describe_state(&app.agent_facts());
     assert!(state.contains("[2] \"Graph 2\"") && state.contains("in hand"), "{state}");
     let (refused, said) = told(&mut app, "go_to_graph", json!({ "graph": "Graph 1" }));

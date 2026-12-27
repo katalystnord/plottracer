@@ -83,6 +83,8 @@ impl Workspace {
     fn carry_marks(&mut self, map: impl Fn(f64, f64) -> (f64, f64) + Copy) {
         let grid_fits = self.heatmap_axis_moved().is_none();
         self.session.transform_all_pixels(map);
+        // a cell's typed value is a place on the key, which may be counted from its other end now
+        self.heatmap.readings = self.session.get_heatmap_layer().and_then(|l| l.readings.clone()).unwrap_or_default();
         // the axes went with the picture: the grid still fits them, and every cell is read where it is now
         if grid_fits {
             self.stamp_grid();

@@ -9,7 +9,7 @@ use crate::axis_detection::{category_centres_from_labels, ends, CategorySide};
 use crate::data_area::DataArea;
 use crate::drawing_placement::PlacedText;
 use crate::heatmap_refusals::strip_refusal_sentence;
-use crate::label_calibration::{read_axes_from_labels, AxesFromLabels, AxisFromLabels};
+use crate::label_calibration::{read_axes_as_printed, read_axes_from_labels, AxesFromLabels, AxisFromLabels, NO_ONE_SCALE};
 use crate::picture_axes::{crop_texts, crops_of, ink_box, median, scale_of, stroke, CropRead, Detection, LabelCrop, Picture, DETECTION_AT};
 use crate::printed_power::powers_in_line;
 use plottracer_core::algorithms::color_bands::bands_of;
@@ -118,11 +118,17 @@ pub fn key_from_labels(dets: &[Detection], crops: &[LabelCrop], reads: &[Vec<Cro
         })
         .collect();
     let drawing = PlacedDrawing { shapes, text: texts.iter().map(|t| t.r#box).collect(), px_per_pt };
-    let read = read_axes_from_labels(&drawing, &texts, src.width as f64, src.height as f64);
-    let axis = if across { &read.x } else { &read.y };
-    let edges = printed_edges(src, &strip, axis, across);
+    let along = |read: AxesFromLabels| if across { read.x } else { read.y };
+    // the bands of a key may be of any worth, so a number that does not go on evenly from its neighbors is no misread
+    let printed = along(read_axes_as_printed(&drawing, &texts, src.width as f64, src.height as f64));
+    let edges = printed_edges(src, &strip, &printed, across);
+    let axis = if edges.is_empty() { along(read_axes_from_labels(&drawing, &texts, src.width as f64, src.height as f64)) } else { printed };
+    let axis = &axis;
     // bands of unequal worth fit no one scale: the numbers at their edges are the key's then
     let by_edges = || {
+        if axis.outcome.as_ref().is_err_and(|why| why != NO_ONE_SCALE) {
+            return None;
+        }
         let mut p: Vec<_> = axis.pairs.clone();
         p.sort_by(|a, b| if across { a.tick[0].total_cmp(&b.tick[0]) } else { b.tick[1].total_cmp(&a.tick[1]) });
         (edges.len() >= 2 && edges.len() == p.len()).then(|| (p[0].clone(), p[p.len() - 1].clone()))

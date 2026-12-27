@@ -13,9 +13,9 @@
 //!   is refused with the reason; so is an axis with a scale factor printed by it ("1e6");
 //! - "10" with a smaller raised number after it is 10 to that power, and an axis of them is log.
 
-use crate::data_area::DataArea;
+use crate::data_area::{drawn_frame, DataArea};
 use crate::drawing_placement::PlacedText;
-use plottracer_core::algorithms::find_lines::from_drawing::PlacedDrawing;
+use plottracer_core::algorithms::find_lines::from_drawing::{PlacedDrawing, PlacedShape};
 use plottracer_core::algorithms::find_lines::geom::js;
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
 use plottracer_core::model::angle_text::parse_degrees;
@@ -356,7 +356,9 @@ struct NumberStyle {
 
 /// A printed number, the minus sign (U+2212) understood, and commas and dots as the figure uses them.
 fn parse_number(s: &str, style: NumberStyle) -> Option<f64> {
-    if let Some(degrees) = parse_degrees(s) {
+    let number = s.find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '\u{2212}' | '+' | ' '))).unwrap_or(s.len());
+    let thousands = !style.decimal_comma && is_comma_thousands(trim(&s[..number]));
+    if let Some(degrees) = parse_degrees(&if thousands { s.replace(',', "") } else { s.to_string() }) {
         return Some(degrees);
     }
     let mut t: String = unsigned(s).replace('\u{2212}', "-").chars().filter(|c| !matches!(c, '\u{2009}' | '\u{202f}' | '\u{a0}')).collect();
@@ -504,6 +506,7 @@ fn labels_of(pieces: &[PlacedText]) -> (Vec<Label>, Vec<PlacedText>) {
             alternatives: Vec::new(),
         });
     }
+    let powers = labels.iter().any(|l| l.exponent) || text.iter().any(|t| trim(&t.str).starts_with("10^"));
     for (i, t) in text.iter().enumerate() {
         if used[i] {
             continue;
@@ -525,6 +528,10 @@ fn labels_of(pieces: &[PlacedText]) -> (Vec<Label>, Vec<PlacedText>) {
             });
             continue;
         }
+        // beside other powers of ten a ring is a small 0: ten to the power 0, or a misread one, but not ten degrees
+        if powers && matches!(trim(&t.str).strip_prefix("10"), Some("\u{b0}" | "\u{ba}" | "\u{2da}")) {
+            continue;
+        }
         if let Some(v) = parse_number(&t.str, style) {
             labels.push(Label {
                 str: trim(&t.str).to_string(),
@@ -537,7 +544,18 @@ fn labels_of(pieces: &[PlacedText]) -> (Vec<Label>, Vec<PlacedText>) {
             });
         }
     }
+    over_the_date_line(&mut labels);
     (labels, factors)
+}
+
+/// A map with west to the right of east goes over the 180th meridian: 170° W is 190 there, so that the values run on.
+fn over_the_date_line(labels: &mut [Label]) {
+    let side = |l: &Label, c: char| parse_degrees(&l.str).is_some() && l.str.contains(c);
+    let east = labels.iter().filter(|l| side(l, 'E')).map(|l| l.r#box.x1).fold(f64::NEG_INFINITY, f64::max);
+    let west = labels.iter().filter(|l| side(l, 'W')).map(|l| l.r#box.x0).fold(f64::INFINITY, f64::min);
+    if east.is_finite() && west.is_finite() && east < west {
+        labels.iter_mut().filter(|l| side(l, 'W')).for_each(|l| l.value += 360.0);
+    }
 }
 
 /// The straight strokes across each axis: vertical ones for X, horizontal ones for Y.
@@ -572,6 +590,38 @@ fn ticks_of(d: &PlacedDrawing, width: f64, height: f64) -> (Vec<Tick>, Vec<Tick>
         }
     }
     (x, y)
+}
+
+/// Numbers whose minus sign is drawn and not among the text, as matplotlib's PDFs have it: a short filled bar just left
+/// of the number, at the height of a minus. A mark that also stands before a zero of the same height is no sign (a tick
+/// between the axis and its number).
+fn with_drawn_minus(d: &PlacedDrawing, text: Vec<PlacedText>) -> Vec<PlacedText> {
+    let bar = |s: &PlacedShape| -> Option<IBox> {
+        let [p] = s.subs.as_slice() else { return None };
+        let (x0, x1) = (js::min_of(p.iter().map(|p| p[0])), js::max_of(p.iter().map(|p| p[0])));
+        let (y0, y1) = (js::min_of(p.iter().map(|p| p[1])), js::max_of(p.iter().map(|p| p[1])));
+        let edge = 0.05 * (y1 - y0);
+        let square = p.len() >= 4 && p.iter().all(|p| js::min(p[0] - x0, x1 - p[0]) <= edge && js::min(p[1] - y0, y1 - p[1]) <= edge);
+        (s.filled && square && x1 - x0 > 3.0 * (y1 - y0)).then_some(IBox { x0, y0, x1, y1 })
+    };
+    let bars: Vec<IBox> = d.shapes.iter().filter_map(bar).collect();
+    let level = |t: &PlacedText| t.r#box.y1 - t.r#box.y0 <= 1.3 * t.size;
+    let sign_of = |t: &PlacedText| {
+        let (size, b) = (t.size, &t.r#box);
+        bars.iter().find(|m| {
+            let (gap, mid) = (b.x0 - m.x1, (m.y0 + m.y1) / 2.0);
+            level(t) && (-0.05..=0.3).contains(&(gap / size)) && (0.3..=1.0).contains(&((m.x1 - m.x0) / size)) && (m.y1 - m.y0) <= 0.2 * size && mid > b.y0 + 0.3 * size && mid < b.y1 - 0.15 * size
+        })
+    };
+    let begins_with_digit = |t: &PlacedText| trim(&t.str).starts_with(|c: char| c.is_ascii_digit() || c == '.');
+    let zero = |t: &PlacedText| parse_number(&t.str, NumberStyle::default()) == Some(0.0);
+    let ticks: Vec<f64> = text.iter().filter(|t| zero(t) && sign_of(t).is_some()).map(|t| t.size).collect();
+    text.iter()
+        .map(|t| match sign_of(t).filter(|_| begins_with_digit(t) && !ticks.iter().any(|s| (s - t.size).abs() < 0.05 * s)) {
+            Some(m) => PlacedText { str: format!("\u{2212}{}", trim(&t.str)), r#box: IBox { x0: js::min(m.x0, t.r#box.x0), ..t.r#box }, ..t.clone() },
+            None => t.clone(),
+        })
+        .collect()
 }
 
 /// Tick marks (indices) grouped into rows that share their extent across the axis; a mark painted twice counts once.
@@ -890,8 +940,12 @@ fn vet_pairs(pairs: &[Pair], row: &[usize], ticks: &[Tick], labels: &[Label], ax
     if out.pairs.len() >= 2 { Some(out) } else { None }
 }
 
-/// `only_far`: only labels right of their Y ticks (under their X ticks).
-fn read_axis(axis_x: bool, only_far: bool, ticks: &[Tick], labels: &[Label], factors: &[PlacedText], k: f64) -> AxisFromLabels {
+/// Why numbers that were read give no axis when they are not of one scale.
+pub(crate) const NO_ONE_SCALE: &str = "the labels do not fit one linear or one log scale";
+
+/// `only_far`: only labels right of their Y ticks (under their X ticks). `corrected`: a number that does not fit the
+/// others' scale is reread or taken from its neighbors.
+fn read_axis(axis_x: bool, only_far: bool, corrected: bool, ticks: &[Tick], labels: &[Label], factors: &[PlacedText], k: f64) -> AxisFromLabels {
     let axis = if axis_x { 'x' } else { 'y' };
     let tick_box = |t: &Tick| if axis_x { IBox { x0: t.at, y0: t.from, x1: t.at, y1: t.to } } else { IBox { x0: t.from, y0: t.at, x1: t.to, y1: t.at } };
     struct Cand {
@@ -990,8 +1044,8 @@ fn read_axis(axis_x: bool, only_far: bool, ticks: &[Tick], labels: &[Label], fac
     let scale = match p.scale {
         Some(s) => s,
         None => {
-            let Some(v) = vet_pairs(&p.pairs, row, ticks, labels, axis_x, k) else {
-                return AxisFromLabels { axis, outcome: Err("the labels do not fit one linear or one log scale".into()), pairs, unused };
+            let Some(v) = vet_pairs(&p.pairs, row, ticks, labels, axis_x, k).filter(|_| corrected) else {
+                return AxisFromLabels { axis, outcome: Err(NO_ONE_SCALE.into()), pairs, unused };
             };
             pairs = v.pairs.into_iter().map(|q| pair_of(&ticks[q.tick], &labels[q.label], q.value, q.vetted)).collect();
             js::sort_by(&mut pairs, |a, b| a.value - b.value);
@@ -1021,16 +1075,29 @@ fn box_key(b: &IBox) -> String {
 /// label by its middle: it may run a little past the page's edge). A label the OTHER axis paired is not reported
 /// as unused (the "0" at the corner belongs to one axis and sits within the other's reach).
 pub fn read_axes_from_labels(d: &PlacedDrawing, text: &[PlacedText], width: f64, height: f64) -> AxesFromLabels {
+    read_axes(d, text, width, height, true)
+}
+
+/// The same with every number as it was read, whether or not it fits the scale of the others.
+pub(crate) fn read_axes_as_printed(d: &PlacedDrawing, text: &[PlacedText], width: f64, height: f64) -> AxesFromLabels {
+    read_axes(d, text, width, height, false)
+}
+
+/// How far beyond the plot's edge the nearest label of an axis there may start, in label heights: further out it belongs
+/// to something else, such as a color key.
+pub(crate) const LABEL_GAP: f64 = 2.5;
+
+fn read_axes(d: &PlacedDrawing, text: &[PlacedText], width: f64, height: f64, corrected: bool) -> AxesFromLabels {
     let k = d.px_per_pt;
     let in_picture = |b: &IBox| {
         let (cx, cy) = ((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0);
         cx >= 0.0 && cy >= 0.0 && cx <= width && cy <= height
     };
     let inside: Vec<PlacedText> = text.iter().filter(|t| in_picture(&t.r#box)).cloned().collect();
-    let (labels, factors) = labels_of(&inside);
+    let (labels, factors) = labels_of(&with_drawn_minus(d, inside));
     let (tx, ty) = ticks_of(d, width, height);
-    let x0 = read_axis(true, false, &tx, &labels, &factors, k);
-    let y0 = read_axis(false, false, &ty, &labels, &factors, k);
+    let x0 = read_axis(true, false, corrected, &tx, &labels, &factors, k);
+    let y0 = read_axis(false, false, corrected, &ty, &labels, &factors, k);
     let not_used_elsewhere = |a: &AxisFromLabels, other: &AxisFromLabels| -> AxisFromLabels {
         let used: Vec<String> = other.pairs.iter().map(|p| box_key(&p.label_box)).collect();
         let mut out = a.clone();
@@ -1040,7 +1107,12 @@ pub fn read_axes_from_labels(d: &PlacedDrawing, text: &[PlacedText], width: f64,
     let x = not_used_elsewhere(&x0, &y0);
     let y = not_used_elsewhere(&y0, &x0);
     let second = y.outcome.as_ref().is_ok_and(|r| r.second == Some(Side::Right));
-    let right = second.then(|| read_axis(false, true, &ty, &labels, &factors, k)).filter(|r| r.ok());
+    let right = second.then(|| read_axis(false, true, corrected, &ty, &labels, &factors, k)).filter(|r| r.ok());
+    // it stands on the plot's own edge
+    let beside = |r: &AxisFromLabels, plot: &DataArea| {
+        let sizes: Vec<f64> = labels.iter().filter(|l| r.pairs.iter().any(|p| box_key(&p.label_box) == box_key(&l.r#box))).map(|l| l.size).collect();
+        r.pairs[0].tick[0] - (plot.x + plot.width) <= LABEL_GAP * crate::picture_axes::median(&sizes)
+    };
     let points = if x.ok() && y.ok() {
         let (x1, x2) = (&x.pairs[0], &x.pairs[x.pairs.len() - 1]);
         let (y1, y2) = (&y.pairs[0], &y.pairs[y.pairs.len() - 1]);
@@ -1053,12 +1125,14 @@ pub fn read_axes_from_labels(d: &PlacedDrawing, text: &[PlacedText], width: f64,
     } else {
         None
     };
-    AxesFromLabels { x, y, points, data_area: None, tick_labels: None, key: None, right }
+    let mut read = AxesFromLabels { x, y, points, data_area: None, tick_labels: None, key: None, right: None };
+    read.right = right.filter(|r| drawn_frame(d, &read).is_none_or(|plot| beside(r, &plot)));
+    read
 }
 
 /// The Y axis along the right alone, from the drawing and the text there.
 pub(crate) fn read_right_axis(d: &PlacedDrawing, text: &[PlacedText], width: f64, height: f64) -> AxisFromLabels {
     let (labels, factors) = labels_of(text);
     let (_, ty) = ticks_of(d, width, height);
-    read_axis(false, true, &ty, &labels, &factors, d.px_per_pt)
+    read_axis(false, true, true, &ty, &labels, &factors, d.px_per_pt)
 }

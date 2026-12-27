@@ -672,6 +672,47 @@ fn rows_at_common_x_values_are_picked_in_the_export_menu() {
     press(&mut h, "CSV (.csv)");
     settle(&mut h);
     assert!(to.exists() && h.state().w.is_dirty(), "a table read off the points is not the work saved");
+    // the shortcut writes the active series' rows also where another became it after the menu was closed
+    h.state_mut().w.export_x = plottracer_engine::common_x::XValues::Series(0);
+    h.state_mut().w.session.set_active_dataset(1);
+    answer(&mut h, &to);
+    h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::S);
+    settle(&mut h);
+    let wrote = std::fs::read_to_string(&to).unwrap();
+    assert!(wrote.contains("2.5,33.3,0") && !wrote.contains("5,66.7,25"), "{wrote}");
+    // the next project has rows of its own to choose
+    h.state_mut().w.mark_clean();
+    h.state_mut().open_path(&at);
+    h.run_steps(3);
+    assert_eq!(h.state().w.export_x, plottracer_engine::common_x::XValues::Recorded);
+}
+
+#[test]
+fn the_menu_and_the_shortcut_name_what_a_common_x_table_leaves_out() {
+    let d = folder("common-x-left-out");
+    let loop_and_line = json!({
+        "plotTracerProject": 1, "image": { "dataURL": sample("errorbar-tensile-cure.png"), "fileName": "cure.png" },
+        "plotData": { "version": [4, 2], "axesColl": plot_data(&[])["axesColl"], "measurementColl": [], "datasetColl": [
+            { "name": "A", "axesName": "XY", "colorRGB": [200, 0, 0, 255], "data": [{ "x": 100, "y": 400 }, { "x": 300, "y": 200 }] },
+            { "name": "Loop", "axesName": "XY", "colorRGB": [0, 0, 200, 255], "data": [{ "x": 100, "y": 400 }, { "x": 200, "y": 350 }, { "x": 300, "y": 200 }, { "x": 220, "y": 220 }, { "x": 120, "y": 380 }] }] }
+    });
+    let at = d.join("loop.json");
+    std::fs::write(&at, loop_and_line.to_string()).unwrap();
+    let mut h = window();
+    h.state_mut().open_path(&at);
+    h.run_steps(3);
+    h.state_mut().w.export_all = true;
+    press(&mut h, "Export");
+    h.get_by_role_and_label(Role::RadioButton, "the X values of every series").click();
+    h.run_steps(3);
+    h.get_by_label_contains("\u{201c}Loop\u{201d} has several Y at one X");
+    egui::Popup::close_all(&h.ctx);
+    h.run_steps(2);
+    let to = d.join("table.csv");
+    answer(&mut h, &to);
+    h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::S);
+    settle(&mut h);
+    assert!(to.exists() && h.state().w.error.as_ref().is_some_and(|e| e.contains("Loop")), "{:?}", h.state().w.error);
 }
 
 #[test]

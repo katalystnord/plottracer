@@ -283,3 +283,87 @@ fn one_table_at_common_x_values_holds_the_graphs_on_one_x_axis() {
     a.press("Export");
     a.shot("graphs-common-x");
 }
+
+/// Rows at common X values are asked for one graph; every graph in a file is its record.
+#[test]
+fn all_graphs_are_written_as_recorded_whatever_rows_were_chosen_on_another_graph() {
+    use plottracer_engine::common_x::XValues;
+    let mut a = two_y_axes();
+    let csv = ExportTarget::Table(TableFormat::Csv);
+    a.0.state_mut().w.export_all = true;
+    let recorded = exported(&mut a, csv);
+    a.press("+ Add a graph");
+    a.tick(Role::RadioButton, "Its own axes");
+    a.press("Add graph");
+    a.0.state_mut().w.export_x = XValues::Step(0.001);
+    assert_eq!(exported(&mut a, csv), recorded);
+    assert!(a.w().export_is_whole());
+}
+
+/// X2 of the first graph is typed again: what stands on the same X axis goes with it, in one step.
+#[test]
+fn correcting_a_shared_x_axis_reaches_every_graph_on_it() {
+    let mut a = two_y_axes();
+    a.tick(Role::RadioButton, "Graph 1");
+    let (x, y) = (a.reads(300.0, 200.0)[0], a.reads(300.0, 200.0)[1]);
+    let p = a.w().session.get_placed_points().get("x2").unwrap().clone();
+    let twice = (p.values[0].parse::<f64>().unwrap() * 2.0).to_string();
+    a.0.state_mut().w.choose_step("x2");
+    a.0.state_mut().w.canvas_click(p.px, p.py);
+    a.0.state_mut().w.value_inputs[0] = twice;
+    a.0.state_mut().w.confirm_value();
+    a.0.run_steps(2);
+    a.calibrate();
+    let now = a.reads(300.0, 200.0);
+    assert!((now[0] - x).abs() > 0.1 * x && now[1] == y, "{now:?} {x}");
+    assert!(a.w().notice.as_ref().is_some_and(|n| n.contains("\u{201c}Graph 2\u{201d}")), "{:?}", a.w().notice);
+    a.tick(Role::RadioButton, "Graph 2");
+    assert_eq!(a.reads(300.0, 200.0)[0], now[0]);
+    driver::close(a.reads(300.0, 200.0)[1], y * 10.0, 1e-6);
+    // and back
+    while a.w().can_undo() {
+        undo(&mut a);
+        if a.w().session.is_calibrated() && a.w().graphs.several() && a.reads(300.0, 200.0)[0] == x {
+            break;
+        }
+    }
+    for g in ["Graph 1", "Graph 2"] {
+        a.tick(Role::RadioButton, g);
+        assert_eq!(a.reads(300.0, 200.0)[0], x, "{g}");
+    }
+}
+
+#[test]
+fn a_graph_not_calibrated_yet_does_not_keep_the_others_from_being_saved() {
+    let mut a = two_y_axes();
+    a.press("+ Add a graph");
+    a.tick(Role::RadioButton, "Its own axes");
+    a.press("Add graph");
+    let p = a.w().project_to_save().unwrap();
+    assert!(p.left_out.as_ref().is_some_and(|l| l.contains("\u{201c}Graph 3\u{201d}")), "{:?}", p.left_out);
+    let to = folder("without.zip");
+    std::fs::write(&to, p.bytes().unwrap()).unwrap();
+    let b = reopened(&to);
+    assert_eq!((b.w().graphs.list.len(), b.w().graph_points(0) + b.w().graph_points(1)), (2, 3));
+}
+
+/// With the new graph left out there is one: the file is that of a figure with one graph.
+#[test]
+fn a_project_without_the_graph_not_calibrated_is_an_ordinary_one() {
+    let mut a = calibrated("XY", XY);
+    a.place(&[(300.0, 200.0)]);
+    let files = |a: &App| {
+        let bytes = a.w().project_to_save().unwrap().bytes().unwrap();
+        let mut names = Vec::new();
+        for (i, _) in bytes.windows(4).enumerate().filter(|(_, w)| *w == b"PK\x01\x02") {
+            let n = u16::from_le_bytes([bytes[i + 28], bytes[i + 29]]) as usize;
+            names.push(String::from_utf8_lossy(&bytes[i + 46..i + 46 + n]).into_owned());
+        }
+        names
+    };
+    let was = files(&a);
+    a.press("+ Add a graph");
+    a.press("Add graph");
+    assert!(!a.w().session.is_calibrated());
+    assert_eq!(files(&a), was);
+}

@@ -41,7 +41,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use web_time::Instant;
 
-pub const IMAGE_EXTENSIONS: [&str; 14] = ["png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "pdf", "tif", "tiff", "jp2", "j2k", "jpx", "jpf"];
+pub const IMAGE_EXTENSIONS: [&str; 16] = ["png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "pdf", "tif", "tiff", "jp2", "j2k", "jpx", "jpf", "j2c", "jpc"];
 pub(crate) const SUPPORTED_IMAGE_FORMATS: &str = "PNG, JPG, GIF, BMP, WEBP, SVG, PDF, TIFF, JPEG 2000";
 
 pub const UNSAVED_WORK: &str = "The calibration or data points of this figure have not been saved or exported.";
@@ -203,6 +203,8 @@ pub struct ProjectToSave {
     pictures: Vec<Picture>,
     /// What the file is called unless the person says otherwise.
     pub file_name: String,
+    /// The graphs that are not in it, in a sentence.
+    pub left_out: Option<String>,
 }
 
 enum ProjectKind {
@@ -480,6 +482,12 @@ fn figure_of(p: DeserializedProject, raster: Option<Arc<Raster>>, source: Option
     }
 }
 
+/// The document the figures came from, as a project keeps it.
+fn described_source(s: Option<&Arc<SourceDocument>>) -> Option<project_file::SourceDocument> {
+    let d = source_descriptor(s.map(Arc::as_ref), |b| paged_document_format(b).map(|f| f.as_str().to_string()))?;
+    Some(project_file::SourceDocument { name: d.name, mime: d.mime.into(), bytes: d.bytes })
+}
+
 impl Workspace {
     /// Something was changed that a save would keep.
     pub(crate) fn mark_unsaved(&mut self) {
@@ -489,12 +497,16 @@ impl Workspace {
 
     /// Undo starts here: the document as it stands is the first state.
     pub(crate) fn start_history(&mut self) {
+        self.note_standing();
         let doc = self.doc();
         self.history.reset(doc);
     }
 
     /// What belonged to the figure that is going and must not show over the next one.
     pub(crate) fn reset_figure_ui(&mut self) {
+        // another figure's step or series means nothing here, and the menu that shows the choice is closed
+        self.export_x = Default::default();
+        self.export_step.clear();
         self.forget_card();
         self.clear_selection();
         self.ruler.abandon();
@@ -629,7 +641,7 @@ impl Workspace {
                 if waiting.is_none() {
                     in_hand = Some(state);
                 }
-                graphs.list.push(GraphSlot { name: graph, waiting });
+                graphs.list.push(GraphSlot::new(graph, waiting));
             }
             let Some(mut state) = in_hand else { continue };
             if graphs.several() {
@@ -677,7 +689,7 @@ impl Workspace {
                 let state = figure_of_foreign(f, name.clone(), raster.clone().filter(|_| i == 0));
                 let waiting = in_hand.is_some().then(|| Arc::new(WaitingGraph::of(&state.session, Measures::default(), false)));
                 let taken: Vec<String> = slots.iter().map(|g: &GraphSlot| g.name.clone()).collect();
-                slots.push(GraphSlot { name: unique_dataset_name(&name, &taken), waiting });
+                slots.push(GraphSlot::new(unique_dataset_name(&name, &taken), waiting));
                 in_hand.get_or_insert(state);
             }
             let Some(mut state) = in_hand else { continue };
@@ -698,10 +710,6 @@ impl Workspace {
     /// The document as a project file, or why it cannot be saved yet.
     pub fn project_to_save(&self) -> Result<ProjectToSave, String> {
         let stamp = ProjectStamp { app_version: Some(crate::help::VERSION.into()), saved_at: Some(clock::iso_now()) };
-        let describe = |s: Option<&Arc<SourceDocument>>| {
-            let d = source_descriptor(s.map(Arc::as_ref), |b| paged_document_format(b).map(|f| f.as_str().to_string()))?;
-            Some(project_file::SourceDocument { name: d.name, mime: d.mime.into(), bytes: d.bytes })
-        };
         let docs = &self.documents;
         if docs.figures.several() || self.graphs.several() {
             // the figure in hand is the workspace itself, never an older copy of it
@@ -712,24 +720,50 @@ impl Workspace {
             };
             let height = |image: &Option<Arc<Raster>>| image.as_ref().map_or(0, |i| i.height);
             let waiting: Vec<Vec<Option<CalibrationSession>>> = all.iter().map(|(_, f)| f.6.list.iter().map(|g| Some(g.waiting.as_ref()?.session(height(f.1)))).collect()).collect();
-            let (mut pictures, mut graphs, mut active) = (Vec::new(), Vec::new(), 0);
+            let (mut pictures, mut graphs, mut active, mut left_out) = (Vec::new(), Vec::new(), 0, Vec::new());
             for (n, ((figure, (session, image, original, image_name, measures, provenance, others)), waiting)) in all.iter().zip(&waiting).enumerate() {
-                if n == docs.figures.active {
-                    active = graphs.len() + others.active;
-                }
                 let picture = || picture_of(image.as_ref(), original.as_ref()).unwrap_or_else(|| Picture::AsOpened("".into()));
+                if n == docs.figures.active {
+                    active = graphs.len();
+                }
                 if !others.several() {
                     pictures.push(picture());
                     graphs.push(SavedGraph { name: figure.cloned().unwrap_or_default(), session, measures, image_name, provenance, graph: None });
                     continue;
                 }
+                let before = graphs.len();
                 for (k, (g, was)) in others.list.iter().zip(waiting).enumerate() {
-                    pictures.push(if k == 0 { picture() } else { Picture::TheSame });
+                    let in_it = was.as_ref().unwrap_or(session);
+                    if !in_it.is_calibrated() {
+                        // one just added holds nothing yet, and must not keep the others from being saved
+                        if in_it.all_series().iter().any(|s| s.get_count() > 0) {
+                            return Err(format!("Can't save \u{201c}{}\u{201d}: it holds points and its axes are not calibrated. Calibrate them, or delete that graph.", g.name));
+                        }
+                        left_out.push(format!("\u{201c}{}\u{201d}", g.name));
+                        continue;
+                    }
+                    if n == docs.figures.active && k == others.active {
+                        active = graphs.len();
+                    }
+                    pictures.push(if graphs.len() == before { picture() } else { Picture::TheSame });
                     let name = figure.map_or_else(|| g.name.clone(), |f| format!("{f}: {}", g.name));
                     let place = GraphPlace { picture: n, figure: figure.map(|f| f.to_string()), name: g.name.clone() };
                     let (session, measures) = (was.as_ref().unwrap_or(session), g.waiting.as_ref().map_or(*measures, |w| &w.measures));
                     graphs.push(SavedGraph { name, session, measures, image_name, provenance, graph: Some(place) });
                 }
+                match graphs.len() - before {
+                    0 => return Err(figure.map_or("Calibrate the axes before saving a project.".into(), |f| format!("Can't save \"{f}\" - Calibrate the axes before saving a project."))),
+                    // one graph is a figure as any other
+                    1 => {
+                        let one = graphs.last_mut().expect("just put there");
+                        (one.graph, one.name) = (None, figure.cloned().unwrap_or_default());
+                    }
+                    _ => {}
+                }
+            }
+            let left_out = (!left_out.is_empty()).then(|| format!("{} not in the project yet: its axes are not calibrated.", if left_out.len() == 1 { format!("{} is", left_out[0]) } else { format!("{} are", left_out.join(", ")) }));
+            if let ([one], false) = (graphs.as_slice(), docs.figures.several()) {
+                return self.one_to_save(one.session, one.measures, pictures.remove(0), &stamp, left_out);
             }
             let figures: Vec<FigureToSave> = graphs
                 .into_iter()
@@ -745,9 +779,9 @@ impl Workspace {
                 .collect();
             let source = if docs.figures.several() {
                 let waiting: Vec<Option<Arc<SourceDocument>>> = docs.figures.list.iter().map(|s| s.waiting.as_ref().and_then(|f| f.source.clone())).collect();
-                describe(shared_project_source(&waiting, docs.source.clone()).as_ref())
+                described_source(shared_project_source(&waiting, docs.source.clone()).as_ref())
             } else {
-                describe(docs.source.as_ref())
+                described_source(docs.source.as_ref())
             };
             let file = serialize_multi_figure_project(&figures, active as f64, source.as_ref(), Some(&stamp))?;
             let file_name = match docs.figures.active_name() {
@@ -755,15 +789,20 @@ impl Workspace {
                 None if self.image_name.is_empty() => project_file_name("figure"),
                 None => project_file_name(stem(&self.image_name)),
             };
-            return Ok(ProjectToSave { file: ProjectKind::Several(file), pictures, file_name });
+            return Ok(ProjectToSave { file: ProjectKind::Several(file), pictures, file_name, left_out });
         }
         let Some(picture) = picture_of(self.image.as_ref(), docs.original.as_ref()) else {
             return Err("Load an image before saving a project.".into());
         };
-        let source = describe(docs.source.as_ref());
-        let file = serialize_project(&*self.session, "", Some(&self.image_name), Some(&self.measures.to_project()), Some(&self.provenance), source.as_ref(), Some(&stamp))?;
+        self.one_to_save(&self.session, &self.measures, picture, &stamp, None)
+    }
+
+    /// A project of one figure with one graph.
+    fn one_to_save(&self, session: &CalibrationSession, measures: &Measures, picture: Picture, stamp: &ProjectStamp, left_out: Option<String>) -> Result<ProjectToSave, String> {
+        let source = described_source(self.documents.source.as_ref());
+        let file = serialize_project(session, "", Some(&self.image_name), Some(&measures.to_project()), Some(&self.provenance), source.as_ref(), Some(stamp))?;
         let name = if self.image_name.is_empty() { "figure" } else { stem(&self.image_name) };
-        Ok(ProjectToSave { file: ProjectKind::One(file), pictures: vec![picture], file_name: project_file_name(name) })
+        Ok(ProjectToSave { file: ProjectKind::One(file), pictures: vec![picture], file_name: project_file_name(name), left_out })
     }
 
     pub(crate) fn edits(&self) -> u64 {
@@ -1034,6 +1073,9 @@ impl PlotTracerApp {
                 Err(e) => self.w.error = Some(e),
                 Ok(p) => {
                     self.w.error = None;
+                    if p.left_out.is_some() {
+                        self.w.notice = p.left_out.clone();
+                    }
                     let asked = self.dialogs.save_file(&p.file_name, &[("PlotTracer Project", vec!["zip"]), ("All Files", vec!["*"])], frame);
                     self.write_out(ctx, asked, "Could not save the project", true, move || p.bytes());
                 }

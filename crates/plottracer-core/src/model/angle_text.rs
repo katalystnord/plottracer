@@ -25,6 +25,10 @@ pub fn parse_degrees(text: &str) -> Option<f64> {
         (sign, t) = (s, rest.trim());
     }
     let (degrees, rest) = part(t, &["\u{b0}", "\u{ba}", "\u{2da}", "degrees", "degree", "deg", "d"])?;
+    // "2D" is a name; the letter alone stands for degrees where minutes follow
+    if rest.is_none_or(str::is_empty) && t.ends_with(['d', 'D']) {
+        return None;
+    }
     let Some(rest) = rest.filter(|r| !r.is_empty()) else { return Some(sign * degrees) };
     let (minutes, rest) = part(rest, &["'", "\u{2032}", "\u{2019}"])?;
     let seconds = rest.unwrap_or_default();
@@ -43,6 +47,10 @@ pub fn parse_degrees(text: &str) -> Option<f64> {
 /// A number without a sign and the mark that has to follow it; then what is left.
 fn part<'a>(t: &'a str, marks: &[&str]) -> Option<(f64, Option<&'a str>)> {
     let end = t.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == ',')).unwrap_or(t.len());
+    // 1,080 is a thousand to some and one to others: not for this reader to say
+    if t[..end].split_once(',').is_some_and(|(whole, after)| after.len() == 3 && whole.trim_start_matches('0') != "") {
+        return None;
+    }
     let v: f64 = t[..end].replace(',', ".").parse().ok()?;
     let rest = t[end..].trim_start();
     let low = rest.to_ascii_lowercase();
@@ -72,6 +80,7 @@ mod tests {
             ("7 deg 5.5'", 7.0 + 5.5 / 60.0),
             ("7d 30' 36\"", 7.51),
             ("0\u{b0}30'W", -0.5),
+            ("0,125\u{b0}", 0.125),
         ] {
             let got = parse_degrees(text).unwrap_or(f64::NAN);
             assert!((got - want).abs() < 1e-12, "{text}: {got}, not {want}");
@@ -80,7 +89,7 @@ mod tests {
 
     #[test]
     fn what_does_not_name_its_degrees_or_goes_past_sixty_is_not_one() {
-        for text in ["", "12", "30'", "12 30 15", "12:30", "12\u{b0}60'", "12\u{b0}30'60\"", "12.5\u{b0}30'", "12\u{b0}30.5'10\"", "12\u{b0}30\"", "-12\u{b0}S", "S", "\u{b0}", "12\u{b0}30", "12\u{b0}C", "12 dogs", "12\u{b0}30'15\"7", "2020/01/01", "1e5", "NaN\u{b0}"] {
+        for text in ["", "12", "30'", "12 30 15", "12:30", "12\u{b0}60'", "12\u{b0}30'60\"", "12.5\u{b0}30'", "12\u{b0}30.5'10\"", "12\u{b0}30\"", "-12\u{b0}S", "S", "\u{b0}", "12\u{b0}30", "12\u{b0}C", "12 dogs", "12\u{b0}30'15\"7", "2020/01/01", "1e5", "NaN\u{b0}", "2D", "3d", "1,08,0\u{b0}", "1,080\u{b0}"] {
             assert_eq!(parse_degrees(text), None, "{text}");
         }
     }

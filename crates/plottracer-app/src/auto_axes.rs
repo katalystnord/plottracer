@@ -52,6 +52,8 @@ struct Asked {
     image: u64,
     config: String,
     figure: usize,
+    /// Which of how many graphs of the figure.
+    graph: (usize, usize),
 }
 
 struct AskedNames {
@@ -89,7 +91,7 @@ impl AutoAxes {
 
 impl PlotTracerApp {
     fn asked(&self) -> Asked {
-        Asked { image: self.w.image_revision, config: self.w.config_id.clone(), figure: self.w.documents.figures.active }
+        Asked { image: self.w.image_revision, config: self.w.config_id.clone(), figure: self.w.documents.figures.active, graph: (self.w.graphs.active, self.w.graphs.list.len()) }
     }
 
     /// The graph type was switched by its suggestion, not by the user: axes being read are for the new type, as the
@@ -300,7 +302,7 @@ impl Workspace {
             self.commit();
         }
         self.calib.refusal = refusal;
-        self.second_axis = read.right.is_some() && self.value_axis_upright();
+        self.second_axis = read.right.as_ref().is_some_and(|r| self.graph_standing_on(r).is_none()) && self.value_axis_upright();
         if self.second_axis {
             self.notice = Some("There is a second Y axis at the right. Its series go in a graph of their own: calibrate this one, then press + Add a graph.".into());
         }
@@ -309,9 +311,7 @@ impl Workspace {
 
     /// Does this graph read a value up the figure's side?
     fn value_axis_upright(&self) -> bool {
-        let steps = self.session.get_steps();
-        let has = |k: &str| steps.iter().any(|s| s.key == k);
-        !self.is_heatmap() && !self.has_key_steps() && (has("y1") || has("p1")) && self.session.get_options().get("isRotated").is_none_or(|v| v != "true")
+        !self.is_heatmap() && !self.has_key_steps() && crate::graphs::first_value_step(&self.session).is_some() && self.session.get_options().get("isRotated").is_none_or(|v| v != "true")
     }
 
     /// On a figure with several graphs, an axis another graph stands on is not this one's: the read with the axis at the
@@ -320,8 +320,11 @@ impl Workspace {
         if !self.value_axis_upright() || !read.y.ok() {
             return Ok(None);
         }
-        let Some(name) = self.graph_standing_on(&read.y) else { return Ok(None) };
-        let Some(right) = read.right.clone().filter(|r| self.graph_standing_on(r).is_none()) else {
+        let right = read.right.clone().filter(|r| self.graph_standing_on(r).is_none());
+        // another graph may read the axis at the left in units of its own
+        let beside = || right.as_ref().and_then(|r| self.graph_beside(&read.y, r));
+        let Some(name) = self.graph_standing_on(&read.y).or_else(beside) else { return Ok(None) };
+        let Some(right) = right else {
             return Err(format!("The axes found are those of \"{name}\". Place this graph's own by hand; for the same axes, add it with The same axes."));
         };
         let mut left = AxesFromLabels { y: right, right: None, points: None, ..read.clone() };

@@ -172,7 +172,7 @@ fn case_4_the_out_path_is_a_folder_or_names_the_one_file() {
     assert!(read(&d.join("new/deep/cure.tsv")).contains('\t'));
     let q = project(&d, "second.json", &[(1.0, 2.0)]);
     let r = run(&["export", at(&p), at(&q), "--out", at(&d.join("both.csv"))]);
-    assert_eq!(r.code, 1);
+    assert_eq!(r.code, 2);
     assert!(r.err.contains("Name a folder") && !d.join("both.csv").exists(), "{}", r.err);
 }
 
@@ -295,4 +295,53 @@ fn the_program_reads_a_picture_without_a_display() {
     assert!(d.join("xy-stress-strain.zip").exists() && d.join("xy-stress-strain.csv").exists());
     let r = run(&["--version"]);
     assert_eq!(String::from_utf8_lossy(&r.stdout).trim(), format!("PlotTracer {}", plottracer_app::help::VERSION));
+}
+
+/// Following the advice to add --overwrite must not cost the project itself.
+#[test]
+fn an_input_is_never_written_over_even_with_overwrite() {
+    let d = folder("input");
+    let p = project(&d, "cure.json", &[(1.0, 2.0)]);
+    let was = read(&p);
+    for args in [vec!["export", at(&p), "--to", "json", "--overwrite"], vec!["export", at(&p), "--out", at(&p), "--overwrite"]] {
+        let r = run(&args);
+        assert_eq!(r.code, 1, "{}", r.err);
+        assert!(r.err.contains("is the file it is read from"), "{}", r.err);
+        assert_eq!(read(&p), was);
+    }
+}
+
+/// Some disks take "Run a" and "Run A" for one name.
+#[test]
+fn figures_whose_file_names_would_meet_each_get_their_own() {
+    let d = folder("case");
+    let mut app = opened(&project(&d, "cure.json", &[(1.0, 2.0)]));
+    let other = opened(&project(&d, "other.json", &[(3.0, 4.0)]));
+    app.w.another_figure(Raster::open(&repo().join("samples/xy-stress-strain.png")).unwrap(), PageOrigin { name: None, page: 1, page_transform: None });
+    app.w.figure_captured = true;
+    app.w.session.replace(plottracer_app::documents::new_session("xy"));
+    app.w.session.restore_state(&other.w.session.capture_state());
+    app.w.commit();
+    app.w.documents.figures.list[0].name = "Run a".into();
+    app.w.documents.figures.list[1].name = "Run A".into();
+    let two = d.join("two.zip");
+    std::fs::write(&two, app.w.project_to_save().unwrap().bytes().unwrap()).unwrap();
+    let r = run(&["export", at(&two), "--to", "csv"]);
+    assert_eq!(r.code, 0, "{}", r.err);
+    let names: Vec<String> = r.out.lines().map(|l| l.to_lowercase()).collect();
+    assert!(names.len() == 2 && names[0] != names[1], "{names:?}");
+}
+
+/// The series of a second Y axis are read on the first one's numbers: that is said where the reader checks.
+#[test]
+fn a_second_y_axis_is_something_to_check() {
+    let d = folder("second");
+    let pic = d.join("lines.png");
+    std::fs::copy(repo().join("fixtures/two-axes/lines.png"), &pic).unwrap();
+    let r = run(&["read", at(&pic), "--to", "csv", "--out", at(&d.join("data.txt"))]);
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(r.err.contains("check: there is a second Y axis at the right"), "{}", r.err);
+    assert!(!r.err.contains("press + Add a graph"), "{}", r.err);
+    // a name with an ending is a file, also where the ending says no format
+    assert!(read(&d.join("data.txt")).lines().count() > 3);
 }

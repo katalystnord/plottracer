@@ -45,7 +45,7 @@ fig.tight_layout(); keep("log", fig, a, b)
 
 fig, a = new((6.4, 4.4))
 s = a.scatter(x, np.cos(x), c=x * 7, cmap="viridis"); a.set_xlabel("x"); a.set_ylabel("y"); a.set_ylim(-1.5, 1.5)
-fig.colorbar(s); fig.tight_layout(); keep("color-key", fig, a, None)
+fig.colorbar(s); fig.tight_layout(); keep("color-key", fig, a, None, pdf=True)
 
 fig, a = new((5, 4))
 a.plot(x, x ** 2, color="tab:purple"); a.set_xlabel("Distance (m)"); a.set_ylim(0, 120)

@@ -195,7 +195,7 @@ fn the_typed_edges_are_in_the_project() {
 /// One press on each figure, and the cells are what is printed at the key, to the digit where it was found: equal bands or not.
 #[test]
 fn automatic_axis_detection_reads_the_key_s_bands_and_their_numbers() {
-    for name in ["even", "soft", "unequal", "across", "lines"] {
+    for name in ["even", "soft", "unequal", "steps", "across", "lines"] {
         let (mut a, t) = open(name);
         a.0.state_mut().use_models(Models::new(ModelDirs::find(), None));
         a.press("Automatic axis detection");
@@ -212,5 +212,32 @@ fn automatic_axis_detection_reads_the_key_s_bands_and_their_numbers() {
         a.press("Read cells");
         // the detector misses three of the numbers under this one, so the key's two ticks give those edges
         cells_are(&a, &t, if name == "across" { 0.006 } else { 0.0 });
+    }
+}
+
+/// The edges typed for a key are places along it, counted from its left or its top: a turn or a flip of the picture moves them.
+#[test]
+fn the_typed_edges_of_a_key_turn_with_the_picture() {
+    use plottracer_engine::image_edit::ImageEditOp::{FlipH, FlipV, RotateCcw, RotateCw};
+    for op in [RotateCw, RotateCcw, FlipV, FlipH] {
+        let (mut a, t) = calibrated("unequal");
+        for (i, v) in numbers(&t["edges"]).iter().enumerate() {
+            type_edge(&mut a, i + 1, &v.to_string());
+        }
+        a.press("Read cells");
+        let w = &mut a.0.state_mut().w;
+        w.begin_cell_edit(2, 1, plottracer_app::heatmap::Place::Matrix);
+        w.heatmap.editing.as_mut().unwrap().text = "50".into();
+        w.commit_cell_edit();
+        a.0.run_steps(3);
+        assert_eq!(a.w().cell(2, 1).unwrap().range, Some((20.0, 100.0)));
+        a.0.state_mut().w.edit_image(op);
+        a.0.run_steps(3);
+        assert_eq!(a.w().cell(2, 1).unwrap().range, Some((20.0, 100.0)), "{op:?}");
+        for c in a.w().heatmap.cells.iter().filter(|c| (c.col, c.row) != (2, 1)) {
+            let band = t["band"][c.row][c.col].as_u64().unwrap() as usize;
+            let e = numbers(&t["edges"]);
+            assert_eq!(c.range, Some((e[band], e[band + 1])), "{op:?} C{} R{}", c.col + 1, c.row + 1);
+        }
     }
 }
