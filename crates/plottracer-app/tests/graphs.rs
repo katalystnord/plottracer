@@ -346,3 +346,24 @@ fn a_graph_not_calibrated_yet_does_not_keep_the_others_from_being_saved() {
     let b = reopened(&to);
     assert_eq!((b.w().graphs.list.len(), b.w().graph_points(0) + b.w().graph_points(1)), (2, 3));
 }
+
+/// With the new graph left out there is one: the file is that of a figure with one graph.
+#[test]
+fn a_project_without_the_graph_not_calibrated_is_an_ordinary_one() {
+    let mut a = calibrated("XY", XY);
+    a.place(&[(300.0, 200.0)]);
+    let files = |a: &App| {
+        let bytes = a.w().project_to_save().unwrap().bytes().unwrap();
+        let mut names = Vec::new();
+        for (i, _) in bytes.windows(4).enumerate().filter(|(_, w)| *w == b"PK\x01\x02") {
+            let n = u16::from_le_bytes([bytes[i + 28], bytes[i + 29]]) as usize;
+            names.push(String::from_utf8_lossy(&bytes[i + 46..i + 46 + n]).into_owned());
+        }
+        names
+    };
+    let was = files(&a);
+    a.press("+ Add a graph");
+    a.press("Add graph");
+    assert!(!a.w().session.is_calibrated());
+    assert_eq!(files(&a), was);
+}
