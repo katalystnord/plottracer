@@ -90,7 +90,7 @@ fn a_loop_is_left_out_by_name_and_the_others_stay() {
     assert_eq!((c.series.len(), c.left_out.as_slice()), (1, &["Loop".to_string()][..]));
     assert_eq!(csv(&c).lines().count(), 3, "its X values are not used either");
     let alone = at_common_x(&a, &[series("Loop", &round)], XValues::EverySeries, PrecisionMode::Auto).err().unwrap();
-    assert!(alone.starts_with("\u{201c}Loop\u{201d} goes back in X"), "{alone}");
+    assert_eq!(alone, "\u{201c}Loop\u{201d} has several Y at one X: it goes back in X, or points stand above each other. Export the points as recorded.");
 }
 
 #[test]
@@ -116,4 +116,53 @@ fn the_step_offered_gives_ten_rows_or_more() {
     assert_eq!(usual_step(&axes(("0", "10"), false), 0.0, 10.0), 1.0);
     assert_eq!(usual_step(&axes(("0", "10"), false), 0.0, 0.7), 0.05);
     assert_eq!(usual_step(&axes(("1", "1000"), true), 1.0, 1000.0), 1.0);
+}
+
+fn left_out(points: &[(f64, f64)]) -> Vec<String> {
+    let s = [series("Straight", &[(100.0, 400.0), (500.0, 100.0)]), series("A", points)];
+    at_common_x(&axes(("0", "10"), false), &s, XValues::EverySeries, PrecisionMode::Auto).unwrap().left_out
+}
+
+#[test]
+fn a_hysteresis_loop_with_few_points_is_left_out_by_name() {
+    let few = [(100.0, 400.0), (200.0, 370.0), (300.0, 310.0), (400.0, 220.0), (500.0, 100.0), (400.0, 160.0), (300.0, 240.0), (200.0, 320.0), (100.0, 400.0)];
+    assert_eq!(left_out(&few), ["A"]);
+    // read closely, with the way back only ten pixels over the way out and between its points
+    let out = (0..21).map(|k| 100.0 + 20.0 * f64::from(k)).map(|x| (x, 450.0 - x * 0.7));
+    let back = (0..20).map(|k| 490.0 - 20.0 * f64::from(k)).map(|x| (x, 440.0 - x * 0.7));
+    assert_eq!(left_out(&out.chain(back).collect::<Vec<_>>()), ["A"]);
+    // and half a pixel at a time
+    let fine = (0..1200).map(|k| f64::from(k) * std::f64::consts::TAU / 1200.0).map(|t| (300.0 + 90.0 * t.cos(), 250.0 + 5.0 * t.sin()));
+    assert_eq!(left_out(&fine.collect::<Vec<_>>()), ["A"]);
+}
+
+#[test]
+fn points_added_later_between_the_others_do_not_make_a_loop() {
+    assert!(left_out(&[(100.0, 400.0), (200.0, 330.0), (300.0, 260.0), (400.0, 150.0), (500.0, 100.0), (150.0, 360.0), (250.0, 300.0), (450.0, 120.0)]).is_empty());
+    assert!(left_out(&[(300.0, 200.0), (500.0, 100.0), (100.0, 400.0), (200.0, 300.0), (400.0, 150.0)]).is_empty());
+}
+
+#[test]
+fn replicates_at_one_x_are_not_silently_reduced_to_the_first() {
+    assert_eq!(left_out(&[(100.0, 300.0), (100.0, 250.0), (100.2, 200.0), (300.0, 150.0), (300.0, 120.0)]), ["A"]);
+    // the same point twice is one Y
+    assert!(left_out(&[(100.0, 300.0), (100.0, 300.5), (300.0, 150.0)]).is_empty());
+}
+
+#[test]
+fn stepped_dates_are_written_to_the_day_on_an_axis_typed_in_months() {
+    let s = [series("A", &[(100.0, 400.0), (500.0, 100.0)])];
+    let xs = |a: &XYAxes, step: f64| table(a, &s, XValues::Step(step)).lines().skip(1).map(|l| l.split(',').next().unwrap().to_string()).collect::<Vec<_>>();
+    let months = xs(&axes(("1990/01", "2020/01"), false), 1000.0);
+    assert_eq!(months[..3], ["1990/01/01", "1992/09/27", "1995/06/24"]);
+    let days = xs(&axes(("2020/01/01", "2020/01/03"), false), 0.5);
+    assert_eq!(days[..3], ["2020/01/01 00:00", "2020/01/01 12:00", "2020/01/02 00:00"]);
+}
+
+#[test]
+fn a_bridged_point_keeps_its_role_at_common_x() {
+    let mut s = [series("A", &[(100.0, 400.0), (300.0, 200.0), (500.0, 100.0)])];
+    s[0].rows[1].role = Some(PointRole::Bridged);
+    let c = at_common_x(&axes(("0", "10"), false), &s, XValues::EverySeries, PrecisionMode::Full).unwrap();
+    assert_eq!(c.series[0].rows.iter().map(|r| r.role).collect::<Vec<_>>(), [None, Some(PointRole::Bridged), None]);
 }

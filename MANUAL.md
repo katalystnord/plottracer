@@ -867,8 +867,9 @@ every series together, at those of the active series, or at an even step you typ
 (so many X values a decade on a log axis, every so many days on a date axis).
 Between two recorded points Y is read off the straight line that joins them in the
 figure, so along a log axis' own scale; past a series' ends the cell is blank. A
-series that goes back in X, a loop, has no single Y at an X: the menu names it and
-leaves it out. That table is not the record, so exporting it does not count as
+series with several Y at one X, such as a loop or repeated measurements, has no single
+Y there: the menu names it and leaves it out, and it also names what else the table
+does not hold, such as error bars. That table is not the record, so exporting it does not count as
 saving your work.
 
 **The format menu says what each format will not carry, before you pick one.** No

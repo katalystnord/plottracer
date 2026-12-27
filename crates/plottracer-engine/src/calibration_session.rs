@@ -931,7 +931,11 @@ impl CalibrationSession {
         if values.len() != step.value_fields.len() {
             return false;
         }
-        let Some(filled) = fill_values(&step, values) else { return false };
+        let Some(filled) = self.values_for(&step, values) else { return false };
+        if let Some(why) = self.backwards_longitude(&step, px, values, &filled) {
+            self.calibration_error = Some(why);
+            return false;
+        }
         let candidate = PlacedCalibPoint { px, py, values: filled };
         let completes = self.get_steps().iter().all(|st| st.key == step.key || self.placed.has(&st.key));
         let problem = if completes { self.problem_with(&step.key, Some(candidate.clone())) } else { None };
@@ -1068,6 +1072,42 @@ impl CalibrationSession {
         true
     }
 
+    /// The typed values as the axes take them. An angle in degrees on a polar figure in radians is turned into those;
+    /// a radius has no degrees, and is left for the type's own rules to refuse.
+    fn values_for(&self, step: &CalibStepInfo, values: &[String]) -> Option<Vec<String>> {
+        let mut filled = fill_values(step, values)?;
+        if self.config.id == "polar" {
+            let radians = self.option_values.get("isDegrees").is_some_and(|v| v == "false");
+            for ((v, f), typed) in filled.iter_mut().zip(&step.value_fields).zip(values) {
+                match parse_degrees(typed) {
+                    Some(_) if f.field == ValueSlot::Dx => *v = js::trim(typed).to_string(),
+                    Some(d) if radians && f.field == ValueSlot::Dy => *v = js::number_to_string(d.to_radians()),
+                    _ => {}
+                }
+            }
+        }
+        Some(filled)
+    }
+
+    /// Why 170° E at the left and 170° W at the right are not taken as they stand: read through 0, the middle of such a
+    /// map would be half a world off.
+    fn backwards_longitude(&self, step: &CalibStepInfo, px: f64, typed: &[String], filled: &[String]) -> Option<String> {
+        let at = step.value_fields.iter().position(|f| f.field == ValueSlot::Dx).filter(|_| self.config.id == "xy")?;
+        let text = typed.get(at)?;
+        parse_degrees(text).filter(|_| text.contains(['E', 'W', 'w']))?;
+        let mine: f64 = filled.get(at)?.parse().ok()?;
+        let steps = self.get_steps();
+        let (other_px, other) = steps.iter().filter(|s| s.key != step.key && s.key.starts_with('x')).find_map(|s| {
+            let i = s.value_fields.iter().position(|f| f.field == ValueSlot::Dx)?;
+            let p = self.placed.get(&s.key)?;
+            Some((p.px, p.values.get(i)?.parse::<f64>().ok()?))
+        })?;
+        let (left, right) = if px < other_px { (mine, other) } else { (other, mine) };
+        (left > 0.0 && right < 0.0 && (px - other_px).abs() > 1.0).then(|| {
+            format!("West is to the right of east here, so the map goes over the 180th meridian. Type {} for {}\u{b0} W.", js::number_to_string(right + 360.0), js::number_to_string(-right))
+        })
+    }
+
     /// Corrects the VALUES of a placed calibration point, its pixel kept; the same guard as the walk.
     pub fn set_calibration_values(&mut self, key: &str, values: &[String]) -> bool {
         let Some(step) = self.get_steps().into_iter().find(|st| st.key == key) else { return false };
@@ -1075,7 +1115,11 @@ impl CalibrationSession {
         if values.len() != step.value_fields.len() {
             return false;
         }
-        let Some(filled) = fill_values(&step, values) else { return false };
+        let Some(filled) = self.values_for(&step, values) else { return false };
+        if let Some(why) = self.backwards_longitude(&step, point.px, values, &filled) {
+            self.calibration_error = Some(why);
+            return false;
+        }
         let complete = self.get_steps().iter().all(|st| self.placed.has(&st.key));
         let problem = if complete { self.problem_with(key, Some(PlacedCalibPoint { px: point.px, py: point.py, values: filled.clone() })) } else { None };
         if problem.is_some() {

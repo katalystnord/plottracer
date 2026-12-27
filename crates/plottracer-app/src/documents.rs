@@ -38,7 +38,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use web_time::Instant;
 
-pub const IMAGE_EXTENSIONS: [&str; 14] = ["png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "pdf", "tif", "tiff", "jp2", "j2k", "jpx", "jpf"];
+pub const IMAGE_EXTENSIONS: [&str; 16] = ["png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "pdf", "tif", "tiff", "jp2", "j2k", "jpx", "jpf", "j2c", "jpc"];
 pub(crate) const SUPPORTED_IMAGE_FORMATS: &str = "PNG, JPG, GIF, BMP, WEBP, SVG, PDF, TIFF, JPEG 2000";
 
 pub const UNSAVED_WORK: &str = "The calibration or data points of this figure have not been saved or exported.";
@@ -407,6 +407,9 @@ impl Workspace {
 
     /// What belonged to the figure that is going and must not show over the next one.
     pub(crate) fn reset_figure_ui(&mut self) {
+        // another figure's step or series means nothing here, and the menu that shows the choice is closed
+        self.export_x = Default::default();
+        self.export_step.clear();
         self.forget_card();
         self.clear_selection();
         self.ruler.abandon();

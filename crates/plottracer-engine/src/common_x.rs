@@ -32,7 +32,7 @@ const DAY_MS: f64 = 86_400_000.0;
 pub struct CommonX {
     /// The exported series that have a Y at an X, each with a row at every X.
     pub series: Vec<SeriesForCsv>,
-    /// The names of those that go back in X and so have several.
+    /// The names of those that have several: a line that goes back in X, or points above each other.
     pub left_out: Vec<String>,
 }
 
@@ -68,10 +68,43 @@ struct At {
     along: f64,
     px: f64,
     py: f64,
+    role: Option<PointRole>,
 }
 
-/// The points from low X to high, or None for a line that goes back in X. Points merely clicked in another order are
-/// put in order: that makes the line through them shorter, while it makes a loop longer.
+/// Whether a line turns back over itself: it goes on for two steps or more against its usual way, and its stretches are
+/// long. A single step back is where someone went to add the points left out, and points clicked in no order turn at
+/// nearly every one.
+fn turns_back(points: &[At]) -> bool {
+    let mut stretches: Vec<(bool, usize)> = Vec::new();
+    let Some(mut from) = points.first().map(|p| p.along) else { return false };
+    for p in points {
+        // less than a pixel is no step
+        if (p.along - from).abs() > 1.0 {
+            let on = p.along > from;
+            match stretches.last_mut() {
+                Some((way, n)) if *way == on => *n += 1,
+                _ => stretches.push((on, 1)),
+            }
+            from = p.along;
+        }
+    }
+    let steps = |way: bool| stretches.iter().filter(|s| s.0 == way).map(|s| s.1).sum::<usize>();
+    let (on, back) = (steps(true), steps(false));
+    let against = stretches.iter().any(|&(way, n)| n >= 2 && if way { on <= back } else { back <= on });
+    against && on + back >= 2 * stretches.len()
+}
+
+/// Whether points stand above each other: at one X, and further apart than those along a steep line.
+fn has_several_y(sorted: &[At]) -> bool {
+    sorted.chunk_by(|a, b| b.along - a.along <= 0.5).any(|g| {
+        let mut ys: Vec<f64> = g.iter().map(|p| p.py).collect();
+        ys.sort_by(f64::total_cmp);
+        ys.windows(2).any(|w| w[1] - w[0] > 4.0)
+    })
+}
+
+/// The points from low X to high, or None for a series with several Y at one X. Points merely clicked in another order
+/// are put in order: that makes the line through them shorter, while it makes a loop longer.
 fn as_function(points: &[At]) -> Option<Vec<At>> {
     fn forward<'a>(mut p: impl Iterator<Item = &'a At>) -> bool {
         let mut far = f64::NEG_INFINITY;
@@ -84,19 +117,20 @@ fn as_function(points: &[At]) -> Option<Vec<At>> {
     let length = |p: &[At]| p.windows(2).map(|w| (w[1].px - w[0].px).hypot(w[1].py - w[0].py)).sum::<f64>();
     let mut sorted = points.to_vec();
     sorted.sort_by(|a, b| a.along.total_cmp(&b.along));
-    (forward(points.iter()) || forward(points.iter().rev()) || length(&sorted) <= length(points)).then_some(sorted)
+    let one_way = forward(points.iter()) || forward(points.iter().rev()) || (!turns_back(points) && length(&sorted) <= length(points));
+    (one_way && !has_several_y(&sorted)).then_some(sorted)
 }
 
-/// The pixel a series has at a place along X, and whether it is one of its own points.
-fn pixel_at(points: &[At], along: f64) -> Option<(f64, f64, bool)> {
+/// The pixel a series has at a place along X, and what it is: one of its own points, or read between two.
+fn pixel_at(points: &[At], along: f64) -> Option<(f64, f64, Option<PointRole>)> {
     let i = points.partition_point(|p| p.along < along);
     let near = [i.checked_sub(1), Some(i)].into_iter().flatten().filter_map(|k| points.get(k)).min_by(|a, b| (a.along - along).abs().total_cmp(&(b.along - along).abs()))?;
     if (near.along - along).abs() <= 0.5 {
-        return Some((near.px, near.py, true));
+        return Some((near.px, near.py, near.role));
     }
     let (a, b) = (points.get(i.checked_sub(1)?)?, points.get(i)?);
     let t = (along - a.along) / (b.along - a.along);
-    Some((a.px + t * (b.px - a.px), a.py + t * (b.py - a.py), false))
+    Some((a.px + t * (b.px - a.px), a.py + t * (b.py - a.py), Some(PointRole::Interpolated)))
 }
 
 /// A number without the dust of its arithmetic: 0.30000000000000004 is 0.3.
@@ -118,13 +152,23 @@ pub fn usual_step(axes: &XYAxes, low: f64, high: f64) -> f64 {
     clean([5.0, 2.0, 1.0].into_iter().map(|k| k * ten).find(|s| span / s >= 10.0).unwrap_or(ten))
 }
 
-/// `rows`: the exported series as recorded. `wanted` names a series by its place among them.
-pub fn at_common_x(axes: &XYAxes, rows: &[SeriesForCsv], wanted: XValues, precision: PrecisionMode) -> Result<CommonX, String> {
-    let any = AnyAxes::XY(axes.clone());
-    let scale = Along::of(axes);
+/// The series that can be read at any X, and where the rows stand: a place along X, and its value when it is not to be
+/// read off the figure.
+struct Plan<'a> {
+    lines: Vec<(&'a SeriesForCsv, Vec<At>)>,
+    left_out: Vec<String>,
+    stops: Vec<(f64, Option<f64>)>,
+}
+
+/// The names of the series that have no place in the table, or why there can be none.
+pub fn left_out_at_common_x(axes: &XYAxes, rows: &[SeriesForCsv], wanted: XValues) -> Result<Vec<String>, String> {
+    plan(axes, &Along::of(axes), rows, wanted).map(|p| p.left_out)
+}
+
+fn plan<'a>(axes: &XYAxes, scale: &Along, rows: &'a [SeriesForCsv], wanted: XValues) -> Result<Plan<'a>, String> {
     let place = |r: &ExportRow| {
         let along = scale.place(axes.pixel_to_data(r.px, r.py).first().copied().unwrap_or(f64::NAN));
-        along.is_finite().then_some(At { along, px: r.px, py: r.py })
+        along.is_finite().then_some(At { along, px: r.px, py: r.py, role: r.role })
     };
     let points: Vec<Vec<At>> = rows.iter().map(|s| s.rows.iter().filter_map(place).collect()).collect();
     let (mut lines, mut left_out) = (Vec::new(), Vec::new());
@@ -135,9 +179,8 @@ pub fn at_common_x(axes: &XYAxes, rows: &[SeriesForCsv], wanted: XValues, precis
         }
     }
     if lines.is_empty() {
-        return Err(if left_out.is_empty() { "There are no points to export yet.".into() } else { format!("{} in X, so there is no single Y at an X. Export the points as recorded.", go_back(&left_out)) });
+        return Err(if left_out.is_empty() { "There are no points to export yet.".into() } else { format!("{}. Export the points as recorded.", several_y(&left_out)) });
     }
-    // where the rows stand: a place along X, and its value when it is not to be read off the figure
     let stops: Vec<(f64, Option<f64>)> = match wanted {
         XValues::Step(step) => {
             if !(step > 0.0 && step.is_finite()) {
@@ -146,9 +189,10 @@ pub fn at_common_x(axes: &XYAxes, rows: &[SeriesForCsv], wanted: XValues, precis
             // a log axis' step is so many a decade
             let step = if scale.log { 1.0 / step } else if axes.is_date(0) { step * DAY_MS } else { step };
             // days are counted from the first midnight, not from 1970
-            let low_x = lines.iter().map(|(_, p)| p[0].along - 0.5).fold(f64::INFINITY, f64::min) * scale.per_px;
-            let from = if axes.is_date(0) { (low_x / DAY_MS).ceil() * DAY_MS } else { 0.0 };
-            let low = (low_x - from) / step;
+            let first_x = lines.iter().map(|(_, p)| p[0].along).fold(f64::INFINITY, f64::min) * scale.per_px;
+            let nearest = (first_x / DAY_MS).round() * DAY_MS;
+            let from = if !axes.is_date(0) { 0.0 } else if (nearest - first_x).abs() <= 0.5 * scale.per_px { nearest } else { (first_x / DAY_MS).ceil() * DAY_MS };
+            let low = if axes.is_date(0) { (from.min(first_x) - from) / step } else { (first_x - 0.5 * scale.per_px) / step };
             let high = (lines.iter().map(|(_, p)| p[p.len() - 1].along + 0.5).fold(f64::NEG_INFINITY, f64::max) * scale.per_px - from) / step;
             let (first, last) = (low.ceil(), high.floor());
             if last - first >= MOST_ROWS {
@@ -178,6 +222,14 @@ pub fn at_common_x(axes: &XYAxes, rows: &[SeriesForCsv], wanted: XValues, precis
     if stops.is_empty() {
         return Err("The series whose X values were asked for has no points.".into());
     }
+    Ok(Plan { lines, left_out, stops })
+}
+
+/// `rows`: the exported series as recorded. `wanted` names a series by its place among them.
+pub fn at_common_x(axes: &XYAxes, rows: &[SeriesForCsv], wanted: XValues, precision: PrecisionMode) -> Result<CommonX, String> {
+    let any = AnyAxes::XY(axes.clone());
+    let scale = Along::of(axes);
+    let Plan { lines, left_out, stops } = plan(axes, &scale, rows, wanted)?;
     let (ox, oy) = (lines[0].1[0].px, lines[0].1[0].py);
     let y_there = axes.pixel_to_data(ox, oy).get(1).copied().unwrap_or(f64::NAN);
     let read = |px: f64, py: f64, d: usize| value_at_pixel(&any, &PixelPoint { x: px, y: py, metadata: PixelMetadata::default() }, precision, &MonthNames::ENGLISH).into_iter().nth(d).unwrap_or(ExportValue::Null);
@@ -185,7 +237,7 @@ pub fn at_common_x(axes: &XYAxes, rows: &[SeriesForCsv], wanted: XValues, precis
         .iter()
         .map(|&(along, value)| match value {
             Some(v) => match axes.typed_date_format(0).filter(|_| axes.is_date(0)) {
-                Some(f) => ExportValue::Text(date_text(v, &f, &MonthNames::ENGLISH)),
+                Some(f) => ExportValue::Text(date_text(v, &fine_enough(&f, wanted), &MonthNames::ENGLISH)),
                 None => ExportValue::Num(v),
             },
             None => {
@@ -203,7 +255,7 @@ pub fn at_common_x(axes: &XYAxes, rows: &[SeriesForCsv], wanted: XValues, precis
                 .iter()
                 .zip(&xs)
                 .map(|(&(along, _), x)| match pixel_at(&line, along) {
-                    Some((px, py, own)) => ExportRow { px, py, values: vec![x.clone(), read(px, py, 1)], role: (!own).then_some(PointRole::Interpolated), supplied: None },
+                    Some((px, py, role)) => ExportRow { px, py, values: vec![x.clone(), read(px, py, 1)], role, supplied: None },
                     None => ExportRow { px: f64::NAN, py: f64::NAN, values: vec![x.clone(), ExportValue::Null], role: None, supplied: None },
                 })
                 .collect(),
@@ -213,14 +265,30 @@ pub fn at_common_x(axes: &XYAxes, rows: &[SeriesForCsv], wanted: XValues, precis
     Ok(CommonX { series, left_out })
 }
 
-/// "“Loop” goes back", "“A” and “B” go back".
-pub fn go_back(names: &[String]) -> String {
-    let quoted: Vec<String> = names.iter().map(|n| format!("\u{201c}{n}\u{201d}")).collect();
-    match quoted.split_last() {
-        Some((one, [])) => format!("{one} goes back"),
-        Some((last, rest)) => format!("{} and {last} go back", rest.join(", ")),
-        None => String::new(),
+/// The axis' own way of writing a date, or one that also says the day, and the time where the step is not whole days:
+/// "1992/09" for the 27th would put the row on another day than its Y.
+fn fine_enough(format: &str, wanted: XValues) -> String {
+    let XValues::Step(days) = wanted else { return format.into() };
+    let f = format.to_lowercase();
+    let whole = |per_day: f64| (days * per_day - (days * per_day).round()).abs() < 1e-6;
+    let dated = f.contains("yy");
+    if (whole(1.0) || f.contains("ii")) && (!dated || f.contains("dd")) && (whole(1440.0) || f.contains("ss")) {
+        return format.into();
     }
+    let day = if dated { "yyyy/mm/dd" } else { "" };
+    let time = if dated && whole(1.0) { "" } else if whole(1440.0) { "hh:ii" } else { "hh:ii:ss" };
+    [day, time].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+/// "“Loop” has several Y at one X: ...", for one name or more.
+pub fn several_y(names: &[String]) -> String {
+    let quoted: Vec<String> = names.iter().map(|n| format!("\u{201c}{n}\u{201d}")).collect();
+    let (who, has, it) = match quoted.split_last() {
+        Some((one, [])) => (one.clone(), "has", "it goes"),
+        Some((last, rest)) => (format!("{} and {last}", rest.join(", ")), "have", "they go"),
+        None => return String::new(),
+    };
+    format!("{who} {has} several Y at one X: {it} back in X, or points stand above each other")
 }
 
 /// X once, then a column for each series.

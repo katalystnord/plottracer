@@ -4,7 +4,7 @@
 #   packaging/build-deb.sh [version]
 #
 # It takes the place of PlotTracer 2 and of the plottracer-rust previews. Without a version it is a build of the day, newer
-# to apt than 3.0.0 and older than 3.0.1.
+# to apt than 3.0.0 and older than 3.1.0.
 # It installs on glibc 2.35 or newer (Ubuntu 22.04): see build-program.sh.
 # /usr/lib/plottracer holds the program and, beside it, models/ (where the app looks first).
 set -euo pipefail
@@ -12,7 +12,7 @@ umask 022
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 cd "$root"
-version=${1:-3.0.1~dev$(date +%Y%m%d.%H%M)}
+version=${1:-3.1.0~dev$(date +%Y%m%d.%H%M)}
 stage=$root/dist/stage
 rm -rf "$stage"
 lib=$stage/usr/lib/plottracer

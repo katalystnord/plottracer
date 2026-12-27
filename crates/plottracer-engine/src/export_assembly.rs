@@ -7,7 +7,8 @@
 //! Seam: the calibration session is not ported yet. [`ExportSession`] is the part of it an export reads;
 //! `calibration_session` will implement it.
 
-use crate::common_x::{at_common_x, common_x_section, CommonX, XValues};
+use crate::common_x::{at_common_x, common_x_section, left_out_at_common_x, CommonX, XValues};
+use plottracer_core::model::axes::xy::XYAxes;
 use crate::contour_level::ContourLevel;
 use crate::csv_export::{
     measurements_json,
@@ -139,6 +140,25 @@ pub fn export_holds_all_work(session: &dyn ExportSession, scope: ExportScope, fi
 /// The exported series at common X values, for `ExportAssemblyInput::common_x`; None where the export is of the points
 /// as recorded.
 pub fn common_x_of(session: &dyn ExportSession, axes: &AnyAxes, config_id: &str, scope: ExportScope, precision: PrecisionMode, wanted: XValues) -> Option<Result<CommonX, String>> {
+    let (axes, rows, wanted) = match asked_of_common_x(session, axes, config_id, scope, precision, wanted)? {
+        Ok(asked) => asked,
+        Err(e) => return Some(Err(e)),
+    };
+    Some(at_common_x(axes, &rows, wanted, precision))
+}
+
+/// The names of the series left out of that table, or why it cannot be made.
+pub fn common_x_left_out(session: &dyn ExportSession, axes: &AnyAxes, config_id: &str, scope: ExportScope, wanted: XValues) -> Option<Result<Vec<String>, String>> {
+    let (axes, rows, wanted) = match asked_of_common_x(session, axes, config_id, scope, PrecisionMode::Auto, wanted)? {
+        Ok(asked) => asked,
+        Err(e) => return Some(Err(e)),
+    };
+    Some(left_out_at_common_x(axes, &rows, wanted))
+}
+
+type AskedOfCommonX<'a> = Result<(&'a XYAxes, Vec<SeriesForCsv>, XValues), String>;
+
+fn asked_of_common_x<'a>(session: &dyn ExportSession, axes: &'a AnyAxes, config_id: &str, scope: ExportScope, precision: PrecisionMode, wanted: XValues) -> Option<AskedOfCommonX<'a>> {
     let AnyAxes::XY(axes) = axes else { return None };
     if wanted == XValues::Recorded || config_id != "xy" {
         return None;
@@ -156,7 +176,7 @@ pub fn common_x_of(session: &dyn ExportSession, axes: &AnyAxes, config_id: &str,
         },
         w => w,
     };
-    Some(at_common_x(axes, &rows, wanted, precision))
+    Some(Ok((axes, rows, wanted)))
 }
 
 /// The JSON export: pixel-free series objects, each carrying whatever derived blocks it owns.

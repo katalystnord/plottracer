@@ -11,13 +11,14 @@ use crate::theme;
 use crate::widgets::{bar_button, checkbox};
 use crate::workspace::Workspace;
 use egui::{vec2, Rect, RichText, Sense, Shape, Stroke, Ui};
+use plottracer_core::algorithms::error_extent::has_error_slots;
 use plottracer_core::model::axes::xy::XYAxes;
 use plottracer_core::model::export_precision::{PixelReadableAxes, PrecisionMode};
 use plottracer_core::model::plot_data_axes::AnyAxes;
 use plottracer_core::model::math_functions::js;
 use plottracer_core::model::measurement_values::{measurement_value, MeasureContext, MeasureTool, PixelToData};
 use plottracer_engine::axes_type_configs::option_bool;
-use plottracer_engine::common_x::{go_back, usual_step, CommonX, XValues};
+use plottracer_engine::common_x::{several_y, usual_step, CommonX, XValues};
 use plottracer_engine::colour_measure::colour_measure_reading;
 use plottracer_engine::csv_export::{HeatmapExportCell, HeatmapKeyExport, HeatmapValueSource, MeasurementCsvRow};
 use plottracer_engine::curve_fit_panel::get_curve_fit_state;
@@ -126,8 +127,10 @@ impl Workspace {
     /// What the export would hold, for the note over the formats.
     pub fn export_content(&self) -> ExportContent {
         let ds = self.session.get_dataset();
-        let (fit, geometry) = (get_curve_fit_state(ds).is_some(), get_geometry_state(ds).is_some());
-        let measured = !self.measures.is_empty();
+        // a table at common X values holds none of these
+        let recorded = !self.at_common_x();
+        let (fit, geometry) = (recorded && get_curve_fit_state(ds).is_some(), recorded && get_geometry_state(ds).is_some());
+        let measured = recorded && !self.measures.is_empty();
         ExportContent {
             section_count: 1.0 + [measured, fit, geometry].into_iter().filter(|b| *b).count() as f64,
             has_text_cells: self.session.get_dataset_infos().len() > 1 || measured || fit,
@@ -161,10 +164,44 @@ impl Workspace {
         })
     }
 
+    /// Whether an export is one table at common X values instead of the points as recorded.
+    fn at_common_x(&self) -> bool {
+        self.export_x != XValues::Recorded && self.x_axis().is_some()
+    }
+
+    /// The rows chosen in the menu follow the active series, also while the menu is closed.
+    fn rows_of_the_active_series(&mut self) {
+        if matches!(self.export_x, XValues::Series(_)) {
+            self.export_x = XValues::Series(self.session.get_active_dataset_index());
+        }
+    }
+
+    /// What was recorded and is not in a table at common X values, in words.
+    pub(crate) fn left_out_of_common_x(&self) -> Vec<&'static str> {
+        let shown = |i: usize| self.export_all || i == self.session.get_active_dataset_index();
+        let series = || self.session.all_series().iter().enumerate().filter(|(i, _)| shown(*i)).map(|(_, s)| s);
+        [
+            (series().any(|s| has_error_slots(s.get_slot_names())), "error bars"),
+            (series().any(|s| get_curve_fit_state(s).is_some()), "fitted curves"),
+            (series().any(|s| get_geometry_state(s).is_some()), "lengths and areas"),
+            (!self.measures.is_empty(), "measurements"),
+        ]
+        .into_iter()
+        .filter_map(|(there, what)| there.then_some(what))
+        .collect()
+    }
+
     /// The series at common X values, when the menu asks for that.
     pub(crate) fn common_x(&self, precision: PrecisionMode) -> Option<Result<CommonX, String>> {
         let scope = if self.export_all { ExportScope::All } else { ExportScope::Active };
         common_x_of(&*self.session, self.session.get_axes()?, &self.config_id, scope, precision, self.export_x)
+    }
+
+    /// The names of the series that table leaves out, or why there is none; without filling the table, which the menu
+    /// asks for at every frame.
+    pub(crate) fn common_x_left_out(&self) -> Option<Result<Vec<String>, String>> {
+        let scope = if self.export_all { ExportScope::All } else { ExportScope::Active };
+        plottracer_engine::export_assembly::common_x_left_out(&*self.session, self.session.get_axes()?, &self.config_id, scope, self.export_x)
     }
 
     /// The X axis, where rows at common X values mean something, and how far the points go along it.
@@ -188,9 +225,7 @@ impl Workspace {
         }
         let active = self.session.get_active_dataset_index();
         let named = self.session.all_series().get(active).map(|s| s.name.clone()).unwrap_or_default();
-        if matches!(self.export_x, XValues::Series(_)) {
-            self.export_x = XValues::Series(active);
-        }
+        self.rows_of_the_active_series();
         ui.label(small("Rows at"));
         let now = self.export_x;
         let mut pick = |ui: &mut Ui, on: bool, to: XValues, text: &str, tip: &str| {
@@ -215,13 +250,17 @@ impl Workspace {
                 self.export_x = XValues::Step(typed(&self.export_step));
             }
         });
-        let Some(common) = self.common_x(PrecisionMode::Auto) else { return };
+        let Some(common) = self.common_x_left_out() else { return };
         match common {
             Err(e) => crate::widgets::warning_line(ui, icons, &e),
-            Ok(c) => {
+            Ok(left_out) => {
                 ui.add(egui::Label::new(small("Between two recorded points Y is read off the straight line joining them; past a series' ends it is blank. The file holds this one table.")).wrap());
-                if !c.left_out.is_empty() {
-                    crate::widgets::warning_line(ui, icons, &format!("{} in X and so has no single Y at an X. Not in this table.", go_back(&c.left_out)));
+                let missing = self.left_out_of_common_x();
+                if !missing.is_empty() {
+                    ui.add(egui::Label::new(small(&format!("Not in it: {}. The recorded points carry those.", missing.join(", ")))).wrap());
+                }
+                if !left_out.is_empty() {
+                    crate::widgets::warning_line(ui, icons, &format!("{}. Not in this table.", several_y(&left_out)));
                 }
                 let others = self.session.all_series().iter().filter(|s| s.get_count() > 0).count();
                 if !self.export_all && others > 1 {
@@ -234,7 +273,7 @@ impl Workspace {
     /// Whether the file holds everything recorded, so that writing it counts as saving the work.
     pub(crate) fn export_is_whole(&self) -> bool {
         // the recorded points are not in a table at common X values
-        if self.export_x != XValues::Recorded && self.x_axis().is_some() {
+        if self.at_common_x() {
             return false;
         }
         let scope = if self.export_all { ExportScope::All } else { ExportScope::Active };
@@ -253,6 +292,7 @@ impl PlotTracerApp {
             ExportFormat::Data(t) => t,
             ExportFormat::Picture => return self.save_picture(frame),
         };
+        self.w.rows_of_the_active_series();
         let rendered = match self.w.render_export(target, self.full_precision(), self.decimal_comma()) {
             Ok(r) => r,
             Err(e) => {
@@ -261,6 +301,10 @@ impl PlotTracerApp {
             }
         };
         self.w.error = None;
+        // the shortcut writes without the menu, which would have said this
+        if let Some(Ok(left_out)) = self.w.common_x_left_out().filter(|l| l.as_ref().is_ok_and(|l| !l.is_empty())) {
+            self.w.error = Some(format!("{}. Not in the exported table.", several_y(&left_out)));
+        }
         let (filter, ext) = file_kind(target);
         let asked = self.dialogs.save_file(&self.w.export_file_name(target), &[(filter, vec![ext]), ("All Files", vec!["*"])], frame);
         let whole = self.w.export_is_whole();
@@ -268,6 +312,7 @@ impl PlotTracerApp {
     }
 
     fn copy_export(&mut self, target: ExportTarget, ctx: &egui::Context) {
+        self.w.rows_of_the_active_series();
         match self.w.render_export(target, self.full_precision(), self.decimal_comma()) {
             Ok(Rendered::Text(t)) => {
                 self.w.error = None;
