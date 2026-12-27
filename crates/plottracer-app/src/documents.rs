@@ -145,6 +145,8 @@ pub enum Arrived {
     Nothing,
     /// A dialog's answer: the file still to be read.
     Picked(PathBuf, Door),
+    /// A file dropped on the browser's window, whose bytes come a moment later. Nothing was asked yet.
+    Dropped(PathBuf),
     Image { raster: Arc<Raster>, original: Option<Original>, name: String },
     /// A page of a PDF or a TIFF (`paged.rs`).
     Page(Box<crate::paged::ArrivedPage>),
@@ -567,7 +569,7 @@ impl Workspace {
     fn arrived(&mut self, a: Arrived) {
         let beside = std::mem::take(&mut self.documents.beside);
         match a {
-            Arrived::Nothing | Arrived::Picked(..) => {}
+            Arrived::Nothing | Arrived::Picked(..) | Arrived::Dropped(_) => {}
             Arrived::Page(mut p) => {
                 if beside {
                     p.what = crate::paged::PageFor::Beside;
@@ -896,6 +898,10 @@ impl PlotTracerApp {
 
     /// `left_at`: the edits when the work left. A document changed since then is asked about before it is replaced.
     fn take_in(&mut self, a: Arrived, left_at: Option<u64>) {
+        if let Arrived::Dropped(p) = a {
+            self.w.ask_for(Wanted::File(p, Door::Any));
+            return;
+        }
         if let Arrived::Picked(p, door) = a {
             let what = Wanted::File(p, door);
             if self.w.is_dirty() && !self.w.documents.beside && left_at != Some(self.w.edits()) {
@@ -978,7 +984,7 @@ impl PlotTracerApp {
             wasm_bindgen_futures::spawn_local(async move {
                 let name = f.path().to_string_lossy().into_owned();
                 let _ = tx.send(match f.bytes_async().await {
-                    Ok(b) => Arrived::Picked(crate::web::keep(&name, b), Door::Any),
+                    Ok(b) => Arrived::Dropped(crate::web::keep(&name, b)),
                     Err(e) => Arrived::Refused(format!("Could not read {name} - {e}")),
                 });
                 ctx.request_repaint();
@@ -1254,6 +1260,20 @@ mod tests {
         let now = app.w.edits();
         app.take_in(Arrived::Picked("a.png".into(), Door::Image), Some(now));
         assert_eq!(app.w.documents.wanted, Some(Wanted::File("a.png".into(), Door::Image)));
+    }
+
+    #[test]
+    fn a_file_dropped_over_unsaved_work_asks_first() {
+        let mut app = PlotTracerApp::default();
+        app.w = crate::workspace::tests::calibrated();
+        app.w.commit();
+        let now = app.w.edits();
+        app.take_in(Arrived::Dropped("a.png".into()), Some(now));
+        assert!(matches!(&app.w.confirm, Some(Confirm::Discard(_))) && app.w.documents.wanted.is_none());
+        app.w.confirm = None;
+        app.w.mark_clean();
+        app.take_in(Arrived::Dropped("a.png".into()), Some(now));
+        assert_eq!(app.w.documents.wanted, Some(Wanted::File("a.png".into(), Door::Any)));
     }
 }
 
