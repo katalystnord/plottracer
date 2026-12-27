@@ -227,6 +227,13 @@ project (MIT), and our own fine-tune of it. See [`models/figtype-model/NOTICE`](
 
 ---
 
+## Citing PlotTracer
+
+On GitHub, "Cite this repository" at the right of this page gives the reference as text or BibTeX, from
+[`CITATION.cff`](CITATION.cff). Please add the version you used, which the program shows under Help.
+
+---
+
 ## Contributing
 
 Issues and pull requests are welcome. Please note:
