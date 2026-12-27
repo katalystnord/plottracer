@@ -2,7 +2,7 @@
 
 mod driver;
 
-use driver::{gpu, repo, App};
+use driver::{on_gpu, repo, App};
 use egui::accesskit::Role;
 use egui::{vec2, Rect};
 use egui_kittest::kittest::Queryable;
@@ -10,7 +10,7 @@ use egui_kittest::Harness;
 use plottracer_app::app::PlotTracerApp;
 
 fn window(width: f32) -> App {
-    let mut h = Harness::builder().with_size(vec2(width, 940.0)).with_step_dt(1.0 / 60.0).wgpu_setup(gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
+    let mut h = on_gpu(Harness::builder().with_size(vec2(width, 940.0)).with_step_dt(1.0 / 60.0)).build_eframe(|cc| PlotTracerApp::new(cc));
     h.run_steps(5);
     App(h)
 }
@@ -143,7 +143,7 @@ fn button_of_series(a: &App) -> Rect {
 /// On a screen at 150%, as David's: one point is one and a half pixels, and what is not on whole pixels is washed out.
 #[test]
 fn thin_lines_are_one_sharp_pixel_of_their_own_color_at_150_percent() {
-    let mut h = Harness::builder().with_size(vec2(1200.0, 800.0)).with_pixels_per_point(1.5).with_step_dt(1.0 / 60.0).wgpu_setup(gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
+    let mut h = on_gpu(Harness::builder().with_size(vec2(1200.0, 800.0)).with_pixels_per_point(1.5).with_step_dt(1.0 / 60.0)).build_eframe(|cc| PlotTracerApp::new(cc));
     h.run_steps(5);
     let mut a = App(h);
     open(&mut a, "samples/scatter-crosslink-modulus.png");
@@ -193,7 +193,7 @@ fn thin_lines_are_one_sharp_pixel_of_their_own_color_at_150_percent() {
 #[test]
 fn at_100_percent_each_pixel_on_screen_is_one_of_the_figures_own_in_a_window_of_any_size() {
     for (width, height) in [(1200.0, 900.0), (1201.0, 900.0), (1200.0, 901.0), (1201.0, 901.0)] {
-        let mut h = Harness::builder().with_size(vec2(width, height)).with_step_dt(1.0 / 60.0).wgpu_setup(gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
+        let mut h = on_gpu(Harness::builder().with_size(vec2(width, height)).with_step_dt(1.0 / 60.0)).build_eframe(|cc| PlotTracerApp::new(cc));
         h.run_steps(5);
         let mut a = App(h);
         open(&mut a, "samples/bar-grouped-viability.png");
