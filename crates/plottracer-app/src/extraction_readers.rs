@@ -14,6 +14,7 @@ use plottracer_engine::image_edit::CropRect;
 use plottracer_engine::legend_read::OcrWord;
 use plottracer_engine::ocr_words_to_ticks::TickReading;
 use plottracer_engine::picture_axes::Detection;
+use plottracer_engine::seen_markers::SeenMarker;
 use plottracer_models::reader::Band;
 use plottracer_models::{Answer, Models, Question};
 use std::sync::Arc;
@@ -45,6 +46,11 @@ impl FigureReaders for ModelReader {
     fn elements(&self, img: &Raster) -> Result<Vec<Detection>, String> {
         let Answer::Elements(found) = self.wait(Question::Elements, img)? else { return Err(OTHER.into()) };
         Ok(found)
+    }
+
+    fn markers(&self, img: &Raster) -> Result<Vec<SeenMarker>, String> {
+        let Answer::Markers(seen) = self.wait(Question::Markers, img)? else { return Err(OTHER.into()) };
+        Ok(seen)
     }
 
     fn words(&self, img: &Raster, part: &CropRect, whiten_color: bool) -> Result<Vec<OcrWord>, String> {

@@ -50,7 +50,8 @@ use plottracer_engine::heatmap_run::AxisKind;
 use plottracer_engine::image_edit::{with_masks_blanked, CropRect};
 use plottracer_engine::legend_read::{entry_of, legend_pairs, legend_samples, name_of, sample_boxes, read_legend_from_drawing, read_legend_from_pixels, LegendEntry, tell_apart_by_second_ink};
 use plottracer_engine::line_edits::{thin_found_line, FoundRole, THIN_STEP};
-use plottracer_engine::marker_series::{self, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
+use plottracer_engine::seen_markers::{share_seen_markers, Shared};
+use plottracer_engine::marker_series::{self, MarkerSeriesPlan, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
 use plottracer_engine::picture_axes::{legend_from_detections, Detection, DETECTION_AT};
 use plottracer_engine::spider_trace_run::run_spider_trace;
 use plottracer_engine::style_series::{pieces_of_one_line, plan_style_series, LeftLine, StyledLine};
@@ -979,6 +980,7 @@ impl Workspace {
         let into = self.open_series(run, n, &name, colour);
         let hex = rgb_to_hex(colour);
         match tool {
+            AutoExtractTool::Lines | AutoExtractTool::Points if self.auto_seen_markers(run, into, entry, colour, &shares) => {}
             AutoExtractTool::Lines => self.auto_lines(run, n, into, entry, &name, colour, &hex, &shares),
             AutoExtractTool::Points if !shares.is_empty() => self.auto_shared_markers(run, into, entry, &name, colour, &hex, &shares),
             _ => {
@@ -1324,6 +1326,38 @@ impl Workspace {
         self.extraction.places = places;
     }
 
+    /// One ink told apart by markers, seen by the marker model, on lines or without. False where the legend does not
+    /// show each entry with a marker of its own, or too few were seen: then nothing is done.
+    fn auto_seen_markers(&mut self, run: &mut AutoRun, into: usize, entry: usize, colour: Rgb, shares: &[usize]) -> bool {
+        // a drawing says where its markers are, and a contour's or a spider's lines are not data points
+        if shares.is_empty() || self.drawing().is_some() || !matches!(self.session.get_axes(), Some(AnyAxes::XY(_))) || self.session.get_config().id == "contour" {
+            return false;
+        }
+        let group: Vec<usize> = std::iter::once(entry).chain(shares.iter().copied()).collect();
+        let samples: Vec<Option<Box>> = group.iter().map(|&e| run.entries[e].sample_box).collect();
+        if samples.iter().any(Option::is_none) {
+            return false;
+        }
+        let img = run.img.clone();
+        let Some(Ok(seen)) = self.extraction.inputs.readers.as_ref().map(|r| r.markers(&img)) else { return false };
+        let other_inks: Vec<Rgb> = run.entries.iter().enumerate().filter(|(i, _)| !group.contains(i)).filter_map(|(_, e)| e.colour).collect();
+        let shared = Shared {
+            rgba: &img.rgba,
+            width: img.width,
+            height: img.height,
+            paper: paper_colour(&img.rgba, img.width, img.height),
+            region: self.region_box(img.width, img.height),
+            not_data: &self.mask_boxes(0.0),
+            ink: colour,
+            other_inks: &other_inks,
+            samples: &samples,
+        };
+        let Some(plan) = share_seen_markers(&seen, &shared).filter(|p| p.empty.len() < p.per_entry.len()) else { return false };
+        let names: Vec<String> = group.iter().map(|&e| run.name(e)).collect();
+        self.file_markers(run, into, &group, &names, colour, &plan, &plan.per_entry);
+        true
+    }
+
     /// One ink told apart by marker: each marker goes to the entry whose legend marker it is most like.
     #[allow(clippy::too_many_arguments)]
     fn auto_shared_markers(&mut self, run: &mut AutoRun, into: usize, entry: usize, name: &str, colour: Rgb, hex: &str, shares: &[usize]) {
@@ -1372,7 +1406,13 @@ impl Workspace {
             Some((markers, _)) => on_drawn_markers(&plan.per_entry, markers),
             None => plan.per_entry.clone(),
         };
-        let filed = file_marker_series(&mut Filing(&mut self.session), into, &names, colour, Some(&per_entry));
+        self.file_markers(run, into, &group, &names, colour, plan, &per_entry);
+    }
+
+    /// Each entry's markers into its series, and what is said of them.
+    #[allow(clippy::too_many_arguments)]
+    fn file_markers(&mut self, run: &mut AutoRun, into: usize, group: &[usize], names: &[String], colour: Rgb, plan: &MarkerSeriesPlan, per_entry: &[Vec<Point2D>]) {
+        let filed = file_marker_series(&mut Filing(&mut self.session), into, names, colour, Some(per_entry));
         for (gi, (&e, got)) in group.iter().zip(&filed).enumerate() {
             let nm = &names[gi];
             if got.points == 0 {

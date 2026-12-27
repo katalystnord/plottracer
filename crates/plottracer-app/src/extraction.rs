@@ -33,6 +33,7 @@ use plottracer_engine::drawing_placement::PlacedText;
 use plottracer_engine::image_edit::CropRect;
 use plottracer_engine::legend_read::OcrWord;
 use plottracer_engine::picture_axes::Detection;
+use plottracer_engine::seen_markers::SeenMarker;
 use plottracer_engine::segment_fill_run::{run_segment_fill, Region};
 use plottracer_engine::spider_trace_run::spider_box_region;
 use plottracer_engine::tool_mode::{data_extraction_tools_for, find_lines_kind, ToolMode, AUTO_EXTRACT_MODES, DATA_EXTRACTION_MODES};
@@ -47,6 +48,10 @@ use web_time::Instant;
 pub trait FigureReaders: Send + Sync {
     /// The chart's parts: the legend and its samples, every drawn bar as one box, the labels.
     fn elements(&self, img: &Raster) -> Result<Vec<Detection>, String>;
+    /// The markers on the picture, the legend's among them, surest first.
+    fn markers(&self, _img: &Raster) -> Result<Vec<SeenMarker>, String> {
+        Ok(Vec::new())
+    }
     /// The words in a part of the picture, in the picture's own pixels. `whiten_color` takes colored ink away first.
     fn words(&self, img: &Raster, part: &CropRect, whiten_color: bool) -> Result<Vec<OcrWord>, String>;
     /// The names in a row of printed labels, each with the band it stands at.

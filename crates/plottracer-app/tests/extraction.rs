@@ -25,6 +25,7 @@ use plottracer_engine::legend_read::OcrWord;
 use plottracer_engine::line_edits::LinePointRole;
 use plottracer_engine::ocr_words_to_ticks::TickReading;
 use plottracer_engine::picture_axes::Detection;
+use plottracer_engine::seen_markers::SeenMarker;
 use plottracer_engine::tool_mode::ToolMode;
 use plottracer_models::reader::Band;
 use serde_json::Value;
@@ -96,6 +97,7 @@ struct Told {
     bars: Vec<[f64; 4]>,
     elements: Vec<Detection>,
     labels: Vec<&'static str>,
+    seen: Vec<SeenMarker>,
     /// How often the detector was asked, and how often the reader for a label.
     looked: std::sync::atomic::AtomicUsize,
     asked: std::sync::atomic::AtomicUsize,
@@ -115,6 +117,9 @@ impl FigureReaders for Told {
             x >= part.x && x <= part.x + part.width && y >= part.y && y <= part.y + part.height
         };
         Ok(self.words.iter().filter(|(_, b)| there(b)).map(|(t, b)| OcrWord { text: t.to_string(), bbox: IBox { x0: b[0], y0: b[1], x1: b[2], y1: b[3] } }).collect())
+    }
+    fn markers(&self, _: &Raster) -> Result<Vec<SeenMarker>, String> {
+        Ok(self.seen.clone())
     }
     fn names(&self, _: &Raster, _: Band) -> Result<Vec<TickReading>, String> {
         Ok(vec![])
@@ -392,6 +397,51 @@ fn black_lines_with_markers_of_a_color_each_are_read_by_their_markers() {
     w.run_now(RunKind::AutoExtract);
     let said = w.extraction.said.auto.clone().unwrap_or_else(|| panic!("{:?}", w.calib.refusal));
     assert_eq!(names_and_counts(&w).into_iter().filter(|s| s.1 > 0).collect::<Vec<_>>(), [("Leaf".to_string(), 8), ("Root".to_string(), 8)], "{said:?}");
+}
+
+/// Two crossing black lines, full circles on the one and open squares on the other, as many journals print them.
+#[test]
+fn lines_in_one_ink_are_told_apart_by_the_markers_on_them() {
+    let mut img = Raster::open(&repo().join("samples/xy-dashed-release.png")).unwrap();
+    let mut dot = |x: usize, y: usize, r: usize, c: u8| (y - r..=y + r).for_each(|y| (x - r..=x + r).for_each(|x| img.rgba[(y * img.width + x) * 4..][..3].copy_from_slice(&[c; 3])));
+    for y in (45..630).step_by(3) {
+        (82..872).for_each(|x| dot(x, y, 1, 255));
+    }
+    let marker = |x: usize, y: usize, square: bool| {
+        let (mut shape, mut fill) = ([0.0; 11], [0.0; 3]);
+        (shape[square as usize], fill[square as usize]) = (1.0, 1.0);
+        SeenMarker { x: x as f64, y: y as f64, width: 11.0, score: 0.9, shape, fill }
+    };
+    let mut seen = Vec::new();
+    let up = |x: usize| 500 - (x - 130) / 2;
+    let down = |x: usize| 220 + (x - 130) / 2;
+    for (square, y_at) in [(false, &up as &dyn Fn(usize) -> usize), (true, &down)] {
+        (130..=690).for_each(|x| dot(x, y_at(x), 1, 0));
+        let sample = 101 + 30 * square as usize;
+        (720..780).for_each(|x| dot(x, sample, 1, 0));
+        for (x, y) in (0..8).map(|k| (130 + 80 * k, y_at(130 + 80 * k))).chain([(750, sample)]) {
+            dot(x, y, 5, 0);
+            if square {
+                dot(x, y, 3, 255);
+            }
+            seen.push(marker(x, y, square));
+        }
+    }
+    let (mut w, _) = figure("xy-dashed-release", "xy");
+    w.image = Some(Arc::new(img));
+    let word = |t, y: f64| (t, [790.0, y - 6.0, 850.0, y + 6.0]);
+    w.extraction.inputs.readers = Some(Arc::new(Told { words: vec![word("Leaf", 101.0), word("Root", 131.0)], seen, ..Default::default() }));
+    w.mark_legend(DataArea { x: 712.0, y: 88.0, width: 145.0, height: 56.0 });
+    w.run_now(RunKind::AutoExtract);
+    let said = w.extraction.said.auto.clone().unwrap_or_else(|| panic!("{:?}", w.calib.refusal));
+    assert_eq!(names_and_counts(&w).into_iter().filter(|s| s.1 > 0).collect::<Vec<_>>(), [("Leaf".to_string(), 8), ("Root".to_string(), 8)], "{said:?}");
+    for (name, y_at) in [("Leaf", &up as &dyn Fn(usize) -> usize), ("Root", &down)] {
+        let d = w.session.all_series().iter().position(|d| d.name == name).unwrap();
+        w.session.set_active_dataset(d as i64);
+        assert!(w.session.get_data_points().iter().all(|p| (p.py - y_at(p.px as usize) as f64).abs() < 2.0), "{name}: {said:?}");
+    }
+    w.undo();
+    assert_eq!(names_and_counts(&w).iter().map(|s| s.1).sum::<usize>(), 0, "one Undo takes it back");
 }
 
 #[test]

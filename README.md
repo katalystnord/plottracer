@@ -218,6 +218,9 @@ PlotTracer, under the GPL; they contain no copy of the training figures or annot
 > Licensed under the Apache License 2.0
 > <https://github.com/roboflow/rf-detr>
 
+Telling series in one ink apart by their markers uses a small model of our own, trained on charts we drew for it:
+[`models/marker-model/MODEL-CARD.md`](models/marker-model/MODEL-CARD.md).
+
 Suggesting a figure's graph type uses two bundled classifiers: **DocumentFigureClassifier** v2.5 from the **Docling**
 project (MIT), and our own fine-tune of it. See [`models/figtype-model/NOTICE`](models/figtype-model/NOTICE).
 
