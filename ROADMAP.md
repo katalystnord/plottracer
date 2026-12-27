@@ -1,6 +1,6 @@
 # PlotTracer roadmap
 
-Updated 2026-12-25. What 3.0 needs is in `docs/v3.0-plan.md` (draft). It replaces the roadmap of 2026-11-07 in `plottracer-ref`.
+Updated 2026-12-28. What 3.0 needs is in `docs/v3.0-plan.md` (draft). It replaces the roadmap of 2026-11-07 in `plottracer-ref`.
 
 It lives beside the code so that it changes in the same commit as the work. Where a line says *suggested*, it is
 Claude's suggestion and David has not decided it.
@@ -10,7 +10,7 @@ Claude's suggestion and David has not decided it.
 | | |
 |---|---|
 | **PlotTracer 2** (TypeScript, Electron) | 2.9.8, its last version, out everywhere 2026-12-25. Its code is public in `plottracer-ts`. |
-| **PlotTracer 3** (Rust, egui) | 3.0.0 out 2026-12-27 for Linux, Windows and Mac. |
+| **PlotTracer 3** (Rust, egui) | 3.1.0 out 2026-12-28 for Linux, Windows and Mac. |
 | **The web version** | The same Rust code in a browser, AI models included. Goes on the web with 3.0.0 (David, 2026-12-25). |
 
 Every fix is made twice until the Rust app takes over. Ending that is the reason for the order below.
