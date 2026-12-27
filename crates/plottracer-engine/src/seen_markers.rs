@@ -93,6 +93,25 @@ fn ink_of(m: &SeenMarker, rgba: &[u8], width: usize, height: usize, paper: Rgb) 
     middle.filter(|_| full > 0.6).or_else(|| commonest(r).0)
 }
 
+/// Whether a color is the ink with paper mixed in, as small and thin marks are printed.
+fn is_paler(c: Rgb, ink: Rgb, paper: Rgb) -> bool {
+    let along = |c: Rgb| (0..3).map(|i| (c[i] - paper[i]) * (ink[i] - paper[i])).sum::<f64>();
+    let much = (along(c) / along(ink).max(1.0)).clamp(0.0, 1.0);
+    let mixed: Rgb = std::array::from_fn(|i| paper[i] + much * (ink[i] - paper[i]));
+    apart(c, mixed) < PAPER
+}
+
+/// Whether one of the two is the other with paper mixed in.
+fn is_shade(a: Rgb, b: Rgb, paper: Rgb) -> bool {
+    is_paler(a, b, paper) || is_paler(b, a, paper)
+}
+
+/// Whether the marker is all stroke: open, or a plus, a cross, a star or an asterisk. How dark a stroke prints depends
+/// on where it falls between the pixels, so its shade says little.
+fn is_stroke(m: &SeenMarker) -> bool {
+    m.fill[1] > 0.5 || m.shape[7..].iter().sum::<f64>() > 0.5
+}
+
 /// Where the markers are looked for, and what the legend shows.
 pub struct Shared<'a> {
     pub rgba: &'a [u8],
@@ -107,20 +126,20 @@ pub struct Shared<'a> {
     pub other_inks: &'a [Rgb],
     /// Each entry's sample in the legend.
     pub samples: &'a [Option<IBox>],
+    /// The samples of the others, as `other_inks`; or none.
+    pub other_samples: &'a [Option<IBox>],
 }
 
 /// Each seen marker to the entry whose legend marker it is most like. None where the legend does not show a marker of
 /// its own for every entry: then its lines are not told apart by markers.
 pub fn share_seen_markers(seen: &[SeenMarker], s: &Shared) -> Option<MarkerSeriesPlan> {
     let within = |m: &SeenMarker, b: &IBox, by: f64| m.x >= b.x0 - by && m.x <= b.x1 + by && m.y >= b.y0 - by && m.y <= b.y1 + by;
-    let samples: Vec<&SeenMarker> = s
-        .samples
-        .iter()
-        .map(|b| {
-            let b = b.as_ref()?;
-            seen.iter().filter(|m| m.score >= SURE_SAMPLE && within(m, b, 3.0)).max_by(|a, b| a.score.total_cmp(&b.score))
-        })
-        .collect::<Option<_>>()?;
+    let shown = |b: &Option<IBox>| {
+        let b = b.as_ref()?;
+        seen.iter().filter(|m| m.score >= SURE_SAMPLE && within(m, b, 3.0)).max_by(|a, b| a.score.total_cmp(&b.score))
+    };
+    let samples: Vec<&SeenMarker> = s.samples.iter().map(shown).collect::<Option<_>>()?;
+    let others: Vec<(Rgb, Option<&SeenMarker>)> = s.other_inks.iter().enumerate().map(|(i, &o)| (o, s.other_samples.get(i).and_then(shown))).collect();
     let alike = |i: usize, j: usize| {
         let (a, b) = (samples[i], samples[j]);
         let own = (unlike(a, a) + unlike(b, b)) / 2.0;
@@ -129,27 +148,51 @@ pub fn share_seen_markers(seen: &[SeenMarker], s: &Shared) -> Option<MarkerSerie
     if samples.len() < 2 || (0..samples.len()).any(|i| (0..i).any(|j| alike(i, j))) {
         return None;
     }
+    // the ink as the legend's own markers are printed
+    let own: Vec<Rgb> = samples.iter().filter_map(|t| ink_of(t, s.rgba, s.width, s.height, s.paper)).chain([s.ink]).collect();
+    let is_of = |ink: Rgb, o: Rgb, m: &SeenMarker| is_ink(ink, o, s.paper) || is_paler(ink, o, s.paper) || (is_stroke(m) && is_paler(o, ink, s.paper));
+    // in a color the legend has nowhere, by the entry they look like
+    let mut foreign: Vec<Vec<(f64, Point2D)>> = vec![Vec::new(); samples.len()];
     let mut per_entry = vec![Vec::new(); samples.len()];
     let mut strange: Vec<Vec<(f64, Point2D)>> = vec![Vec::new(); samples.len()];
     let mut near: Vec<Vec<(f64, usize, Point2D)>> = vec![Vec::new(); samples.len()];
     for m in seen.iter().filter(|m| m.score >= SURE && within(m, &s.region, m.width / 2.0) && !s.not_data.iter().any(|b| within(m, b, 0.0))) {
         let Some(ink) = ink_of(m, s.rgba, s.width, s.height, s.paper) else { continue };
-        let far = apart(ink, s.ink);
-        if !is_ink(ink, s.ink, s.paper) || s.other_inks.iter().any(|&o| apart(ink, o) < far) {
-            continue;
-        }
         let mut order: Vec<(f64, usize)> = samples.iter().enumerate().map(|(e, t)| (unlike(m, t), e)).collect();
         order.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let at = Point2D { x: m.x, y: m.y };
-        per_entry[order[0].1].push(at);
         let (first, entry) = order[0];
+        let at = Point2D { x: m.x, y: m.y };
         let unlike_it = first - (unlike(m, m) + unlike(samples[entry], samples[entry])) / 2.0;
+        let far = own.iter().map(|&o| apart(ink, o)).fold(f64::MAX, f64::min);
+        let anothers = |&(o, sample): &(Rgb, Option<&SeenMarker>)| {
+            // two shades of one ink: a stroke is the one's it looks like, where it looks more like one of them
+            let looks = sample.filter(|_| is_stroke(m) && is_shade(o, s.ink, s.paper)).map(|t| first - unlike(m, t)).filter(|d| d.abs() > DOUBT);
+            looks.map_or(apart(ink, o) < far, |d| d > 0.0)
+        };
+        if !own.iter().any(|&o| is_of(ink, o, m)) {
+            if unlike_it <= UNLIKE && !s.other_inks.iter().any(|&o| is_of(ink, o, m)) {
+                foreign[entry].push((unlike_it, at));
+            }
+            continue;
+        }
+        if others.iter().any(anothers) {
+            continue;
+        }
+        per_entry[entry].push(at);
         if unlike_it > UNLIKE {
             strange[entry].push((unlike_it, at));
         }
         let gap = order[1].0 - order[0].0;
         if gap < DOUBT {
             near[order[0].1].push((gap, order[1].1, at));
+        }
+    }
+    // a legend printed in one color, for markers in several: an entry with next to nothing in its own takes what has its
+    // shape
+    for (e, p) in per_entry.iter_mut().enumerate() {
+        if 4 * p.len() < foreign[e].len() {
+            p.extend(foreign[e].iter().map(|f| f.1));
+            strange[e].append(&mut foreign[e]);
         }
     }
     for p in &mut per_entry {
@@ -165,8 +208,8 @@ pub fn share_seen_markers(seen: &[SeenMarker], s: &Shared) -> Option<MarkerSerie
     Some(MarkerSeriesPlan { told: true, per_entry, doubtful, empty, unmeasured: Vec::new(), same_marker_as: Vec::new(), unlike_any })
 }
 
-/// Fewer markers than this on each line, and they are not what the lines were drawn from.
-const FEW: usize = 3;
+/// Fewer markers than this on each line, all taken together, and they are not what the lines were drawn from.
+const FEW: usize = 2;
 
 /// Whether the markers are too few to stand for lines: a few seen of many leave most of each line unread. `s` as for
 /// [`share_seen_markers`]. The markers of all entries together have to go most of the way the ink goes.
@@ -207,7 +250,7 @@ mod tests {
         let rgba: Vec<u8> = (0..W * W).flat_map(|i| if i % W < 134 { [0, 0, 0, 255] } else { [220, 0, 0, 255] }).collect();
         share_seen_markers(markers, &Shared {
             rgba: &rgba, width: W, height: W, paper: [255.0; 3], region: IBox { x0: 0.0, y0: 50.0, x1: 200.0, y1: 200.0 },
-            not_data: &[IBox { x0: 0.0, y0: 180.0, x1: 200.0, y1: 200.0 }], ink: [0.0; 3], other_inks: &[[220.0, 0.0, 0.0]], samples,
+            not_data: &[IBox { x0: 0.0, y0: 180.0, x1: 200.0, y1: 200.0 }], ink: [0.0; 3], other_inks: &[[220.0, 0.0, 0.0]], samples, other_samples: &[],
         })
     }
 
@@ -271,7 +314,7 @@ mod tests {
     }
 
     fn plan_on<'a>(rgba: &'a [u8], markers: &[SeenMarker], other_inks: &'a [Rgb], samples: &'a [Option<IBox>]) -> (MarkerSeriesPlan, bool) {
-        let s = Shared { rgba, width: W, height: W, paper: [255.0; 3], region: IBox { x0: 0.0, y0: 50.0, x1: 200.0, y1: 200.0 }, not_data: &[], ink: [0.0; 3], other_inks, samples };
+        let s = Shared { rgba, width: W, height: W, paper: [255.0; 3], region: IBox { x0: 0.0, y0: 50.0, x1: 200.0, y1: 200.0 }, not_data: &[], ink: [0.0; 3], other_inks, samples, other_samples: &[] };
         let p = share_seen_markers(markers, &s).unwrap();
         let few = too_few_for_lines(&p, &s);
         (p, few)
@@ -296,11 +339,46 @@ mod tests {
     }
 
     #[test]
+    fn a_small_marker_printed_pale_is_still_its_ink() {
+        let all = [seen(15.0, 10.0, 0, 0), seen(15.0, 25.0, 1, 0), seen(60.0, 100.0, 0, 1), seen(90.0, 100.0, 0, 1)];
+        let px = drawn(&[(56, 96, 64, 104, [150; 3]), (58, 98, 62, 102, [255; 3]), (86, 96, 94, 104, [230, 120, 120]), (88, 98, 92, 102, [255; 3])]);
+        assert_eq!(xs(&plan_on(&px, &all, &[], &[at(10.0), at(25.0)]).0, 0), [60.0]);
+        // where the legend has a gray, it is that one's
+        assert!(!xs(&plan_on(&px, &all, &[[150.0; 3]], &[at(10.0), at(25.0)]).0, 0).contains(&60.0));
+    }
+
+    #[test]
+    fn an_open_marker_printed_darker_than_the_legends_is_told_by_its_shape() {
+        // the legend: gray open circle, gray open square; black full circle, black full square
+        let legend = [seen(15.0, 10.0, 0, 1), seen(15.0, 25.0, 1, 1), seen(115.0, 10.0, 0, 0), seen(115.0, 25.0, 1, 0)];
+        let all: Vec<SeenMarker> = legend.into_iter().chain([seen(60.0, 100.0, 0, 1), seen(90.0, 100.0, 0, 0)]).collect();
+        let px = drawn(&[(56, 96, 64, 104, [40; 3]), (58, 98, 62, 102, [255; 3]), (86, 96, 94, 104, [0; 3])]);
+        let (gray, black) = ([at(10.0), at(25.0)], [10.0, 25.0].map(|y| Some(IBox { x0: 105.0, y0: y - 5.0, x1: 125.0, y1: y + 5.0 })));
+        let of = |ink: f64, samples: &[Option<IBox>], other: f64, other_samples: &[Option<IBox>]| {
+            let s = Shared { rgba: &px, width: W, height: W, paper: [255.0; 3], region: IBox { x0: 0.0, y0: 50.0, x1: 200.0, y1: 200.0 }, not_data: &[], ink: [ink; 3], other_inks: &[[other; 3]; 2], samples, other_samples };
+            xs(&share_seen_markers(&all, &s).unwrap(), 0)
+        };
+        assert_eq!(of(125.0, &gray, 0.0, &black), [60.0]);
+        assert_eq!(of(0.0, &black, 125.0, &gray), [90.0]);
+    }
+
+    #[test]
+    fn markers_in_color_for_a_legend_in_black_are_read_and_are_places_to_check() {
+        let all = [seen(15.0, 10.0, 0, 1), seen(15.0, 25.0, 7, 0), seen(60.0, 100.0, 0, 1), seen(90.0, 100.0, 7, 0), seen(120.0, 100.0, 0, 1)];
+        let px = drawn(&[(56, 96, 64, 104, RED), (58, 98, 62, 102, [255; 3]), (86, 96, 94, 104, [0; 3]), (116, 96, 124, 104, RED), (118, 98, 122, 102, [255; 3])]);
+        let p = plan_on(&px, &all, &[], &[at(10.0), at(25.0)]).0;
+        assert_eq!((xs(&p, 0), xs(&p, 1)), (vec![60.0, 120.0], vec![90.0]));
+        assert_eq!(p.unlike_any.iter().map(|u| (u.0, u.1)).collect::<Vec<_>>(), [(0, 2)]);
+        // where the legend has that color, they are that entry's
+        assert!(xs(&plan_on(&px, &all, &[[220.0, 0.0, 0.0]], &[at(10.0), at(25.0)]).0, 0).is_empty());
+    }
+
+    #[test]
     fn a_gray_marker_crossed_by_a_black_line_stays_gray() {
         let all = [seen(15.0, 10.0, 0, 0), seen(15.0, 25.0, 1, 0), seen(60.0, 100.0, 0, 0)];
         let px = drawn(&[(56, 96, 64, 104, [128; 3]), (40, 99, 80, 101, [0; 3])]);
         let samples = [at(10.0), at(25.0)];
-        let s = Shared { rgba: &px, width: W, height: W, paper: [255.0; 3], region: IBox { x0: 0.0, y0: 50.0, x1: 200.0, y1: 200.0 }, not_data: &[], ink: [128.0; 3], other_inks: &[[0.0; 3]], samples: &samples };
+        let s = Shared { rgba: &px, width: W, height: W, paper: [255.0; 3], region: IBox { x0: 0.0, y0: 50.0, x1: 200.0, y1: 200.0 }, not_data: &[], ink: [128.0; 3], other_inks: &[[0.0; 3]], samples: &samples, other_samples: &[] };
         assert_eq!(xs(&share_seen_markers(&all, &s).unwrap(), 0), [60.0]);
     }
 
@@ -326,5 +404,6 @@ mod tests {
         assert!(few(&[100]), "one marker of a whole line");
         assert!(few(&[30, 45, 60, 75]), "all at its beginning");
         assert!(!few(&[30, 70, 110, 150]));
+        assert!(!few(&[30, 150]), "a line of two points, both seen");
     }
 }

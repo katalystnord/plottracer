@@ -9,4 +9,4 @@ graph-type models' are in 8 bits with a scale for each output channel, the text 
 16-bit floats, as are the marker model's, and ordinary nodes turn them back into 32-bit floats when the model is loaded. The sha256 sums in the
 folders' notices and in the model card are those of the unpacked files.
 
-The marker model (marker-model) is Katalyst Nord's own, trained from nothing on charts drawn for it; see its model card.
+The marker model (marker-model; the sha256 in its card is that of the packed file) is Katalyst Nord's own, trained from nothing on charts drawn for it; see its model card.

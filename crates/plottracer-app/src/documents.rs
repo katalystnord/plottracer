@@ -1134,6 +1134,8 @@ impl PlotTracerApp {
             Wanted::Export(f) => self.export(f, ctx, frame),
             Wanted::ExtractAnother => self.extract_another(ctx),
             Wanted::TurnPage(n) => self.draw_page(ctx, n),
+            // in the game the figure is a round's, and there is no round without it
+            Wanted::CloseDocument if self.w.challenge.phase.is_some() => self.w.end_challenge(),
             Wanted::CloseDocument => self.w.close_document(),
             Wanted::CloseWindow => {
                 self.w.mark_clean();

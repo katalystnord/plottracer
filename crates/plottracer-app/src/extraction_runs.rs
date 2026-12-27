@@ -1366,7 +1366,7 @@ impl Workspace {
             Ok(seen) => seen,
             Err(_) => return false,
         };
-        let other_inks: Vec<Rgb> = run.entries.iter().enumerate().filter(|(i, _)| !group.contains(i)).filter_map(|(_, e)| e.colour).collect();
+        let (other_inks, other_samples): (Vec<Rgb>, Vec<Option<Box>>) = run.entries.iter().enumerate().filter(|(i, _)| !group.contains(i)).filter_map(|(_, e)| Some((e.colour?, e.sample_box))).unzip();
         let shared = Shared {
             rgba: &img.rgba,
             width: img.width,
@@ -1377,6 +1377,7 @@ impl Workspace {
             ink: colour,
             other_inks: &other_inks,
             samples: &samples,
+            other_samples: &other_samples,
         };
         let Some(plan) = share_seen_markers(seen, &shared).filter(|p| p.empty.len() < p.per_entry.len() && !(lines && too_few_for_lines(p, &shared))) else { return false };
         let names: Vec<String> = group.iter().map(|&e| run.name(e)).collect();

@@ -1013,3 +1013,17 @@ fn two_figures_from_two_pdfs_keep_each_its_own_pdf_through_save_and_open() {
     press(&mut again, "Previous figure");
     assert_eq!(name(&again), Some(("one.pdf".into(), other.len() - 17)));
 }
+
+/// Closing the figure of a round ends the game: no timer and no grade over an empty window.
+#[test]
+fn close_during_the_trace_challenge_ends_the_round() {
+    let mut h = window();
+    h.state_mut().w.start_challenge();
+    h.run_steps(3);
+    h.state_mut().w.begin_challenge();
+    h.run_steps(3);
+    assert!(h.state().w.challenge.phase.is_some() && h.state().w.image.is_some());
+    press(&mut h, "Close");
+    settle(&mut h);
+    assert!(h.state().w.challenge.phase.is_none() && h.state().w.image.is_none());
+}

@@ -70,6 +70,9 @@ pub fn format_limitations(target: ExportTarget, content: &ExportContent) -> Vec<
                 .to_string(),
         );
     }
+    if target == ExportTarget::GeoJson {
+        notes.push("the coordinates are the figure's own, as calibrated, not longitude and latitude, and the shapes are those of the graph in hand".to_string());
+    }
     // Deliberately no count: the caller can only estimate how many blocks the export will hold, and a wrong number
     // would be its own false claim.
     if target.is_flat_text() && content.section_count > 1.0 {

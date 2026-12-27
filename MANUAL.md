@@ -30,7 +30,8 @@ A new picture takes the place of the one that is open. While that one holds work
 have not saved or exported, PlotTracer asks first, and **Keep both** opens the new
 picture as another figure of the same project; the arrows at the top of the picture go
 from one to the other. **Close** (top bar, `Ctrl+W`) puts everything away and leaves an
-empty window, after the same question.
+empty window, after the same question. Each figure of a project keeps the PDF it came
+from.
 
 ## 2. Capture the figure
 
@@ -265,10 +266,10 @@ the graph type is grayed).
   be two entries', or is none's, is a place to check. Scatter series
   in one ink, and lines in one ink where the legend shows each with a marker of its
   own, are told apart by their **markers**: each marker goes to the entry
-  whose legend marker it looks like, and the markers are the series' points, markers drawn over each other are taken apart
-  into one point each, and an entry whose markers look nearly as much like another
-  entry's has one place to check saying how many (move any that are wrong with
-  **Move selected to**). A short report
+  whose legend marker it looks like, and the markers are the series' points. An
+  entry whose markers look nearly as much like another entry's has one place to check
+  saying how many (move any that are wrong with **Move selected to**), and so has one
+  with markers like none in the legend. A short report
   says what each series' read found, one line each; every problem (a line no
   sample matches, a piece that runs alongside its series' line, an entry whose
   style no line has, entries whose styles cannot be told apart) is listed once,
@@ -417,8 +418,9 @@ next. A reading you placed by hand is never overwritten.
 A **Bubble** chart is calibrated as an XY graph is. Each bubble is recorded by its middle
 and its width, and a ring shows on the figure how wide it was measured.
 
-**Auto-extract all series** reads every bubble, one series for each color or legend
-entry, also where they are see-through, drawn in outline, or lie over each other. **Color
+**Auto-extract all series** reads the bubbles, one series for each color or legend
+entry, also where they are see-through, drawn in outline, or lie partly over each other.
+A bubble narrower than 7 pixels, or more than half under another, is for you to click. **Color
 trace** reads the bubbles of one color. With **Place points**, click anywhere on a bubble;
 one the tool does not see is drawn by dragging from one side of it to the other.
 
@@ -447,7 +449,7 @@ On a **Mosaic** (Marimekko) chart the width of a column counts as much as the he
 its parts. Where no scale is printed, calibrate on the tiles themselves: the prompts
 say how.
 
-**Auto-extract all series** reads every tile, one series for each color or legend
+**Auto-extract all series** reads the tiles filled with a plain color, one series for each color or legend
 entry, and the names printed under or over the columns. **Color trace** reads the
 tiles of one color, and with **Place points** you drag from one corner of a tile to
 the opposite one. The table has a row for each column with its width and the height of
@@ -479,8 +481,9 @@ names and symbols printed on it left in. The next region you click is an area of
 own.
 
 The export has a row for every point, with its shape and ring, and a second table with
-the length and area of each. **GeoJSON** in the Export menu writes the same shapes for
-mapping programs.
+the length and area of each. **GeoJSON** in the Export menu writes the shapes of the
+graph in hand for mapping programs. Its coordinates are the figure's own, in the unit
+you calibrated, not longitude and latitude.
 
 ## 6. Correct
 
