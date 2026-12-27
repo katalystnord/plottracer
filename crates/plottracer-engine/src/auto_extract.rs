@@ -273,7 +273,7 @@ pub fn auto_extract_not_read(name: &str) -> String {
 /// What Auto-extract says where it read markers that carry error bars: not data, and the control that records them.
 pub fn error_bars_seen_text(name: &str, count: f64) -> String {
     format!(
-        "{name}: {} of its points {}, not read as data. To record them, open Error bars (6), name them as the caption does, and press Find error bars.",
+        "{name}: {} of its points {}, not read as data. To record them, open Error bars (6), name them as the caption does, and press Find error bars and bands.",
         v8::num_to_string(count),
         if count == 1.0 { "has an error bar" } else { "have error bars" }
     )

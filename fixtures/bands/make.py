@@ -21,7 +21,12 @@ def keep(name, fig, ax, series, ext="png"):
     h = fig.get_figheight() * 110
     def px(ys, xs=x):
         return [[round(float(a), 2), round(float(h - b), 2)] for a, b in ax.transData.transform(np.column_stack([xs, ys]))]
-    said[name] = {"file": f"{name}.{ext}", "series": {
+    (x0, x1), (y0, y1) = ax.get_xlim(), ax.get_ylim()
+    x0, x1, y0, y1 = 0, 10, round(y0) if y0 > 0 else 0, round(y1)
+    a, b = (dict(zip(("px", "py"), p)) for p in px([y0, y1], [x0, x1]))
+    said[name] = {"imageWidth": 704, "imageHeight": 484, "calibration": {"anchors": {
+        "x1": {**a, "value": x0}, "x2": {"px": b["px"], "py": a["py"], "value": x1},
+        "y1": {**a, "value": y0}, "y2": {"px": a["px"], "py": b["py"], "value": y1}}}, "series": {
         n: {"color": [round(255 * c) for c in matplotlib.colors.to_rgb(col)], "line": px(y), "bands": [[px(lo), px(hi)] for lo, hi in bands]}
         for n, (col, y, bands) in series.items()}}
     plt.close(fig)

@@ -3552,6 +3552,8 @@ pub struct FindErrorBarsResult {
     pub absent: Vec<AbsentEnd>,
     /// Whether the figure is one that carries error bars at all (some were found, kept, or already recorded).
     pub expected: bool,
+    /// The series is a curve read point by point. Where it has no error bar is then no news, and is not told.
+    pub curve: bool,
     /// The series has a shaded band around it, and it is the band's edges that were recorded.
     pub band: Option<BandFound>,
 }
@@ -3590,6 +3592,46 @@ pub struct WhiskerGlyph {
     pub shape: crate::error_bar_glyph::WhiskerShape,
     pub color: [f64; 3],
     pub cap_marker_id: Option<String>,
+    /// The end lies on the edge of a band: `get_band_edges` draws that edge.
+    pub on_band: bool,
+}
+
+/// One edge of a band, or a stretch of it: the ends recorded along it, in the line's order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BandEdge {
+    pub color: [f64; 3],
+    pub through: Vec<(f64, f64)>,
+}
+
+/// An end this near the curve it was walked from, px, is on it: half a thick line.
+const ON_CURVE: f64 = 6.0;
+
+const PAST_THE_END: f64 = 15.0;
+
+/// The pairs of neighboring points the figure joins with a line in the series' own color.
+fn joined_by_ink(on: &[(f64, f64)], image: &plottracer_core::algorithms::error_bar_find::RasterImage, ink: [f64; 3]) -> Vec<((f64, f64), (f64, f64))> {
+    let mut at = on.to_vec();
+    at.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let inked = |x: f64, y: f64| {
+        (-3..=3).any(|o| {
+            let (x, y) = (x.floor() as i64, (y + o as f64).floor() as i64);
+            if x < 0 || y < 0 || x >= image.width as i64 || y >= image.height as i64 {
+                return false;
+            }
+            let i = (y as usize * image.width + x as usize) * 4;
+            (0..3).map(|c| (image.data[i + c] as f64 - ink[c]).powi(2)).sum::<f64>().sqrt() < 90.0
+        })
+    };
+    at.windows(2).filter(|p| (1..6).all(|k| {
+        let f = k as f64 / 6.0;
+        inked(p[0].0 + (p[1].0 - p[0].0) * f, p[0].1 + (p[1].1 - p[0].1) * f)
+    })).map(|p| (p[0], p[1])).collect()
+}
+
+fn from_segment(q: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let t = (((q.0 - a.0) * dx + (q.1 - a.1) * dy) / (dx * dx + dy * dy).max(1e-12)).clamp(0.0, 1.0);
+    (q.0 - a.0 - t * dx).hypot(q.1 - a.1 - t * dy)
 }
 
 fn p2(p: (f64, f64)) -> plottracer_core::algorithms::error_capture::Point2D {
@@ -4153,6 +4195,21 @@ impl CalibrationSession {
         }
         let paper = plottracer_core::algorithms::line_style::paper_colour(image.data, image.width, image.height);
         let (w, h) = (image.width as f64, image.height as f64);
+        // a walk from a curve's point can follow the curve itself: what it ends on is then no error bar
+        let on: Vec<(f64, f64)> = datums.iter().map(|d| d.1).collect();
+        let curve = !self.captured_as_corners(&self.datasets[ti]) && crate::series_line::run_coverage(&on).0;
+        let mut joined = if self.captured_as_corners(&self.datasets[ti]) { Vec::new() } else { joined_by_ink(&on, image, rgb_of(&self.datasets[ti].color_rgb)) };
+        // the drawn curve goes a little past the first and the last point read off it
+        if curve && joined.len() > 8 {
+            for (a, b) in [(joined[8].0, joined[0].0), (joined[joined.len() - 9].1, joined[joined.len() - 1].1)] {
+                let d = (b.0 - a.0).hypot(b.1 - a.1).max(1.0);
+                joined.push((b, (b.0 + (b.0 - a.0) / d * PAST_THE_END, b.1 + (b.1 - a.1) / d * PAST_THE_END)));
+            }
+        }
+        let on_curve = |q: (f64, f64), capped: bool| {
+            // a capped bar lying along a level line is still one; the next marker on the line is no cap
+            !(capped && on.iter().all(|p| (p.0 - q.0).hypot(p.1 - q.1) > 12.0)) && joined.iter().any(|s| from_segment(q, s.0, s.1) < ON_CURVE)
+        };
         let reach = |p: (f64, f64), d: (f64, f64)| -> f64 {
             let mut t = f64::INFINITY;
             if d.0 > 1e-9 {
@@ -4180,7 +4237,8 @@ impl CalibrationSession {
         let mut plan: Vec<((f64, f64), (f64, f64), [ErrorRole; 2], bool, [ErrorEnd; 2])> = Vec::new();
         for &(lookup, from) in &datums {
             let mut pairs = vec![([ErrorRole::Upper, ErrorRole::Lower], true)];
-            if two_d {
+            // a level stretch of a curve looks like a bar across, at every one of its points
+            if two_d && !curve {
                 pairs.push(([ErrorRole::Right, ErrorRole::Left], false));
             }
             for (roles, report) in pairs {
@@ -4191,12 +4249,13 @@ impl CalibrationSession {
             }
         }
         // the walk reads only the image and the datums, which placing caps does not move, so it runs first
-        let mut result = FindErrorBarsResult::default();
+        let mut result = FindErrorBarsResult { curve, ..Default::default() };
         for (lookup, from, roles, report, ends) in plan {
             for k in 0..2 {
                 match ends[k] {
+                    ErrorEnd::Found { end, capped } if on_curve((end.x, end.y), capped) => {}
                     ErrorEnd::Absent { why } => {
-                        if report {
+                        if report && !curve {
                             result.absent.push(AbsentEnd { at: from, side: if k == 0 { "upper" } else { "lower" }, why });
                         }
                     }
@@ -4245,12 +4304,18 @@ impl CalibrationSession {
         let band = find_band(image, &on, Some(rgb_of(&self.datasets[ti].color_rgb)))?;
         let mut r = FindErrorBarsResult { expected: true, ..Default::default() };
         let mut whole = 0;
+        let mut without: [Vec<AbsentEnd>; 2] = Default::default();
         for ((at, _), ends) in line.iter().zip(&band.edges) {
             let mut here = 0;
             for (k, role) in [ErrorRole::Upper, ErrorRole::Lower].into_iter().enumerate() {
                 match ends[k] {
-                    ErrorEnd::Absent { why } => r.absent.push(AbsentEnd { at: *at, side: role.as_str(), why }),
+                    ErrorEnd::Absent { why } => without[k].push(AbsentEnd { at: *at, side: role.as_str(), why }),
                     ErrorEnd::Found { end, .. } => {
+                        // a stretch of the line without this edge is one place to look at, its middle
+                        if !without[k].is_empty() {
+                            let stretch = std::mem::take(&mut without[k]);
+                            r.absent.push(stretch[stretch.len() / 2].clone());
+                        }
                         let (refusal, kept) = self.place_error_cap(ti as i64, *at, (end.x, end.y), base_name, false, true, Some(role));
                         if refusal.is_some() {
                             return Some(FindErrorBarsResult { refusal, ..r });
@@ -4262,6 +4327,8 @@ impl CalibrationSession {
             }
             whole += usize::from(here == 2);
         }
+        r.absent.extend(without.iter().filter(|s| !s.is_empty()).map(|s| s[s.len() / 2].clone()));
+        crate::error_relation::set_band(&mut self.datasets[ti]);
         let mut outer = None;
         if let Some(wider) = &band.outer {
             let target = self.datasets[ti].name.clone();
@@ -4280,6 +4347,9 @@ impl CalibrationSession {
                             }
                         }
                     }
+                }
+                for (i, _) in crate::error_relation::error_series_for(&self.datasets, &target) {
+                    crate::error_relation::set_band(&mut self.datasets[i]);
                 }
             }
             outer = Some(name);
@@ -4347,6 +4417,7 @@ impl CalibrationSession {
         let mut out = Vec::new();
         for (ei, d) in self.datasets.iter().enumerate() {
             let color = rgb_of(&d.color_rgb);
+            let on_band = crate::error_relation::is_band(d);
             let active = ei == self.active_dataset_index;
             let slots = d.get_slot_names();
             if has_error_slots(slots) {
@@ -4362,6 +4433,7 @@ impl CalibrationSession {
                                 shape: compute_whisker_glyph(G { x: anchor.0, y: anchor.1 }, G { x: cap.x, y: cap.y }),
                                 color,
                                 cap_marker_id: active.then(|| crate::canvas_overlays::data_point_marker_id(ci as usize)),
+                                on_band,
                             });
                         }
                     }
@@ -4388,7 +4460,51 @@ impl CalibrationSession {
                     shape: compute_whisker_glyph(G { x: pixel_of[i].0, y: pixel_of[i].1 }, G { x: cap.x, y: cap.y }),
                     color,
                     cap_marker_id: active.then(|| crate::canvas_overlays::data_point_marker_id(ci)),
+                    on_band,
                 });
+            }
+        }
+        out
+    }
+
+    /// The edges of the bands on the figure, as lines through the ends recorded along them. A point with no end on that
+    /// side breaks the line: nothing is drawn where nothing was recorded.
+    pub fn get_band_edges(&self) -> Vec<BandEdge> {
+        use plottracer_core::algorithms::error_capture::cap_free_direction;
+        let Some(axes) = self.axes_any() else { return Vec::new() };
+        let mut out: Vec<BandEdge> = Vec::new();
+        for d in self.datasets.iter().filter(|d| crate::error_relation::is_band(d)) {
+            let color = rgb_of(&d.color_rgb);
+            // the points of the line, each with its ends
+            let mut at: Vec<((f64, f64), Vec<Option<(f64, f64)>>)> = Vec::new();
+            let place = |i: i64| d.get_pixel(i).map(|p| (p.x, p.y));
+            let slots = d.get_slot_names();
+            if let Some(rel) = crate::error_relation::get_error_relation(d) {
+                let Some(target) = self.datasets.iter().find(|e| e.name == rel.of) else { continue };
+                for t in target.tuples_snapshot().iter().flatten() {
+                    let Some(p) = slot_of(t, 0).and_then(|i| target.get_pixel(i)) else { continue };
+                    // the end across from this point: as far along the line, to a pixel
+                    let Some(way) = cap_free_direction(&Mapping(axes), p2((p.x, p.y)), ErrorRole::Upper) else { continue };
+                    let along = |q: (f64, f64)| (q.0 - p.x) * way.y - (q.1 - p.y) * way.x;
+                    let end = d.all_points().iter().map(|q| (q.x, q.y)).find(|&q| along(q).abs() < 1.0);
+                    at.push(((p.x, p.y), vec![end]));
+                }
+            } else if has_error_slots(slots) {
+                for t in d.tuples_snapshot().iter().flatten() {
+                    let Some(p) = slot_of(t, 0).and_then(place) else { continue };
+                    at.push((p, [ErrorRole::Upper, ErrorRole::Lower].map(|r| slot_of(t, slot_for_role(r, slots, 0) as i64).and_then(place)).to_vec()));
+                }
+            }
+            let Some(way) = at.first().and_then(|a| cap_free_direction(&Mapping(axes), p2(a.0), ErrorRole::Upper)) else { continue };
+            let along = |q: (f64, f64)| q.1 * way.x - q.0 * way.y;
+            at.sort_by(|a, b| along(a.0).total_cmp(&along(b.0)));
+            for side in 0..at[0].1.len() {
+                for run in at.split(|a| a.1[side].is_none()) {
+                    let through: Vec<_> = run.iter().filter_map(|a| a.1[side]).collect();
+                    if !through.is_empty() {
+                        out.push(BandEdge { color, through });
+                    }
+                }
             }
         }
         out
@@ -6309,6 +6425,17 @@ impl CalibrationSession {
         let all = self
             .get_all_datasets_data()
             .into_iter()
+            .map(|mut d| {
+                // the edges of a band are drawn as lines of their own (`get_band_edges`), not as points
+                if !d.active && crate::error_relation::is_band(&self.datasets[d.index]) {
+                    let whole = crate::error_relation::get_error_relation(&self.datasets[d.index]).is_some();
+                    let caps = self.get_cap_pixel_roles(d.index as i64);
+                    let keep = |i: usize| !whole && caps.get(i).is_none_or(Option::is_none);
+                    d.points = d.points.into_iter().enumerate().filter(|(i, _)| keep(*i)).map(|(_, p)| p).collect();
+                    d.roles = d.roles.into_iter().enumerate().filter(|(i, _)| keep(*i)).map(|(_, r)| r).collect();
+                }
+                d
+            })
             .map(|d| OverlaySeries {
                 index: d.index,
                 color: rgb(d.color),
@@ -6342,6 +6469,7 @@ impl CalibrationSession {
         let (all, infos) = self.overlay_series();
         let kind = self.config.axes_kind.as_str();
         crate::canvas_overlays::build_canvas_markers(&crate::canvas_overlays::CanvasMarkerInput {
+            on_band: crate::error_relation::is_band(self.get_dataset()),
             steps: &steps,
             placed_points: &placed,
             pending_pixel: self.get_pending_pixel(),
@@ -6368,13 +6496,17 @@ impl CalibrationSession {
 
     /// The connecting lines drawn under the markers (none for a tuple type).
     pub fn series_lines(&self, fallback_color: &str) -> Vec<crate::canvas_overlays::SeriesLine> {
-        let points: Vec<(f64, f64)> = self.get_data_points().iter().map(|p| (p.px, p.py)).collect();
+        // a curve with error ends is still a curve: its ends are not on it
+        let caps = self.get_cap_pixel_roles(self.active_dataset_index as i64);
+        let points: Vec<(f64, f64)> = self.get_data_points().iter().enumerate().filter(|(i, _)| caps.get(*i).is_none_or(Option::is_none)).map(|(_, p)| (p.px, p.py)).collect();
+        let slots = self.get_dataset().get_slot_names();
+        let curve = crate::error_relation::is_band(self.get_dataset()) && has_error_slots(slots) && plottracer_core::algorithms::error_extent::own_slot_count(slots) == 1;
         let (all, infos) = self.overlay_series();
         if self.get_export_shape() == crate::axes_type_configs::ExportShape::Shapes {
             return Vec::new();
         }
         crate::canvas_overlays::build_series_lines(&crate::canvas_overlays::SeriesLineInput {
-            has_slots: self.has_slots(),
+            has_slots: self.has_slots() && !curve,
             all_datasets_data: &all,
             data_points: &points,
             dataset_infos: &infos,

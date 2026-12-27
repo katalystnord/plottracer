@@ -173,7 +173,7 @@ fn error_bars() {
     a.press("Error bars (add to a traced series)");
     a.tick(Role::TextInput, "Name");
     a.press("95% CI  95% confidence interval");
-    a.press("Find error bars");
+    a.press("Find error bars and bands");
     wait(&mut a, "the error bars", |a| a.w().error_bars.found.is_some());
     picture(&mut a, "shot-errorbars");
 }

@@ -44,8 +44,8 @@ fn check(name: &str, series: &str, least: f64) {
     let off = off(&band.edges, &truth["bands"][0]);
     let good = off.iter().flatten().filter(|d| d.abs() <= 2.0).count();
     let wrong: Vec<_> = off.iter().enumerate().filter(|(_, d)| d.is_some_and(|d| d.abs() > 2.0)).collect();
-    // an edge right under another line is known no better than that line is thick
-    assert!(wrong.len() <= 1 && wrong.iter().all(|(_, d)| d.is_some_and(|d| d.abs() <= 4.0)), "{name} {series}: {wrong:?} of {off:?}");
+    // an edge right under a grid line or another line is known no better than that line is thick
+    assert!(wrong.len() * 20 <= off.len() && wrong.iter().all(|(_, d)| d.is_some_and(|d| d.abs() <= 4.0)), "{name} {series}: {wrong:?} of {off:?}");
     assert!(good as f64 >= least * off.len() as f64, "{name} {series}: {good} of {}: {off:?}", off.len());
 }
 

@@ -52,6 +52,13 @@ fn apart(a: Rgb, b: Rgb) -> f64 {
     length(minus(a, b))
 }
 
+/// An edge met on a walk, and whether a straight line lies on it: the frame, or a grid line.
+#[derive(Clone, Copy, Debug)]
+struct Edge {
+    end: Option<Point2D>,
+    ruled: bool,
+}
+
 /// A stretch of one color along a walk, from and to in steps of 1 px.
 #[derive(Clone, Copy, Debug)]
 struct Flat {
@@ -183,11 +190,10 @@ fn frame_at(img: &RasterImage, p: &OnLine, side: usize, t: f64, inside: Rgb, out
 }
 
 /// The band's edges on one side: the nearest, and the next one out where a band lies in another.
-fn edges_on(img: &RasterImage, p: &OnLine, side: usize, w: &Walk, tint: Rgb, paper: Rgb) -> [Option<ErrorEnd>; 2] {
+fn edges_on(img: &RasterImage, p: &OnLine, side: usize, w: &Walk, tint: Rgb, paper: Rgb) -> [Option<Edge>; 2] {
     let s = if side == 0 { 1.0 } else { -1.0 };
     let size = apart(tint, paper);
-    let absent = Some(ErrorEnd::Absent { why: AbsentWhy::RunsOn });
-    let mut out: [Option<ErrorEnd>; 2] = [None, None];
+    let mut out: [Option<Edge>; 2] = [None, None];
     let mut n = 0;
     let Some(first) = w.flats.iter().position(|f| f.from as f64 <= LINE + 4.0 && apart(f.color, paper) >= 0.5 * size) else { return out };
     let mut here = w.flats[first];
@@ -204,11 +210,8 @@ fn edges_on(img: &RasterImage, p: &OnLine, side: usize, w: &Walk, tint: Rgb, pap
         }
         if stops(here.color, next.color, tint, paper) {
             let t = between(w, &here, next);
-            if frame_at(img, p, side, t, here.color, next.color) {
-                out[n] = absent;
-                return out;
-            }
-            out[n] = Some(ErrorEnd::Found { end: Point2D { x: p.at.x + p.along.x * s * t, y: p.at.y + p.along.y * s * t }, capped: false });
+            let ruled = frame_at(img, p, side, t, here.color, next.color);
+            out[n] = Some(Edge { end: Some(Point2D { x: p.at.x + p.along.x * s * t, y: p.at.y + p.along.y * s * t }), ruled });
             n += 1;
             let whole = minus(tint, paper);
             left -= dot(minus(here.color, next.color), whole) / (size * size);
@@ -222,7 +225,7 @@ fn edges_on(img: &RasterImage, p: &OnLine, side: usize, w: &Walk, tint: Rgb, pap
         here = *next;
     }
     if n == 0 {
-        out[0] = absent;
+        out[0] = Some(Edge { end: None, ruled: false });
     }
     out
 }
@@ -275,14 +278,22 @@ pub fn find_band(img: &RasterImage, line: &[OnLine], ink: Option<Rgb>) -> Option
     let most = kinds.iter().map(|k| k.1).max()?;
     let tint = kinds.iter().filter(|k| k.1 * 3 >= most).max_by(|a, b| (hue(a.0) + 0.1 * a.1 as f64 / most as f64).total_cmp(&(hue(b.0) + 0.1 * b.1 as f64 / most as f64)))?.0;
 
-    let read: Vec<[[Option<ErrorEnd>; 2]; 2]> = line.iter().zip(&walks).zip(&tints).map(|((p, w), t)| {
+    let read: Vec<[[Option<Edge>; 2]; 2]> = line.iter().zip(&walks).zip(&tints).map(|((p, w), t)| {
         [0, 1].map(|side| {
             let own = if t[side].is_some() { edges_on(img, p, side, &w[side], tint, paper) } else { [None, None] };
             if is_found(own[0]) { own } else { a_little_aside(img, p, side, tint, paper).unwrap_or(own) }
         })
     }).collect();
     let level = |k: usize| -> Vec<[ErrorEnd; 2]> {
-        read.iter().map(|r| [0, 1].map(|side| r[side][k].unwrap_or(ErrorEnd::Absent { why: AbsentWhy::NoStem }))).collect()
+        let on = |side: usize| line.iter().zip(&read).filter_map(move |(p, r)| r[side][k].map(|e| (p, e)));
+        let out = |p: &OnLine, side: usize, q: Point2D| (q.x * p.along.x + q.y * p.along.y) * if side == 0 { 1.0 } else { -1.0 };
+        // a frame cuts the band off, so no edge lies beyond it; beyond a grid line some do
+        let farthest = [0, 1].map(|side| on(side).filter(|(_, e)| !e.ruled).filter_map(|(p, e)| e.end.map(|q| out(p, side, q))).fold(f64::NEG_INFINITY, f64::max));
+        line.iter().zip(&read).map(|(p, r)| [0, 1].map(|side| match r[side][k] {
+            None => ErrorEnd::Absent { why: AbsentWhy::NoStem },
+            Some(Edge { end: Some(end), ruled }) if !ruled || farthest[side] > out(p, side, end) + 3.0 => ErrorEnd::Found { end, capped: false },
+            Some(_) => ErrorEnd::Absent { why: AbsentWhy::RunsOn },
+        })).collect()
     };
     let both = |e: &[[ErrorEnd; 2]]| e.iter().filter(|e| e.iter().all(|e| matches!(e, ErrorEnd::Found { .. }))).count();
     let edges = level(0);
@@ -294,27 +305,24 @@ pub fn find_band(img: &RasterImage, line: &[OnLine], ink: Option<Rgb>) -> Option
     Some(Band { tint, paper, edges, outer })
 }
 
-fn is_found(e: Option<ErrorEnd>) -> bool {
-    matches!(e, Some(ErrorEnd::Found { .. }))
+fn is_found(e: Option<Edge>) -> bool {
+    e.is_some_and(|e| e.end.is_some())
 }
 
 /// The edges a few px to either side, and their middle: at the point itself a grid line runs along the walk, or the band
 /// begins or ends. A slope moves the two as far apart as it moves them from the point.
-fn a_little_aside(img: &RasterImage, p: &OnLine, side: usize, tint: Rgb, paper: Rgb) -> Option<[Option<ErrorEnd>; 2]> {
+fn a_little_aside(img: &RasterImage, p: &OnLine, side: usize, tint: Rgb, paper: Rgb) -> Option<[Option<Edge>; 2]> {
     let at = |o: f64| {
         let q = OnLine { at: Point2D { x: p.at.x - p.along.y * o, y: p.at.y + p.along.x * o }, ..*p };
         let w = walk(img, &q, side);
         beside(img, &q, side, &w, paper).map_or([None, None], |_| edges_on(img, &q, side, &w, tint, paper))
     };
-    let back = |e: Option<ErrorEnd>, o: f64| match e {
-        Some(ErrorEnd::Found { end, capped }) => Some(ErrorEnd::Found { end: Point2D { x: end.x + p.along.y * o, y: end.y - p.along.x * o }, capped }),
-        e => e,
-    };
+    let back = |e: Option<Edge>, o: f64| e.map(|e| Edge { end: e.end.map(|q| Point2D { x: q.x + p.along.y * o, y: q.y - p.along.x * o }), ..e });
     let (a, b) = (at(3.0), at(-3.0));
     if is_found(a[0]) && is_found(b[0]) {
         return Some([0, 1].map(|k| match (back(a[k], 3.0), back(b[k], -3.0)) {
-            (Some(ErrorEnd::Found { end: a, .. }), Some(ErrorEnd::Found { end: b, .. })) => {
-                Some(ErrorEnd::Found { end: Point2D { x: (a.x + b.x) / 2.0, y: (a.y + b.y) / 2.0 }, capped: false })
+            (Some(Edge { end: Some(a), ruled }), Some(Edge { end: Some(b), ruled: other })) => {
+                Some(Edge { end: Some(Point2D { x: (a.x + b.x) / 2.0, y: (a.y + b.y) / 2.0 }), ruled: ruled || other })
             }
             _ => None,
         }));

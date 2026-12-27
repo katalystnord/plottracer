@@ -175,6 +175,7 @@ fn run(c: &Case) -> Option<Value> {
             let inf = infos(&i["datasetInfos"]);
             let selected: Vec<usize> = i["selectedPointIndices"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as usize).collect();
             let input = CanvasMarkerInput {
+        on_band: false,
                 steps: &st,
                 placed_points: &placed,
                 pending_pixel: if i["pendingPixel"].is_null() { None } else { Some((num(&i["pendingPixel"]["px"]), num(&i["pendingPixel"]["py"]))) },

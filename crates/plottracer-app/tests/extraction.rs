@@ -1039,7 +1039,7 @@ fn error_bars_are_found_and_a_cap_is_dragged_out_of_a_point() {
     shot(&mut h, "ex-09-kinds");
     press(&mut h, "SEM  standard error of the mean");
     assert_eq!(h.state().w.error_bars.base_name, "SEM");
-    press(&mut h, "Find error bars");
+    press(&mut h, "Find error bars and bands");
     shot(&mut h, "ex-10-error-bars-found");
     assert_eq!(h.state().w.error_bars.found.as_ref().unwrap()[0].0, "Series 1: 14 error bar ends found.");
     h.state_mut().w.undo();
@@ -1205,7 +1205,7 @@ fn a_figure_without_error_bars_is_told_so_once() {
     w.error_bars.base_name = "SD".into();
     w.find_error_bars();
     let found = w.error_bars.found.clone().unwrap();
-    assert_eq!(found, [("No error bars found on this figure. If it has some, drag from a data point out to its error cap.".to_string(), false)]);
+    assert_eq!(found, [("No error bars or bands found on this figure. If it has some, drag from a data point out to its error cap.".to_string(), false)]);
     assert_eq!(w.extraction.places.len(), before, "{:?}", w.extraction.places.iter().map(|p| w.place_text(p)).collect::<Vec<_>>());
 }
 

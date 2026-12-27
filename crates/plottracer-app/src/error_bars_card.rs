@@ -110,7 +110,7 @@ impl ErrorBars {
     }
 }
 
-const NONE_AT_ALL: &str = "No error bars found on this figure. If it has some, drag from a data point out to its error cap.";
+const NONE_AT_ALL: &str = "No error bars or bands found on this figure. If it has some, drag from a data point out to its error cap.";
 
 /// The sides on which not one point of the series has an end, when the other side has some: a figure that draws only
 /// the upper half, or bars that hide the lower one. With an end across as well it cannot be told from the counts, and
@@ -157,6 +157,9 @@ impl Workspace {
         }
         // what no point has is said once, in the card: only a point that differs from the others is a place to check
         let listed = |sr: &SeriesErrorFind| -> Vec<AbsentEnd> {
+            if sr.band.is_some() {
+                return sr.absent.clone();
+            }
             let once = nowhere(sr);
             sr.absent.iter().filter(|x| x.why == AbsentWhy::RunsOn || (r.expected && !once.contains(&x.side))).cloned().collect()
         };
@@ -165,6 +168,7 @@ impl Workspace {
             for x in &listed(sr) {
                 let (n, side) = (&sr.name, x.side);
                 let text = match x.why {
+                    _ if sr.band.is_some() => format!("{n}: the {side} edge of the band could not be told here. If the figure draws it, drag from the point to it."),
                     AbsentWhy::RunsOn => format!("{n}: the {side} error bar here runs on into other ink, so where it ends cannot be told: drag from the point to its cap."),
                     AbsentWhy::NoStem => format!("{n}: the {side} error bar here could not be detected, though the figure has error bars: drag from the point to its cap."),
                 };
@@ -187,7 +191,12 @@ impl Workspace {
             }
             let ends = sr.found + sr.kept;
             let mut parts = Vec::new();
-            if ends == 0 {
+            if let Some(b) = &sr.band {
+                parts.push(format!("both edges of its band at {} of {} points", b.whole, b.points));
+                if let Some(outer) = &b.outer {
+                    parts.push(format!("the wider band around it is recorded as {outer}"));
+                }
+            } else if ends == 0 {
                 parts.push("no error bar ends found".to_string());
             } else {
                 parts.push(format!("{} error bar end{} found", sr.found, if sr.found == 1 { "" } else { "s" }));
@@ -195,12 +204,16 @@ impl Workspace {
             if sr.kept > 0 {
                 parts.push(format!("{} already placed and left as they were", sr.kept));
             }
-            if ends > 0 {
+            if ends > 0 && sr.band.is_none() {
                 parts.extend(nowhere(sr).iter().map(|side| format!("no {side} ones on any point")));
             }
             let listed = listed(sr).len();
             if listed > 0 {
-                parts.push(format!("{listed} could not be detected, listed in Places to check"));
+                parts.push(match (&sr.band, listed) {
+                    (None, _) => format!("{listed} could not be detected, listed in Places to check"),
+                    (_, 1) => "one stretch without an edge, listed in Places to check".to_string(),
+                    _ => format!("{listed} stretches without an edge, listed in Places to check"),
+                });
             }
             (format!("{}: {}.", sr.name, parts.join("; ")), listed > 0)
         });
@@ -248,7 +261,7 @@ impl PlotTracerApp {
             None
         };
         let size = vec2(ui.available_width(), 22.0);
-        let find = auto_button(ui, greyed.is_none(), size, RichText::new("Find error bars").size(12.0));
+        let find = auto_button(ui, greyed.is_none(), size, RichText::new("Find error bars and bands").size(12.0));
         let find = match greyed {
             Some(why) => find.on_disabled_hover_text(why),
             None => find,
