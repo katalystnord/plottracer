@@ -3552,6 +3552,17 @@ pub struct FindErrorBarsResult {
     pub absent: Vec<AbsentEnd>,
     /// Whether the figure is one that carries error bars at all (some were found, kept, or already recorded).
     pub expected: bool,
+    /// The series has a shaded band around it, and it is the band's edges that were recorded.
+    pub band: Option<BandFound>,
+}
+
+/// A band around a series: at how many of its points both edges were recorded, and the name of the series that hold a
+/// wider band's, where there is one.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BandFound {
+    pub whole: usize,
+    pub points: usize,
+    pub outer: Option<String>,
 }
 
 /// One series' share of Find error bars on every series.
@@ -3563,6 +3574,7 @@ pub struct SeriesErrorFind {
     pub kept: usize,
     pub absent: Vec<AbsentEnd>,
     pub refusal: Option<String>,
+    pub band: Option<BandFound>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -4159,6 +4171,12 @@ impl CalibrationSession {
         };
         let first = datums[0].1;
         let two_d = axes.pixel_to_data(first.0, first.1).get(1).is_some_and(|v| v.is_finite());
+        if two_d {
+            if let Some(r) = self.find_band_around(ti, base_name, image, &datums, &reach) {
+                return r;
+            }
+        }
+        let Some(axes) = self.axes_any() else { return none("Calibrate the chart first.") };
         let mut plan: Vec<((f64, f64), (f64, f64), [ErrorRole; 2], bool, [ErrorEnd; 2])> = Vec::new();
         for &(lookup, from) in &datums {
             let mut pairs = vec![([ErrorRole::Upper, ErrorRole::Lower], true)];
@@ -4202,6 +4220,75 @@ impl CalibrationSession {
         result
     }
 
+    /// The shaded band around a series, where the figure draws one (`docs/v3.4-bands-cases.md`): its edges are the same
+    /// record as an error bar's ends. A band around that one is recorded in series of its own, named "outer".
+    fn find_band_around(
+        &mut self,
+        ti: usize,
+        base_name: &str,
+        image: &plottracer_core::algorithms::error_bar_find::RasterImage,
+        datums: &[((f64, f64), (f64, f64))],
+        reach: &dyn Fn((f64, f64), (f64, f64)) -> f64,
+    ) -> Option<FindErrorBarsResult> {
+        use plottracer_core::algorithms::band_find::{find_band, OnLine};
+        use plottracer_core::algorithms::error_bar_find::ErrorEnd;
+        use plottracer_core::algorithms::error_capture::cap_free_direction;
+        let axes = self.axes_any()?;
+        let mut line: Vec<((f64, f64), OnLine)> = datums.iter().filter_map(|&(_, at)| {
+            let along = cap_free_direction(&Mapping(axes), p2(at), ErrorRole::Upper)?;
+            Some((at, OnLine { at: p2(at), along, reach: [reach(at, (along.x, along.y)), reach(at, (-along.x, -along.y))] }))
+        }).collect();
+        // in the order of the line, across the way its values grow
+        let way = line.first()?.1.along;
+        line.sort_by(|a, b| (a.0.1 * way.x - a.0.0 * way.y).total_cmp(&(b.0.1 * way.x - b.0.0 * way.y)));
+        let on: Vec<OnLine> = line.iter().map(|l| l.1).collect();
+        let band = find_band(image, &on, Some(rgb_of(&self.datasets[ti].color_rgb)))?;
+        let mut r = FindErrorBarsResult { expected: true, ..Default::default() };
+        let mut whole = 0;
+        for ((at, _), ends) in line.iter().zip(&band.edges) {
+            let mut here = 0;
+            for (k, role) in [ErrorRole::Upper, ErrorRole::Lower].into_iter().enumerate() {
+                match ends[k] {
+                    ErrorEnd::Absent { why } => r.absent.push(AbsentEnd { at: *at, side: role.as_str(), why }),
+                    ErrorEnd::Found { end, .. } => {
+                        let (refusal, kept) = self.place_error_cap(ti as i64, *at, (end.x, end.y), base_name, false, true, Some(role));
+                        if refusal.is_some() {
+                            return Some(FindErrorBarsResult { refusal, ..r });
+                        }
+                        here += 1;
+                        if kept { r.kept += 1 } else { r.found += 1 }
+                    }
+                }
+            }
+            whole += usize::from(here == 2);
+        }
+        let mut outer = None;
+        if let Some(wider) = &band.outer {
+            let target = self.datasets[ti].name.clone();
+            // on a figure with several such lines each has its own
+            let name = if self.datasets.iter().filter(|d| crate::error_relation::get_error_relation(d).is_none() && d.get_count() > 0).count() > 1 {
+                format!("{target} {} outer", js::trim(base_name))
+            } else {
+                format!("{} outer", js::trim(base_name))
+            };
+            if !crate::error_relation::has_error_series(&self.datasets, &target) {
+                for ends in wider {
+                    for (k, role) in [ErrorRole::Upper, ErrorRole::Lower].into_iter().enumerate() {
+                        if let ErrorEnd::Found { end, .. } = ends[k] {
+                            if let refusal @ Some(_) = self.add_cap_to(&name, role, &target, (end.x, end.y)) {
+                                return Some(FindErrorBarsResult { refusal, ..r });
+                            }
+                        }
+                    }
+                }
+            }
+            outer = Some(name);
+        }
+        self.switch_active_dataset(ti);
+        r.band = Some(BandFound { whole, points: line.len(), outer });
+        Some(r)
+    }
+
     /// Find error bars on every series that holds points; the active series stays active.
     pub fn find_error_bars_every_series(&mut self, base_name: &str, image: &plottracer_core::algorithms::error_bar_find::RasterImage) -> FindErrorBarsEveryResult {
         let none = |r: &str| FindErrorBarsEveryResult { refusal: Some(r.to_string()), ..Default::default() };
@@ -4220,7 +4307,7 @@ impl CalibrationSession {
             .iter()
             .map(|d| {
                 let r = self.find_error_bars(d.index as i64, base_name, image);
-                SeriesErrorFind { index: d.index, name: d.name.clone(), found: r.found, kept: r.kept, absent: r.absent, refusal: r.refusal }
+                SeriesErrorFind { index: d.index, name: d.name.clone(), found: r.found, kept: r.kept, absent: r.absent, refusal: r.refusal, band: r.band }
             })
             .collect();
         self.switch_active_dataset(active);

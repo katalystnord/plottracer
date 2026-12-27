@@ -68,7 +68,7 @@ const MARKER_MAX: f64 = 14.0;
 const DRIFT: f64 = 2.5;
 
 /// Bilinear sample at image coordinates (pixel centers at +0.5), edges clamped.
-fn sample(img: &RasterImage, x: f64, y: f64) -> Rgb {
+pub(crate) fn sample(img: &RasterImage, x: f64, y: f64) -> Rgb {
     let u = (x - 0.5).max(0.0).min((img.width - 1) as f64);
     let v = (y - 0.5).max(0.0).min((img.height - 1) as f64);
     let (x0, y0) = (u.floor() as usize, v.floor() as usize);
