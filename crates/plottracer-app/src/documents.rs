@@ -46,6 +46,9 @@ pub(crate) const SUPPORTED_IMAGE_FORMATS: &str = "PNG, JPG, GIF, BMP, WEBP, SVG,
 
 pub const UNSAVED_WORK: &str = "The calibration or data points of this figure have not been saved or exported.";
 
+/// What the third answer does, where a picture would replace the work.
+pub const KEEP_BOTH: &str = "Keep both opens the new picture as another figure of this project. The arrows at the top of the picture go from one to the other.";
+
 pub(crate) fn cannot_open(name: &str) -> String {
     let what = if name.is_empty() { "that file".to_string() } else { format!("\"{name}\"") };
     format!("Can't open {what} - PlotTracer reads {SUPPORTED_IMAGE_FORMATS}.")
@@ -131,6 +134,8 @@ pub enum Wanted {
     /// All it lists that can be opened: those on one picture as graphs of one figure.
     EveryForeignFigure,
     Export(crate::export_menu::ExportFormat),
+    /// Put everything away: an empty window, as the app opens.
+    CloseDocument,
     CloseWindow,
 }
 
@@ -169,6 +174,8 @@ pub struct Documents {
     /// Another program's project whose figures are listed for choosing.
     pub picker: Option<Arc<ListedProject>>,
     parked: Option<Arrived>,
+    /// "Keep both" was pressed: the picture on its way is another figure, not one in place of these.
+    beside: bool,
     /// Counts changes to the document, so a save knows whether it holds the last of them.
     edits: u64,
 }
@@ -181,6 +188,12 @@ impl Documents {
         self.original = None;
         self.picker = None;
         self.figures = Figures::default();
+    }
+}
+
+impl Arrived {
+    fn is_picture(&self) -> bool {
+        matches!(self, Arrived::Image { .. } | Arrived::Page(_))
     }
 }
 
@@ -505,7 +518,8 @@ impl Workspace {
     /// Ask for one of the file actions; it is carried out at the start of the next frame. One that replaces the
     /// document puts the question first when work would be lost.
     pub fn ask_for(&mut self, what: Wanted) {
-        let replaces = matches!(what, Wanted::PickImage | Wanted::PickProject | Wanted::File(..) | Wanted::CloseWindow | Wanted::Parked);
+        self.documents.beside = false;
+        let replaces = matches!(what, Wanted::PickImage | Wanted::PickProject | Wanted::File(..) | Wanted::CloseDocument | Wanted::CloseWindow | Wanted::Parked);
         if replaces && self.is_dirty() {
             self.confirm = Some(Confirm::Discard(Box::new(AfterDiscard::Do(what))));
         } else {
@@ -513,10 +527,41 @@ impl Workspace {
         }
     }
 
+    /// What would replace the unsaved work is a picture, which can stand beside it as another figure.
+    pub(crate) fn can_keep_both(&self, then: &AfterDiscard) -> bool {
+        // a run under way would put what it finds in the wrong figure
+        !self.extraction.busy()
+            && match then {
+                AfterDiscard::OpenImage { .. } | AfterDiscard::Do(Wanted::PickImage) => true,
+                AfterDiscard::Do(Wanted::File(p, _)) => p.extension().is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.to_string_lossy().to_lowercase().as_str())),
+                AfterDiscard::Do(Wanted::Parked) => self.documents.parked.as_ref().is_some_and(Arrived::is_picture),
+                _ => false,
+            }
+    }
+
+    /// "Keep both", the third answer to the question about unsaved work.
+    pub fn keep_both(&mut self) {
+        let Some(Confirm::Discard(then)) = self.confirm.take() else { return };
+        match *then {
+            AfterDiscard::OpenImage { raster, name } => self.figure_beside(raster, name),
+            AfterDiscard::Do(what) => {
+                self.documents.wanted = Some(what);
+                self.documents.beside = true;
+            }
+            _ => {}
+        }
+    }
+
     fn arrived(&mut self, a: Arrived) {
+        let beside = std::mem::take(&mut self.documents.beside);
         match a {
             Arrived::Nothing | Arrived::Picked(..) => {}
-            Arrived::Page(p) => self.show_page(*p),
+            Arrived::Page(mut p) => {
+                if beside {
+                    p.what = crate::paged::PageFor::Beside;
+                }
+                self.show_page(*p);
+            }
             Arrived::Refused(why) => self.error = Some(why),
             Arrived::Written { edits } => {
                 if edits == Some(self.documents.edits) {
@@ -524,7 +569,11 @@ impl Workspace {
                 }
             }
             Arrived::Image { raster, original, name } => {
-                self.open_image(raster, name);
+                if beside {
+                    self.figure_beside(raster, name);
+                } else {
+                    self.open_image(raster, name);
+                }
                 self.documents.original = original;
                 self.suggestion.opened();
             }
@@ -810,13 +859,20 @@ impl PlotTracerApp {
     fn take_in(&mut self, a: Arrived, left_at: Option<u64>) {
         if let Arrived::Picked(p, door) = a {
             let what = Wanted::File(p, door);
-            if self.w.is_dirty() && left_at != Some(self.w.edits()) {
+            if self.w.is_dirty() && !self.w.documents.beside && left_at != Some(self.w.edits()) {
                 self.w.ask_for(what);
             } else {
                 self.w.documents.wanted = Some(what);
             }
             return;
         }
+        let beside = self.w.documents.beside;
+        if beside && a.is_picture() {
+            self.w.arrived(a);
+            return;
+        }
+        // the work was to be kept, and what came is no picture after all: ask again
+        let left_at = left_at.filter(|_| !beside);
         let replaces = !matches!(a, Arrived::Nothing | Arrived::Refused(_) | Arrived::Written { .. } | Arrived::Foreign(_))
             // another figure beside the others replaces none
             && !matches!(&a, Arrived::Page(p) if p.what == crate::paged::PageFor::Another);
@@ -931,6 +987,9 @@ impl PlotTracerApp {
             (ctrl, Key::O, Wanted::PickImage),
             (shift, Key::S, Wanted::Export(crate::export_menu::ExportFormat::CSV)),
             (ctrl, Key::S, Wanted::SaveProject),
+            // a browser closes its own tab with it
+            #[cfg(not(target_arch = "wasm32"))]
+            (ctrl, Key::W, Wanted::CloseDocument),
         ];
         for (mods, key, what) in keys {
             if ctx.input_mut(|i| i.consume_key(mods, key)) {
@@ -982,6 +1041,7 @@ impl PlotTracerApp {
             Wanted::Export(f) => self.export(f, ctx, frame),
             Wanted::ExtractAnother => self.extract_another(ctx),
             Wanted::TurnPage(n) => self.draw_page(ctx, n),
+            Wanted::CloseDocument => self.w.close_document(),
             Wanted::CloseWindow => {
                 self.w.mark_clean();
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);

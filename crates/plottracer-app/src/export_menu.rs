@@ -538,6 +538,14 @@ impl PlotTracerApp {
         if b.clicked() {
             self.w.ask_for(Wanted::SaveProject);
         }
+        let open = self.w.image.is_some() || self.w.is_dirty();
+        let b = bar_button(ui, &mut self.icons, Icon::Cross, "Close", false, open, "Close what is open and start again with an empty window");
+        if cfg!(not(target_arch = "wasm32")) {
+            crate::keys::bar_tip(ui.ctx(), b.rect, &crate::keys::shortcut("W", false), open);
+        }
+        if b.clicked() {
+            self.w.ask_for(Wanted::CloseDocument);
+        }
     }
 }
 

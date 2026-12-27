@@ -196,6 +196,8 @@ cases: `docs/v3.2-graphs-cases.md` (*suggested by Claude, for David to try and c
 - [x] **Bubbles beside names, and color as a value:** names on either axis or both, and a value read off the color key,
       as enrichment plots have. Cases 11 to 20 of `docs/v3.3-bubble-cases.md` (*suggested by Claude, for David to try
       and correct*)
+- [x] **A picture pasted, dropped or opened over unsaved work** can stand beside it: "Keep both" makes it another figure of
+      the project. And **Close** empties the window (*suggested by Claude, for David to try and correct*)
 
 ## Not placed
 
@@ -205,7 +207,6 @@ cases: `docs/v3.2-graphs-cases.md` (*suggested by Claude, for David to try and c
 - Autotrace
 - A review of the data and plot model
 - Typable error cells
-- What pasting over a loaded figure does, and a way to clear the window
 
 ## Done since the last roadmap
 

@@ -4,6 +4,7 @@ use crate::canvas::Canvas;
 use crate::icons::Icons;
 use crate::workspace::Workspace;
 use crate::theme;
+use crate::widgets::Answer;
 use egui::{vec2, Color32, Rect, RichText, Ui};
 
 #[derive(Default)]
@@ -59,6 +60,7 @@ impl PlotTracerApp {
     fn question(&mut self, ctx: &egui::Context) {
         let Some(q) = &self.w.confirm else { return };
         let (title, text, yes) = q.words();
+        let keep = matches!(q, crate::workspace::Confirm::Discard(then) if self.w.can_keep_both(then));
         let mut answer = None;
         let shown = egui::Modal::new(egui::Id::unique("question")).frame(theme::question_frame()).show(ctx, |ui| {
             ui.set_width(400.0);
@@ -67,14 +69,19 @@ impl PlotTracerApp {
             for part in text.split("\n\n") {
                 ui.label(RichText::new(part).size(theme::REGULAR));
             }
+            if keep {
+                ui.label(RichText::new(crate::documents::KEEP_BOTH).size(theme::REGULAR));
+            }
             ui.add_space(8.0);
-            answer = crate::widgets::answers(ui, Some(yes));
+            answer = crate::widgets::three_answers(ui, Some(yes), keep.then_some("Keep both"));
         });
         if shown.should_close() && answer.is_none() {
-            answer = Some(false);
+            answer = Some(Answer::No);
         }
-        if let Some(a) = answer {
-            self.w.answer(a);
+        match answer {
+            Some(Answer::Instead) => self.w.keep_both(),
+            Some(a) => self.w.answer(a == Answer::Yes),
+            None => {}
         }
     }
 

@@ -52,10 +52,11 @@ const EDITING: [(&str, &str); 6] = [
     ("Del", "Delete the active point"),
 ];
 
-const DOCUMENT: [(&str, &str); 5] = [
+const DOCUMENT: [(&str, &str); 6] = [
     ("Ctrl + Z", "Undo"),
     ("Ctrl + Shift + Z", "Redo"),
     ("Ctrl + O / S", "Open / save project"),
+    ("Ctrl + W", "Close what is open"),
     ("Ctrl + + / \u{2212}", "Zoom in / out"),
     ("Ctrl + 0 / 1", "Fit / actual size"),
 ];
@@ -191,7 +192,7 @@ impl PlotTracerApp {
                     ui.label(RichText::new("How to use PlotTracer").font(theme::bold(17.0)));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let r = ui.add(egui::Button::new(RichText::new("\u{2715}").size(16.0).color(theme::TEXT_LEGEND)).frame(false));
-                        name(ui, &r, "Close");
+                        name(ui, &r, "Close help");
                         close = r.clicked();
                     });
                 });

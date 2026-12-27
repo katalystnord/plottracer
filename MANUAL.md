@@ -26,6 +26,12 @@ clipboard (`Ctrl+V`). Supported: PNG, JPG, GIF, BMP, WebP, SVG, JPEG 2000, TIFF,
 trackpad); pan with the middle mouse button or `Space`+drag;
 fit the view with `Ctrl+0`.
 
+A new picture takes the place of the one that is open. While that one holds work you
+have not saved or exported, PlotTracer asks first, and **Keep both** opens the new
+picture as another figure of the same project; the arrows at the top of the picture go
+from one to the other. **Close** (top bar, `Ctrl+W`) puts everything away and leaves an
+empty window, after the same question.
+
 ## 2. Capture the figure
 
 Frame the figure in the window (on a whole page, zoom and pan to it) and press
