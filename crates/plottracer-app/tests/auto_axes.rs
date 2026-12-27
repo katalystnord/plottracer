@@ -511,3 +511,22 @@ fn names_asked_for_on_another_figure_are_dropped() {
     assert!(!a.0.state().auto_axes.reading());
     assert!(a.w().calib.checking.is_none() && a.w().calib.name_offer.is_none() && a.w().calib.refusal.is_none());
 }
+
+/// A minus sign that is drawn and not among a PDF's text is still the number's sign, and an exponent's.
+#[test]
+fn a_minus_sign_drawn_as_a_shape_is_read() {
+    let placed = |file: &str| {
+        let mut a = with_models("XY", "xy-stress-strain");
+        a.0.state_mut().open_path(&driver::repo().join("fixtures/negative").join(file));
+        a.0.run_steps(3);
+        a.0.state_mut().w.capture_figure();
+        a.0.run_steps(3);
+        a.press(DETECT);
+        wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());
+        assert_eq!(a.w().calib.refusal, None, "{file}");
+        let p = a.w().session.get_placed_points().clone();
+        ["x1", "x2", "y1", "y2"].map(|k| p.get(k).unwrap().values[0].parse::<f64>().unwrap())
+    };
+    assert_eq!(placed("all-negative.pdf"), [-60.0, -10.0, -0.6, -0.2]);
+    assert_eq!(placed("both-signs-right.pdf"), [-20.0, 20.0, -1.0, 1.0]);
+}
