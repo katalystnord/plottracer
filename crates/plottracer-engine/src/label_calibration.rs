@@ -15,7 +15,7 @@
 
 use crate::data_area::{drawn_frame, DataArea};
 use crate::drawing_placement::PlacedText;
-use plottracer_core::algorithms::find_lines::from_drawing::PlacedDrawing;
+use plottracer_core::algorithms::find_lines::from_drawing::{PlacedDrawing, PlacedShape};
 use plottracer_core::algorithms::find_lines::geom::js;
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
 use plottracer_core::model::angle_text::parse_degrees;
@@ -592,6 +592,38 @@ fn ticks_of(d: &PlacedDrawing, width: f64, height: f64) -> (Vec<Tick>, Vec<Tick>
     (x, y)
 }
 
+/// Numbers whose minus sign is drawn and not among the text, as matplotlib's PDFs have it: a short filled bar just left
+/// of the number, at the height of a minus. A mark that also stands before a zero of the same height is no sign (a tick
+/// between the axis and its number).
+fn with_drawn_minus(d: &PlacedDrawing, text: Vec<PlacedText>) -> Vec<PlacedText> {
+    let bar = |s: &PlacedShape| -> Option<IBox> {
+        let [p] = s.subs.as_slice() else { return None };
+        let (x0, x1) = (js::min_of(p.iter().map(|p| p[0])), js::max_of(p.iter().map(|p| p[0])));
+        let (y0, y1) = (js::min_of(p.iter().map(|p| p[1])), js::max_of(p.iter().map(|p| p[1])));
+        let edge = 0.05 * (y1 - y0);
+        let square = p.len() >= 4 && p.iter().all(|p| js::min(p[0] - x0, x1 - p[0]) <= edge && js::min(p[1] - y0, y1 - p[1]) <= edge);
+        (s.filled && square && x1 - x0 > 3.0 * (y1 - y0)).then_some(IBox { x0, y0, x1, y1 })
+    };
+    let bars: Vec<IBox> = d.shapes.iter().filter_map(bar).collect();
+    let level = |t: &PlacedText| t.r#box.y1 - t.r#box.y0 <= 1.3 * t.size;
+    let sign_of = |t: &PlacedText| {
+        let (size, b) = (t.size, &t.r#box);
+        bars.iter().find(|m| {
+            let (gap, mid) = (b.x0 - m.x1, (m.y0 + m.y1) / 2.0);
+            level(t) && (-0.05..=0.3).contains(&(gap / size)) && (0.3..=1.0).contains(&((m.x1 - m.x0) / size)) && (m.y1 - m.y0) <= 0.2 * size && mid > b.y0 + 0.3 * size && mid < b.y1 - 0.15 * size
+        })
+    };
+    let begins_with_digit = |t: &PlacedText| trim(&t.str).starts_with(|c: char| c.is_ascii_digit() || c == '.');
+    let zero = |t: &PlacedText| parse_number(&t.str, NumberStyle::default()) == Some(0.0);
+    let ticks: Vec<f64> = text.iter().filter(|t| zero(t) && sign_of(t).is_some()).map(|t| t.size).collect();
+    text.iter()
+        .map(|t| match sign_of(t).filter(|_| begins_with_digit(t) && !ticks.iter().any(|s| (s - t.size).abs() < 0.05 * s)) {
+            Some(m) => PlacedText { str: format!("\u{2212}{}", trim(&t.str)), r#box: IBox { x0: js::min(m.x0, t.r#box.x0), ..t.r#box }, ..t.clone() },
+            None => t.clone(),
+        })
+        .collect()
+}
+
 /// Tick marks (indices) grouped into rows that share their extent across the axis; a mark painted twice counts once.
 fn rows_of(ticks: &[Tick], k: f64) -> Vec<Vec<usize>> {
     let mut order: Vec<usize> = (0..ticks.len()).collect();
@@ -1062,7 +1094,7 @@ fn read_axes(d: &PlacedDrawing, text: &[PlacedText], width: f64, height: f64, co
         cx >= 0.0 && cy >= 0.0 && cx <= width && cy <= height
     };
     let inside: Vec<PlacedText> = text.iter().filter(|t| in_picture(&t.r#box)).cloned().collect();
-    let (labels, factors) = labels_of(&inside);
+    let (labels, factors) = labels_of(&with_drawn_minus(d, inside));
     let (tx, ty) = ticks_of(d, width, height);
     let x0 = read_axis(true, false, corrected, &tx, &labels, &factors, k);
     let y0 = read_axis(false, false, corrected, &ty, &labels, &factors, k);
