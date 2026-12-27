@@ -44,7 +44,7 @@ fn type_value(h: &mut Harness<'_, PlotTracerApp>, v: &str) {
 
 #[test]
 fn open_capture_calibrate_and_place_a_point() {
-    let mut h = Harness::builder().with_size(egui::vec2(1440.0, 940.0)).wgpu_setup(driver::gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
+    let mut h = driver::on_gpu(Harness::builder().with_size(egui::vec2(1440.0, 940.0))).build_eframe(|cc| PlotTracerApp::new(cc));
     h.run_steps(3);
     shot(&mut h, "01-empty");
     h.get_by_role_and_label(Role::Button, "Open Image\u{2026}");

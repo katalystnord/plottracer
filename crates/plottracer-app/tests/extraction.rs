@@ -796,7 +796,7 @@ fn wait(h: &mut Harness<'_, PlotTracerApp>) {
 }
 
 fn window(name: &str, config: &str) -> Harness<'static, PlotTracerApp> {
-    let mut h = Harness::builder().with_size(egui::vec2(1440.0, 940.0)).wgpu_setup(driver::gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
+    let mut h = driver::on_gpu(Harness::builder().with_size(egui::vec2(1440.0, 940.0))).build_eframe(|cc| PlotTracerApp::new(cc));
     h.run_steps(3);
     let (w, _) = figure(name, config);
     h.state_mut().w = w;
@@ -1200,7 +1200,7 @@ fn the_markers_on_a_line_are_offered_and_kept_as_its_points() {
     let base = repo().join("fixtures/algorithms/markers/line-mpl-solid-filled4");
     let t: Value = serde_json::from_str(&std::fs::read_to_string(base.with_extension("json")).unwrap()).unwrap();
     let n = |v: &Value| v.as_f64().unwrap();
-    let mut h = Harness::builder().with_size(egui::vec2(1440.0, 940.0)).wgpu_setup(driver::gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
+    let mut h = driver::on_gpu(Harness::builder().with_size(egui::vec2(1440.0, 940.0))).build_eframe(|cc| PlotTracerApp::new(cc));
     h.run_steps(3);
     {
         let w = &mut h.state_mut().w;
