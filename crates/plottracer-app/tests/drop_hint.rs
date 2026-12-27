@@ -9,7 +9,7 @@ use plottracer_app::app::PlotTracerApp;
 
 #[test]
 fn the_hint_takes_the_place_of_the_first_words() {
-    let mut h = Harness::builder().with_size(egui::vec2(1440.0, 940.0)).wgpu_setup(driver::gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
+    let mut h = driver::on_gpu(Harness::builder().with_size(egui::vec2(1440.0, 940.0))).build_eframe(|cc| PlotTracerApp::new(cc));
     h.run_steps(3);
     let first_words = "Open an image to start digitizing";
     h.get_by_label(first_words);

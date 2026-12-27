@@ -49,7 +49,7 @@ fn starts() -> Vec<Value> {
 }
 
 fn window() -> Window {
-    let mut h = Harness::builder().with_size(vec2(1440.0, 940.0)).wgpu_setup(driver::gpu()).build_eframe(|cc| PlotTracerApp::new(cc));
+    let mut h = driver::on_gpu(Harness::builder().with_size(vec2(1440.0, 940.0))).build_eframe(|cc| PlotTracerApp::new(cc));
     // no dialog is ever shown: every one is closed without an answer
     h.state_mut().dialogs.answer_with(None);
     h.state_mut().agents.port = Some(0);
