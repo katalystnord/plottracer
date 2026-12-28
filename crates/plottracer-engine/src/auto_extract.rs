@@ -279,9 +279,10 @@ pub fn error_bars_seen_text(name: &str, count: f64) -> String {
     )
 }
 
-/// The same for a line with a shaded band around it.
-pub fn band_seen_text(name: &str) -> String {
-    format!("{name}: a shaded band lies around it. To record its edges, open Error bars (6), name them as the caption does, and press Find error bars and bands.")
+/// The same for a line with a shaded band around it, whose edges may be drawn as lines and were read as such.
+pub fn band_seen_text(name: &str, edges_left_out: usize) -> String {
+    let edges = if edges_left_out > 0 { " Its edges are drawn as lines, and were not kept as series." } else { "" };
+    format!("{name}: a shaded band lies around it.{edges} To record its edges, open Error bars (6), name them as the caption does, and press Find error bars and bands.")
 }
 
 /// Said once under every series' line: where the places to check are, when there are some, and the undo.

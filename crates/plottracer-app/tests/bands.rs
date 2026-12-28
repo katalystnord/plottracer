@@ -180,6 +180,26 @@ fn a_line_traced_by_the_program_itself_gets_its_band_too() {
 }
 
 #[test]
+fn edges_drawn_as_lines_are_no_series_of_their_own_and_that_is_said() {
+    let mut a = App::opened("XY", &repo().join("fixtures/bands/outlined.png"));
+    calibrate(&mut a, &truth("outlined"));
+    a.0.state_mut().w.run_now(RunKind::AutoExtract);
+    a.0.run_steps(3);
+    let names = |a: &App| a.w().session.get_dataset_infos().iter().map(|d| d.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&a), ["Series 1"]);
+    let w = a.w();
+    let texts: Vec<String> = w.extraction.places.iter().map(|p| w.place_text(p)).collect();
+    assert!(texts.iter().any(|t| t.contains("a shaded band lies around it") && t.contains("not kept as series")), "{texts:?}");
+    assert!(texts.iter().all(|t| !t.contains("Series 1 2") && !t.contains("Series 1 3") && !t.starts_with(':')), "{texts:?}");
+    // lines whose bands lie over each other are all kept
+    let mut a = App::opened("XY", &repo().join("fixtures/bands/two.png"));
+    calibrate(&mut a, &truth("two"));
+    a.0.state_mut().w.run_now(RunKind::AutoExtract);
+    assert!(names(&a).starts_with(&["Series 1".into(), "Series 2".into()]), "{:?}", names(&a));
+    assert!(a.w().session.get_dataset_infos()[..2].iter().all(|d| d.point_count > 190));
+}
+
+#[test]
 fn auto_extract_says_where_a_band_lies_and_the_note_goes_once_it_is_recorded() {
     let mut a = App::opened("XY", &repo().join("fixtures/bands/one.png"));
     calibrate(&mut a, &truth("one"));

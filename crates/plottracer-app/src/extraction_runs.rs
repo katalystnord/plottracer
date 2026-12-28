@@ -774,6 +774,7 @@ impl Workspace {
             bars,
             img,
         };
+        let there_before: Vec<String> = self.session.get_dataset_infos().into_iter().filter(|d| d.point_count > 0).map(|d| d.name).collect();
         // what an earlier reading left to check was about series that are read again now
         self.extraction.places.clear();
         match by_fill {
@@ -782,7 +783,7 @@ impl Workspace {
         }
         self.leave_out_floating(&mut run);
         self.name_tiles();
-        self.say_bands(&mut run);
+        self.say_bands(&mut run, &there_before);
         append_places(&mut self.extraction.places, std::mem::take(&mut run.places));
         let mut said: Vec<String> = run.said.into_iter().flatten().collect();
         if let Some(Err(why)) = &run.markers {
@@ -1034,17 +1035,40 @@ impl Workspace {
     }
 
     /// The series just read that have a shaded band around them: not data, and said, with the control that records it.
-    fn say_bands(&mut self, run: &mut AutoRun) {
+    /// Where the figure draws the band's edges as lines, those were read too: they are no series, and go.
+    fn say_bands(&mut self, run: &mut AutoRun, there_before: &[String]) {
         if self.session.get_config().axes_kind.as_str() != "xy" {
             return;
         }
         let img = plottracer_core::algorithms::error_bar_find::RasterImage { data: &run.img.rgba, width: run.img.width, height: run.img.height };
+        let named: Vec<String> = (0..run.entries.len()).map(|e| run.name(e)).chain(there_before.iter().cloned()).collect();
+        let mut seen = Vec::new();
+        let mut edges_of = Vec::new();
         for d in self.session.get_dataset_infos() {
-            if let Some((line, _)) = self.session.band_around(d.index, &img) {
-                let at = line[line.len() / 2];
-                run.places.push(LinePlace::new(PlaceSort::ErrorBars, [at.0, at.1], band_seen_text(&d.name)).from(ListedBy::ErrorBarsSeen(d.name)));
-                run.any_places = true;
+            if let Some((line, band)) = self.session.band_around(d.index, &img) {
+                edges_of.push((d.index, band_edges(&band)));
+                seen.push((d.name, line[line.len() / 2]));
             }
+        }
+        let series = self.session.all_series();
+        let is_edge = |j: usize| -> Option<usize> {
+            let points: Vec<(f64, f64)> = series[j].all_points().iter().map(|p| (p.x, p.y)).collect();
+            if points.len() < 2 || named.contains(&series[j].name) {
+                return None;
+            }
+            edges_of.iter().position(|(i, edges)| *i != j && edges.iter().any(|e| points.iter().filter(|p| beside_line(**p, e)).count() * 10 >= points.len() * 9))
+        };
+        let gone: Vec<(usize, usize)> = (0..series.len()).filter_map(|j| Some((j, is_edge(j)?))).collect();
+        let lines: Vec<f64> = gone.iter().filter_map(|(j, _)| self.session.found_line_id(*j as i64)).collect();
+        for (j, _) in gone.iter().rev() {
+            self.session.remove_dataset(*j as i64);
+        }
+        run.places.retain(|p| p.line_ids.is_empty() || p.line_ids.iter().any(|id| !lines.contains(id)));
+        let gone_names: Vec<usize> = edges_of.iter().enumerate().filter(|(_, (i, _))| gone.iter().any(|(j, _)| j == i)).map(|(k, _)| k).collect();
+        for (k, (name, at)) in seen.into_iter().enumerate().filter(|(k, _)| !gone_names.contains(k)) {
+            let left_out = gone.iter().filter(|(_, of)| *of == k).count();
+            run.places.push(LinePlace::new(PlaceSort::ErrorBars, [at.0, at.1], band_seen_text(&name, left_out)).from(ListedBy::ErrorBarsSeen(name)));
+            run.any_places = true;
         }
     }
 
@@ -1528,6 +1552,23 @@ fn style_changes_at(pts: &[[f64; 2]], i: usize, ink: &dyn Fn(f64, f64) -> bool) 
         (false, true) => shown(&a, right),
         _ => false,
     }
+}
+
+/// The edges of a band that were found, each as a line.
+fn band_edges(band: &plottracer_core::algorithms::band_find::Band) -> Vec<Vec<(f64, f64)>> {
+    use plottracer_core::algorithms::error_bar_find::ErrorEnd;
+    let of = |ends: &Vec<[ErrorEnd; 2]>| [0, 1].map(|k| ends.iter().filter_map(|e| if let ErrorEnd::Found { end, .. } = e[k] { Some((end.x, end.y)) } else { None }).collect());
+    std::iter::once(&band.edges).chain(&band.outer).flat_map(of).filter(|e: &Vec<_>| e.len() > 1).collect()
+}
+
+/// Whether a point lies on a line, or as near as a drawn line's own width.
+fn beside_line(p: (f64, f64), line: &[(f64, f64)]) -> bool {
+    line.windows(2).any(|w| {
+        let (d, q) = ((w[1].0 - w[0].0, w[1].1 - w[0].1), (p.0 - w[0].0, p.1 - w[0].1));
+        let long = d.0 * d.0 + d.1 * d.1;
+        let t = if long > 0.0 { ((q.0 * d.0 + q.1 * d.1) / long).clamp(0.0, 1.0) } else { 0.0 };
+        (q.0 - t * d.0).hypot(q.1 - t * d.1) <= 4.0
+    })
 }
 
 struct AutoRun {
