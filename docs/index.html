@@ -174,6 +174,31 @@
       </div>
 
     </div>
+    <div class="wn-head" style="margin-top: clamp(34px, 5vw, 54px);">
+      <h2>And since then, 3.1 to 3.3.</h2>
+    </div>
+    <div class="wn-grid">
+      <div class="wn">
+        <h3>Bubbles, mosaics and areas</h3>
+        <p>Three more kinds of figure: bubble charts with their size key, mosaic (Marimekko)
+          charts, and lines and areas on maps and micrographs.</p>
+      </div>
+      <div class="wn">
+        <h3>Several graphs on one figure</h3>
+        <p>A second Y axis, a line over bars, an inset, several panels in one picture: each is
+          a graph with its own type, axes and series.</p>
+      </div>
+      <div class="wn">
+        <h3>Every curve at the same X</h3>
+        <p>Export one table with the Y of every curve at common X values: those of all curves,
+          of one of them, or at an even step.</p>
+      </div>
+      <div class="wn">
+        <h3>Whole folders at once</h3>
+        <p><span class="data">plottracer read</span> and <span class="data">plottracer export</span>
+          do folders of pictures and projects from the command line.</p>
+      </div>
+    </div>
     <p class="wn-foot">All of it runs on your machine. PlotTracer itself sends nothing anywhere; if you connect a cloud AI agent, what the agent looks at goes to its provider.</p>
     <p class="wn-foot" style="margin-top:14px;"><a href="3.0.html"><b>Everything new in 3.0</b></a>. And <a href="releases.html">every release before it</a>:
       what each one fixed, as plainly as what it added.</p>
@@ -268,6 +293,11 @@
         <figcaption><b>Heatmaps, on the figure&rsquo;s own boundaries.</b> Every cell read through a calibrated color key, on boundaries measured from the figure itself rather than divided evenly, so unequal columns come back unequal: here 0, 1, 2, 4, 8 and 24 hours. The matrix is tinted with the figure&rsquo;s own colors, so a cell in the table and a cell in the figure are plainly the same cell.</figcaption>
       </figure>
       <figure class="shot-card" style="grid-column: 1 / -1;">
+        <img class="shot" src="assets/shot-bubble.png" width="2880" height="1880"
+          alt="A bubble chart of catalyst screening in PlotTracer: fifteen bubbles in three colors read into the series Zeolites, Oxides and Carbons, a ring on each showing its middle, the size key of three circles outlined beside the figure, and the right panel listing X, Y and Size for every bubble.">
+        <figcaption><b>Bubbles, with their sizes.</b> Every bubble is recorded by its place and its width, and the figure&rsquo;s own size key turns the width into a number: here a surface in m&sup2;/g. Names on an axis and a color that stands for a value are read too, as enrichment plots have them.</figcaption>
+      </figure>
+      <figure class="shot-card" style="grid-column: 1 / -1;">
         <img class="shot" src="assets/shot-hatched.png" width="2880" height="1880"
           alt="A bar chart of extraction yield by solvent in PlotTracer, every bar filled with a diagonal hatch and each one found whole, with a point at its top and its baseline, and the six solvent names, Water, Ethanol, Methanol, Acetone, Hexane and Ethyl acetate, listed down the right panel beside their yields, read off the axis rather than typed.">
         <figcaption><b>Hatched bars, found whole.</b> A hatch cuts a bar into stripes, and a tracer that goes on color alone hands back the stripes. The chart-element detector finds each bar whole, with no legend needed, and the six solvent names were read off the axis and offered under each tick mark, then used with one press. Typed nowhere, and every yield within 0.24 of the figure&rsquo;s own.</figcaption>
@@ -276,6 +306,16 @@
         <img class="shot" src="assets/shot-bar.png" width="2880" height="1880"
           alt="A floating bar chart in PlotTracer being captured - monthly temperature ranges, each bar recorded by dragging corner to corner so both of its ends are measured, bars that cross zero kept whole, and the categories named down the right panel beside each bar's Min and Max.">
         <figcaption><b>Floating bars, measured end to end.</b> Both corners are recorded, so a bar reports its own span rather than a single baseline-relative number - and a range that crosses zero stays one bar instead of being split at the axis.</figcaption>
+      </figure>
+      <figure class="shot-card">
+        <img class="shot" src="assets/shot-mosaic.png" width="2880" height="1880"
+          alt="A mosaic (Marimekko) chart of a packaging market in PlotTracer: four regions as columns of unequal width, each divided into Paper, Plastics, Glass and Metal, every tile marked at its corners, and the right panel listing the width of each region and the share of each material.">
+        <figcaption><b>Mosaic charts, width and height.</b> A column&rsquo;s width counts as much as the height of its parts, so each tile is recorded by its four edges. The names of the columns are read off the figure.</figcaption>
+      </figure>
+      <figure class="shot-card">
+        <img class="shot" src="assets/shot-area.png" width="2880" height="1880"
+          alt="A map in PlotTracer calibrated by its 200 km scale bar, a region outlined and shaded after one click, and the right panel giving its area as 215400 square kilometers and its outline as 2216 kilometers.">
+        <figcaption><b>Areas on maps and micrographs.</b> One click outlines a region and gives its area and the length of its outline, by the scale bar. Holes, islands and lines are recorded too, and GeoJSON is one of the exports.</figcaption>
       </figure>
       <figure class="shot-card">
         <img class="shot" src="assets/shot-errorbars.png" width="2880" height="1880"
@@ -305,7 +345,7 @@
       <figure class="shot-card">
         <img class="shot" src="assets/shot-boxplot.png" width="2880" height="1880"
           alt="A box-and-whisker plot in PlotTracer with quartiles captured per category.">
-        <figcaption><b>Box plots.</b> Quartiles and whiskers captured per category, named and exported side by side. Ternary, map, circular chart recorders and categorical-X line charts are calibrated the way each figure draws them too.</figcaption>
+        <figcaption><b>Box plots.</b> Quartiles and whiskers captured per category, named and exported side by side. Ternary diagrams, circular chart recorders and categorical-X line charts are calibrated the way each figure draws them too.</figcaption>
       </figure>
       <figure class="shot-card">
         <img class="shot" src="assets/shot-scatter-fit.png" width="2880" height="1880"
@@ -321,10 +361,10 @@
   <div class="wrap">
     <div class="sec-head">
       <h2>Every graph your sources use.</h2>
-      <p>Sixteen graph types over eight axis systems - XY curves, bar charts,
+      <p>Eighteen graph types over eight axis systems - XY curves, bubble charts, bar charts, mosaic charts,
         histograms, span charts, stacked bars, candlesticks, box plots, categorical
         lines, pie and donut charts, heatmaps, contour plots, ternary phase diagrams, polar plots,
-        spider charts, maps, and circular chart recorders. A bar is recorded as an
+        spider charts, maps and micrographs, and circular chart recorders. A bar is recorded as an
         interval, not a point, so a span keeps both ends and a stacked column's
         segments stay joined at the edge the figure drew once. Histograms capture true bin edges, and every
         spoke of a spider keeps its own scale. On a heatmap the color key is
@@ -387,7 +427,15 @@
       </div>
       <div class="glyph">
         <svg viewBox="0 0 120 74"><rect class="g-axis" x="16" y="10" width="88" height="54" rx="4"/><path class="g-axis" d="M34 22 C 50 30 44 48 66 52 C 84 55 88 36 100 40" opacity="0.6"/><path class="g-teal" d="M52 30 l-4 8 8 0z" fill="var(--teal)"/><circle class="g-amber" cx="78" cy="46" r="4"/></svg>
-        <span class="label">Map</span>
+        <span class="label">Area</span>
+      </div>
+      <div class="glyph">
+        <svg viewBox="0 0 120 74"><path class="g-axis" d="M14 8v58h94"/><g class="g-teal-f"><circle cx="38" cy="48" r="7"/><circle cx="62" cy="30" r="12"/><circle cx="92" cy="22" r="9"/></g><g class="g-amber"><circle cx="54" cy="54" r="4"/><circle cx="84" cy="46" r="6"/></g></svg>
+        <span class="label">Bubble</span>
+      </div>
+      <div class="glyph">
+        <svg viewBox="0 0 120 74"><path class="g-axis" d="M14 8v58h94"/><g class="g-teal-f"><rect x="18" y="36" width="36" height="28"/><rect x="56" y="24" width="28" height="40"/><rect x="86" y="44" width="16" height="20"/></g><g class="g-amber"><rect x="18" y="12" width="36" height="22"/><rect x="56" y="12" width="28" height="10"/><rect x="86" y="12" width="16" height="30"/></g></svg>
+        <span class="label">Mosaic</span>
       </div>
       <div class="glyph">
         <svg viewBox="0 0 120 74"><path class="g-axis" d="M14 8v58h94"/><g class="g-teal" ><line x1="40" y1="16" x2="40" y2="60"/><rect x="30" y="26" width="20" height="22" fill="none"/><line x1="30" y1="38" x2="50" y2="38"/><line x1="80" y1="12" x2="80" y2="64"/><rect x="70" y="30" width="20" height="26" fill="none"/><line x1="70" y1="44" x2="90" y2="44"/></g></svg>
@@ -417,8 +465,8 @@
 
       <div class="feature">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16"/><path d="M6 16c4-1 6-8 12-11"/></svg>
-        <h3>Sixteen chart types</h3>
-        <p>XY, bar, categorical line, histogram, span, stacked bar, candlestick, box plot, polar, spider/radar, pie/donut, heatmap, contour, ternary, map and circular chart recorders, each calibrated the way that figure is actually drawn.</p>
+        <h3>Eighteen chart types</h3>
+        <p>XY, bubble, bar, mosaic, categorical line, histogram, span, stacked bar, candlestick, box plot, polar, spider/radar, pie/donut, heatmap, contour, ternary, area (maps and micrographs) and circular chart recorders, each calibrated the way that figure is actually drawn.</p>
       </div>
 
       <div class="feature">
@@ -621,7 +669,7 @@
       The last version of PlotTracer 2 is <a href="https://github.com/katalystnord/plottracer/releases/tag/v2.9.8">2.9.8</a>.
     </p>
     <p class="lede" style="margin:18px auto 0;">
-      The <a href="manual.pdf"><b>User Guide</b></a> is a 41-page PDF covering every chart
+      The <a href="manual.pdf"><b>User Guide</b></a> is a 44-page PDF covering every chart
       type and every workflow in the app - calibration walk by walk, the automatic and
       manual extraction routes, reading labels off a figure, and what each type records
       and why. Free to read without installing anything.
