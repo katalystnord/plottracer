@@ -175,9 +175,14 @@
 
     </div>
     <div class="wn-head" style="margin-top: clamp(34px, 5vw, 54px);">
-      <h2>And since then, 3.1 to 3.3.</h2>
+      <h2>And since then, 3.1 to 3.4.</h2>
     </div>
     <div class="wn-grid">
+      <div class="wn">
+        <h3>Bands around a line</h3>
+        <p>A shaded confidence interval or standard deviation is read in one press: both of its
+          edges, at every point of the line.</p>
+      </div>
       <div class="wn">
         <h3>Bubbles, mosaics and areas</h3>
         <p>Three more kinds of figure: bubble charts with their size key, mosaic (Marimekko)
@@ -187,6 +192,11 @@
         <h3>Several graphs on one figure</h3>
         <p>A second Y axis, a line over bars, an inset, several panels in one picture: each is
           a graph with its own type, axes and series.</p>
+      </div>
+      <div class="wn">
+        <h3>Series in one color, told apart</h3>
+        <p>Where several series share a color, a small model sees the shape and fill of their
+          markers, and each point goes to its own series.</p>
       </div>
       <div class="wn">
         <h3>Every curve at the same X</h3>
@@ -321,6 +331,11 @@
         <img class="shot" src="assets/shot-errorbars.png" width="2880" height="1880"
           alt="A plot in PlotTracer - time to failure against applied stress with 95% confidence intervals - where each point's upper and lower caps are captured separately, and the data panel lists each cap's own position: 1179 above and 610 below a point at 819, unequal all the way down.">
         <figcaption><b>Error &amp; uncertainty.</b> Place each cap where the figure actually draws it - asymmetric and all. Here a 95% CI runs 360 above the point and 209 below it, and both are recorded as measured rather than one being assumed from the other. The tool says up front that the second cap starts as a mirror rather than a measurement, and the cap is draggable where it stands.</figcaption>
+      </figure>
+      <figure class="shot-card">
+        <img class="shot" src="assets/shot-bands.png" width="2880" height="1880"
+          alt="A plot in PlotTracer - stress relaxation of two gels, each line in a shaded 95% confidence band - with both edges of each band drawn as thin lines and listed in the data panel as 95% CI upper and 95% CI lower beside every point.">
+        <figcaption><b>Bands around a line.</b> One press follows the shaded band of every line and records both its edges at each point, in the same columns an error bar has. Here that is 273 points on one line and 271 on the other, each with its own upper and lower limit.</figcaption>
       </figure>
       <figure class="shot-card">
         <img class="shot" src="assets/shot-histogram.png" width="2880" height="1880"
