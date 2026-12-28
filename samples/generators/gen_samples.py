@@ -616,6 +616,50 @@ def gen_errorbar():
     })
 
 
+def gen_band():
+    """Stress relaxation of two gels, each line in its shaded 95% confidence band: what "Find error bars and bands" reads (3.4).
+    The band is wider above the line than under it, so a mirrored edge would be wrong. Truth = the line and
+    both edges every 5 s."""
+    name = "band-stress-relaxation"
+    t = np.linspace(0, 120, 241)
+    curves = [("Alginate", NAVY, 16.0, 9.5, 30.0), ("Chitosan", "#c0392b", 7.5, 2.8, 22.0)]
+    fig, ax = plt.subplots(figsize=(9, 7), dpi=100)
+    fig.patch.set_facecolor("white")
+
+    def at(t, top, rest, tau):
+        y = rest + (top - rest) * np.exp(-t / tau)
+        w = 0.35 + 0.03 * y + 0.004 * t
+        return y, y - 0.7 * w, y + 1.2 * w
+
+    for label, color, *shape in curves:
+        y, lo, hi = at(t, *shape)
+        ax.fill_between(t, lo, hi, color=color, alpha=0.22, linewidth=0)
+        ax.plot(t, y, color=color, linewidth=2.2, label=label)
+    ax.set_xlim(0, 120)
+    ax.set_ylim(0, 20)
+    ax.set_xticks(range(0, 121, 20))
+    ax.set_xlabel("Time (s)", fontsize=13)
+    ax.set_ylabel("Stress (kPa)", fontsize=13)
+    ax.set_title("Stress relaxation of two gels (line and 95% CI)", fontsize=15)
+    ax.grid(True, color="#dddddd", linewidth=0.8)
+    ax.set_axisbelow(True)
+    ax.legend(loc="upper right", fontsize=11)
+    ax.tick_params(labelsize=11)
+    fig.tight_layout()
+    calib = _xy_calibration(fig, ax, 0, 120, 0, 20)
+    _save(fig, name)
+    times = np.arange(5, 120.0, 5)
+    _write_truth(name, {
+        "source": {"imagePath": name + ".png", "note": "Synthetic ground truth - the line and both edges of its band every 5 s."},
+        "graphType": "xy",
+        "axes": {"x": {"label": "Time (s)", "min": 0, "max": 120}, "y": {"label": "Stress (kPa)", "min": 0, "max": 20}},
+        "calibration": calib,
+        "series": [{"name": label, "points": [
+            {"x": float(h), "y": round(float(y), 3), "yUpper": round(float(hi), 3), "yLower": round(float(lo), 3)}
+            for h, (y, lo, hi) in ((h, at(h, *shape)) for h in times)]} for label, _, *shape in curves],
+    })
+
+
 def gen_errorbar_asymmetric():
     """Time to failure vs. applied stress with ASYMMETRIC 95% CIs - the case the
     symmetric ± SD example above cannot show.
@@ -1892,6 +1936,7 @@ if __name__ == "__main__":
     gen_stress_strain()
     gen_errorbar()
     gen_errorbar_asymmetric()
+    gen_band()
     gen_boxplot()
     gen_candlestick()
     gen_polar()
@@ -1914,4 +1959,4 @@ if __name__ == "__main__":
     gen_contour()
     gen_mosaic()
     gen_bubble()
-    print("generated all 25 examples (+ .truth.json each): 11 PNG series types, ternary, map, multipage-pdf, spider, pie, exploded pie, donut, grouped bar, grouped bar with a missing category, stacked bar, floating bar.")
+    print("generated all examples (+ .truth.json each): 11 PNG series types, ternary, map, multipage-pdf, spider, pie, exploded pie, donut, grouped bar, grouped bar with a missing category, stacked bar, floating bar.")
