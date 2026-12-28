@@ -7,8 +7,9 @@ use plottracer_core::algorithms::box_find::{find_boxes, FoundBox};
 use plottracer_core::algorithms::find_lines::ink::Rgb;
 use plottracer_core::algorithms::line_style::paper_colour;
 use plottracer_core::algorithms::sample_pixel::PixelSource;
-use plottracer_engine::auto_extract::SAME_INK;
+use plottracer_engine::auto_extract::{SAME_FILL, SAME_INK};
 use plottracer_engine::axes_type_configs::AutoExtractKind;
+use plottracer_engine::legend_read::{legend_samples, LegendEntry};
 
 fn far(a: &Rgb, b: &Rgb) -> f64 {
     (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt()
@@ -26,6 +27,29 @@ fn color_of(b: &FoundBox, paper: &Rgb) -> Rgb {
 
 /// Every box with the color it is told by.
 type Seen = Vec<(FoundBox, Rgb)>;
+
+/// `strong`, as faint as `c` is on this paper: a thin line is drawn part ink, part paper.
+fn toward(paper: &Rgb, strong: &Rgb, c: &Rgb) -> Rgb {
+    let (full, part) = (far(strong, paper), far(c, paper));
+    let t = if full > 0.0 { part / full } else { 0.0 };
+    [0, 1, 2].map(|k| paper[k] + (strong[k] - paper[k]) * t)
+}
+
+/// The commonest color inside a legend's sample.
+fn commonest(img: &Raster, b: &plottracer_core::algorithms::find_lines::ink::Box) -> Option<Rgb> {
+    let inset = |a: f64, z: f64| ((a + (z - a) * 0.15).max(0.0) as usize, (z - (z - a) * 0.15).max(0.0) as usize);
+    let ((x0, x1), (y0, y1)) = (inset(b.x0, b.x1), inset(b.y0, b.y1));
+    let mut seen: std::collections::HashMap<[u8; 3], (usize, [f64; 3])> = Default::default();
+    for y in y0..=y1.min(img.height - 1) {
+        for x in x0..=x1.min(img.width - 1) {
+            let p = &img.rgba[(y * img.width + x) * 4..][..3];
+            let e = seen.entry([p[0] / 24, p[1] / 24, p[2] / 24]).or_default();
+            e.0 += 1;
+            (0..3).for_each(|k| e.1[k] += f64::from(p[k]));
+        }
+    }
+    seen.values().max_by_key(|e| (e.0, e.1[0] as u64)).map(|e| e.1.map(|v| v / e.0 as f64))
+}
 
 impl Workspace {
     pub(crate) fn reads_boxes(&self) -> bool {
@@ -52,16 +76,45 @@ impl Workspace {
         bands.sort_unstable();
         bands.dedup();
         let one = self.session.get_config().tuple_noun == Some("candle") || (bands.len() == n && !bands.contains(&None));
+        let paper = paper_colour(&img.rgba, img.width, img.height);
         let mut colors: Vec<Rgb> = Vec::new();
         for (_, c) in &seen {
-            if !colors.iter().any(|k| far(k, c) < SAME_INK) {
+            if !colors.iter().any(|k| far(k, c) < SAME_INK || far(&toward(&paper, k, c), c) < SAME_INK / 2.0) {
                 colors.push(*c);
             }
         }
         if one {
             colors.truncate(1);
         }
+        let one = one || colors.len() == 1;
         (colors, one)
+    }
+
+    pub(crate) fn color_of_box(&self, b: &FoundBox) -> Rgb {
+        self.image.as_ref().map_or(b.fill, |i| color_of(b, &paper_colour(&i.rgba, i.width, i.height)))
+    }
+
+    /// The boxes of each legend entry, by what fills them: that tells white boxes from gray ones, whose outlines are
+    /// alike. None where it cannot be asked: no legend, an entry whose sample was not seen, or two filled alike.
+    pub(crate) fn boxes_by_fill(&mut self, entries: &[LegendEntry]) -> Option<Vec<Vec<FoundBox>>> {
+        if !self.reads_boxes() || entries.len() < 2 {
+            return None;
+        }
+        let l = self.session.get_legend_region()?;
+        let legend = plottracer_core::algorithms::find_lines::ink::Box { x0: l.x, y0: l.y, x1: l.x + l.width, y1: l.y + l.height };
+        let (parts, whole, img) = (self.parts_on_figure()?, self.image.clone()?, self.reading_image()?);
+        let fills: Vec<Rgb> = legend_samples(entries, &parts, &legend, &whole.rgba, whole.width, whole.height)?.iter().map(|b| commonest(&whole, b)).collect::<Option<_>>()?;
+        if (0..fills.len()).any(|i| (0..i).any(|j| far(&fills[i], &fills[j]) < SAME_FILL)) {
+            return None;
+        }
+        let mut read = vec![Vec::new(); entries.len()];
+        for (b, _) in self.boxes_on(&img) {
+            let (i, off) = fills.iter().map(|f| far(f, &b.fill)).enumerate().min_by(|a, b| a.1.total_cmp(&b.1))?;
+            if off <= 2.0 * SAME_INK {
+                read[i].push(b);
+            }
+        }
+        Some(read)
     }
 
     /// The boxes of a color, each by its marks. In Auto-extract the other series' colors are known, and where one series

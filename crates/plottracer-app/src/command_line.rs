@@ -312,6 +312,11 @@ impl Run<'_> {
             self.say(file, &said);
         }
         app.w.commit();
+        // the window offers the names it read along the axis; nobody is here to take them
+        app.wait_for_the_readers();
+        if let Some(names) = app.w.calib.name_offer.clone() {
+            app.w.use_names(&names);
+        }
         if !app.w.is_heatmap() {
             // a figure without a legend is an ordinary one: that none was found is no news here
             app.w.run_now(RunKind::DetectLegend);

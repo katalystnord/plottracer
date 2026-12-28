@@ -8,6 +8,7 @@ use crate::format::rgb_to_hex;
 use crate::places::{append_places, LinePlace, ListedBy, PlaceSort};
 use crate::raster::Raster;
 use crate::workspace::Workspace;
+use plottracer_core::algorithms::box_find::FoundBox;
 use plottracer_core::algorithms::blob_detect::BlobDetectOptions;
 use plottracer_core::algorithms::category_extent::CategoryAxis;
 use plottracer_core::algorithms::color_filter::ColorFilterMode;
@@ -162,7 +163,7 @@ impl Workspace {
     }
 
     /// All the detector sees on the picture.
-    fn parts_on_figure(&mut self) -> Option<Arc<Vec<Detection>>> {
+    pub(crate) fn parts_on_figure(&mut self) -> Option<Arc<Vec<Detection>>> {
         let img = self.image.clone()?;
         if let Some((of, parts)) = &self.extraction.inputs.parts_seen {
             if Arc::ptr_eq(of, &img) {
@@ -749,9 +750,10 @@ impl Workspace {
             tell_apart_by_second_ink(&mut entries, &img.rgba, img.width, img.height);
         }
         let by_fill = self.bars_by_fill(&entries);
+        let boxes = self.boxes_by_fill(&entries);
         // told apart by their fill, no two entries are one ink to the plan
         let told_apart = |(i, e): (usize, &LegendEntry)| LegendEntry { colour: Some([1000.0 * i as f64, 0.0, 0.0]), ..e.clone() };
-        let planned = if by_fill.is_some() { entries.iter().enumerate().map(told_apart).collect() } else { entries.clone() };
+        let planned = if by_fill.is_some() || boxes.is_some() { entries.iter().enumerate().map(told_apart).collect() } else { entries.clone() };
         let plan = plan_auto_extract(&self.session.auto_extract_config(), &planned, &self.session.plan_series());
         if plan.is_empty() {
             return Err("No series could be read from the legend - check the legend is marked round its entries, or use the tools below one series at a time.".into());
@@ -785,9 +787,10 @@ impl Workspace {
         let there_before: Vec<String> = self.session.get_dataset_infos().into_iter().filter(|d| d.point_count > 0).map(|d| d.name).collect();
         // what an earlier reading left to check was about series that are read again now
         self.extraction.places.clear();
-        match by_fill {
-            Some(read) => self.auto_bars(&mut run, read),
-            None => (0..run.plan.len()).for_each(|n| self.auto_step(&mut run, n)),
+        match (by_fill, boxes) {
+            (Some(read), _) => self.auto_bars(&mut run, read),
+            (_, Some(read)) => self.auto_boxes(&mut run, read),
+            _ => (0..run.plan.len()).for_each(|n| self.auto_step(&mut run, n)),
         }
         self.leave_out_floating(&mut run);
         self.name_tiles();
@@ -1172,6 +1175,22 @@ impl Workspace {
             run.places.push(LinePlace::new(PlaceSort::Style, middle(first), text));
         }
         run.any_places |= !run.places.is_empty();
+    }
+
+    fn auto_boxes(&mut self, run: &mut AutoRun, read: Vec<Vec<FoundBox>>) {
+        for (n, boxes) in read.iter().enumerate() {
+            let name = run.name(n);
+            if boxes.is_empty() {
+                run.not_read(n, format!("{name}: no box on the figure is filled as its legend sample is. Pick its color from the figure with Color trace."));
+                continue;
+            }
+            // a box filled with the paper's color shows its points in the ink of its outline
+            let into = self.open_series(run, n, &name, self.color_of_box(&boxes[0]));
+            self.session.add_found_boxes(boxes);
+            let counts = ReadCounts { points: self.points_in(&[into]) as f64, lines: None, gaps: None, shapes: self.shapes_in(into) };
+            run.said[n] = Some(auto_extract_line(&name, &counts));
+            run.read_any = true;
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -27,7 +27,7 @@ macro_rules! sample {
     };
 }
 
-pub static EXAMPLES: [Example; 33] = [
+pub static EXAMPLES: [Example; 34] = [
     image("xy", "Stress-strain curve", "xy", sample!("xy-stress-strain.png")),
     image("xy-multi", "Multiseries - 4 curves", "xy", sample!("xy-multiseries-modulus.png")),
     image("scatter", "Scatter - modulus vs. crosslinker", "xy", sample!("scatter-crosslink-modulus.png")),
@@ -50,6 +50,7 @@ pub static EXAMPLES: [Example; 33] = [
     image("candlestick", "Trading week", "candlestick", sample!("candlestick-trading-week.png")),
     image("categorical", "Fibre modulus", "categorical", sample!("categorical-fibre-modulus.png")),
     image("boxplot", "Tensile strength (box plot)", "boxplot", sample!("bar-box-plot-tensile-strength.png")),
+    image("boxplot-grouped", "Lap shear strength - two boxes to a category", "boxplot", sample!("bar-box-plot-lap-shear.png")),
     image("polar", "Diffusion rate", "polar", sample!("polar-diffusion-rate.png")),
     image("spider", "Material performance profile", "spider", sample!("spider-material-profile.png")),
     image("pie", "Filler composition", "pie", sample!("pie-filler-composition.png")),

@@ -345,3 +345,40 @@ fn a_second_y_axis_is_something_to_check() {
     // a name with an ending is a file, also where the ending says no format
     assert!(read(&d.join("data.txt")).lines().count() > 3);
 }
+
+/// The window offers the names it read along the axis; here nobody is there to take them, so they are taken.
+#[test]
+fn categories_have_the_names_printed_under_them() {
+    let d = folder("names");
+    for (figure, want) in [("bar-box-plot-lap-shear", ["Epoxy", "Acrylic", "Urethane", "Hybrid"]), ("bar-grouped-viability", ["Day 3", "Day 7", "Day 14", "Day 21"])] {
+        let out = d.join(format!("{figure}.csv"));
+        let said = run(&["read", at(&repo().join(format!("samples/{figure}.png"))), "--to", "csv", "--out", at(&out)]);
+        assert_eq!(said.code, 0, "{}", said.err);
+        let csv = read(&out);
+        for name in want {
+            assert_eq!(csv.matches(&format!(",{name},")).count(), 2, "{name} in {csv}");
+        }
+    }
+}
+
+/// docs/v3.5-boxes-cases.md, 9: white boxes and gray ones with one outline are two series, by their legend.
+#[test]
+fn a_grouped_box_plot_is_read_whole_with_nobody_helping() {
+    let d = folder("boxes");
+    let out = d.join("boxes.json");
+    let said = run(&["read", at(&repo().join("samples/bar-box-plot-lap-shear.png")), "--to", "json", "--out", at(&out)]);
+    assert_eq!(said.code, 0, "{}", said.err);
+    let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("samples/bar-box-plot-lap-shear.truth.json"))).unwrap();
+    for (got, want) in got["series"].as_array().unwrap().iter().zip(truth["series"].as_array().unwrap()) {
+        assert_eq!(got["name"], want["name"]);
+        let (rows, boxes) = (got["tuples"].as_array().unwrap(), want["points"].as_array().unwrap());
+        assert_eq!(rows.len(), boxes.len());
+        for (row, b) in rows.iter().zip(boxes) {
+            for (k, t) in [("Whisker Lo", "min"), ("Q1", "q1"), ("Median", "median"), ("Q3", "q3"), ("Whisker Hi", "max")] {
+                let (g, w) = (row[k].as_f64().unwrap(), b[t].as_f64().unwrap());
+                assert!((g - w).abs() < 0.25, "{k}: {g} for {w}");
+            }
+        }
+    }
+}

@@ -21,7 +21,7 @@ fn the_examples_open_as_what_they_are() {
             continue;
         }
         let want = match file.split(['-', '.']).next().unwrap() {
-            _ if file == "bar-box-plot-tensile-strength.png" => "boxplot",
+            _ if file.starts_with("bar-box-plot") => "boxplot",
             // the recorder's round paper is a type of its own, which the model was not taught
             "candlestick" | "circular" => continue,
             "band" | "categorical" | "errorbar" | "scatter" | "xy" => "xy",
