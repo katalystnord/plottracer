@@ -102,3 +102,43 @@ fn what_is_not_a_band_around_the_line_is_not_read_as_one() {
     }
     check("crossing", "B", 0.9);
 }
+
+/// `BANDS=folder` made by `fixtures/bands/many.py`: how many edges are found, how many are off, in many styles.
+#[test]
+#[ignore]
+fn many_figures() {
+    let dir = std::path::PathBuf::from(std::env::var("BANDS").unwrap());
+    let all: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("bands.json")).unwrap()).unwrap();
+    let (mut edges, mut found, mut wrong, mut missed) = (0, 0, 0, 0);
+    for (name, f) in all.as_object().unwrap() {
+        let mut d = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(dir.join(format!("{name}.png"))).unwrap()));
+        d.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
+        let mut r = d.read_info().unwrap();
+        let mut data = vec![0; r.output_buffer_size()];
+        let i = r.next_frame(&mut data).unwrap();
+        let (width, height) = (i.width as usize, i.height as usize);
+        for (n, s) in f["series"].as_object().unwrap() {
+            let line: Vec<OnLine> = points(&s["line"]).iter().map(|p| OnLine { at: Point2D { x: p[0], y: p[1] }, along: Point2D { x: 0.0, y: -1.0 }, reach: [p[1], height as f64 - p[1]] }).collect();
+            let ink = [0, 1, 2].map(|i| s["color"][i].as_f64().unwrap());
+            let Some(b) = find_band(&RasterImage { data: &data, width, height }, &line, Some(ink)) else {
+                missed += 1;
+                println!("{name} {n}: none ({})", f["style"]);
+                continue;
+            };
+            let off = off(&b.edges, &s["bands"][0]);
+            if std::env::var("EACH").is_ok() {
+                let all = off.iter().map(|d| d.map_or("x".into(), |d| format!("{d:.0}"))).collect::<Vec<_>>();
+                println!("EACH\t{name}\t{n}\t{}\t{}", f["style"], all.join(" "));
+            }
+            let bad = off.iter().flatten().filter(|d| d.abs() > 3.0).count();
+            let got = off.iter().flatten().count();
+            edges += off.len();
+            found += got;
+            wrong += bad;
+            if bad * 20 > off.len() || got * 10 < off.len() * 9 {
+                println!("{name} {n}: {got} of {}, {bad} off ({})", off.len(), f["style"]);
+            }
+        }
+    }
+    println!("{edges} edges, {found} found, {wrong} more than 3 px off; {missed} bands not seen");
+}

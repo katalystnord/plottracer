@@ -3607,9 +3607,11 @@ pub struct BandEdge {
 const ON_CURVE: f64 = 6.0;
 
 const PAST_THE_END: f64 = 15.0;
+/// A line with a band around it is at least this long, px.
+const SHORTEST_BAND: f64 = 40.0;
 
-/// The pairs of neighboring points the figure joins with a line in the series' own color.
-fn joined_by_ink(on: &[(f64, f64)], image: &plottracer_core::algorithms::error_bar_find::RasterImage, ink: [f64; 3]) -> Vec<((f64, f64), (f64, f64))> {
+/// The pairs of neighboring points, and how much of the way from one to the other the figure has the series' own color.
+fn ink_between(on: &[(f64, f64)], image: &plottracer_core::algorithms::error_bar_find::RasterImage, ink: [f64; 3]) -> Vec<((f64, f64), (f64, f64), f64)> {
     let mut at = on.to_vec();
     at.sort_by(|a, b| a.0.total_cmp(&b.0));
     let inked = |x: f64, y: f64| {
@@ -3622,10 +3624,13 @@ fn joined_by_ink(on: &[(f64, f64)], image: &plottracer_core::algorithms::error_b
             (0..3).map(|c| (image.data[i + c] as f64 - ink[c]).powi(2)).sum::<f64>().sqrt() < 90.0
         })
     };
-    at.windows(2).filter(|p| (1..6).all(|k| {
-        let f = k as f64 / 6.0;
-        inked(p[0].0 + (p[1].0 - p[0].0) * f, p[0].1 + (p[1].1 - p[0].1) * f)
-    })).map(|p| (p[0], p[1])).collect()
+    at.windows(2).map(|p| {
+        let n = (1..6).filter(|&k| {
+            let f = k as f64 / 6.0;
+            inked(p[0].0 + (p[1].0 - p[0].0) * f, p[0].1 + (p[1].1 - p[0].1) * f)
+        }).count();
+        (p[0], p[1], n as f64 / 5.0)
+    }).collect()
 }
 
 fn from_segment(q: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
@@ -4198,12 +4203,13 @@ impl CalibrationSession {
         // a walk from a curve's point can follow the curve itself: what it ends on is then no error bar
         let on: Vec<(f64, f64)> = datums.iter().map(|d| d.1).collect();
         let curve = !self.captured_as_corners(&self.datasets[ti]) && crate::series_line::run_coverage(&on).0;
-        let mut joined = if self.captured_as_corners(&self.datasets[ti]) { Vec::new() } else { joined_by_ink(&on, image, rgb_of(&self.datasets[ti].color_rgb)) };
+        let mut joined: Vec<_> = if self.captured_as_corners(&self.datasets[ti]) { Vec::new() } else { ink_between(&on, image, rgb_of(&self.datasets[ti].color_rgb)) };
+        joined.retain(|j| j.2 == 1.0);
         // the drawn curve goes a little past the first and the last point read off it
         if curve && joined.len() > 8 {
             for (a, b) in [(joined[8].0, joined[0].0), (joined[joined.len() - 9].1, joined[joined.len() - 1].1)] {
                 let d = (b.0 - a.0).hypot(b.1 - a.1).max(1.0);
-                joined.push((b, (b.0 + (b.0 - a.0) / d * PAST_THE_END, b.1 + (b.1 - a.1) / d * PAST_THE_END)));
+                joined.push((b, (b.0 + (b.0 - a.0) / d * PAST_THE_END, b.1 + (b.1 - a.1) / d * PAST_THE_END), 1.0));
             }
         }
         let on_curve = |q: (f64, f64), capped: bool| {
@@ -4229,7 +4235,7 @@ impl CalibrationSession {
         let first = datums[0].1;
         let two_d = axes.pixel_to_data(first.0, first.1).get(1).is_some_and(|v| v.is_finite());
         if two_d {
-            if let Some(r) = self.find_band_around(ti, base_name, image, &datums, &reach) {
+            if let Some(r) = self.find_band_around(ti, base_name, image) {
                 return r;
             }
         }
@@ -4279,33 +4285,53 @@ impl CalibrationSession {
         result
     }
 
-    /// The shaded band around a series, where the figure draws one (`docs/v3.4-bands-cases.md`): its edges are the same
-    /// record as an error bar's ends. A band around that one is recorded in series of its own, named "outer".
-    fn find_band_around(
-        &mut self,
-        ti: usize,
-        base_name: &str,
-        image: &plottracer_core::algorithms::error_bar_find::RasterImage,
-        datums: &[((f64, f64), (f64, f64))],
-        reach: &dyn Fn((f64, f64), (f64, f64)) -> f64,
-    ) -> Option<FindErrorBarsResult> {
+    /// The shaded band the figure draws around a series, if any, and the series' points in the order of its line.
+    pub fn band_around(&self, index: usize, image: &plottracer_core::algorithms::error_bar_find::RasterImage) -> Option<(Vec<(f64, f64)>, plottracer_core::algorithms::band_find::Band)> {
         use plottracer_core::algorithms::band_find::{find_band, OnLine};
-        use plottracer_core::algorithms::error_bar_find::ErrorEnd;
         use plottracer_core::algorithms::error_capture::cap_free_direction;
         let axes = self.axes_any()?;
-        let mut line: Vec<((f64, f64), OnLine)> = datums.iter().filter_map(|&(_, at)| {
+        let ds = self.datasets.get(index)?;
+        if self.captured_as_corners(ds) || crate::error_relation::get_error_relation(ds).is_some() {
+            return None;
+        }
+        let (w, h) = (image.width as f64, image.height as f64);
+        // as far as the picture goes
+        let reach = |p: (f64, f64), dx: f64, dy: f64| {
+            let to = |at: f64, d: f64, size: f64| if d > 1e-9 { (size - at) / d } else if d < -1e-9 { -at / d } else { f64::INFINITY };
+            to(p.0, dx, w).min(to(p.1, dy, h)).clamp(0.0, w.hypot(h))
+        };
+        let caps = self.get_cap_pixel_roles(index as i64);
+        let mut line: Vec<((f64, f64), OnLine)> = ds.all_points().iter().enumerate().filter(|(i, _)| caps.get(*i).is_none_or(Option::is_none)).filter_map(|(_, p)| {
+            let at = (p.x, p.y);
+            axes.pixel_to_data(at.0, at.1).get(1).filter(|v| v.is_finite())?;
             let along = cap_free_direction(&Mapping(axes), p2(at), ErrorRole::Upper)?;
-            Some((at, OnLine { at: p2(at), along, reach: [reach(at, (along.x, along.y)), reach(at, (-along.x, -along.y))] }))
+            Some((at, OnLine { at: p2(at), along, reach: [reach(at, along.x, along.y), reach(at, -along.x, -along.y)] }))
         }).collect();
-        // in the order of the line, across the way its values grow
+        // a band goes along a line that is drawn, dashed perhaps, and for some way: a shaded ellipse round scattered
+        // points is none
+        let drawn = ink_between(&line.iter().map(|l| l.0).collect::<Vec<_>>(), image, rgb_of(&ds.color_rgb));
+        let long = |j: &((f64, f64), (f64, f64), f64)| (j.1 .0 - j.0 .0).hypot(j.1 .1 - j.0 .1);
+        let (inked, whole) = drawn.iter().fold((0.0, 0.0), |s, j| (s.0 + long(j) * j.2, s.1 + long(j)));
+        if inked < 0.35 * whole || drawn.last()?.1 .0 - drawn.first()?.0 .0 < SHORTEST_BAND {
+            return None;
+        }
+        // across the way its values grow
         let way = line.first()?.1.along;
         line.sort_by(|a, b| (a.0.1 * way.x - a.0.0 * way.y).total_cmp(&(b.0.1 * way.x - b.0.0 * way.y)));
         let on: Vec<OnLine> = line.iter().map(|l| l.1).collect();
-        let band = find_band(image, &on, Some(rgb_of(&self.datasets[ti].color_rgb)))?;
+        let band = find_band(image, &on, Some(rgb_of(&ds.color_rgb)))?;
+        Some((line.into_iter().map(|l| l.0).collect(), band))
+    }
+
+    /// The shaded band around a series, where the figure draws one (`docs/v3.4-bands-cases.md`): its edges are the same
+    /// record as an error bar's ends. A band around that one is recorded in series of its own, named "outer".
+    fn find_band_around(&mut self, ti: usize, base_name: &str, image: &plottracer_core::algorithms::error_bar_find::RasterImage) -> Option<FindErrorBarsResult> {
+        use plottracer_core::algorithms::error_bar_find::ErrorEnd;
+        let (line, band) = self.band_around(ti, image)?;
         let mut r = FindErrorBarsResult { expected: true, ..Default::default() };
         let mut whole = 0;
         let mut without: [Vec<AbsentEnd>; 2] = Default::default();
-        for ((at, _), ends) in line.iter().zip(&band.edges) {
+        for (at, ends) in line.iter().zip(&band.edges) {
             let mut here = 0;
             for (k, role) in [ErrorRole::Upper, ErrorRole::Lower].into_iter().enumerate() {
                 match ends[k] {

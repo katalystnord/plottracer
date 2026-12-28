@@ -28,7 +28,7 @@ use plottracer_core::model::math_functions::js;
 use plottracer_core::model::plot_data_axes::AnyAxes;
 use plottracer_engine::auto_extract::{
     auto_extract_footer, auto_extract_line, auto_extract_not_read, entries_from_bars, SAME_INK, entries_from_inks, error_bars_seen_text, plan_auto_extract, AreaRect, AutoExtractStep, AutoExtractTool,
-    ErrorBarsSeen, ReadCounts, ReadInto, ScoredBox,
+    band_seen_text, ErrorBarsSeen, ReadCounts, ReadInto, ScoredBox,
 };
 use plottracer_engine::axis_detection::{category_label_row, CategorySide};
 use plottracer_engine::axes_type_configs::{option_bool, AutoExtractKind, ExportShape};
@@ -782,6 +782,7 @@ impl Workspace {
         }
         self.leave_out_floating(&mut run);
         self.name_tiles();
+        self.say_bands(&mut run);
         append_places(&mut self.extraction.places, std::mem::take(&mut run.places));
         let mut said: Vec<String> = run.said.into_iter().flatten().collect();
         if let Some(Err(why)) = &run.markers {
@@ -1029,6 +1030,21 @@ impl Workspace {
         }
         if !run.places.is_empty() {
             run.any_places = true;
+        }
+    }
+
+    /// The series just read that have a shaded band around them: not data, and said, with the control that records it.
+    fn say_bands(&mut self, run: &mut AutoRun) {
+        if self.session.get_config().axes_kind.as_str() != "xy" {
+            return;
+        }
+        let img = plottracer_core::algorithms::error_bar_find::RasterImage { data: &run.img.rgba, width: run.img.width, height: run.img.height };
+        for d in self.session.get_dataset_infos() {
+            if let Some((line, _)) = self.session.band_around(d.index, &img) {
+                let at = line[line.len() / 2];
+                run.places.push(LinePlace::new(PlaceSort::ErrorBars, [at.0, at.1], band_seen_text(&d.name)).from(ListedBy::ErrorBarsSeen(d.name)));
+                run.any_places = true;
+            }
         }
     }
 

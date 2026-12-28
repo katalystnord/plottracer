@@ -279,6 +279,11 @@ pub fn error_bars_seen_text(name: &str, count: f64) -> String {
     )
 }
 
+/// The same for a line with a shaded band around it.
+pub fn band_seen_text(name: &str) -> String {
+    format!("{name}: a shaded band lies around it. To record its edges, open Error bars (6), name them as the caption does, and press Find error bars and bands.")
+}
+
 /// Said once under every series' line: where the places to check are, when there are some, and the undo.
 pub fn auto_extract_footer(any_places: bool) -> String {
     format!("{}Undo takes the whole read back.", if any_places { "Places to check are listed on the right. " } else { "" })
