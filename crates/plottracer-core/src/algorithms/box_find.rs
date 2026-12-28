@@ -31,6 +31,8 @@ const NARROWEST: usize = 7;
 const JOINT: usize = 6;
 /// A box's outline and its median are at most this thick, as a share of its width, and never held to less than 4 px.
 const THICKEST: f64 = 0.12;
+/// A box's edges are at least this far apart, px: a cap has two sides too.
+const FLATTEST: usize = 4;
 
 fn far(a: Color, b: Color) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
@@ -115,17 +117,53 @@ impl View<'_> {
         (u.saturating_sub(3)..=u + 3).any(|x| x >= 1 && x + 1 < self.w && far(self.at(x - 1, v), self.at(x + 1, v)) > OTHER)
     }
 
+    /// Whether the side near `u` keeps to one column all along the frame: those of a box do, and letters' do not.
+    fn straight(&self, u: usize, f: &Level) -> bool {
+        let changes = |x: usize, v: usize| x >= 1 && x + 1 < self.w && far(self.at(x - 1, v), self.at(x + 1, v)) > OTHER;
+        let rows = f.to + 1 - f.from;
+        (u.saturating_sub(3)..=u + 3).any(|x| (f.from..=f.to).filter(|&v| changes(x, v) || changes(x + 1, v)).count() * 10 >= rows * 9)
+    }
+
     /// The color most of a box's width has at a height.
     fn across(&self, a: usize, b: usize, v: usize) -> Color {
         let edge = ((b - a) / 7).max(1);
         middle((a + edge..=b - edge).map(|u| self.at(u, v)).collect())
     }
 
+    /// A level line and its parts: boxes that touch share one, and an upright side meets it where one ends.
+    fn parts(&self, l: &Level) -> Vec<Level> {
+        let changes = |u: usize, v: usize| u >= 1 && u + 1 < self.w && far(self.at(u - 1, v), self.at(u + 1, v)) > OTHER;
+        let upright = |u: usize| {
+            let up = l.from >= 2 + FLATTEST && (2..2 + FLATTEST).all(|k| changes(u, l.from - k));
+            let down = l.to + 2 + FLATTEST <= self.h && (2..2 + FLATTEST).all(|k| changes(u, l.to + k));
+            // a corner: a side that goes both ways is crossed by a line of the grid
+            up != down
+        };
+        let mut at: Vec<usize> = vec![l.a];
+        let mut u = l.a + NARROWEST;
+        while u + NARROWEST <= l.b {
+            if upright(u) {
+                let from = u;
+                while u < l.b && upright(u) {
+                    u += 1;
+                }
+                at.push((from + u - 1) / 2);
+            }
+            u += 1;
+        }
+        at.push(l.b);
+        let mut out = vec![*l];
+        for n in 1..=3 {
+            out.extend(at.windows(n + 1).filter(|w| w[n] - w[0] + 1 >= NARROWEST && at.len() > n + 1).map(|w| Level { a: w[0], b: w[n], ..*l }));
+        }
+        out
+    }
+
     /// The boxes' outer lines: where each begins and ends, across and along. From every level line its two sides are
     /// followed up and down to where they stop. An edge that lies on a line of the grid needs no line of its own that way.
     fn frames(&self) -> Vec<Level> {
         let mut out: Vec<Level> = Vec::new();
-        for l in self.levels() {
+        for l in self.levels().iter().flat_map(|l| self.parts(l)) {
             if l.b - l.a > self.w * 9 / 10 || out.iter().any(|f| f.like(l.a, l.b) && f.from <= l.from + 2 && f.to + 2 >= l.to) {
                 continue;
             }
@@ -142,7 +180,7 @@ impl View<'_> {
                 last
             };
             let f = Level { from: follow(l.from, false), to: follow(l.to, true), ..l };
-            if f.to >= f.from + 3 {
+            if f.to >= f.from + FLATTEST && self.straight(l.a, &f) && self.straight(l.b, &f) {
                 out.push(f);
             }
         }
@@ -180,16 +218,21 @@ impl View<'_> {
                     break;
                 }
             }
+            let inner = |i: isize| (start as isize + step * i).clamp(0, n as isize - 1) as usize;
             let at = |i: f64| (lo + start) as f64 + step as f64 * i + 0.5;
             if most > OTHER {
-                return (at(sum / weight), (start as isize + step * end) as usize, ink, weight);
+                return (at(sum / weight), inner(end), ink, weight);
             }
             // no line: half way from one color to the other
             let i = (-2..=thick as isize).find(|&i| far(row(i), fill) < far(row(i), outside)).unwrap_or(0);
-            (at(i as f64 - 0.5), (start as isize + step * i) as usize, fill, 0.0)
+            (at(i as f64 - 0.5), inner(i), fill, 0.0)
         };
         let (edge_a, in_a, ink_a, weight_a) = edge(top, 1);
         let (edge_b, in_b, ink_b, weight_b) = edge(bottom, -1);
+        // a cap, or another line: nothing lies between its edges
+        if edge_b - edge_a < FLATTEST as f64 {
+            return None;
+        }
         let line = if far(ink_a, fill) >= far(ink_b, fill) { ink_a } else { ink_b };
         // the lines between the edges: the strongest is the median; one that goes on outside the box is the grid's
         let mut lines: Vec<(f64, f64)> = Vec::new();
@@ -314,23 +357,43 @@ pub fn find_boxes(src: &PixelSource, area: (f64, f64, f64, f64), lying: bool) ->
         return Vec::new();
     }
     let mut found: Vec<FoundBox> = view.frames().iter().filter_map(|f| view.read(f)).collect();
-    // the boxes of a figure are much alike in width: a star or a cross beside them is no box
-    let mut widths: Vec<f64> = found.iter().filter(|b| b.marks[2].is_some()).map(|b| b.across.1 - b.across.0).collect();
-    widths.sort_by(f64::total_cmp);
-    let Some(&usual) = widths.get(widths.len() * 3 / 4) else { return Vec::new() };
-    found.retain(|b| b.across.1 - b.across.0 > 0.45 * usual);
-    // one box seen twice, by its line's outer and inner side: the larger is the whole of it
+    // the boxes of a figure are much alike in width, and a star or a cross beside them is no box: the usual width is that
+    // of the greater part of their height
+    let tall = |b: &FoundBox| b.marks[3].unwrap_or(0.0) - b.marks[1].unwrap_or(0.0);
+    let wide = |b: &FoundBox| b.across.1 - b.across.0;
+    let mut widths: Vec<(f64, f64)> = found.iter().filter(|b| b.marks[2].is_some()).map(|b| (wide(b), tall(b))).collect();
+    widths.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let all: f64 = widths.iter().map(|w| w.1).sum();
+    let mut so_far = 0.0;
+    let Some(usual) = widths.iter().find(|w| { so_far += w.1; so_far >= all / 2.0 }).map(|w| w.0) else { return Vec::new() };
+    found.retain(|b| wide(b) > 0.45 * usual && wide(b) < 4.0 * usual);
+    // what holds a whole box is no box: two that touch, or a frame around one
+    let holds = |o: &FoundBox, b: &FoundBox| {
+        let (e, f) = (|b: &FoundBox| (b.marks[1].unwrap_or(0.0), b.marks[3].unwrap_or(0.0)), 3.0);
+        wide(b) < 0.75 * wide(o) && b.across.0 >= o.across.0 - f && b.across.1 <= o.across.1 + f && e(b).0 >= e(o).0 - f && e(b).1 <= e(o).1 + f
+    };
+    let whole: Vec<bool> = found.iter().map(|o| !found.iter().any(|b| holds(o, b))).collect();
+    let mut keep = whole.iter();
+    found.retain(|_| keep.next() == Some(&true));
+    // one box seen twice, by its line's outer and inner side: the larger is the whole of it. But what is much wider than
+    // the others comes after them: lines of the grid between two boxes make a frame too
     let size = |b: &FoundBox| (b.across.1 - b.across.0) * (b.marks[3].unwrap_or(0.0) - b.marks[1].unwrap_or(0.0));
-    found.sort_by(|a, b| size(b).total_cmp(&size(a)));
+    let odd = |b: &FoundBox| wide(b) > 1.5 * usual;
+    found.sort_by(|a, b| odd(a).cmp(&odd(b)).then(size(b).total_cmp(&size(a))));
     let mut out: Vec<FoundBox> = Vec::new();
     for b in found {
         let over = |o: &FoundBox| {
             let across = b.across.1.min(o.across.1) - b.across.0.max(o.across.0);
             let edge = |b: &FoundBox, k: usize| b.marks[k].unwrap_or(0.0);
             let along = edge(&b, 3).min(edge(o, 3)) - edge(&b, 1).max(edge(o, 1));
-            across > 0.3 * (b.across.1 - b.across.0) && along > 0.0
+            across > 0.3 * wide(&b).min(wide(o)) && along > 0.0
         };
-        if !out.iter().any(over) {
+        // one box stands in a column: what is narrower over or under it are its outliers
+        let outlier = |o: &FoundBox| {
+            let mid = (b.across.0 + b.across.1) / 2.0;
+            wide(&b) < 0.8 * wide(o) && (mid - (o.across.0 + o.across.1) / 2.0).abs() < 0.2 * wide(o)
+        };
+        if !out.iter().any(over) && !out.iter().any(outlier) {
             out.push(b);
         }
     }
