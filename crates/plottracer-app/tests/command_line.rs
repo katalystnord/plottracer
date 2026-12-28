@@ -356,7 +356,7 @@ fn categories_have_the_names_printed_under_them() {
         assert_eq!(said.code, 0, "{}", said.err);
         let csv = read(&out);
         for name in want {
-            assert_eq!(csv.matches(&format!(",{name},")).count(), 2, "{name} in {csv}");
+            assert!(csv.matches(&format!(",{name},")).count() >= 2, "{name} in {csv}");
         }
     }
 }
@@ -370,7 +370,20 @@ fn a_grouped_box_plot_is_read_whole_with_nobody_helping() {
     assert_eq!(said.code, 0, "{}", said.err);
     let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
     let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("samples/bar-box-plot-lap-shear.truth.json"))).unwrap();
-    for (got, want) in got["series"].as_array().unwrap().iter().zip(truth["series"].as_array().unwrap()) {
+    // the points beyond the whiskers: a series beside each, every one with its category
+    let mut far = Vec::new();
+    for series in ["Dry", "Wet"] {
+        let own = got["series"].as_array().unwrap().iter().find(|s| s["name"] == format!("{series} outliers")).expect("a series of outliers");
+        far.extend(own["tuples"].as_array().unwrap().iter().map(|r| (series, r["category"].as_str().unwrap().to_string(), r["Outlier"].as_f64().unwrap())));
+    }
+    far.sort_by(|a, b| a.2.total_cmp(&b.2));
+    let mut want: Vec<_> = truth["outliers"].as_array().unwrap().iter().map(|o| (o["series"].as_str().unwrap(), o["category"].as_str().unwrap().to_string(), o["value"].as_f64().unwrap())).collect();
+    want.sort_by(|a, b| a.2.total_cmp(&b.2));
+    assert_eq!(far.iter().map(|o| (o.0, &o.1)).collect::<Vec<_>>(), want.iter().map(|o| (o.0, &o.1)).collect::<Vec<_>>());
+    assert!(far.iter().zip(&want).all(|(a, b)| (a.2 - b.2).abs() < 0.25), "{far:?} for {want:?}");
+    let boxes: Vec<_> = got["series"].as_array().unwrap().iter().filter(|s| !s["name"].as_str().unwrap().ends_with("outliers")).collect();
+    assert_eq!(boxes.len(), 2);
+    for (got, want) in boxes.into_iter().zip(truth["series"].as_array().unwrap()) {
         assert_eq!(got["name"], want["name"]);
         let (rows, boxes) = (got["tuples"].as_array().unwrap(), want["points"].as_array().unwrap());
         assert_eq!(rows.len(), boxes.len());

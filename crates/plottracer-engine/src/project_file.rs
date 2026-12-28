@@ -13,7 +13,7 @@
 //! bar floating; a non-string image data URL is read as text.
 
 use crate::graphs::GraphPlace;
-use crate::axes_type_configs::{config_by_id, BOX_PLOT_SLOTS, CANDLESTICK_SLOTS, GRAPH_TYPE_METADATA_KEY};
+use crate::axes_type_configs::{config_by_id, BOX_PLOT_SLOTS, CANDLESTICK_SLOTS, OUTLIER_SLOTS, GRAPH_TYPE_METADATA_KEY};
 use plottracer_core::model::bar_interval::{bar_seating, BarEnd};
 use plottracer_core::model::category_axis::CategoryAxis;
 use plottracer_core::model::dataset::{Dataset, PixelMetadata};
@@ -310,7 +310,9 @@ pub fn box_plot_slot_notice(config_id: &str, datasets: &[Dataset]) -> Option<Str
     if config_id != "boxplot" {
         return None;
     }
-    let wrong = wrong_slots(datasets, &BOX_PLOT_SLOTS);
+    // the points beyond the whiskers are a series of their own
+    let boxes: Vec<Dataset> = datasets.iter().filter(|d| d.get_slot_names() != OUTLIER_SLOTS.map(String::from)).cloned().collect();
+    let wrong = wrong_slots(&boxes, &BOX_PLOT_SLOTS);
     if wrong == 0 {
         return None;
     }

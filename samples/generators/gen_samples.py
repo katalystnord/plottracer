@@ -804,6 +804,7 @@ def gen_boxplot_grouped():
         "series": [{"name": series, "points": [
             {"category": c, "min": lo, "q1": q1, "median": md, "q3": q3, "max": hi} for c, (lo, q1, md, q3, hi) in zip(cats, five)]}
             for series, (_, five) in boxes.items()],
+        "outliers": [{"series": s, "category": cats[k], "value": v} for (s, k), all_ in fliers.items() for v in all_],
     })
 
 

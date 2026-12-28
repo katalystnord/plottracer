@@ -1523,6 +1523,7 @@ impl CalibrationSession {
             }
             let old = std::mem::replace(&mut self.datasets[i].name, want.clone());
             retarget_error_relations(&mut self.datasets, &old, &want);
+            self.outliers_follow(&old, &want);
         }
     }
 
@@ -1570,6 +1571,7 @@ impl CalibrationSession {
         self.datasets[index].set_metadata(meta);
         let new = self.datasets[index].name.clone();
         retarget_error_relations(&mut self.datasets, &old, &new);
+        self.outliers_follow(&old, &new);
         None
     }
 
@@ -3224,6 +3226,9 @@ impl CalibrationSession {
                 fresh.set_slot_names(derived);
             }
         }
+        if self.holds_outliers(ai) {
+            fresh.set_slot_names(self.datasets[ai].get_slot_names().to_vec());
+        }
         self.datasets[ai] = fresh;
         self.cursors[ai] = SlotCursor::FRESH;
         self.clear_exploded();
@@ -4615,6 +4620,8 @@ pub struct BarCategoryColumn {
     pub cells: Vec<Vec<Option<f64>>>,
     pub supplied: Vec<Vec<bool>>,
     pub tuple_indices: Vec<Option<usize>>,
+    /// The values in each category, lowest first, of a series that holds outliers; empty for any other.
+    pub outliers: Vec<Vec<f64>>,
 }
 
 /// (series, category, tuple) of a tuple the table notes.
@@ -4781,8 +4788,9 @@ impl CalibrationSession {
 
     /// The notice for a file whose series have different shapes (layers), or None.
     pub fn get_layered_notice(&self) -> Option<&'static str> {
+        // the outliers of a box plot are part of its boxes
         let shapes: Vec<crate::layered_series::SeriesShape> =
-            self.datasets.iter().map(|d| crate::layered_series::SeriesShape { name: d.name.clone(), slots: d.get_slot_names().to_vec() }).collect();
+            self.datasets.iter().enumerate().filter(|(i, _)| self.config.id != "boxplot" || !self.holds_outliers(*i)).map(|(_, d)| crate::layered_series::SeriesShape { name: d.name.clone(), slots: d.get_slot_names().to_vec() }).collect();
         crate::layered_series::layered_notice(&shapes)
     }
 
@@ -4802,9 +4810,18 @@ impl CalibrationSession {
             let derived_at = derive.and_then(|dv| names.iter().position(|n| n == dv.label));
             let tuples = d.tuples_snapshot();
             let mut tuple_for: HashMap<usize, usize> = HashMap::new();
+            let outlying = self.holds_outliers(si);
+            let mut outliers = vec![Vec::new(); if outlying { categories.len() } else { 0 }];
             for ti in 0..tuples.len() {
                 let Some(idx) = self.category_index_of_tuple(d, ti as i64) else { continue };
+                if outlying {
+                    let p = tuples[ti].iter().flatten().flatten().next().and_then(|p| d.get_pixel(*p));
+                    outliers[idx].extend(p.and_then(|p| self.read0(p.x, p.y)));
+                }
                 if tuple_for.contains_key(&idx) {
+                    if outlying {
+                        continue;
+                    }
                     crowded.push((si, idx, ti));
                     continue;
                 }
@@ -4832,7 +4849,8 @@ impl CalibrationSession {
                     advisory.push(((si, ci, ti), kind));
                 }
             }
-            columns.push(BarCategoryColumn { series_index: si, series_name: d.name.clone(), value_columns: names, derived_column_index: derived_at, cells, supplied, tuple_indices });
+            outliers.iter_mut().for_each(|o: &mut Vec<f64>| o.sort_by(f64::total_cmp));
+            columns.push(BarCategoryColumn { outliers, series_index: si, series_name: d.name.clone(), value_columns: names, derived_column_index: derived_at, cells, supplied, tuple_indices });
         }
         let active = columns.get(self.active_dataset_index).or(columns.first());
         BarCategoryTable {
@@ -6031,6 +6049,67 @@ impl CalibrationSession {
         (added, open)
     }
 
+    /// Whether a series holds the points beyond the whiskers of another's boxes.
+    pub fn holds_outliers(&self, index: usize) -> bool {
+        self.datasets.get(index).is_some_and(|d| slots_are(&Self::own_slots(d), &crate::axes_type_configs::OUTLIER_SLOTS))
+    }
+
+    /// The series the outliers of `boxes` go to: the one named for it, made where there is none. It becomes the active
+    /// one. None for a type without outliers.
+    pub fn outliers_of(&mut self, boxes: usize) -> Option<usize> {
+        if self.config.id != "boxplot" || self.holds_outliers(boxes) {
+            return None;
+        }
+        let (name, color) = (format!("{} outliers", self.datasets.get(boxes)?.name), self.datasets[boxes].color_rgb.clone());
+        if let Some(i) = (0..self.datasets.len()).find(|&i| self.holds_outliers(i) && self.datasets[i].name == name) {
+            self.set_active_dataset(i as i64);
+            return Some(i);
+        }
+        let i = self.add_dataset(Some(&name));
+        self.set_slot_names(crate::axes_type_configs::OUTLIER_SLOTS.map(String::from).to_vec());
+        self.datasets[i].color_rgb = color;
+        Some(i)
+    }
+
+    /// The outliers of a series take its new name with it.
+    fn outliers_follow(&mut self, old: &str, new: &str) {
+        let of = format!("{old} outliers");
+        if let Some(i) = (0..self.datasets.len()).find(|&i| self.holds_outliers(i) && self.datasets[i].name == of) {
+            let others: Vec<&str> = self.datasets.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, d)| d.name.as_str()).collect();
+            self.datasets[i].name = unique_dataset_name(&format!("{new} outliers"), &others);
+        }
+    }
+
+    /// The series that holds the outliers of these boxes, where there is one.
+    pub fn outliers_series(&self, boxes: usize) -> Option<usize> {
+        (0..self.datasets.len()).find(|&i| self.boxes_of(i) == Some(boxes))
+    }
+
+    /// The series whose boxes these outliers belong to.
+    pub fn boxes_of(&self, outliers: usize) -> Option<usize> {
+        let name = self.datasets.get(outliers).filter(|_| self.holds_outliers(outliers))?.name.strip_suffix(" outliers")?;
+        self.datasets.iter().position(|d| d.name == name)
+    }
+
+    /// Records the points found beyond the whiskers of a series' boxes. That series stays the active one.
+    pub fn add_found_outliers(&mut self, at: &[(f64, f64)]) -> usize {
+        let boxes = self.active_dataset_index;
+        if at.is_empty() || self.axes.is_none() || self.category_axis_incomplete() {
+            return 0;
+        }
+        let Some(i) = self.outliers_of(boxes) else { return 0 };
+        let mut added = 0;
+        for p in at {
+            if !self.datasets[i].all_points().iter().any(|q| (q.x - p.0).hypot(q.y - p.1) < 1.0) {
+                self.cursors[i] = SlotCursor::FRESH;
+                added += usize::from(self.add_data_point(p.0, p.1).is_ok());
+            }
+        }
+        self.cursors[i] = SlotCursor::FRESH;
+        self.set_active_dataset(boxes as i64);
+        added
+    }
+
     /// Looks for the figure's own tick marks along the marked category axis.
     pub fn detect_category_ticks(&self, image: &plottracer_core::algorithms::sample_pixel::PixelSource) -> Option<CategoryTickDetection> {
         use plottracer_core::algorithms::axis_ticks::{find_axis_ticks, DetectTicksOptions, Point2D as T};
@@ -6754,6 +6833,7 @@ impl CalibrationSession {
     pub fn plan_series(&self) -> Vec<crate::auto_extract::PlanSeries> {
         self.get_dataset_infos()
             .into_iter()
+            .filter(|i| !self.holds_outliers(i.index))
             .map(|i| crate::auto_extract::PlanSeries { index: i.index, name: i.name, point_count: i.point_count, color: Some(i.color.to_vec()) })
             .collect()
     }

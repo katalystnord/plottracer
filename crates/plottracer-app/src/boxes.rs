@@ -4,6 +4,7 @@
 use crate::raster::Raster;
 use crate::workspace::Workspace;
 use plottracer_core::algorithms::box_find::{find_boxes, FoundBox};
+use plottracer_core::algorithms::box_outliers::find_outliers;
 use plottracer_core::algorithms::find_lines::ink::Rgb;
 use plottracer_core::algorithms::line_style::paper_colour;
 use plottracer_core::algorithms::sample_pixel::PixelSource;
@@ -17,6 +18,11 @@ fn far(a: &Rgb, b: &Rgb) -> f64 {
 
 fn s(n: usize) -> &'static str {
     if n == 1 { "" } else { "es" }
+}
+
+/// What is said of the points found beyond the whiskers.
+pub(crate) fn said_of_outliers(n: usize, series: &str) -> Option<String> {
+    (n > 0).then(|| format!("{n} point{} beyond the whiskers {} in the series \u{201c}{series} outliers\u{201d}.", if n == 1 { "" } else { "s" }, if n == 1 { "is" } else { "are" }))
 }
 
 /// The color a box is told by: its fill, or its line where it is filled with the paper's color or with white.
@@ -56,11 +62,14 @@ impl Workspace {
         self.session.get_config().auto_extract_kind == Some(AutoExtractKind::Boxes)
     }
 
+    fn boxes_area(&self, img: &Raster) -> (f64, f64, f64, f64) {
+        self.search_region().map_or((0.0, 0.0, img.width as f64, img.height as f64), |r| (r.x, r.y, r.width, r.height))
+    }
+
     fn boxes_on(&self, img: &Raster) -> Seen {
         let source = PixelSource { data: &img.rgba, width: img.width, height: img.height };
-        let r = self.search_region().map_or((0.0, 0.0, img.width as f64, img.height as f64), |r| (r.x, r.y, r.width, r.height));
         let paper = paper_colour(&img.rgba, img.width, img.height);
-        find_boxes(&source, r, self.session.is_rotated_bar()).into_iter().map(|b| { let c = color_of(&b, &paper); (b, c) }).collect()
+        find_boxes(&source, self.boxes_area(img), self.session.is_rotated_bar()).into_iter().map(|b| { let c = color_of(&b, &paper); (b, c) }).collect()
     }
 
     /// The colors that tell the boxes apart, with no legend. Where no two boxes share a category they are one series,
@@ -78,8 +87,14 @@ impl Workspace {
         let one = self.session.get_config().tuple_noun == Some("candle") || (bands.len() == n && !bands.contains(&None));
         let paper = paper_colour(&img.rgba, img.width, img.height);
         let mut colors: Vec<Rgb> = Vec::new();
-        for (_, c) in &seen {
-            if !colors.iter().any(|k| far(k, c) < SAME_INK || far(&toward(&paper, k, c), c) < SAME_INK / 2.0) {
+        let mut lines: Vec<Rgb> = Vec::new();
+        for (b, c) in &seen {
+            // a thin outline is drawn fainter than it is; a fill is not
+            let faint = *c == b.line && lines.iter().any(|k| far(&toward(&paper, k, c), c) < SAME_INK / 2.0);
+            if !faint && !colors.iter().any(|k| far(k, c) < SAME_INK) {
+                if *c == b.line {
+                    lines.push(*c);
+                }
                 colors.push(*c);
             }
         }
@@ -117,6 +132,21 @@ impl Workspace {
         Some(read)
     }
 
+    /// Records these boxes in the active series, and the points beyond their whiskers in one beside it: how many boxes,
+    /// how many of them with a mark that could not be told, and how many points.
+    pub(crate) fn record_boxes(&mut self, img: &Raster, boxes: &[FoundBox]) -> (usize, usize, usize) {
+        let (placed, open) = self.session.add_found_boxes(boxes);
+        if self.session.get_config().id != "boxplot" {
+            return (placed, open, 0);
+        }
+        // every box of the figure has a say in what is one of its markers, and what a label
+        let all: Vec<FoundBox> = self.boxes_on(img).into_iter().map(|b| b.0).collect();
+        let source = PixelSource { data: &img.rgba, width: img.width, height: img.height };
+        let far = find_outliers(&source, self.boxes_area(img), self.session.is_rotated_bar(), &all);
+        let mine: Vec<(f64, f64)> = all.iter().zip(far).filter(|(b, _)| boxes.contains(b)).flat_map(|(_, o)| o).collect();
+        (placed, open, self.session.add_found_outliers(&mine))
+    }
+
     /// The boxes of a color, each by its marks. In Auto-extract the other series' colors are known, and where one series
     /// holds every box the color is not asked.
     pub(crate) fn trace_boxes(&mut self, img: &Raster, target: Rgb) -> Result<(String, bool), String> {
@@ -130,13 +160,14 @@ impl Workspace {
         if boxes.is_empty() {
             return Err(format!("No {noun} of this color was found - pick the color inside a {noun} or on its outline, or place its marks by hand with Place points."));
         }
-        let (placed, open) = self.session.add_found_boxes(&boxes);
+        let (placed, open, far) = self.record_boxes(img, &boxes);
         let plural = if noun == "box" { s(placed) } else if placed == 1 { "" } else { "s" };
         let missing = match open {
             0 => String::new(),
             1 => format!(" One {noun} has no median drawn that could be told: place it by hand."),
             n => format!(" {n} {noun}{} have no median drawn that could be told: place it by hand.", if noun == "box" { "es" } else { "s" }),
         };
-        Ok((format!("Placed {placed} {noun}{plural}, each by its {} marks.{missing}", if noun == "candle" { "four" } else { "five" }), placed > 0))
+        let beyond = said_of_outliers(far, &self.session.get_dataset().name).map_or_else(String::new, |t| format!(" {t}"));
+        Ok((format!("Placed {placed} {noun}{plural}, each by its {} marks.{missing}{beyond}", if noun == "candle" { "four" } else { "five" }), placed > 0))
     }
 }

@@ -84,6 +84,15 @@ pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
                     on.then(|| "Click to select this bar on the figure".into())
                 };
                 let last = c.value_columns.len().saturating_sub(1);
+                // any number of outliers stand in one category
+                if let Some(all) = c.outliers.get(ci).filter(|o| o.len() > 1) {
+                    let text: Vec<String> = all.iter().map(|v| fmt_value(rounder.at_data(&[*v], 0))).collect();
+                    let mut cell = Cell::text(text.join("; "));
+                    cell.target = target.clone();
+                    cell.tip = Some(format!("{} outliers. Each is a point on the figure: drag it there to move it.", all.len()).into());
+                    row.push(cell);
+                    continue;
+                }
                 for i in 0..c.value_columns.len() {
                     let mut cell = match cells.get(i).copied().flatten() {
                         None => Cell::text("-").ink(Ink::Legend),

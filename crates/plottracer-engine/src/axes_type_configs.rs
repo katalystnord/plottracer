@@ -424,6 +424,8 @@ pub const GRAPH_TYPE_METADATA_KEY: &str = "graphType";
 
 pub const HISTOGRAM_SLOTS: [&str; 2] = ["Bin start", "Bin end"];
 pub const OPPOSITE_CORNER_SLOTS: [&str; 2] = ["Corner", "Opposite corner"];
+/// The one mark of a series that holds the points beyond the whiskers of another's boxes: any number to a category.
+pub const OUTLIER_SLOTS: [&str; 1] = ["Outlier"];
 pub const BOX_PLOT_SLOTS: [&str; 5] = ["Whisker Lo", "Q1", "Median", "Q3", "Whisker Hi"];
 pub const CANDLESTICK_SLOTS: [&str; 4] = ["Low", "Open", "Close", "High"];
 pub const PIE_SECTOR_SLOTS: [&str; 2] = ["Sector start", "Sector end"];

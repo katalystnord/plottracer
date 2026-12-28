@@ -32,7 +32,7 @@ for k in range(count):
                            medianprops=dict(color=r.choice(["k", "tab:orange", "red"]) if fill != "color" else "k", lw=lw * r.choice([1, 2])),
                            flierprops=dict(marker=fly, markersize=r.choice([3, 5, 7])), meanprops=dict(marker=mean, markersize=5))
             for s, x in zip(matplotlib.cbook.boxplot_stats(data), at):
-                drawn.append((x, width, [s["whislo"], s["q1"], s["med"], s["q3"], s["whishi"]]))
+                drawn.append((x, width, [s["whislo"], s["q1"], s["med"], s["q3"], s["whishi"]], list(s["fliers"])))
         (ax.set_yticks if lying else ax.set_xticks)(range(1, cats + 1), [f"C{c}" for c in range(cats)])
         fig.canvas.draw(); buf = io.BytesIO(); fig.savefig(buf, dpi=dpi); a = Image.open(buf).convert("RGB")
         if quality:
@@ -41,10 +41,10 @@ for k in range(count):
         def px(x, v):
             u, w = ax.transData.transform((v, x) if lying else (x, v)); return (float(u), float(h - w))
         boxes = []
-        for x, w, m in drawn:
+        for x, w, m, far in drawn:
             across, along = (1, 0) if lying else (0, 1)
             marks = [px(x, v)[along] for v in m]
-            boxes.append({"x": px(x, m[2])[across], "w": abs(px(x + w, m[2])[across] - px(x, m[2])[across]), "marks": marks})
+            boxes.append({"x": px(x, m[2])[across], "w": abs(px(x + w, m[2])[across] - px(x, m[2])[across]), "marks": marks, "outliers": [px(x, v)[along] for v in far]})
         p = ax.get_window_extent()
         said[str(k)] = {"plot": {"x0": p.x0, "y0": h - p.y1, "width": p.width, "height": p.height}, "lying": lying, "boxes": boxes,
                         "style": f"{look} dpi {dpi} cats {cats} groups {groups} fill {fill} lw {lw} wls {wls} caps {caps} mean {mean} notch {notch} fly {fly} q {quality} lying {lying}"}

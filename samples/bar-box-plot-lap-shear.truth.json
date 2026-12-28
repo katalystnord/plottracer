@@ -111,5 +111,32 @@
         }
       ]
     }
+  ],
+  "outliers": [
+    {
+      "series": "Dry",
+      "category": "Epoxy",
+      "value": 40.5
+    },
+    {
+      "series": "Dry",
+      "category": "Urethane",
+      "value": 25
+    },
+    {
+      "series": "Dry",
+      "category": "Urethane",
+      "value": 26.2
+    },
+    {
+      "series": "Wet",
+      "category": "Acrylic",
+      "value": 3.5
+    },
+    {
+      "series": "Wet",
+      "category": "Hybrid",
+      "value": 28.5
+    }
   ]
 }

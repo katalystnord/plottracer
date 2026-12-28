@@ -967,6 +967,11 @@ impl Workspace {
         if self.points_in(&[into]) > 0 {
             self.session.clear_points();
         }
+        if let Some(o) = self.session.outliers_series(into) {
+            self.session.set_active_dataset(o as i64);
+            self.session.clear_points();
+            self.session.set_active_dataset(into as i64);
+        }
         self.session.rename_dataset(into, name);
         self.session.set_dataset_color(into, colour);
         into
@@ -1031,7 +1036,9 @@ impl Workspace {
                     return run.not_read(entry, format!("{name}: {}", self.extraction.said.info.clone().unwrap_or_default()));
                 }
                 let whole = self.shapes_in(into);
-                run.said[entry] = Some(auto_extract_line(&name, &ReadCounts { points: points as f64, lines: None, gaps: None, shapes: whole }));
+                let line = auto_extract_line(&name, &ReadCounts { points: points as f64, lines: None, gaps: None, shapes: whole });
+                let far = self.session.outliers_series(into).map_or(0, |o| self.points_in(&[o]));
+                run.said[entry] = Some(crate::boxes::said_of_outliers(far, &name).map_or(line.clone(), |t| format!("{line}. {t}")));
                 run.read_any = true;
                 if let Some(eb) = &run.error_bars[entry] {
                     let text = error_bars_seen_text(&name, eb.count as f64);
@@ -1178,6 +1185,7 @@ impl Workspace {
     }
 
     fn auto_boxes(&mut self, run: &mut AutoRun, read: Vec<Vec<FoundBox>>) {
+        let Some(img) = self.reading_image() else { return };
         for (n, boxes) in read.iter().enumerate() {
             let name = run.name(n);
             if boxes.is_empty() {
@@ -1186,9 +1194,10 @@ impl Workspace {
             }
             // a box filled with the paper's color shows its points in the ink of its outline
             let into = self.open_series(run, n, &name, self.color_of_box(&boxes[0]));
-            self.session.add_found_boxes(boxes);
+            let far = self.record_boxes(&img, boxes).2;
             let counts = ReadCounts { points: self.points_in(&[into]) as f64, lines: None, gaps: None, shapes: self.shapes_in(into) };
-            run.said[n] = Some(auto_extract_line(&name, &counts));
+            let line = auto_extract_line(&name, &counts);
+            run.said[n] = Some(crate::boxes::said_of_outliers(far, &name).map_or(line.clone(), |t| format!("{line}. {t}")));
             run.read_any = true;
         }
     }
