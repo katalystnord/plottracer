@@ -19,7 +19,10 @@ same commit as the work. Where a line says *suggested*, it is Claude's suggestio
 - [x] The shaded band around a line, read into the error columns; the same for AI agents (details below)
 - [ ] David has tried it on his own figures
 
-## 3.5: boxes (*suggested, order and content*)
+The order of 3.5 to 3.11 is *suggested*; the web version comes last (David, 2026-12-28). The old roadmap had
+only a name for 3.8, 3.9 and 3.11: what they say is Claude's reading of it, for David to correct.
+
+## 3.5: boxes
 
 - [ ] **Box plots read automatically:** the two whisker ends, the quartiles and the median of every box, upright and
       sideways, filled and not, several to a category. Today each box takes five clicks
@@ -27,15 +30,7 @@ same commit as the work. Where a line says *suggested*, it is Claude's suggestio
 - [ ] **Outliers:** the points drawn beyond a box's whiskers. The table has no place for them yet
 - [ ] **`plottracer read` recognizes** bubble and mosaic charts without `--type`
 
-## The web version
-
-- [ ] Where it opens: David's to decide. *Suggested: plottracer.com/app*
-- [ ] A host that takes a 29 MB file. With the two headers of `web/build.sh` the models run on up to four threads,
-      without them on one, so slower
-- [ ] A "Try it in your browser" button on the website (*suggested*)
-- [ ] Tried in Safari. Firefox 162 runs it (2026-12-24)
-
-## Read better, in no version yet
+## 3.6: lines and points read better
 
 - [ ] Bands of three lines and more over each other: better told apart
 - [ ] Scatter markers read into two series, where the color tolerance reaches the next entry's shade: 3230 of the 29,315
@@ -45,13 +40,37 @@ same commit as the work. Where a line says *suggested*, it is Claude's suggestio
 - [ ] The marker model where each series has an ink of its own, for "Keep only the markers" (*suggested by Claude, for
       David to try and correct*)
 
-## Not placed
+## 3.7: forest plots
 
-- Forest plots (skipped for now; David, 2026-12-20)
-- Extraction checked by a second method
-- Autotrace
-- A review of the data and plot model
-- Typable error cells
+- [ ] Categories down the side, a marker with an interval on each row (`docs/error-bars-design.md`). Skipped on 2026-12-20,
+      placed here once whiskers are read well
+
+## 3.8: error cells that can be typed in
+
+- [ ] An error's value typed in the table moves its cap on the figure
+
+## 3.9: extraction checked by a second method
+
+- [ ] What was read is checked by another way of reading it, and what disagrees is shown
+
+## 3.10: autotrace
+
+- [ ] Not described yet
+
+## 3.11: the data and plot model reviewed
+
+- [ ] What each graph type records, against what is needed to draw the figure again
+
+## 3.12: the web version
+
+- [ ] Where it opens: David's to decide. *Suggested: plottracer.com/app*
+- [ ] A host that takes a 29 MB file. With the two headers of `web/build.sh` the models run on up to four threads,
+      without them on one, so slower
+- [ ] A "Try it in your browser" button on the website (*suggested*)
+- [ ] Tried in Safari. Firefox 162 runs it (2026-12-24)
+
+## Beside the versions
+
 - An agent working by itself in the app: David starts those sessions himself
 - Speed and memory on a slower computer, a real one: holding the app to two cores gave no trustworthy numbers (2026-12-24)
 - What outside contributors agree to, before the first contribution is accepted (*suggested*)
