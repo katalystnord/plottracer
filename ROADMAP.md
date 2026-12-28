@@ -7,17 +7,12 @@ same commit as the work. Where a line says *suggested*, it is Claude's suggestio
 
 | | |
 |---|---|
-| **PlotTracer 3** (Rust) | 3.3.0 out 2026-12-28 for Linux, Windows and Mac. |
-| **Next** | 3.4, bands around a line: built, on the apt server as a test version, for David to try. |
+| **PlotTracer 3** (Rust) | 3.4.0 out 2026-12-28 for Linux, Windows and Mac. |
+| **Next** | 3.5, boxes read automatically: the finder is being built. |
 | **The web version** | Every release has it as a zip. The address where it opens is not decided yet. |
 | **PlotTracer 2** (TypeScript) | 2.9.8 was its last version. Its code is public in `plottracer-ts`. |
 
 **Before everything else in this file:** what bothers David when he uses PlotTracer on his own figures.
-
-## 3.4: bands around a line
-
-- [x] The shaded band around a line, read into the error columns; the same for AI agents (details below)
-- [ ] David has tried it on his own figures
 
 The versions and their order are David's (2026-12-28). The old roadmap had only a name for the typed error cells, 3.7 and
 3.9: what they say is Claude's reading of it, for David to correct.
@@ -98,6 +93,7 @@ of what was read is true.
 | 3.1 | 2026-12-28 | Export at chosen X values, degrees and minutes, JPEG 2000 |
 | 3.2 | 2026-12-28 | Several graphs on one figure, keys drawn in bands, the command line |
 | 3.3 | 2026-12-28 | Bubble charts, mosaic charts, areas |
+| 3.4 | 2026-12-28 | Bands around a line |
 
 ## Done, in detail
 
