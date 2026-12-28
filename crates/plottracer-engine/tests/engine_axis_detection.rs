@@ -41,6 +41,7 @@ fn axis_of(v: &Value) -> AxisFromLabels {
             })
             .collect(),
         unused: Vec::new(),
+        past: None,
     }
 }
 fn read_of(v: &Value) -> AxesFromLabels {

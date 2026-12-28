@@ -342,6 +342,21 @@ pub fn ink_box(data: &[u8], width: usize, height: usize, b: &IBox) -> IBox {
     if ix0 == f64::INFINITY { *b } else { IBox { x0: ix0, y0: iy0, x1: ix1, y1: iy1 } }
 }
 
+/// The texts without the numbers that end a name beside the plot: the year in "Okafor 2011" is no place on an axis.
+fn without_names(text: &[PlacedText], pa: &IBox) -> Vec<PlacedText> {
+    let named = |s: &str| s.trim_start().chars().take_while(|c| c.is_alphabetic()).count() >= 3;
+    let of_a_name = |t: &PlacedText| {
+        let (b, high) = (&t.r#box, t.r#box.y1 - t.r#box.y0);
+        b.x1 <= pa.x0 + 4.0
+            && is_numeric(&t.str)
+            && text.iter().any(|o| {
+                let level = b.y1.min(o.r#box.y1) - b.y0.max(o.r#box.y0) > 0.5 * high;
+                level && named(&o.str) && o.r#box.x0 < b.x0 - high && o.r#box.x1 > b.x0 - 1.2 * high
+            })
+    };
+    text.iter().filter(|t| !of_a_name(t)).cloned().collect()
+}
+
 /// The picture's pixels, RGBA.
 #[derive(Clone, Copy, Debug)]
 pub struct Picture<'a> {
@@ -359,6 +374,7 @@ pub fn picture_axes(dets: &[Detection], crop_reads: &[Vec<CropRead>], band_words
         Some(p) => read0.into_iter().map(|t| PlacedText { r#box: ink_box(p.data, p.width, p.height, &t.r#box), ..t }).collect(),
         None => read0,
     };
+    let text = plot_area(dets).map_or_else(|| text.clone(), |pa| without_names(&text, &pa));
     // The rules in label_calibration are in PDF points; a picture has none, so the labels' own height stands in,
     // taken as 9 pt (the research's scale).
     let heights: Vec<f64> = text.iter().filter(|t| is_numeric(&t.str)).map(|t| t.size).collect();
@@ -516,6 +532,11 @@ pub fn on_axis_lines(read: &AxesFromLabels, lines: &AxisLines) -> AxesFromLabels
         for p in &mut a.pairs {
             p.tick = if along_x { [p.tick[0], line] } else { [line, p.tick[1]] };
         }
+        if let Some(past) = &mut a.past {
+            for t in past.pairs.iter_mut().map(|p| &mut p.tick).chain([&mut past.at]) {
+                t[usize::from(along_x)] = line;
+            }
+        }
         a
     };
     let points = read.points.as_ref().map(|ps| {
@@ -566,7 +587,8 @@ pub(crate) fn scale_of(a: &AxisFromLabels) -> Option<impl Fn(f64) -> f64> {
 /// the Y axis's top.
 pub fn at_corners(read: &AxesFromLabels, corners: &IBox) -> AxesFromLabels {
     let none = || AxesFromLabels { points: None, ..read.clone() };
-    if !read.x.ok() || !read.y.ok() {
+    // no one scale reaches from corner to corner of a broken axis
+    if !read.x.ok() || !read.y.ok() || read.x.past.is_some() || read.y.past.is_some() {
         return none();
     }
     let (Some(sx), Some(sy)) = (scale_of(&read.x), scale_of(&read.y)) else { return none() };

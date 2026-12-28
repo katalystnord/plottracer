@@ -808,6 +808,102 @@ def gen_boxplot_grouped():
     })
 
 
+def gen_forest():
+    """A meta-analysis: seven studies and their pooled estimate, on a log axis (3.6).
+    One marker to a row with its 95% interval, the names down the side."""
+    name = "forest-curing-additive"
+    rows = [("Lindgren 2009", 0.72, 0.48, 1.08), ("Okafor 2011", 0.55, 0.36, 0.84), ("Moreau 2013", 1.12, 0.70, 1.79),
+            ("Tanaka 2014", 0.81, 0.62, 1.06), ("Silva 2016", 0.64, 0.41, 1.00), ("Novak 2019", 0.90, 0.71, 1.14),
+            ("Haddad 2022", 0.47, 0.27, 0.82), ("Pooled", 0.76, 0.67, 0.86)]
+    fig, ax = plt.subplots(figsize=(9, 6), dpi=100)
+    fig.patch.set_facecolor("white")
+    for i, (_, m, lo, hi) in enumerate(rows):
+        pooled = i == len(rows) - 1
+        ax.plot([lo, hi], [i, i], color="black", linewidth=1.6)
+        ax.plot([m], [i], marker="D" if pooled else "s", markersize=11 if pooled else 8, color="#1f4e79", linestyle="none")
+    ax.axvline(1, color="#888888", linewidth=1, linestyle="--")
+    ax.set_xscale("log")
+    ax.set_xlim(0.2, 2.5)
+    ax.set_xticks([0.2, 0.5, 1, 2], ["0.2", "0.5", "1", "2"])
+    ax.minorticks_off()
+    ax.set_yticks(range(len(rows)), [r[0] for r in rows])
+    ax.set_ylim(len(rows) - 0.5, -0.5)
+    ax.set_xlabel("Risk ratio of cracking, with additive / without (95% CI)", fontsize=12)
+    ax.set_title("Cracking after curing: seven studies", fontsize=15)
+    ax.tick_params(labelsize=11)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    fig.tight_layout()
+    fig.canvas.draw()
+    h = fig.get_figheight() * fig.dpi
+
+    def at(x, y):
+        sx, sy = ax.transData.transform((x, y))
+        return {"px": round(float(sx), 2), "py": round(float(h - sy), 2)}
+
+    left = 0.2
+    calib = {"imageWidth": 900, "imageHeight": 600, "anchors": {"v1": {**at(0.5, len(rows) - 0.5), "value": 0.5}, "v2": {**at(2, len(rows) - 0.5), "value": 2},
+                         "c1": at(left, 0), "c2": {**at(left, len(rows) - 1), "value": len(rows)}}, "options": {"isLog": True}}
+    _save(fig, name)
+    _write_truth(name, {
+        "source": {"imagePath": name + ".png", "note": "Synthetic ground truth - an estimate and its 95% interval per row."},
+        "graphType": "forest",
+        "axes": {"x": {"label": "Risk ratio", "min": 0.2, "max": 2.5, "log": True}},
+        "calibration": calib,
+        "series": [{"name": "Risk ratio", "points": [{"category": c, "value": m, "lower": lo, "upper": hi} for c, m, lo, hi in rows]}],
+    })
+
+
+def gen_bar_broken():
+    """Leaching of five metals: three small bars and two that go through the break of
+    the value axis (3.6). Two panels, each with its own scale, as such figures are made;
+    the scales differ, so only a calibration on both sides reads them."""
+    name = "bar-broken-leaching"
+    cats, vals = ["Cu", "Ni", "Pb", "Fe", "Ca"], [12.0, 18.5, 9.0, 243.0, 271.0]
+    fig, (top, low) = plt.subplots(2, 1, figsize=(9, 7), dpi=100, sharex=True, height_ratios=[2, 3])
+    fig.patch.set_facecolor("white")
+    for ax in (top, low):
+        ax.bar(cats, vals, color="#c2703d", width=0.6)
+        ax.tick_params(labelsize=12)
+    top.set_ylim(200, 300)
+    top.set_yticks([200, 250, 300])
+    low.set_ylim(0, 30)
+    low.set_yticks([0, 10, 20, 30])
+    top.spines["bottom"].set_visible(False)
+    top.tick_params(bottom=False)
+    low.spines["top"].set_visible(False)
+    for ax in (top, low):
+        ax.spines["right"].set_visible(False)
+    top.spines["top"].set_visible(False)
+    mark = {"marker": [(-1, -0.6), (1, 0.6)], "markersize": 11, "linestyle": "none", "color": "k", "mew": 1.3, "clip_on": False}
+    top.plot([0], [0], transform=top.transAxes, **mark)
+    low.plot([0], [1], transform=low.transAxes, **mark)
+    fig.suptitle("Metals leached from the coating in 30 days", fontsize=15)
+    fig.supylabel("Concentration (µg/L)", fontsize=13)
+    fig.subplots_adjust(left=0.12, right=0.97, top=0.92, bottom=0.08, hspace=0.05)
+    fig.canvas.draw()
+    h = fig.get_figheight() * fig.dpi
+
+    def at(ax, y, x=None):
+        sx, sy = ax.transData.transform((ax.get_xlim()[0] if x is None else x, y))
+        return {"px": round(float(sx), 2), "py": round(float(h - sy), 2)}
+
+    a, b = at(low, 30), at(top, 200)
+    calib = {"imageWidth": 900, "imageHeight": 700, "options": {"isBroken": True}, "anchors": {
+        "p1": {**at(low, 0), "value": 0}, "p2": {**at(low, 20), "value": 20},
+        "c1": at(low, 0, 0), "c2": {**at(low, 0, len(cats) - 1), "value": len(cats)},
+        "bbreak": {"px": a["px"], "py": round((a["py"] + b["py"]) / 2, 2)},
+        "bpast1": {**at(top, 250), "value": 250}, "bpast2": {**at(top, 300), "value": 300}}}
+    _save(fig, name)
+    _write_truth(name, {
+        "source": {"imagePath": name + ".png", "note": "Synthetic ground truth - bars through a broken value axis."},
+        "graphType": "bar",
+        "axes": {"y": {"label": "Concentration (µg/L)", "min": 0, "max": 300}},
+        "calibration": calib,
+        "series": [{"name": "Leached", "points": [{"category": c, "value": v} for c, v in zip(cats, vals)]}],
+    })
+
+
 def gen_candlestick():
     """Eight trading days as candlesticks, with the dates at 45 degrees.
 
@@ -1995,6 +2091,8 @@ if __name__ == "__main__":
     gen_band()
     gen_boxplot()
     gen_boxplot_grouped()
+    gen_forest()
+    gen_bar_broken()
     gen_candlestick()
     gen_polar()
     gen_ccr()

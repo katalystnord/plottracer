@@ -4,6 +4,7 @@
 use crate::raster::Raster;
 use crate::workspace::Workspace;
 use plottracer_core::algorithms::box_find::{find_boxes, FoundBox};
+use plottracer_core::algorithms::interval_find::find_intervals;
 use plottracer_core::algorithms::box_outliers::find_outliers;
 use plottracer_core::algorithms::find_lines::ink::Rgb;
 use plottracer_core::algorithms::line_style::paper_colour;
@@ -62,6 +63,24 @@ impl Workspace {
         self.session.get_config().auto_extract_kind == Some(AutoExtractKind::Boxes)
     }
 
+    /// How many rows with a marker and both ends of an interval the data area shows, read lying down.
+    pub(crate) fn rows_on(&self, img: &Raster) -> usize {
+        let source = PixelSource { data: &img.rgba, width: img.width, height: img.height };
+        find_intervals(&source, self.boxes_area(img), true).iter().filter(|r| r.marks[0].is_some() && r.marks[4].is_some()).count()
+    }
+
+    /// A forest plot, whose rows are read as boxes are: a line with something wider on it.
+    pub(crate) fn reads_rows(&self) -> bool {
+        self.config_id == "forest"
+    }
+
+    /// What the interval of a row is called: as typed in the Error bars card, or as the figure prints it, or just that.
+    fn interval_name(&self) -> String {
+        let typed = self.error_bars.base_name.trim();
+        let printed = self.error_bars.printed.first().map(|p| p.0.as_str());
+        if typed.is_empty() { printed.unwrap_or("Interval") } else { typed }.to_string()
+    }
+
     fn boxes_area(&self, img: &Raster) -> (f64, f64, f64, f64) {
         self.search_region().map_or((0.0, 0.0, img.width as f64, img.height as f64), |r| (r.x, r.y, r.width, r.height))
     }
@@ -69,7 +88,9 @@ impl Workspace {
     fn boxes_on(&self, img: &Raster) -> Seen {
         let source = PixelSource { data: &img.rgba, width: img.width, height: img.height };
         let paper = paper_colour(&img.rgba, img.width, img.height);
-        find_boxes(&source, self.boxes_area(img), self.session.is_rotated_bar()).into_iter().map(|b| { let c = color_of(&b, &paper); (b, c) }).collect()
+        let (area, lying) = (self.boxes_area(img), self.session.is_rotated_bar());
+        let found = if self.reads_rows() { find_intervals(&source, area, lying) } else { find_boxes(&source, area, lying) };
+        found.into_iter().map(|b| { let c = color_of(&b, &paper); (b, c) }).collect()
     }
 
     pub(crate) fn found_boxes(&self, img: &Raster) -> Vec<FoundBox> {
@@ -139,6 +160,11 @@ impl Workspace {
     /// Records these boxes in the active series, and the points beyond their whiskers in one beside it: how many boxes,
     /// how many of them with a mark that could not be told, and how many points.
     pub(crate) fn record_boxes(&mut self, img: &Raster, boxes: &[FoundBox]) -> (usize, usize, usize) {
+        if self.reads_rows() {
+            let name = self.interval_name();
+            let (placed, open) = self.session.add_found_rows(boxes, &name);
+            return (placed, open, 0);
+        }
         let (placed, open) = self.session.add_found_boxes(boxes);
         if self.session.get_config().id != "boxplot" {
             return (placed, open, 0);
@@ -165,6 +191,14 @@ impl Workspace {
             return Err(format!("No {noun} of this color was found - pick the color inside a {noun} or on its outline, or place its marks by hand with Place points."));
         }
         let (placed, open, far) = self.record_boxes(img, &boxes);
+        if noun == "row" {
+            let ends = match open {
+                0 => String::new(),
+                1 => " One has an end that is not drawn on the figure.".into(),
+                n => format!(" {n} have an end that is not drawn on the figure."),
+            };
+            return Ok((format!("Placed {placed} marker{} with the ends of {} interval{}.{ends}", if placed == 1 { "" } else { "s" }, if placed == 1 { "its" } else { "their" }, if placed == 1 { "" } else { "s" }), placed > 0));
+        }
         let plural = if noun == "box" { s(placed) } else if placed == 1 { "" } else { "s" };
         let missing = match open {
             0 => String::new(),

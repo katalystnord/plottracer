@@ -1,6 +1,7 @@
 //! Rust port of `axes/`.
 
 pub mod axes_shared;
+pub mod axis_break;
 pub mod bar;
 pub mod circular_chart_recorder;
 pub mod image;

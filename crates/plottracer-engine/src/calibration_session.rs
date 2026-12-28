@@ -44,7 +44,7 @@ use crate::axes_type_configs::{
     RepeatingStepInfo, StrMap, ValueSlot,
 };
 pub use crate::canvas_overlays::{CapHandle, DragLine, PlacedCalibPoint, PointRole};
-use crate::graphs::{shared_steps, SharedAxes};
+use crate::graphs::{of_value_axis, shared_steps, SharedAxes, BREAKS};
 use crate::histogram_glyph::Point2D as P2;
 use crate::data_area::{with_corner_moved, Corner, DataArea};
 use crate::error_relation::{clear_error_relations_to, retarget_error_relations};
@@ -693,9 +693,18 @@ impl CalibrationSession {
         for (k, v) in &from.option_values {
             let ours = self.config.options.iter().flatten().any(|o| o.key == k.as_str());
             // a value axis of its own has a scale of its own
-            let not_shared = shared == SharedAxes::Along && matches!(k.as_str(), "isLogY" | "isLog");
+            let not_shared = shared == SharedAxes::Along && of_value_axis(k);
             if ours && !not_shared {
                 self.option_values.insert(k.clone(), v.clone());
+            }
+        }
+        for (option, keys, _) in BREAKS {
+            if crate::axes_type_configs::option_bool(&self.option_values, option) {
+                for k in keys {
+                    if let Some(p) = from.placed.get(k) {
+                        self.placed.set(k, p.clone());
+                    }
+                }
             }
         }
         if self.supports_category_ticks() && from.supports_category_ticks() {
@@ -729,11 +738,22 @@ impl CalibrationSession {
                     changed = true;
                 }
             }
-            for o in self.config.options.iter().flatten().filter(|o| matches!(&*o.key, "isLogY" | "isLog") == is_values) {
+            for o in self.config.options.iter().flatten().filter(|o| of_value_axis(o.key) == is_values) {
                 let (before, after) = (was.options.get(&*o.key), now.option_values.get(&*o.key));
                 if before != after && self.option_values.get(&*o.key) == before {
                     if let Some(v) = after {
                         self.option_values.insert(o.key.to_string(), v.clone());
+                        changed = true;
+                    }
+                }
+            }
+            for (option, keys, _) in BREAKS.iter().filter(|b| b.2 == is_values) {
+                if !crate::axes_type_configs::option_bool(&self.option_values, option) {
+                    continue;
+                }
+                for k in keys {
+                    if let Some(p) = now.placed.get(k).filter(|p| Some(*p) != self.placed.get(k) && was.placed.get(k) == self.placed.get(k)) {
+                        self.placed.set(k, p.clone());
                         changed = true;
                     }
                 }
@@ -4101,6 +4121,15 @@ impl CalibrationSession {
         let Some(role) = role.or_else(|| role_from_drag(p2(datum_pixel), p2(cap_pixel))) else {
             return refusal("Drag from a data point out to its error cap.");
         };
+        // on a chart that lies down the value runs across: the end with the larger value is the upper one, as it is where
+        // error bars are found
+        let role = match role {
+            ErrorRole::Left | ErrorRole::Right if self.is_rotated_bar() => {
+                let value = |p: (f64, f64)| self.read0(p.0, p.1).unwrap_or(f64::NAN);
+                if value(cap_pixel) < value(datum_pixel) { ErrorRole::Lower } else { ErrorRole::Upper }
+            }
+            r => r,
+        };
         let base = js::trim(base_name).to_string();
         if base.is_empty() {
             return refusal("Name the error first, so its columns can carry that name (e.g. SD).");
@@ -5322,7 +5351,7 @@ impl CalibrationSession {
 
     /// The export's column headings.
     pub fn get_export_fields(&self) -> Vec<String> {
-        if self.config.id == "categorical" {
+        if self.config.marks_categories() {
             return if self.any_point_labels() { vec!["Position".into(), "Category".into(), "Value".into()] } else { vec!["Position".into(), "Value".into()] };
         }
         if self.config.axes_kind.as_str() == "spider" {
@@ -5341,7 +5370,7 @@ impl CalibrationSession {
 
     /// The table's value headings: the axes' last `data_dim` labels.
     pub fn get_table_value_labels(&self) -> Vec<String> {
-        if self.config.id == "categorical" {
+        if self.config.marks_categories() {
             return vec!["Value".into()];
         }
         match self.axes_any() {
@@ -5355,7 +5384,7 @@ impl CalibrationSession {
 
     /// Per value heading, the date format a date axis reads in, else None.
     pub fn get_table_date_formats(&self) -> Vec<Option<String>> {
-        if self.config.id == "categorical" {
+        if self.config.marks_categories() {
             return vec![None];
         }
         let Some(a) = self.axes_any() else { return self.config.value_labels.iter().map(|_| None).collect() };
@@ -5411,7 +5440,7 @@ impl CalibrationSession {
             }
         };
         let rows = self.get_datum_pixel_indices(dataset_index);
-        if self.config.id == "categorical" {
+        if self.config.marks_categories() {
             let with_category = self.any_point_labels();
             let labels = self.get_point_labels(dataset_index);
             return rows
@@ -6075,6 +6104,35 @@ impl CalibrationSession {
         boxes.len()
     }
 
+    /// The rows of a forest plot found on the picture: each marker a point, and the ends of its interval its error, under
+    /// this name. How many were added, and how many of them have an end that is not drawn.
+    pub fn add_found_rows(&mut self, rows: &[plottracer_core::algorithms::box_find::FoundBox], error: &str) -> (usize, usize) {
+        let ai = self.active_dataset_index;
+        if self.axes.is_none() || self.category_axis_incomplete() {
+            return (0, 0);
+        }
+        let rotated = self.is_rotated_bar();
+        let (mut added, mut open) = (0, 0);
+        for r in rows {
+            let across = (r.across.0 + r.across.1) / 2.0;
+            let place = |m: f64| if rotated { (m, across) } else { (across, m) };
+            let Some(at) = r.marks[2].map(place) else { continue };
+            if self.datasets[ai].all_points().iter().any(|q| (q.x - at.0).hypot(q.y - at.1) < 1.5) {
+                continue;
+            }
+            let _ = self.add_data_point(at.0, at.1);
+            added += 1;
+            let ends = [r.marks[0], r.marks[4]].map(|m| m.map(place));
+            for end in ends.into_iter().flatten() {
+                let value = |p: (f64, f64)| self.read0(p.0, p.1).unwrap_or(f64::NAN);
+                let role = if value(end) >= value(at) { ErrorRole::Upper } else { ErrorRole::Lower };
+                let _ = self.place_error_cap(ai as i64, at, end, error, false, true, Some(role));
+            }
+            open += usize::from(ends.contains(&None));
+        }
+        (added, open)
+    }
+
     /// Boxes or candles found on the picture, each recorded by its marks; one that is recorded already is left alone.
     /// How many were added, and how many of them have an open mark.
     pub fn add_found_boxes(&mut self, boxes: &[plottracer_core::algorithms::box_find::FoundBox]) -> (usize, usize) {
@@ -6227,6 +6285,16 @@ impl CalibrationSession {
         let b = self.bar_axes().filter(|b| b.has_declared_baseline())?;
         let point = b.data_to_pixel(b.get_baseline_value());
         self.detect_line_at(point)
+    }
+
+    /// Where the value axis leaves out a stretch: x on a chart whose bars lie, y on one whose bars stand.
+    pub fn break_pixel_for_detect(&self) -> Option<f64> {
+        let (at, lying) = match self.axes_any()? {
+            AnyAxes::Bar(b) => (b.break_pixel()?, self.is_rotated_bar()),
+            AnyAxes::XY(a) => (a.y_break_pixel()?, false),
+            _ => return None,
+        };
+        Some(if lying { at.0 } else { at.1 })
     }
 
     /// The value-0 pixel line a span's bars are severed at.

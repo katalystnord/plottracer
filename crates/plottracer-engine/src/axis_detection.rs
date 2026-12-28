@@ -67,6 +67,15 @@ pub(crate) fn ends(a: &AxisFromLabels) -> Option<(LabelPair, LabelPair)> {
     Some((sorted[0].clone(), sorted[last].clone()))
 }
 
+/// The break of an axis and the two points past it, (px, py, value) each: the numbers furthest apart.
+pub type BreakPoints = ((f64, f64), [(f64, f64, f64); 2]);
+
+pub fn break_points(a: &AxisFromLabels) -> Option<BreakPoints> {
+    let past = a.past.as_ref()?;
+    let (p, q) = (past.pairs.first()?, past.pairs.last()?);
+    Some(((past.at[0], past.at[1]), [(p.tick[0], p.tick[1], p.value), (q.tick[0], q.tick[1], q.value)]))
+}
+
 /// None when neither axis could be read: nothing to place, and the caller warns.
 pub fn calibration_from_labels(read: &AxesFromLabels) -> Option<DetectedCalibration> {
     let x = ends(&read.x);

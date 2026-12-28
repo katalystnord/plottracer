@@ -1,0 +1,83 @@
+{
+  "source": {
+    "imagePath": "bar-broken-leaching.png",
+    "note": "Synthetic ground truth - bars through a broken value axis."
+  },
+  "graphType": "bar",
+  "axes": {
+    "y": {
+      "label": "Concentration (\u00b5g/L)",
+      "min": 0,
+      "max": 300
+    }
+  },
+  "calibration": {
+    "imageWidth": 900,
+    "imageHeight": 700,
+    "options": {
+      "isBroken": true
+    },
+    "anchors": {
+      "p1": {
+        "px": 108.0,
+        "py": 644.0,
+        "value": 0
+      },
+      "p2": {
+        "px": 108.0,
+        "py": 414.54,
+        "value": 20
+      },
+      "c1": {
+        "px": 188.13,
+        "py": 644.0
+      },
+      "c2": {
+        "px": 792.87,
+        "py": 644.0,
+        "value": 5
+      },
+      "bbreak": {
+        "px": 108.0,
+        "py": 292.63
+      },
+      "bpast1": {
+        "px": 108.0,
+        "py": 170.73,
+        "value": 250
+      },
+      "bpast2": {
+        "px": 108.0,
+        "py": 56.0,
+        "value": 300
+      }
+    }
+  },
+  "series": [
+    {
+      "name": "Leached",
+      "points": [
+        {
+          "category": "Cu",
+          "value": 12.0
+        },
+        {
+          "category": "Ni",
+          "value": 18.5
+        },
+        {
+          "category": "Pb",
+          "value": 9.0
+        },
+        {
+          "category": "Fe",
+          "value": 243.0
+        },
+        {
+          "category": "Ca",
+          "value": 271.0
+        }
+      ]
+    }
+  ]
+}

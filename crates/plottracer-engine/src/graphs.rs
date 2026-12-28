@@ -42,6 +42,19 @@ pub(crate) fn shared_steps(from: &AxesTypeConfig, to: &AxesTypeConfig, shared: S
     })
 }
 
+/// The breaks an axis can have: the option that says there is one, its three steps, and whether it is on the axis the
+/// values are read on.
+pub(crate) const BREAKS: [(&str, [&str; 3], bool); 3] = [
+    ("isBrokenX", ["xbreak", "xpast1", "xpast2"], false),
+    ("isBrokenY", ["ybreak", "ypast1", "ypast2"], true),
+    ("isBroken", ["bbreak", "bpast1", "bpast2"], true),
+];
+
+/// Is this an option of the axis the values are read on, one that says how its numbers run?
+pub(crate) fn of_value_axis(option: &str) -> bool {
+    matches!(option, "isLogY" | "isLog") || BREAKS.iter().any(|b| b.0 == option && b.2)
+}
+
 /// Can a graph of type `to` stand on axes of a graph of type `from`?
 pub fn can_share_axes(from: &AxesTypeConfig, to: &AxesTypeConfig) -> bool {
     shared_steps(from, to, SharedAxes::Along).is_some()

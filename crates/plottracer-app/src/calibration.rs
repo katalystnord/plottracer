@@ -221,7 +221,8 @@ impl Workspace {
     /// Can automatic axis detection fill this type's walk?
     pub fn auto_axes_apply(&self) -> bool {
         let c = self.session.get_config();
-        let keys: Vec<String> = self.session.get_steps().into_iter().map(|s| s.key).collect();
+        // the steps of a break stand beside the axis's own, and are placed too where the numbers show one
+        let keys: Vec<String> = self.session.get_steps().into_iter().map(|s| s.key).filter(|k| !k.ends_with("break") && !k.contains("past")).collect();
         auto_axes_applies(c.axes_kind.as_str(), c.category_ticks.is_some(), &keys)
     }
 

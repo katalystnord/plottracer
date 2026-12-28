@@ -484,8 +484,86 @@ fn reset_asks_only_when_there_is_something_to_lose() {
 
 #[test]
 fn every_graph_type_has_a_walk_here() {
-    let here = include_str!("calibration.rs").to_owned() + include_str!("heatmap.rs");
+    let here = include_str!("calibration.rs").to_owned() + include_str!("heatmap.rs") + include_str!("forest.rs");
     for c in all_axes_type_configs() {
         assert!(here.contains(&format!("\"{}\"", c.label)), "no walk for {}", c.label);
     }
+}
+
+/// Broken axes. Cases: `docs/v3.6-broken-axes-cases.md`.
+fn broken_bars() -> App {
+    let t = truth("bar-broken-leaching");
+    let mut a = App::over("Bar", "bar-broken-leaching");
+    a.mark((108.0, 56.0), (873.0, 644.0));
+    let steps = |a: &mut App| a.w().session.get_steps().len();
+    assert_eq!(steps(&mut a), 4);
+    a.tick(Role::CheckBox, "Broken axis");
+    assert_eq!(steps(&mut a), 7);
+    a.tick(Role::CheckBox, "Broken axis");
+    assert_eq!(steps(&mut a), 4);
+    a.tick(Role::CheckBox, "Broken axis");
+    a.walk_anchors(&t);
+    a.shot("cal-broken");
+    a.calibrate();
+    a.press("Mark categories");
+    a
+}
+
+#[test]
+fn a_bar_figure_with_a_broken_axis() {
+    let a = broken_bars();
+    for (y, want) in [(506.4, 12.0), (644.0, 0.0), (186.8, 243.0), (122.5, 271.0)] {
+        close(a.reads(641.0, y)[0], want, 0.4);
+    }
+}
+
+#[test]
+fn bars_through_the_break_are_extracted_as_one_bar_each() {
+    let mut a = broken_bars();
+    a.0.key_press(egui::Key::Num4);
+    a.0.run_steps(3);
+    a.press("Color trace");
+    a.0.state_mut().w.extraction.inputs.color = "#c2703d".into();
+    a.0.run_steps(3);
+    a.press("Trace");
+    for _ in 0..3000 {
+        if !a.w().extraction.busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        a.0.step();
+    }
+    a.0.run_steps(3);
+    a.shot("bars-broken");
+    let s = &a.w().session;
+    let got: Vec<Vec<Option<f64>>> = s.get_tuple_rows(None).iter().map(|t| t.points.iter().map(|p| p.as_ref().and_then(|p| p.data.as_ref()).map(|d| d[0])).collect()).collect();
+    println!("{got:?}");
+    let mut tops: Vec<f64> = got.iter().map(|t| t.iter().flatten().copied().fold(f64::MIN, f64::max)).collect();
+    tops.sort_by(f64::total_cmp);
+    assert_eq!(tops.len(), 5, "{got:?}");
+    for (g, w) in tops.iter().zip([9.0, 12.0, 18.5, 243.0, 271.0]) {
+        close(*g, w, 0.01 * w + 0.1);
+    }
+}
+
+#[test]
+fn a_broken_axis_is_saved_and_a_typed_value_goes_past_the_break() {
+    let a = broken_bars();
+    let f = std::env::temp_dir().join(format!("plottracer-broken-{}.zip", std::process::id()));
+    std::fs::write(&f, a.w().project_to_save().unwrap().bytes().unwrap()).unwrap();
+    let mut b = plottracer_app::app::PlotTracerApp::default();
+    b.open_path(&f);
+    let _ = std::fs::remove_file(&f);
+    let s = &mut b.w.session;
+    assert_eq!(b.w.notice, None);
+    assert!(s.is_calibrated() && s.get_steps().len() == 7, "{:?}", s.get_calibration_error());
+    let n = s.add_bar_detect_boxes(&[((143.0, 506.4), (233.0, 644.0))]);
+    assert_eq!(n, 1);
+    let top = |s: &plottracer_engine::calibration_session::CalibrationSession| s.get_dataset().get_pixel(0).unwrap().y;
+    assert!((top(s) - 506.4).abs() < 1.0);
+    // 100 lies in the stretch left out
+    assert!(!s.set_data_point_value(0, 0, 100.0));
+    assert!((top(s) - 506.4).abs() < 1.0);
+    assert!(s.set_data_point_value(0, 0, 250.0));
+    assert!((top(s) - 170.73).abs() < 1.0, "{}", top(s));
 }

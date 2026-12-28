@@ -66,7 +66,7 @@ fn axis(v: &Value) -> AxisFromLabels {
     } else {
         Err(v["reason"].as_str().unwrap().to_string())
     };
-    AxisFromLabels { axis: v["axis"].as_str().unwrap().chars().next().unwrap(), outcome, pairs, unused: Vec::new() }
+    AxisFromLabels { axis: v["axis"].as_str().unwrap().chars().next().unwrap(), outcome, pairs, unused: Vec::new(), past: None }
 }
 
 fn read(v: &Value) -> AxesFromLabels {

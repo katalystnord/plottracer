@@ -307,8 +307,8 @@ impl Run<'_> {
         };
         let mut refused = axes(&mut app);
         let mut kind = kind;
-        // four types look like another to the classifiers, and are told by their marks
-        if let Some(t) = app.w.type_by_marks().filter(|_| self.wish.kind.is_none() && app.w.session.is_calibrated()) {
+        // five types look like another to the classifiers, and are told by their marks
+        if let Some(t) = app.w.type_by_marks().filter(|_| self.wish.kind.is_none()) {
             app.w.change_type(t);
             kind = name(t).map_or(kind, |c| c.label.to_string());
             if !app.w.session.is_calibrated() {

@@ -121,3 +121,35 @@ fn a_file_of_several_graphs_names_each() {
     let j: serde_json::Value = serde_json::from_str(&graphs_json(&[("Left".into(), "xy".into(), "[1,2]".into()), ("Right".into(), "bar".into(), "{\"a\":1}".into())])).unwrap();
     assert_eq!(j, serde_json::json!({"graphs": [{"graph": "Left", "graphType": "xy", "data": [1, 2]}, {"graph": "Right", "graphType": "bar", "data": {"a": 1}}]}));
 }
+
+/// Broken axes (3.6): a break belongs to its axis, so it goes where the axis goes.
+#[test]
+fn a_break_goes_with_the_axis_it_is_on() {
+    let mut from = CalibrationSession::new(config_by_id("xy").unwrap());
+    from.set_option("isBrokenX", "true");
+    from.set_option("isBrokenY", "true");
+    let places = [(100.0, 400.0, "0"), (200.0, 400.0, "10"), (100.0, 400.0, "0"), (100.0, 300.0, "10"), (250.0, 400.0, ""), (300.0, 400.0, "100"), (400.0, 400.0, "120"), (100.0, 250.0, ""), (100.0, 200.0, "500"), (100.0, 100.0, "600")];
+    for (x, y, v) in places {
+        from.handle_calibration_click(x, y);
+        if !v.is_empty() {
+            from.confirm_calibration_values(&[v.to_string()]);
+        }
+    }
+    assert!(from.is_calibrated() || from.run_calibration(), "{:?}", from.get_calibration_error());
+    let at = |s: &CalibrationSession| s.get_axes().unwrap().pixel_to_data(350.0, 150.0);
+    assert_eq!(at(&from), [110.0, 550.0]);
+    let mut both = beside(&from, "xy", SharedAxes::Both);
+    assert_eq!(at(&both), [110.0, 550.0]);
+    // its own Y axis: X's break comes along, Y's does not
+    let along = beside(&from, "xy", SharedAxes::Along);
+    assert_eq!(along.get_steps().len(), 7);
+    assert_eq!(along.get_current_step().unwrap().key, "y1");
+    // the first graph's break is corrected: the other follows
+    let was = from.standing();
+    from.choose_step("xpast2");
+    from.handle_calibration_click(400.0, 400.0);
+    from.confirm_calibration_values(&["140".to_string()]);
+    assert!(from.is_calibrated() || from.run_calibration());
+    assert!(both.follow_axes(&was, &from));
+    assert_eq!(at(&both), [120.0, 550.0]);
+}

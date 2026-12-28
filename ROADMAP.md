@@ -43,10 +43,12 @@ The versions and their order are David's (2026-12-28). The old roadmap had only 
       wrong. Not kept (*suggested by Claude, for David to try and correct*)
 - [ ] The marker model where each series has an ink of its own, for "Keep only the markers" (*suggested by Claude, for
       David to try and correct*)
-- [ ] **Forest plots:** categories down the side, a marker with an interval on each row (`docs/error-bars-design.md`).
-      Skipped on 2026-12-20, placed here by David on 2026-12-28
-- [ ] **Broken axes:** an axis that leaves out a stretch, with a number scale on each side of the break (*suggested by
-      Claude, for David to try and correct*)
+- [x] **Forest plots:** categories down the side, a marker with an interval on each row. A graph type of its own, read
+      whole by itself, names and intervals too (`docs/v3.6-forest-cases.md`). *That it is a type of its own, beside Line,
+      is suggested by Claude, for David to try and correct*
+- [x] **Broken axes:** an axis that leaves out a stretch, with a number scale on each side of the break
+      (`docs/v3.6-broken-axes-cases.md`). Found by automatic axis detection too, where its numbers show it. *How it is
+      asked for is suggested by Claude, for David to try and correct*
 
 ## 3.7: extraction checked by a second method
 
@@ -63,10 +65,10 @@ of what was read is true.
 | Vertical bars | 9 of 30 | 12 | 11 |
 | Lines | 6 of 30 | 8 | 5 |
 | Scatter | 4 of 30 | 6 | 2 |
-| Horizontal bars | 0 of 30 | 0 | 29 |
+| Horizontal bars | 0 of 30, with 3.6: 10 | 0, with 3.6: 15 | 29, with 3.6: 5 |
 | Box plots | 0 of 30, with 3.5: 15 | 0, with 3.5: 22 | 4 |
 
-- [ ] Horizontal bars: in 27 of the 30 it sees that they are horizontal, and then asks for a box to be ticked
+- [x] Horizontal bars: it saw that they are horizontal and asked for a box to be ticked; now it ticks the box (done in 3.6)
 - [ ] The axes of vertical bars: 11 of 30 stop there
 - [ ] Error bars and bands recorded without being asked for
 - [ ] Pie, spider, polar and ternary figures, which stop at their axes (*suggested: the center of a pie and the spokes of a

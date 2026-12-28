@@ -162,3 +162,21 @@ pub fn read_png(rel: &str) -> Image {
     };
     Image { width: w, height: h, data }
 }
+
+/// The options of a broken axis are new in 3.6: an answer of ours without them, where none is ticked, to compare with one
+/// recorded before. One that is ticked stays, and differs.
+#[allow(dead_code)]
+pub fn without_breaks(v: &mut Value) {
+    let new = |k: &str| matches!(k, "isBroken" | "isBrokenX" | "isBrokenY");
+    match v {
+        Value::Object(m) => {
+            m.retain(|k, v| !(new(k) && v == "false"));
+            m.values_mut().for_each(without_breaks);
+        }
+        Value::Array(a) => {
+            a.retain(|o| !o["key"].as_str().is_some_and(new));
+            a.iter_mut().for_each(without_breaks);
+        }
+        _ => {}
+    }
+}

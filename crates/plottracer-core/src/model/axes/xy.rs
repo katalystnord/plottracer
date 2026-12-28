@@ -2,6 +2,7 @@
 //! define an affine map between pixels and the axes' coordinates, so rotated and skewed charts read correctly.
 //! Either axis may be logarithmic, including an all-negative "negative decade" axis, and values may be dates.
 
+use super::axis_break::{AxisBreak, BREAK_VALUES};
 use super::axes_shared::{copy_metadata, parse_single_value, to_pixel, ParsedValue};
 use super::log_scale::log_endpoints_usable;
 use super::types::{Axes, AxesMetadata, PixelReadableAxes};
@@ -57,6 +58,7 @@ struct Fit {
     date_y: bool,
     format_x: Option<String>,
     format_y: Option<String>,
+    breaks: [Option<AxisBreak>; 2],
 }
 
 fn empty_fit() -> Fit {
@@ -72,6 +74,7 @@ fn empty_fit() -> Fit {
         date_y: false,
         format_x: None,
         format_y: None,
+        breaks: [None; 2],
     }
 }
 
@@ -111,12 +114,14 @@ pub struct XYAxes {
     log_x: bool,
     log_y: bool,
     aligned: bool,
+    broken: [bool; 2],
+    break_fault: Option<&'static str>,
     metadata: AxesMetadata,
 }
 
 impl Default for XYAxes {
     fn default() -> Self {
-        XYAxes { calibration: None, fit: empty_fit(), log_x: false, log_y: false, aligned: false, metadata: AxesMetadata::new() }
+        XYAxes { calibration: None, fit: empty_fit(), log_x: false, log_y: false, aligned: false, broken: [false; 2], break_fault: None, metadata: AxesMetadata::new() }
     }
 }
 
@@ -147,10 +152,54 @@ impl XYAxes {
         match Self::solve(calib, is_log_x, is_log_y, no_rotation_correction, clock) {
             Some(fit) => {
                 self.fit = fit;
-                true
+                self.break_fault = self.solve_breaks(calib, clock).err();
+                if self.break_fault.is_some() {
+                    self.fit = empty_fit();
+                }
+                self.break_fault.is_none()
             }
             None => false,
         }
+    }
+
+    /// Which axes leave out a stretch, X and Y: said before `calibrate`, which then reads three points more for each, after
+    /// the usual four: the break, and two numbers past it.
+    pub fn set_broken(&mut self, x: bool, y: bool) {
+        self.broken = [x, y];
+    }
+
+    pub fn is_broken(&self) -> [bool; 2] {
+        self.broken
+    }
+
+    /// Where the break of the Y axis stands, in pixels.
+    pub fn y_break_pixel(&self) -> Option<(f64, f64)> {
+        self.fit.breaks[1]?;
+        self.calibration.as_ref()?.get_point(if self.broken[0] { 7 } else { 4 }).map(|p| (p.px, p.py))
+    }
+
+    /// Why the break could not be used, where that is what refused the calibration.
+    pub fn break_fault(&self) -> Option<&'static str> {
+        self.break_fault
+    }
+
+    fn solve_breaks(&mut self, calib: &Calibration, clock: &Clock) -> Result<(), &'static str> {
+        let mut next = 4;
+        for axis in 0..2 {
+            if !self.broken[axis] {
+                continue;
+            }
+            let p: Vec<_> = (next..next + 3).filter_map(|i| calib.get_point(i)).collect();
+            next += 3;
+            let [at, a, b] = &p[..] else { return Err(BREAK_VALUES) };
+            let f = &self.fit;
+            let (scale, date, before) = if axis == 0 { (f.scale_x, f.date_x, (f.refs.x1, f.refs.x2)) } else { (f.scale_y, f.date_y, (f.refs.y3, f.refs.y4)) };
+            let stands = |px: f64, py: f64| mat::mat2_times_vec(f.forward, [px, py])[axis] + f.offset[axis];
+            let said = |v: Option<&CalValue>| parse_single_value(v, clock).filter(|v| v.is_date == date).map_or(f64::NAN, |v| to_axis(scale, v.value));
+            let value = |q: &crate::model::calibration::CalibrationPoint| said(if axis == 0 { q.dx.as_ref() } else { q.dy.as_ref() });
+            self.fit.breaks[axis] = Some(AxisBreak::new(before, stands(at.px, at.py), [(stands(a.px, a.py), value(a)), (stands(b.px, b.py), value(b))])?);
+        }
+        Ok(())
     }
 
     fn solve(calib: &Calibration, is_log_x: bool, is_log_y: bool, axis_aligned: bool, clock: &Clock) -> Option<Fit> {
@@ -212,12 +261,19 @@ impl XYAxes {
             date_y: y1.is_date,
             format_x: x2.format,
             format_y: y2.format,
+            breaks: [None; 2],
         })
     }
 
     pub fn data_to_pixel(&self, x: f64, y: f64) -> (f64, f64) {
         let f = &self.fit;
-        let rel: Vec2 = [to_axis(f.scale_x, x) - f.offset[0], to_axis(f.scale_y, y) - f.offset[1]];
+        let [u, v] = [(f.scale_x, x), (f.scale_y, y)].map(|(s, v)| to_axis(s, v));
+        // a value in the stretch left out has no place
+        let on = |axis: usize, w: f64| f.breaks[axis].as_ref().map_or(w, |b| b.place(w).unwrap_or(f64::NAN));
+        let rel: Vec2 = [on(0, u) - f.offset[0], on(1, v) - f.offset[1]];
+        if rel[0].is_nan() || rel[1].is_nan() {
+            return (f64::NAN, f64::NAN);
+        }
         let [px, py] = mat::mat2_times_vec(f.inverse, rel);
         (px, py)
     }
@@ -259,7 +315,8 @@ impl PixelReadableAxes for XYAxes {
     fn pixel_to_data(&self, px: f64, py: f64) -> Vec<f64> {
         let f = &self.fit;
         let [u, v] = mat::mat2_times_vec(f.forward, [to_pixel(px), to_pixel(py)]);
-        vec![from_axis(f.scale_x, u + f.offset[0]), from_axis(f.scale_y, v + f.offset[1])]
+        let on = |axis: usize, u: f64| f.breaks[axis].as_ref().map_or(u, |b| b.read(u));
+        vec![from_axis(f.scale_x, on(0, u + f.offset[0])), from_axis(f.scale_y, on(1, v + f.offset[1]))]
     }
 }
 

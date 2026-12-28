@@ -98,6 +98,17 @@ pub struct AxisFromLabels {
     pub outcome: Result<AxisRead, String>,
     pub pairs: Vec<LabelPair>,
     pub unused: Vec<UnusedMark>,
+    /// The numbers past a break, where the axis leaves out a stretch: `pairs` are then those before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub past: Option<PastBreak>,
+}
+
+/// What stands past the break of an axis. New in 3.6.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PastBreak {
+    /// Where the break is taken to be: halfway between the last number before it and the first past it.
+    pub at: Pt,
+    pub pairs: Vec<LabelPair>,
 }
 
 impl AxisFromLabels {
@@ -940,6 +951,40 @@ fn vet_pairs(pairs: &[Pair], row: &[usize], ticks: &[Tick], labels: &[Label], ax
     if out.pairs.len() >= 2 { Some(out) } else { None }
 }
 
+/// An axis that leaves out a stretch: its numbers in two groups, one after the other, each on a scale of its own of the
+/// same kind and the same way, with values left out between them. Two numbers always agree, so at least one group has
+/// three; and no number of one group stands where the other's scale has it, as one misread number leaves the ones after
+/// it. The group of the smaller values comes first.
+fn broken_scales(pairs: &[Pair], ticks: &[Tick], labels: &[Label], k: f64) -> Option<(Scale, [Vec<Pair>; 2])> {
+    let mut sorted = pairs.to_vec();
+    js::sort_by(&mut sorted, |a, b| labels[a.1].value - labels[b.1].value);
+    let at: Vec<f64> = sorted.iter().map(|q| ticks[q.0].at).collect();
+    let way = js::sign(at[at.len() - 1] - at[0]);
+    if sorted.len() < 5 || way == 0.0 || at.windows(2).any(|w| (w[1] - w[0]) * way <= 0.0) {
+        return None;
+    }
+    let spacing = js::min_of(at.windows(2).map(|w| (w[1] - w[0]).abs()));
+    let tol = js::max(0.5 * k, 0.005 * (at[at.len() - 1] - at[0]).abs());
+    for scale in [Scale::Linear, Scale::Log] {
+        let val: Vec<f64> = sorted.iter().map(|q| if scale == Scale::Log { js::log10(labels[q.1].value) } else { labels[q.1].value }).collect();
+        if val.iter().any(|v| !v.is_finite()) || (scale == Scale::Linear && sorted.iter().any(|q| labels[q.1].exponent)) {
+            continue;
+        }
+        for n in 2..=sorted.len() - 2 {
+            let of = |r: std::ops::Range<usize>| lsq(&r.clone().map(|i| (at[i], val[i])).collect::<Vec<_>>()).map(|f| (f, r));
+            let (Some((low, l)), Some((high, h))) = (of(0..n), of(n..sorted.len())) else { continue };
+            let off = |f: &Fit, i: usize| (f.a + f.b * val[i] - at[i]) * way;
+            let own = l.clone().all(|i| off(&low, i).abs() <= tol) && h.clone().all(|i| off(&high, i).abs() <= tol);
+            // the scale of the lower group would have the others further on, by half a step at the least; and the reverse
+            let left_out = h.clone().all(|i| off(&low, i) >= spacing / 2.0) && l.clone().all(|i| off(&high, i) <= -spacing / 2.0);
+            if own && left_out && low.b * way > 0.0 && high.b * way > 0.0 {
+                return Some((scale, [sorted[l].to_vec(), sorted[h].to_vec()]));
+            }
+        }
+    }
+    None
+}
+
 /// Why numbers that were read give no axis when they are not of one scale.
 pub(crate) const NO_ONE_SCALE: &str = "the labels do not fit one linear or one log scale";
 
@@ -985,7 +1030,7 @@ fn read_axis(axis_x: bool, only_far: bool, corrected: bool, ticks: &[Tick], labe
         }
     }
     let Some(pick) = pick else {
-        return AxisFromLabels { axis, outcome: Err("no label sits at a tick mark".into()), pairs: Vec::new(), unused: Vec::new() };
+        return AxisFromLabels { axis, outcome: Err("no label sits at a tick mark".into()), pairs: Vec::new(), unused: Vec::new(), past: None };
     };
     let p = &candidates[pick];
     let row = &p.row;
@@ -1036,16 +1081,31 @@ fn read_axis(axis_x: bool, only_far: bool, corrected: bool, ticks: &[Tick], labe
     });
     if let Some(f) = factor {
         let reason = format!("a scale factor ({}) is printed by the axis, so the labels are not the values", trim(&f.str));
-        return AxisFromLabels { axis, outcome: Err(reason), pairs, unused };
+        return AxisFromLabels { axis, outcome: Err(reason), pairs, unused, past: None };
     }
     if pairs.len() < 2 {
-        return AxisFromLabels { axis, outcome: Err("only one label sits at a tick mark; two are needed".into()), pairs, unused };
+        return AxisFromLabels { axis, outcome: Err("only one label sits at a tick mark; two are needed".into()), pairs, unused, past: None };
     }
+    let mut past = None;
+    let broken = if p.scale.is_none() { broken_scales(&p.pairs, ticks, labels, k) } else { None };
     let scale = match p.scale {
         Some(s) => s,
+        None if broken.is_some() => {
+            let (scale, [before, beyond]) = broken.unwrap();
+            let read = |side: &[Pair]| {
+                let mut out: Vec<LabelPair> = side.iter().map(|q| pair_of(&ticks[q.0], &labels[q.1], labels[q.1].value, None)).collect();
+                js::sort_by(&mut out, |a, b| a.value - b.value);
+                out
+            };
+            pairs = read(&before);
+            let beyond = read(&beyond);
+            let (a, b) = (pairs[pairs.len() - 1].tick, beyond[0].tick);
+            past = Some(PastBreak { at: [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0], pairs: beyond });
+            scale
+        }
         None => {
             let Some(v) = vet_pairs(&p.pairs, row, ticks, labels, axis_x, k).filter(|_| corrected) else {
-                return AxisFromLabels { axis, outcome: Err(NO_ONE_SCALE.into()), pairs, unused };
+                return AxisFromLabels { axis, outcome: Err(NO_ONE_SCALE.into()), pairs, unused, past: None };
             };
             pairs = v.pairs.into_iter().map(|q| pair_of(&ticks[q.tick], &labels[q.label], q.value, q.vetted)).collect();
             js::sort_by(&mut pairs, |a, b| a.value - b.value);
@@ -1063,7 +1123,7 @@ fn read_axis(axis_x: bool, only_far: bool, corrected: bool, ticks: &[Tick], labe
         Side::Left
     };
     let second = if first(p) && candidates.iter().any(|c| !first(c) && reads(c)) { Some(if axis_x { Side::Top } else { Side::Right }) } else { None };
-    AxisFromLabels { axis, outcome: Ok(AxisRead { log: scale == Scale::Log, side, second }), pairs, unused }
+    AxisFromLabels { axis, outcome: Ok(AxisRead { log: scale == Scale::Log, side, second }), pairs, unused, past }
 }
 
 fn box_key(b: &IBox) -> String {
