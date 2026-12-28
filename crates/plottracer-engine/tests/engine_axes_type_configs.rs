@@ -99,6 +99,17 @@ fn run(c: &Case, clock: &Clock) -> Option<Value> {
                 assert_eq!(o["label"], "Area");
                 o["label"] = json!("Map");
             }
+            // boxes and candles are read from the picture since 3.5; before, both said why they were not
+            let refused = match o["id"].as_str() {
+                Some("boxplot") => Some("Auto-extract can\u{2019}t find a box\u{2019}s five values from its color - place its Whisker Lo/Q1/Median/Q3/Whisker Hi points by hand."),
+                Some("candlestick") => Some("Auto-extract can\u{2019}t find a candle\u{2019}s four values on its own - mark each candle by hand instead, and the walk will name each click as you go."),
+                _ => None,
+            };
+            if let Some(why) = refused {
+                assert_eq!(o["autoExtractKind"], "boxes");
+                o["autoExtractKind"] = json!("none");
+                o["autoExtractRefusal"] = json!(why);
+            }
             o
         }
         "defaultOptionValues" => map_json(&default_option_values(&config(i))),

@@ -81,3 +81,178 @@ fn many_figures() {
     println!("{boxes} boxes, {found} found, {whole} with all five marks within 3 px; {extra} found that are none");
     println!("within 3 px, of those found: {:?} of {:?}", right, seen);
 }
+
+// ---------------------------------------------------------------- the cases, each on a figure drawn here
+
+const WHITE: [u8; 3] = [255; 3];
+const BLACK: [u8; 3] = [0; 3];
+
+struct Figure {
+    rgba: Vec<u8>,
+    w: usize,
+    h: usize,
+}
+
+impl Figure {
+    fn new(ground: [u8; 3]) -> Figure {
+        let (w, h) = (420, 320);
+        Figure { rgba: (0..w * h).flat_map(|_| [ground[0], ground[1], ground[2], 255]).collect(), w, h }
+    }
+
+    fn block(&mut self, x: (usize, usize), y: (usize, usize), c: [u8; 3]) {
+        for v in y.0..y.1 {
+            for u in x.0..x.1 {
+                self.rgba[(v * self.w + u) * 4..][..3].copy_from_slice(&c);
+            }
+        }
+    }
+
+    /// A box 50 wide round `x` with its line two thick, each mark's middle at the height given: whisker, edge, median,
+    /// edge, whisker.
+    fn boxed(&mut self, x: usize, m: [usize; 5], fill: [u8; 3], line: [u8; 3], cap: bool, dash: usize) {
+        for v in (m[0]..m[1]).chain(m[3]..m[4]) {
+            let from = if v < m[1] { m[1] - v } else { v - m[3] };
+            if dash == 0 || from / dash % 2 == 0 {
+                self.block((x - 1, x + 1), (v, v + 1), line);
+            }
+        }
+        if cap {
+            self.block((x - 12, x + 12), (m[0] - 1, m[0] + 1), line);
+            self.block((x - 12, x + 12), (m[4] - 1, m[4] + 1), line);
+        }
+        self.block((x - 25, x + 25), (m[1] - 1, m[3] + 1), line);
+        self.block((x - 23, x + 23), (m[1] + 1, m[3] - 1), fill);
+        self.block((x - 25, x + 25), (m[2] - 1, m[2] + 1), line);
+    }
+
+    fn found(&self) -> Vec<FoundBox> {
+        find_boxes(&PixelSource { data: &self.rgba, width: self.w, height: self.h }, (0.0, 0.0, self.w as f64, self.h as f64), false)
+    }
+
+    /// The figure on its side, read as one whose boxes lie down.
+    fn found_lying(&self) -> Vec<FoundBox> {
+        let mut data = vec![0; self.rgba.len()];
+        for y in 0..self.h {
+            for x in 0..self.w {
+                let (from, to) = ((y * self.w + x) * 4, (x * self.h + y) * 4);
+                data[to..to + 4].copy_from_slice(&self.rgba[from..from + 4]);
+            }
+        }
+        find_boxes(&PixelSource { data: &data, width: self.h, height: self.w }, (0.0, 0.0, self.h as f64, self.w as f64), true)
+    }
+}
+
+fn are(found: &[FoundBox], want: &[[usize; 5]]) {
+    assert_eq!(found.len(), want.len(), "{found:#?}");
+    for (b, want) in found.iter().zip(want) {
+        for (got, want) in b.marks.iter().zip(want) {
+            assert!(got.is_some_and(|g| (g - *want as f64).abs() <= 1.0), "{:?} for {want:?}", b.marks);
+        }
+    }
+}
+
+const TWO: [[usize; 5]; 2] = [[60, 100, 130, 180, 240], [40, 90, 150, 170, 220]];
+
+fn two(ground: [u8; 3], fill: [u8; 3], cap: bool, dash: usize) -> Figure {
+    let mut f = Figure::new(ground);
+    f.boxed(100, TWO[0], fill, BLACK, cap, dash);
+    f.boxed(260, TWO[1], fill, BLACK, cap, dash);
+    f
+}
+
+#[test]
+fn a_box_is_read_alike_filled_white_open_or_on_gray() {
+    for (ground, fill) in [(WHITE, [31, 119, 180]), (WHITE, WHITE), ([229; 3], WHITE), ([229; 3], [229; 3]), ([229; 3], [255, 127, 14])] {
+        are(&two(ground, fill, true, 0).found(), &TWO);
+    }
+}
+
+#[test]
+fn boxes_lying_down_are_read_as_those_standing() {
+    are(&two(WHITE, [31, 119, 180], true, 0).found_lying(), &TWO);
+}
+
+#[test]
+fn a_whisker_is_followed_over_its_dashes_and_ends_where_its_line_does() {
+    are(&two(WHITE, WHITE, true, 5).found(), &TWO);
+    are(&two(WHITE, WHITE, false, 0).found(), &TWO);
+}
+
+#[test]
+fn outliers_do_not_lengthen_a_whisker_and_are_no_boxes() {
+    let mut f = two(WHITE, WHITE, true, 0);
+    for y in [20, 270, 285] {
+        f.block((95, 105), (y, y + 10), BLACK);
+        f.block((97, 103), (y + 2, y + 8), WHITE);
+    }
+    are(&f.found(), &TWO);
+}
+
+#[test]
+fn a_bracket_over_two_boxes_is_neither_box_nor_whisker() {
+    let mut f = two(WHITE, WHITE, true, 0);
+    f.block((100, 260), (20, 22), BLACK);
+    f.block((100, 102), (20, 30), BLACK);
+    f.block((258, 260), (20, 30), BLACK);
+    are(&f.found(), &TWO);
+}
+
+#[test]
+fn a_mean_drawn_in_a_box_is_not_its_median() {
+    let mut f = two(WHITE, WHITE, true, 0);
+    f.block((94, 106), (148, 160), [200, 0, 0]);
+    // and one that covers the middle of the median
+    f.block((254, 266), (143, 155), [200, 0, 0]);
+    are(&f.found(), &TWO);
+}
+
+#[test]
+fn a_notched_box_is_read_at_its_edges_and_its_median_in_the_notch() {
+    let mut f = Figure::new(WHITE);
+    for (x, m) in [(100usize, TWO[0]), (260, [40, 90, 130, 190, 220])] {
+        f.boxed(x, m, WHITE, BLACK, true, 0);
+        // the notch: 12 deep at the median, 15 rows to each side of it
+        for v in m[2] - 15..m[2] + 15 {
+            let deep = 12 * (15 - v.abs_diff(m[2])) / 15;
+            for (out, side) in [((x - 25, x - 25 + deep), (x - 25 + deep, x - 23 + deep)), ((x + 25 - deep, x + 25), (x + 23 - deep, x + 25 - deep))] {
+                f.block(side, (v, v + 1), BLACK);
+                f.block(out, (v, v + 1), WHITE);
+            }
+        }
+    }
+    are(&f.found(), &[TWO[0], [40, 90, 130, 190, 220]]);
+}
+
+#[test]
+fn a_line_of_the_grid_through_a_box_is_no_whisker() {
+    let mut f = Figure::new(WHITE);
+    for x in [100, 260] {
+        f.block((x - 1, x + 1), (0, 320), [200; 3]);
+    }
+    for y in [70, 140, 210, 280] {
+        f.block((0, 420), (y, y + 1), [200; 3]);
+    }
+    f.boxed(100, TWO[0], [31, 119, 180], BLACK, false, 0);
+    f.boxed(260, TWO[1], [31, 119, 180], BLACK, false, 0);
+    are(&f.found(), &TWO);
+}
+
+#[test]
+fn a_box_in_two_shades_has_its_median_where_they_meet() {
+    let mut f = Figure::new(WHITE);
+    for (x, m) in [(100usize, TWO[0]), (260, TWO[1])] {
+        f.boxed(x, m, [49, 130, 189], [49, 130, 189], true, 0);
+        f.block((x - 25, x + 25), (m[2], m[3] + 1), [158, 202, 225]);
+    }
+    for (b, want) in f.found().iter().zip(TWO) {
+        assert!((b.marks[2].unwrap() - want[2] as f64).abs() <= 1.5, "{:?}", b.marks);
+    }
+}
+
+#[test]
+fn a_figure_with_no_boxes_gives_none() {
+    let mut f = Figure::new(WHITE);
+    f.block((0, 420), (300, 302), BLACK);
+    let found = f.found();
+    assert!(found.is_empty(), "{found:?}");
+}

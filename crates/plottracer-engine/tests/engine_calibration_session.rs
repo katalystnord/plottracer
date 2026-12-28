@@ -12,7 +12,7 @@ use plottracer_core::model::plot_data::PlotData;
 use plottracer_core::model::dataset::PixelMetadata;
 use plottracer_core::model::plot_data_layers::read_heatmap_layer;
 use plottracer_core::model::plot_data_format::NotDataRegion;
-use plottracer_engine::axes_type_configs::{config_by_id, step_json, StrMap};
+use plottracer_engine::axes_type_configs::{config_by_id, step_json, AutoExtractKind, StrMap};
 use plottracer_core::algorithms::error_bar::{ErrorBarPoint, ErrorRole};
 use plottracer_core::algorithms::error_bar_find::RasterImage;
 use plottracer_core::model::export_precision::PrecisionMode;
@@ -944,7 +944,12 @@ fn replay_scripts(name: &str) {
     let mut steps_total = 0;
     'cases: for (ci, c) in cases.iter().enumerate() {
         let ty = c.input["type"].as_str().unwrap();
-        let config = config_by_id(ty).unwrap_or_else(|| panic!("no config {ty}"));
+        let mut config = config_by_id(ty).unwrap_or_else(|| panic!("no config {ty}"));
+        // boxes and candles are read from the picture since 3.5; all else about them is as it was
+        if config.auto_extract_kind == Some(AutoExtractKind::Boxes) {
+            config.auto_extract_kind = Some(AutoExtractKind::None);
+            config.auto_extract_refusal = Some(if ty == "boxplot" { "Auto-extract can\u{2019}t find a box\u{2019}s five values from its color - place its Whisker Lo/Q1/Median/Q3/Whisker Hi points by hand." } else { "Auto-extract can\u{2019}t find a candle\u{2019}s four values on its own - mark each candle by hand instead, and the walk will name each click as you go." });
+        }
         let mut session = CalibrationSession::new(config);
         session.set_clock(Some(1709640000000.0), &Utc); // Date.UTC(2024, 2, 5, 12), the generator's frozen clock
         let mut run = Run { session, snaps: HashMap::new() };

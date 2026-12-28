@@ -146,10 +146,11 @@ fn an_empty_table_sends_to_data_extraction_and_names_no_tool() {
 }
 
 #[test]
-fn a_box_plot_offers_only_place_points() {
+fn a_box_plot_offers_color_trace_and_place_points() {
     let mut a = App::web("Box Plot");
     a.calibrate_bars(4);
-    for t in ["Find lines", "Color trace", "Fill a region", "Follow guide points", "Split a line"] {
+    assert!(!a.greyed("Color trace"));
+    for t in ["Find lines", "Fill a region", "Follow guide points", "Split a line"] {
         assert!(a.greyed(t), "{t}");
     }
     assert!(!a.greyed("Place points"));
