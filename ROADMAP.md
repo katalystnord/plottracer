@@ -211,9 +211,26 @@ cases: `docs/v3.2-graphs-cases.md` (*suggested by Claude, for David to try and c
 - [x] **A picture pasted, dropped or opened over unsaved work** can stand beside it: "Keep both" makes it another figure of
       the project. And **Close** empties the window (*suggested by Claude, for David to try and correct*)
 
+## 3.4: bands around a line
+
+- [x] **Bands:** the shaded band around a line (a confidence interval, a standard deviation, a range) is read by the button
+      that reads error bars, both edges at every point, into the same columns. Cases: `docs/v3.4-bands-cases.md`
+      (*suggested by Claude, for David to try and correct*). Measured on 200 figures drawn in random styles
+      (`fixtures/bands/many.py`):
+
+      | lines with a band on the figure | edges found | of those, more than 3 px off |
+      |---|---|---|
+      | one | 98.4% | 0.8% |
+      | two | 91.1% | 1.4% |
+      | three | 84.9% | 5.5% |
+
+      32 of the bands were not seen at all, most of them where three lie over each other. On 415 published figures
+      without a band none was read.
+- [x] **Find error bars for AI agents:** the tool `find_error_bars` (*suggested by Claude*)
+- [ ] Bands of three lines and more over each other: better told apart
+
 ## Not placed
 
-- Bands (a model of their own)
 - Forest plots (skipped for now; David, 2026-12-20)
 - Extraction checked by a second method
 - Autotrace

@@ -608,12 +608,20 @@ you calibrated, not longitude and latitude.
 Error bars are **not a graph type** - they are rail tool `6`, captured on top of
 whichever series they belong to.
 
-**Find error bars**, at the top of the card, reads the error bars of every series in one
+**Find error bars and bands**, at the top of the card, reads the error bars of every series in one
 press, on points and on bars, each into its own columns. From every point it follows the
 value axis both ways and records each end the figure draws. Nothing is mirrored: a side
 the figure does not draw is recorded as nothing, and a cap you already placed is left
 where it is. An end it could not find is listed in **Places to check**. The rest of this
 section is the same by hand.
+
+**Bands.** The same press reads a shaded band around a line: a confidence interval, a standard
+deviation, a range. At every point of the line both edges are recorded, in the same columns an
+error bar has, and drawn on the figure as two lines. Bands of several lines may lie over each
+other; each line gets its own. A band inside a wider one gives both, the wider one as
+series of their own named "outer", which are exported with **All series**. Where the band runs out of the figure, or its edge cannot be told, nothing is recorded
+there and the place is listed in **Places to check**. Put the points on the line first, by hand
+or with **Auto-extract**, which says when a band lies around a line.
 
 **Set up.** Open the tool and fill two fields:
 

@@ -1,9 +1,19 @@
 //! `docs/v3.4-bands-cases.md` on the screen: a line with a band around it, read from the Error bars card.
 mod driver;
 use driver::{repo, App};
+use plottracer_app::export_menu::Rendered;
 use plottracer_app::extraction::RunKind;
 use plottracer_core::model::export_precision::PrecisionMode;
+use plottracer_engine::export_capability::ExportTarget;
+use plottracer_engine::table_formats::TableFormat;
 use serde_json::Value;
+
+fn exported(a: &mut App) -> String {
+    match a.0.state_mut().w.render_export(ExportTarget::Table(TableFormat::Csv), false, false) {
+        Ok(Rendered::Text(t)) => t,
+        _ => panic!("no text"),
+    }
+}
 
 const FIND: &str = "Find error bars and bands";
 
@@ -165,6 +175,33 @@ fn a_line_traced_by_the_program_itself_gets_its_band_too() {
         assert!(!a.w().session.series_lines("#000000").is_empty(), "{name}");
         assert!(a.w().extraction.places.len() < 12, "{name}: {}", a.w().extraction.places.len());
     }
+}
+
+#[test]
+fn auto_extract_says_where_a_band_lies_and_the_note_goes_once_it_is_recorded() {
+    let mut a = App::opened("XY", &repo().join("fixtures/bands/one.png"));
+    calibrate(&mut a, &truth("one"));
+    a.0.state_mut().w.run_now(RunKind::AutoExtract);
+    let notes = |a: &App| a.w().extraction.places.iter().map(|p| a.w().place_text(p)).filter(|t| t.contains("a shaded band lies around it")).count();
+    assert_eq!(notes(&a), 1);
+    find(&mut a);
+    assert_eq!(notes(&a), 0);
+}
+
+#[test]
+fn the_edges_go_out_with_the_data() {
+    let (mut a, t) = figure("nested");
+    find(&mut a);
+    let text = exported(&mut a);
+    a.0.state_mut().w.export_all = true;
+    let all = exported(&mut a);
+    let rows: Vec<Vec<&str>> = text.lines().map(|l| l.split(',').collect()).collect();
+    assert!(text.contains("95% CI upper") && all.contains("95% CI outer upper") && all.contains("95% CI outer lower"), "{all}");
+    let count = points(&t["series"].as_object().unwrap().values().next().unwrap()["line"]).len();
+    let head = rows.iter().position(|r| r.iter().any(|c| c.contains("95% CI upper"))).unwrap();
+    let (y, upper) = (rows[head].iter().position(|c| *c == "Y").unwrap(), rows[head].iter().position(|c| c.contains("95% CI upper")).unwrap());
+    let above = rows[head + 1..].iter().filter(|r| r.len() > upper).filter(|r| matches!((r[y].parse::<f64>(), r[upper].parse::<f64>()), (Ok(a), Ok(b)) if b > a)).count();
+    assert_eq!(above, count, "{text}");
 }
 
 #[test]
