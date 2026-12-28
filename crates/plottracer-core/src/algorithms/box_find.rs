@@ -61,6 +61,8 @@ struct Level {
     b: usize,
     from: usize,
     to: usize,
+    /// The rows of a notch, where a box's sides bend in to its median and out again.
+    notch: Option<(usize, usize)>,
 }
 
 impl Level {
@@ -102,7 +104,7 @@ impl View<'_> {
                         now.push(i);
                     }
                     None => {
-                        out.push(Level { a, b, from: v, to: v });
+                        out.push(Level { a, b, from: v, to: v, notch: None });
                         now.push(out.len() - 1);
                     }
                 }
@@ -129,8 +131,35 @@ impl View<'_> {
     /// Whether the side near `u` keeps to one column all along the frame: those of a box do, and letters' do not.
     fn straight(&self, u: usize, f: &Level) -> bool {
         let changes = |x: usize, v: usize| x >= 1 && x + 1 < self.w && far(self.at(x - 1, v), self.at(x + 1, v)) > OTHER;
-        let rows = f.to + 1 - f.from;
-        (u.saturating_sub(3)..=u + 3).any(|x| (f.from..=f.to).filter(|&v| changes(x, v) || changes(x + 1, v)).count() * 10 >= rows * 9)
+        let (n0, n1) = f.notch.unwrap_or((1, 0));
+        let rows = f.to + 1 - f.from - (n1 + 1 - n0);
+        (u.saturating_sub(3)..=u + 3).any(|x| (f.from..=f.to).filter(|&v| v < n0 || v > n1).filter(|&v| changes(x, v) || changes(x + 1, v)).count() * 10 >= rows * 9)
+    }
+
+    /// Where the sides at `a` and `b` stand again after a notch that begins past `last`: between, both bend in alike.
+    fn past_notch(&self, a: usize, b: usize, last: usize, down: bool) -> Option<usize> {
+        let wide = b - a;
+        let next = |v: usize| if down { Some(v + 1).filter(|&v| v < self.h) } else { v.checked_sub(1) };
+        let changes = |u: usize, v: usize| u >= 1 && u + 1 < self.w && far(self.at(u - 1, v), self.at(u + 1, v)) > OTHER;
+        let (mut v, mut deepest, mut rows, mut alike) = (last, 0, 0, 0);
+        while rows < 3 * wide {
+            v = next(v)?;
+            let l = (0..=wide * 2 / 5).find(|&d| changes(a + d, v));
+            let r = (0..=wide * 2 / 5).find(|&d| changes(b - d, v));
+            rows += 1;
+            if let (Some(l), Some(r)) = (l, r) {
+                alike += usize::from(l.abs_diff(r) <= 3);
+                let d = l.min(r);
+                // out again, and the sides go on from here
+                if deepest * 8 >= wide && deepest >= 3 && d <= 1 && self.side(a, v) && self.side(b, v) {
+                    let mut on = v;
+                    let stands = (0..FLATTEST).all(|_| next(on).is_some_and(|n| { on = n; self.side(a, n) && self.side(b, n) }));
+                    return (stands && alike * 10 >= rows * 8).then_some(v);
+                }
+                deepest = deepest.max(d);
+            }
+        }
+        None
     }
 
     /// The color most of a box's width has at a height.
@@ -183,7 +212,8 @@ impl View<'_> {
             if l.b - l.a > self.w * 9 / 10 || out.iter().any(|f| f.like(l.a, l.b) && f.from <= l.from + 2 && f.to + 2 >= l.to) {
                 continue;
             }
-            let follow = |start: usize, down: bool| {
+            let mut notch = None;
+            let mut follow = |start: usize, down: bool| {
                 let (a, b) = (self.column(l.a, start, down), self.column(l.b, start, down));
                 let (mut v, mut last, mut missed) = (start, start, 0);
                 while missed < 6 && if down { v + 1 < self.h } else { v > 0 } {
@@ -193,10 +223,17 @@ impl View<'_> {
                     } else {
                         missed += 1;
                     }
+                    if missed == 6 && notch.is_none() && last.abs_diff(start) >= 3 {
+                        if let Some(on) = self.past_notch(a, b, last, down) {
+                            notch = Some((last.min(on) + 1, last.max(on) - 1));
+                            (v, last, missed) = (on, on, 0);
+                        }
+                    }
                 }
                 last
             };
-            let f = Level { from: follow(l.from, false), to: follow(l.to, true), ..l };
+            let (from, to) = (follow(l.from, false), follow(l.to, true));
+            let f = Level { from, to, notch, ..l };
             if f.to >= f.from + FLATTEST && self.straight(l.a, &f) && self.straight(l.b, &f) {
                 out.push(f);
             }
@@ -278,7 +315,7 @@ impl View<'_> {
         lines
         };
         // near the sides first, where a mean's marker does not reach; a notched box's median is in the middle only
-        let mut lines = lines_in(&(lo..=hi).map(|v| self.beside_middle(a, b, v)).collect::<Vec<_>>());
+        let mut lines = if f.notch.is_some() { Vec::new() } else { lines_in(&(lo..=hi).map(|v| self.beside_middle(a, b, v)).collect::<Vec<_>>()) };
         if lines.is_empty() {
             lines = lines_in(&rows);
         }
