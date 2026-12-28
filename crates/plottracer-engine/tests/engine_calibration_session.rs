@@ -937,7 +937,31 @@ fn seeded_walks_on_the_other_types_match_the_typescript() {
     replay_scripts("engine_calibration_session_seeded2");
 }
 
+/// What is answered otherwise since 3.5, number by number: the error of a bar counts from the bar's own value, where
+/// PlotTracer 2 counted from whichever corner was placed first, often the baseline.
+/// (scripts, case, step, where, PlotTracer 2's answer, the answer now)
+#[rustfmt::skip]
+const SINCE_3_5: &[(&str, usize, usize, &str, f64, f64)] = &[
+    ("engine_calibration_session_mid", 29, 20, "/ret/0/y", 0.0, 6.0),
+    ("engine_calibration_session_mid", 155, 14, "/ret/0/y", 0.0, 6.0),
+    ("engine_calibration_session_mid", 203, 13, "/ret/0/y", 0.0, 6.0),
+    ("engine_calibration_session_mid", 205, 13, "/ret/0/y", 0.0, 6.0),
+    ("engine_calibration_session_guided", 5, 21, "/ret/json/series/0/tuples/0/SD upper delta", 0.63, -2.07),
+    ("engine_calibration_session_guided", 5, 21, "/ret/json/series/0/tuples/0/SD lower delta", -0.62, -3.32),
+    ("engine_calibration_session_mid", 29, 21, "/ret/0/y", 0.0, 4.0),
+    ("engine_calibration_session_mid", 155, 14, "/ret/1/y", 0.0, 4.0),
+    ("engine_calibration_session_mid", 203, 13, "/ret/1/y", 0.0, 4.0),
+    ("engine_calibration_session_mid", 205, 13, "/ret/1/y", 0.0, 2.0),
+    ("engine_calibration_session_guided", 5, 23, "/ret/json/series/0/tuples/0/SD upper delta", 0.63, -2.07),
+    ("engine_calibration_session_guided", 5, 23, "/ret/json/series/0/tuples/0/SD lower delta", -0.62, -3.32),
+    ("engine_calibration_session_guided", 5, 26, "/ret/json/series/0/tuples/0/SD upper delta", 0.63, -2.07),
+    ("engine_calibration_session_guided", 5, 26, "/ret/json/series/0/tuples/0/SD lower delta", -0.62, -3.32),
+    ("engine_calibration_session_guided", 5, 28, "/ret/json/series/0/tuples/0/SD upper delta", 0.63, -2.07),
+    ("engine_calibration_session_guided", 5, 28, "/ret/json/series/0/tuples/0/SD lower delta", -0.62, -3.32),
+];
+
 fn replay_scripts(name: &str) {
+    let name_of_set = name;
     let cases = load(name);
     assert!(!cases.is_empty());
     let mut failures = Vec::new();
@@ -958,6 +982,12 @@ fn replay_scripts(name: &str) {
         let outs = c.output.as_array().unwrap();
         for (si, (op, expected)) in ops.iter().zip(outs).enumerate() {
             steps_total += 1;
+            let mut expected = expected.clone();
+            for (_, _, _, at, was, is) in SINCE_3_5.iter().filter(|k| (k.0, k.1, k.2) == (name_of_set, ci, si)) {
+                let v = expected.pointer_mut(at).unwrap_or_else(|| panic!("nothing at {at}"));
+                assert_eq!(v.as_f64(), Some(*was), "case {ci} step {si} {at}");
+                *v = json!(is);
+            }
             let op = op.as_array().unwrap();
             let name = op[0].as_str().unwrap();
             let Some(ret) = run.call(si, name, &op[1..]) else {

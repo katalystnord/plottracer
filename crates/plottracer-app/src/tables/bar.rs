@@ -2,7 +2,7 @@
 //! about bars that stop short of the baseline or share one category.
 
 use super::points::title;
-use super::{error_text, errors_of, Body, Cell, Column, Head, Ink, Sheet, Target, RELOAD};
+use super::{errors_of, Body, Cell, Column, Head, Ink, Sheet, Target, RELOAD};
 use crate::cell_editor::Edit;
 use crate::format::{edit_seed, fmt_value, value_text};
 use crate::table_actions::{NameOf, ValueOf};
@@ -122,7 +122,8 @@ pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
                 }
                 for k in 0..e.0.len() {
                     let v = tuple.and_then(|t| e.1.get(t)).and_then(|r| r.get(k).copied().flatten());
-                    row.push(Cell::text(error_text(v)).ink(Ink::Secondary).target(match tuple {
+                    let cell = tuple.map_or_else(Cell::default, |t| super::error_cell(s, c.series_index, t, k, v, greyed));
+                    row.push(cell.ink(Ink::Secondary).target(match tuple {
                         Some(tuple) if on => Target::Tuple { series: c.series_index, tuple },
                         _ => Target::Nothing,
                     }));

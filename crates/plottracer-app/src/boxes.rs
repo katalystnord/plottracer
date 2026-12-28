@@ -72,6 +72,10 @@ impl Workspace {
         find_boxes(&source, self.boxes_area(img), self.session.is_rotated_bar()).into_iter().map(|b| { let c = color_of(&b, &paper); (b, c) }).collect()
     }
 
+    pub(crate) fn found_boxes(&self, img: &Raster) -> Vec<FoundBox> {
+        self.boxes_on(img).into_iter().map(|b| b.0).collect()
+    }
+
     /// The colors that tell the boxes apart, with no legend. Where no two boxes share a category they are one series,
     /// whatever their colors, and so are candles, whose color is their direction.
     pub(crate) fn box_colors(&self, img: &Raster) -> (Vec<Rgb>, bool) {

@@ -298,10 +298,23 @@ impl Run<'_> {
             app.w.suggestion.forget();
         }
         app.wait_for_the_readers();
-        app.detect_axes(&egui::Context::default());
-        app.wait_for_the_readers();
-        let refused = app.w.calib.refusal.take();
-        app.w.run_calibration();
+        let axes = |app: &mut PlotTracerApp| {
+            app.detect_axes(&egui::Context::default());
+            app.wait_for_the_readers();
+            let refused = app.w.calib.refusal.take();
+            app.w.run_calibration();
+            refused
+        };
+        let mut refused = axes(&mut app);
+        let mut kind = kind;
+        // four types look like another to the classifiers, and are told by their marks
+        if let Some(t) = app.w.type_by_marks().filter(|_| self.wish.kind.is_none() && app.w.session.is_calibrated()) {
+            app.w.change_type(t);
+            kind = name(t).map_or(kind, |c| c.label.to_string());
+            if !app.w.session.is_calibrated() {
+                refused = axes(&mut app);
+            }
+        }
         if !app.w.session.is_calibrated() {
             let why = refused.or_else(|| app.w.session.get_calibration_error().map(|e| e.to_string())).unwrap_or_else(|| "its axes cannot be read automatically.".into());
             return Err(format!("not read, as {kind}. {why}"));

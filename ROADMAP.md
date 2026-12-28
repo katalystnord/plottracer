@@ -8,7 +8,7 @@ same commit as the work. Where a line says *suggested*, it is Claude's suggestio
 | | |
 |---|---|
 | **PlotTracer 3** (Rust) | 3.4.0 out 2026-12-28 for Linux, Windows and Mac. |
-| **Next** | 3.5, boxes read automatically: box plots and candlesticks are read; the rest of its list is being built. |
+| **Next** | 3.5, boxes read automatically and errors typed in: built, waits for David to try it. |
 | **The web version** | Every release has it as a zip. The address where it opens is not decided yet. |
 | **PlotTracer 2** (TypeScript) | 2.9.8 was its last version. Its code is public in `plottracer-ts`. |
 
@@ -28,8 +28,11 @@ The versions and their order are David's (2026-12-28). The old roadmap had only 
 - [x] **Outliers:** the points drawn beyond a box's whiskers, in a series beside the boxes. On 300 figures drawn at random:
       877 of 1120 found within 2 pixels, 27 found that are none; what is missed lies mostly over another. That they are a
       series of their own is *suggested by Claude, for David to try and correct*
-- [ ] **`plottracer read` recognizes** bubble and mosaic charts without `--type`
-- [ ] **Error cells that can be typed in:** an error's value typed in the table moves its cap on the figure
+- [x] **`plottracer read` recognizes** bubble and mosaic charts without `--type`, by their marks. Stacked bars and
+      candlesticks the same way (*suggested by Claude, for David to try and correct*). On 150 published figures none is
+      taken for one of these wrongly
+- [x] **Error cells that can be typed in:** an error's value typed in the table moves its cap on the figure. Found on the
+      way: the error of a bar drawn from its baseline up was exported as a difference from the baseline. Corrected
 
 ## 3.6: lines and points read better, and forest plots
 

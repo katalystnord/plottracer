@@ -3811,6 +3811,63 @@ impl CalibrationSession {
         self.error_rows_with(index, mode, false)
     }
 
+    /// Which slot an error cell of the active series' table stands for, its cap where it has one, and the coordinate of
+    /// the cap the cell shows: (slot, cap, dimension, the end of the datum it belongs to, its role).
+    fn error_cell(&self, tuple: usize, column: usize) -> Option<(usize, Option<i64>, i64, usize, ErrorRole)> {
+        let ai = self.active_dataset_index;
+        let d = &self.datasets[ai];
+        let c = self.get_error_columns(ai as i64).into_iter().nth(column)?;
+        let order = self.end_column_order(ai as i64);
+        // the ends of a span are reported by value, whichever was clicked first
+        let end = order.iter().find(|((t, _), at)| *t == tuple && **at == c.value_index).map_or(c.value_index, |((_, end), _)| *end);
+        let slot = plottracer_core::algorithms::error_extent::slot_for_role(c.role, d.get_slot_names(), end);
+        let flat = self.config.axes_kind.as_str() != "xy";
+        let dim = i64::from(!flat && matches!(c.role, ErrorRole::Upper | ErrorRole::Lower));
+        Some((slot, slot_of(tuple_at(d, tuple as i64)?, slot as i64), dim, end, c.role))
+    }
+
+    /// An error cell's value as typed: its cap moves there on the figure, and one is made where there was none. The
+    /// refusal, where it cannot stand there.
+    pub fn set_error_value(&mut self, tuple: usize, column: usize, value: f64) -> Option<String> {
+        let Some((slot, cap, dim, end, role)) = self.error_cell(tuple, column) else { return Some("There is no error to set here.".into()) };
+        let ai = self.active_dataset_index;
+        let own = tuple_at(&self.datasets[ai], tuple as i64).cloned().unwrap_or_default();
+        let opposite = plottracer_core::algorithms::error_extent::slot_for_role(plottracer_core::algorithms::error_capture::opposite_role(role), self.datasets[ai].get_slot_names(), end);
+        let carrier = self.error_carrier_slots().get(end).copied().unwrap_or(0);
+        let pixel = |s: usize| slot_of(&own, s as i64).and_then(|i| self.datasets[ai].get_pixel(i)).map(|p| (p.x, p.y));
+        let far = (self.captured_as_corners(&self.datasets[ai]) && self.error_carrier_slots().len() == 1)
+            .then(|| self.value_point_index_for(tuple as i64, self.get_value_columns(None).len() as i64 - 1, None))
+            .flatten()
+            .and_then(|i| self.datasets[ai].get_pixel(i))
+            .map(|p| (p.x, p.y));
+        let datum = far.or_else(|| pixel(carrier));
+        let Some(datum) = datum else { return Some("Its point is not placed yet.".into()) };
+        let at = |p: (f64, f64)| self.axes_any().and_then(|a| a.pixel_to_data(p.0, p.1).get(dim as usize).copied());
+        let beyond = match role {
+            ErrorRole::Upper | ErrorRole::Right => at(datum).is_none_or(|d| value >= d),
+            ErrorRole::Lower | ErrorRole::Left => at(datum).is_none_or(|d| value <= d),
+        };
+        if !beyond {
+            let side = match role { ErrorRole::Upper => "above", ErrorRole::Lower => "below", ErrorRole::Right => "to the right of", ErrorRole::Left => "to the left of" };
+            return Some(format!("The {} end of an error bar stands {side} its point. The value typed does not, so the end was left where it is.", role.as_str()));
+        }
+        let before = self.datasets[ai].clone();
+        let cap = match cap {
+            Some(c) => c,
+            None => {
+                let from = pixel(opposite).unwrap_or(datum);
+                let i = self.datasets[ai].add_pixel(from.0, from.1, Default::default()) as i64;
+                let _ = self.datasets[ai].fill_tuple_slot(tuple as i64, slot as i64, i);
+                i
+            }
+        };
+        if !self.set_data_point_value(cap, dim, value) {
+            self.datasets[ai] = before;
+            return Some("That value has no place on this axis.".into());
+        }
+        None
+    }
+
     /// `get_error_rows` as signed offsets from the datum (the `yerr` form), a projection beside the record.
     pub fn get_error_delta_rows(&self, index: i64, mode: PrecisionMode) -> Vec<Vec<Option<f64>>> {
         self.error_rows_with(index, mode, true)
@@ -3962,7 +4019,18 @@ impl CalibrationSession {
         let slots = d.get_slot_names();
         if has_error_slots(slots) {
             let points = to_data(d);
-            return plottracer_core::algorithms::error_extent::error_bars_from_tuples(&dense_tuples(d), |i| points.get(i).map(|p| (p.x, p.y)), slots);
+            let mut bars = plottracer_core::algorithms::error_extent::error_bars_from_tuples(&dense_tuples(d), |i| points.get(i).map(|p| (p.x, p.y)), slots);
+            // a bar is one value, and it stands at its end away from the baseline, whichever corner was placed first
+            if self.error_carrier_slots().len() == 1 && self.captured_as_corners(d) {
+                for bar in &mut bars {
+                    let Some(t) = bar.tuple_index else { continue };
+                    let last = self.get_value_columns(Some(index as usize)).len() as i64 - 1;
+                    if let Some(p) = self.value_point_index_for(t as i64, last, Some(index as usize)).and_then(|i| points.get(i as usize)) {
+                        bar.y = Some(p.y);
+                    }
+                }
+            }
+            return bars;
         }
         let caps: Vec<plottracer_core::algorithms::error_bar::ErrorCapSeries> = crate::error_relation::error_series_for(&self.datasets, &d.name)
             .into_iter()
@@ -4110,9 +4178,12 @@ impl CalibrationSession {
     fn tuple_index_at_datum(&self, d: &Dataset, datum: (f64, f64), carriers: &[usize]) -> Option<(usize, usize)> {
         let mut best = None;
         let mut best_distance = CAP_DATUM_MATCH_PX;
+        // a bar is one value, and either of its corners may be its top: it is dragged both ways
+        let either: Vec<(usize, usize)> =
+            if carriers.len() == 1 && self.captured_as_corners(d) { (0..Self::own_slots(d).len()).map(|s| (0, s)).collect() } else { carriers.iter().copied().enumerate().collect() };
         for (i, t) in d.tuples_snapshot().iter().enumerate() {
             let Some(t) = t else { continue };
-            for (value_index, &slot) in carriers.iter().enumerate() {
+            for &(value_index, slot) in &either {
                 let Some(p) = slot_of(t, slot as i64).and_then(|pi| d.get_pixel(pi)) else { continue };
                 let distance = plottracer_core::algorithms::find_lines::geom::js::hypot(&[p.x - datum.0, p.y - datum.1]);
                 if distance <= best_distance {

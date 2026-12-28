@@ -685,6 +685,10 @@ shaded band, to try **Find error bars and bands** on.
 name and both are kept. An `SD` bar and a `95% CI` bar on the same datum are
 separate pairs; deleting one leaves the other standing.
 
+**Typing an error.** Double-click an error's value in the table and type another:
+that end of the bar moves there on the figure. An empty cell makes the end that
+was missing. An upper end stays above its point and a lower one below it.
+
 **Deleting.** Deleting a cap removes the whole bar it belongs to - that cap and
 its opposite number - and leaves the data point. Deleting the data point takes
 its error bars with it.
@@ -1094,7 +1098,8 @@ prints the text. A file that is there already is left alone unless you add `--ov
 never replaced. `--x-values every`, or a step
 such as `--x-values 0.5`, gives one table at common X values.
 
-**read** does what the automatic buttons do: it recognizes the graph type (or takes yours from `--type`), detects the axes
+**read** does what the automatic buttons do: it recognizes the graph type (or takes yours from `--type`; bubbles, mosaics,
+stacked bars and candlesticks are told by their marks), detects the axes
 and the legend, takes the names printed along a category axis, and extracts the series. It saves a project for each picture, to open and check, and prints what is
 worth checking in it, such as a second Y axis whose series it read on the first one. With `--out -` or a file for `--out`
 you get the data alone. A picture whose axes it cannot read is named, with the reason, and gets no file.

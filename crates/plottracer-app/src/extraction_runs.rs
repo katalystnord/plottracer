@@ -141,7 +141,7 @@ fn after_removal(followed: &mut [Option<usize>], removed: usize) {
 }
 
 impl Workspace {
-    fn drawing(&self) -> Option<Arc<FigureDrawing>> {
+    pub(crate) fn drawing(&self) -> Option<Arc<FigureDrawing>> {
         self.extraction.inputs.drawing.clone()
     }
 
@@ -157,7 +157,7 @@ impl Workspace {
 
     /// The detector's bars, asked once per picture. None when it could not run; that is not kept, so a next press asks
     /// again.
-    fn bars_on_figure(&mut self) -> Option<Vec<DetectedBarProposal>> {
+    pub(crate) fn bars_on_figure(&mut self) -> Option<Vec<DetectedBarProposal>> {
         let parts = self.parts_on_figure()?;
         Some(parts.iter().filter(|d| d.cls == "bar").map(|d| DetectedBarProposal { x0: d.r#box.x0, y0: d.r#box.y0, x1: d.r#box.x1, y1: d.r#box.y1, score: d.score }).collect())
     }
@@ -300,7 +300,7 @@ impl Workspace {
     }
 
     /// Every tile of a mosaic, whatever its color.
-    fn tiles_on(&self, img: &Raster) -> Vec<MosaicTile> {
+    pub(crate) fn tiles_on(&self, img: &Raster) -> Vec<MosaicTile> {
         let r = self.region_box(img.width, img.height);
         let source = PixelSource { data: &img.rgba, width: img.width, height: img.height };
         let area = CropRect { x: r.x0, y: r.y0, width: r.x1 - r.x0, height: r.y1 - r.y0 };

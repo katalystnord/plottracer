@@ -220,6 +220,23 @@ fn error_text(v: Option<f64>) -> String {
     v.map(crate::format::fmt_value).unwrap_or_default()
 }
 
+/// An error's cell: typed over, its cap moves on the figure. Only the series worked on is edited.
+fn error_cell(s: &CalibrationSession, series: usize, tuple: usize, column: usize, shown: Option<f64>, greyed: bool) -> Cell {
+    if series == s.get_active_dataset_index() { error_edit(tuple, column, shown, greyed) } else { Cell::text(error_text(shown)) }
+}
+
+fn error_edit(tuple: usize, column: usize, shown: Option<f64>, greyed: bool) -> Cell {
+    let mut cell = Cell::text(error_text(shown));
+    if greyed {
+        cell.tip = Some(RELOAD.into());
+        return cell;
+    }
+    let seed = shown.map(crate::format::edit_seed).unwrap_or_default();
+    cell.edit = Some(Edit::Value { at: crate::table_actions::ValueOf::Error { tuple, column }, seed });
+    cell.tip = Some(if shown.is_some() { "Double-click to edit - moves this end of the error bar on the figure" } else { "Double-click to type where this end stands" }.into());
+    cell
+}
+
 fn capitalized(noun: &str) -> String {
     let mut c = noun.chars();
     c.next().map_or_else(String::new, |f| f.to_uppercase().collect::<String>() + c.as_str())

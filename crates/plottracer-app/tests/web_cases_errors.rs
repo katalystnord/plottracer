@@ -56,6 +56,51 @@ fn a_cap_and_its_mirror_stand_on_the_point_s_own_row_and_the_point_stays() {
     assert!(!has_column(&mut a, "SD upper"));
 }
 
+/// 3.5: an error's value typed in the table moves its cap on the figure.
+#[test]
+fn an_error_typed_in_the_table_moves_its_cap() {
+    let mut a = named("SD");
+    a.pull((400.0, 200.0), (400.0, 160.0));
+    let point = a.points()[0];
+    let caps = |a: &App| a.w().session.get_resolved_error_bars(0)[0].clone();
+    let was = caps(&a);
+    a.type_cell("Series 1 SD upper", 0, "7.5");
+    close(under(&mut a, "SD upper"), 7.5, 0.01);
+    assert_eq!(a.points()[0], point, "the point moved");
+    assert_eq!(caps(&a).y_lower, was.y_lower, "the other end moved");
+    // one step back
+    a.0.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
+    a.0.run_steps(3);
+    close(under(&mut a, "SD upper"), 6.0, 0.05);
+    // an upper end under its point is none: it stays, and the reason is said
+    a.type_cell("Series 1 SD upper", 0, "1");
+    close(under(&mut a, "SD upper"), 6.0, 0.05);
+    assert!(a.w().notice.as_deref().is_some_and(|n| n.contains("stands above its point")), "{:?}", a.w().notice);
+}
+
+/// Where one point has no error yet, its empty cell makes one.
+#[test]
+fn an_error_typed_in_an_empty_cell_makes_its_cap() {
+    let mut a = App::web("XY");
+    a.calibrate_standard();
+    a.tap(400.0, 200.0);
+    a.tap(450.0, 250.0);
+    a.press(ERRORS);
+    a.type_in("Name", "SD");
+    a.pull((400.0, 200.0), (400.0, 160.0));
+    let s = a.sheet();
+    let c = s.columns.iter().position(|c| c.title.contains("SD upper")).unwrap();
+    assert_eq!(s.cell(1, c).text, "");
+    a.type_cell("Series 1 SD upper", 1, "5");
+    let s = a.sheet();
+    close(s.cell(1, c).text.parse().unwrap(), 5.0, 0.01);
+    // straight over its point
+    let bar = a.w().session.get_resolved_error_bars(0)[1].clone();
+    let (cap, point) = (a.w().session.get_dataset().all_points().last().unwrap().x, a.points()[1].0);
+    close(cap, point, 0.01);
+    assert!(bar.y_lower.is_none());
+}
+
 #[test]
 fn a_cap_needs_a_point_under_the_press() {
     let mut a = named("SD");

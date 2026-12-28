@@ -96,6 +96,50 @@ fn a_bar_taken_back_leaves_the_next_drag_a_bar() {
     a.assert_number_in(3, 2, 6.67);
 }
 
+/// 3.5: the same for a bar, whose value is an end of it and not a point of its own.
+#[test]
+fn a_bar_s_error_typed_in_the_table_moves_its_cap() {
+    let mut a = App::web("Bar");
+    a.calibrate_bars(4);
+    a.pull((300.0, 400.0), (300.0, 250.0));
+    a.press("Error bars (add to a traced series)");
+    let name = a.0.get_by_role_and_label(Role::TextInput, "Name").rect().center();
+    a.press_at(name, 1);
+    a.enter("SD");
+    a.pull((300.0, 250.0), (300.0, 230.0));
+    let value = a.sheet().cell(2, 2).text.clone();
+    let upper = a.sheet().columns.iter().position(|c| c.title.contains("SD upper")).unwrap();
+    a.type_cell("Series 1 SD upper", 2, "8");
+    a.assert_number_in(2, upper, 8.0);
+    assert_eq!(a.sheet().cell(2, 2).text, value, "the bar moved");
+    a.shot("bar-error-typed");
+    // no upper end stands under its bar
+    a.type_cell("Series 1 SD upper", 2, "1");
+    a.assert_number_in(2, upper, 8.0);
+}
+
+/// The `yerr` form counts from the bar's own value, whichever corner was placed first.
+#[test]
+fn a_bar_s_error_delta_is_the_same_dragged_up_or_down() {
+    let deltas = |from: f32, to: f32| {
+        let mut a = App::web("Bar");
+        a.calibrate_bars(4);
+        a.pull((300.0, from), (300.0, to));
+        a.press("Error bars (add to a traced series)");
+        let name = a.0.get_by_role_and_label(Role::TextInput, "Name").rect().center();
+        a.press_at(name, 1);
+        a.enter("SD");
+        a.pull((300.0, 250.0), (300.0, 230.0));
+        let rows = a.w().session.get_error_delta_rows_by_tuple(0, plottracer_core::model::export_precision::PrecisionMode::Full);
+        rows[0].clone().expect("an error").into_iter().flatten().collect::<Vec<f64>>()
+    };
+    let (down, up) = (deltas(250.0, 400.0), deltas(400.0, 250.0));
+    assert_eq!(down.len(), 2, "{down:?}");
+    for (d, u) in down.iter().zip(&up) {
+        assert!((d - u).abs() < 0.02 && d.abs() < 1.0, "{down:?} dragged down, {up:?} dragged up");
+    }
+}
+
 #[test]
 fn a_moved_bar_handle_loses_the_calibration_and_calibrate_reads_again() {
     let mut a = App::web("Bar");

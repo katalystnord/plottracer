@@ -67,6 +67,7 @@ pub mod tables;
 pub mod theme;
 pub mod tips_bar;
 pub mod top_bar;
+mod type_by_marks;
 pub mod tracked;
 #[cfg(target_os = "linux")]
 pub mod wayland_drop;

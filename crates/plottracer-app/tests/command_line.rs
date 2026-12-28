@@ -395,3 +395,30 @@ fn a_grouped_box_plot_is_read_whole_with_nobody_helping() {
         }
     }
 }
+
+/// docs/v3.5-recognized-cases.md: the types the classifiers do not know are told by their marks.
+#[test]
+fn a_figure_s_marks_say_what_type_it_is() {
+    let d = folder("types");
+    for (figure, want) in [
+        ("bubble-catalyst-screening", "Bubble"),
+        ("mosaic-packaging-market", "Mosaic"),
+        ("bar-stacked-cost", "Stacked bar"),
+        ("scatter-crosslink-modulus", "XY"),
+        ("xy-multiseries-modulus", "XY"),
+        ("bar-grouped-viability", "Bar"),
+        ("bar-hatched-extraction-yield", "Bar"),
+        ("bar-box-plot-lap-shear", "Box Plot"),
+    ] {
+        let said = run(&["read", at(&repo().join(format!("samples/{figure}.png"))), "--to", "json", "--out", at(&d.join(format!("{figure}.json")))]);
+        assert!(said.err.contains(&format!("read as {want}\n")), "{figure}: {}", said.err);
+    }
+    // each segment has its own height, and is not measured from the bottom of the pile
+    let got: serde_json::Value = serde_json::from_str(&read(&d.join("bar-stacked-cost.json"))).unwrap();
+    let labor = got["series"].as_array().unwrap().iter().find(|s| s["name"] == "Labor").unwrap();
+    let first = labor["tuples"][0]["Value"].as_f64().unwrap();
+    assert!((first - 90.0).abs() < 2.0, "{labor}");
+    // and a type that is named is taken
+    let said = run(&["read", at(&repo().join("samples/bubble-catalyst-screening.png")), "--type", "xy", "--to", "json", "--out", at(&d.join("named.json"))]);
+    assert!(said.err.contains("read as XY\n"), "{}", said.err);
+}
