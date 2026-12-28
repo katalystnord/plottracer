@@ -201,6 +201,7 @@ impl Workspace {
         };
         let read = match kind {
             Some(AutoExtractKind::AlongAxes) => self.trace_spider(&img, target),
+            Some(AutoExtractKind::Boxes) => self.trace_boxes(&img, target),
             Some(AutoExtractKind::BoundingBox) if self.reads_bubbles() => self.trace_bubbles(&img, target),
             Some(AutoExtractKind::BoundingBox) if self.reads_mosaic() => self.trace_tiles(&img, target),
             Some(AutoExtractKind::BoundingBox) => self.trace_bars(&img, target, detected),
@@ -641,6 +642,8 @@ impl Workspace {
         match self.auto_extract_in() {
             Ok(()) => true,
             Err(why) => {
+                self.extraction.other_bubbles.clear();
+                self.extraction.every_bubble = false;
                 self.extraction.said.refusal = Some(why);
                 false
             }
@@ -655,8 +658,12 @@ impl Workspace {
         };
         let Some(legend) = legend else {
             let seen = self.reading_image().ok_or("Load an image first.")?;
-            if self.reads_mosaic() || self.reads_bubbles() {
-                let (mut colors, what) = if self.reads_bubbles() { (crate::bubbles::bubble_colors(&self.bubbles_read(&seen)), "bubbles") } else { (mosaic_colors(&self.tiles_on(&seen)), "tiles") };
+            if self.reads_mosaic() || self.reads_bubbles() || self.reads_boxes() {
+                let (mut colors, what) = if self.reads_boxes() {
+                    let (colors, one) = self.box_colors(&seen);
+                    self.extraction.every_bubble = one;
+                    (colors, if self.session.tuple_noun() == "candle" { "candles" } else { "boxes" })
+                } else if self.reads_bubbles() { (crate::bubbles::bubble_colors(&self.bubbles_read(&seen)), "bubbles") } else { (mosaic_colors(&self.tiles_on(&seen)), "tiles") };
                 if colors.is_empty() {
                     return Err(format!("No {what} were found in the data area - pick a color with Color trace, or mark the legend (Legend, 3)."));
                 }
@@ -723,6 +730,7 @@ impl Workspace {
         }
         // where a color is a value, no legend tells the series apart
         let legend = self.session.get_legend_region().filter(|_| !self.session.color_is_value());
+        self.extraction.every_bubble = false;
         let (mut entries, mut error_bars) = self.entries_to_read(&img, legend)?;
         if self.reads_bubbles() && legend.is_some() {
             // the circles of the size key are no series
@@ -733,11 +741,11 @@ impl Workspace {
                 (entries, error_bars) = self.entries_to_read(&img, None)?;
             }
         }
-        self.extraction.other_bubbles = if self.reads_bubbles() || self.reads_mosaic() { entries.iter().filter_map(|e| e.colour).collect() } else { Vec::new() };
-        self.extraction.every_bubble = self.session.color_is_value();
+        self.extraction.other_bubbles = if self.reads_bubbles() || self.reads_mosaic() || self.reads_boxes() { entries.iter().filter_map(|e| e.colour).collect() } else { Vec::new() };
+        self.extraction.every_bubble |= self.session.color_is_value();
         let key_said = self.key_from_legend();
         // a bar's sample is a swatch, whose fill says it
-        if self.drawing().is_none() && self.session.get_config().auto_extract_kind != Some(AutoExtractKind::BoundingBox) {
+        if self.drawing().is_none() && !matches!(self.session.get_config().auto_extract_kind, Some(AutoExtractKind::BoundingBox | AutoExtractKind::Boxes)) {
             tell_apart_by_second_ink(&mut entries, &img.rgba, img.width, img.height);
         }
         let by_fill = self.bars_by_fill(&entries);

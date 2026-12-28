@@ -36,7 +36,7 @@ pub fn color_trace_refusal(is_calibrated: bool, auto_extract_kind: Option<AutoEx
     }
     let kind = auto_extract_kind.unwrap_or(AutoExtractKind::Curve);
     if kind == AutoExtractKind::None
-        || (has_slots && auto_extract_kind != Some(AutoExtractKind::AlongAxes) && auto_extract_kind != Some(AutoExtractKind::BoundingBox))
+        || (has_slots && !matches!(auto_extract_kind, Some(AutoExtractKind::AlongAxes | AutoExtractKind::BoundingBox | AutoExtractKind::Boxes)))
     {
         return Some("Auto-extract adds ordinary points; it does not apply to a Box Plot / Error Bar series.");
     }

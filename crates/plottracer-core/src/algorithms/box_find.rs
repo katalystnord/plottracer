@@ -498,7 +498,10 @@ pub fn find_boxes(src: &PixelSource, area: (f64, f64, f64, f64), lying: bool) ->
     let usual = near[near.len() / 2];
     // one that no whisker leaves is a box where it is as wide as the others
     let alike = |w: f64| (w / usual - 1.0).abs() < 0.15;
-    read.retain(|(b, whisker)| wide(b) > 0.45 * usual && wide(b) < 4.0 * usual && (*whisker > 0 || (b.marks[2].is_some() && alike(wide(b)))));
+    // but not where its side is that of a box with whiskers: that is the space between two, closed by lines of the grid
+    let sides: Vec<(f64, f64)> = read.iter().filter(|b| b.1 == 2 && alike(wide(&b.0))).map(|b| b.0.across).collect();
+    let between = |b: &FoundBox| sides.iter().any(|o| (o.1 - b.across.0).abs() <= 4.0 || (o.0 - b.across.1).abs() <= 4.0);
+    read.retain(|(b, whisker)| wide(b) > 0.45 * usual && wide(b) < 4.0 * usual && (*whisker > 0 || (b.marks[2].is_some() && alike(wide(b)) && !between(b))));
     let whiskers: Vec<(FoundBox, i32)> = read.clone();
     let short = |b: &FoundBox| 2 - whiskers.iter().find(|w| w.0 == *b).map_or(0, |w| w.1);
     let mut found: Vec<FoundBox> = read.into_iter().map(|b| b.0).collect();

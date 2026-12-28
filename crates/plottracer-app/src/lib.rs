@@ -56,6 +56,7 @@ pub mod raster;
 pub mod series_panel;
 pub mod settings;
 pub mod select_tool;
+pub mod boxes;
 pub mod bubbles;
 pub mod shapes;
 pub mod sidebar;

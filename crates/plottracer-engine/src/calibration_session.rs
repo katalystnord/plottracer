@@ -5986,6 +5986,51 @@ impl CalibrationSession {
         boxes.len()
     }
 
+    /// Boxes or candles found on the picture, each recorded by its marks; one that is recorded already is left alone.
+    /// How many were added, and how many of them have an open mark.
+    pub fn add_found_boxes(&mut self, boxes: &[plottracer_core::algorithms::box_find::FoundBox]) -> (usize, usize) {
+        let ai = self.active_dataset_index;
+        let slots = Self::own_slots(&self.datasets[ai]).len();
+        let marks_of: &[usize] = match slots {
+            5 => &[0, 1, 2, 3, 4],
+            4 => &[0, 1, 3, 4],
+            _ => return (0, 0),
+        };
+        if self.axes.is_none() || self.category_axis_incomplete() {
+            return (0, 0);
+        }
+        let rotated = self.is_rotated_bar();
+        let (mut added, mut open) = (0, 0);
+        for b in boxes {
+            let across = (b.across.0 + b.across.1) / 2.0;
+            let place = |m: f64| if rotated { (m, across) } else { (across, m) };
+            let mut marks: Vec<Option<(f64, f64)>> = marks_of.iter().map(|&k| b.marks[k].map(place)).collect();
+            let there = |p: &(f64, f64)| self.datasets[ai].all_points().iter().any(|q| (q.x - p.0).hypot(q.y - p.1) < 1.5);
+            if marks.iter().flatten().all(there) {
+                continue;
+            }
+            // from the lowest value to the highest, whichever way the axis runs
+            let value = |p: Option<(f64, f64)>| p.and_then(|p| self.read0(p.0, p.1));
+            if let (Some(first), Some(last)) = (value(marks[0]), value(marks[slots - 1])) {
+                if first > last {
+                    marks.reverse();
+                }
+            }
+            self.cursors[ai] = SlotCursor::FRESH;
+            let mut tuple = None;
+            for (g, p) in marks.iter().enumerate() {
+                let Some(p) = p else { continue };
+                self.cursors[ai] = SlotCursor { tuple_index: tuple, group_index: g as i64 };
+                let _ = self.add_data_point(p.0, p.1);
+                tuple = tuple.or(Some(self.datasets[ai].tuples_snapshot().len() as i64 - 1));
+            }
+            self.cursors[ai] = SlotCursor::FRESH;
+            added += 1;
+            open += usize::from(marks.contains(&None));
+        }
+        (added, open)
+    }
+
     /// Looks for the figure's own tick marks along the marked category axis.
     pub fn detect_category_ticks(&self, image: &plottracer_core::algorithms::sample_pixel::PixelSource) -> Option<CategoryTickDetection> {
         use plottracer_core::algorithms::axis_ticks::{find_axis_ticks, DetectTicksOptions, Point2D as T};
