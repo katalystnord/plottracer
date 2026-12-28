@@ -277,6 +277,49 @@ fn spider() {
     picture(&mut a, "shot-spider");
 }
 
+#[test]
+#[ignore = "takes the website's pictures"]
+fn bubble() {
+    let mut a = start("Bubble", "bubble-catalyst-screening");
+    detect(&mut a);
+    auto_legend(&mut a);
+    a.press("Mark size key");
+    a.drag((750.0, 210.0), (882.0, 382.0));
+    wait(&mut a, "the size key", |a| !a.w().extraction.busy() && a.w().session.get_size_key().len() == 3);
+    assert!(a.w().session.get_size_key().iter().all(|k| k.value.is_some()), "{:?}", a.w().session.get_size_key());
+    auto_extract(&mut a, "Auto-extract all series");
+    picture(&mut a, "shot-bubble");
+}
+
+#[test]
+#[ignore = "takes the website's pictures"]
+fn mosaic() {
+    let mut a = start("Mosaic", "mosaic-packaging-market");
+    detect(&mut a);
+    auto_legend(&mut a);
+    auto_extract(&mut a, "Auto-extract all series");
+    assert!(a.w().session.series_count() >= 3);
+    picture(&mut a, "shot-mosaic");
+}
+
+#[test]
+#[ignore = "takes the website's pictures"]
+fn area() {
+    let mut a = start("Area", "map-collection-sites");
+    a.0.state_mut().w.session.set_option("units", "km");
+    a.mark((40.0, 100.0), (960.0, 660.0));
+    a.step("p1", (90.0, 730.0), &[]);
+    a.step("p2", (290.0, 730.0), &["200"]);
+    a.calibrate();
+    a.press("Data extraction");
+    a.press("Place points");
+    a.press("Area");
+    a.press("Fill a region");
+    a.click(600.0, 400.0);
+    assert!(a.w().session.measure_shape(0).is_some());
+    picture(&mut a, "shot-area");
+}
+
 // The user guide's own pictures (`guide-*.png`, for plottracer-book); its others are the website's.
 
 /// As `picture`, with the card that is open left open.

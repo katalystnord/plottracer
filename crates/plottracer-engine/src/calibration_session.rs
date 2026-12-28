@@ -4376,6 +4376,9 @@ impl CalibrationSession {
                 }
                 for (i, _) in crate::error_relation::error_series_for(&self.datasets, &target) {
                     crate::error_relation::set_band(&mut self.datasets[i]);
+                    // drawn as what it is: another edge around the same line
+                    let own = self.datasets[ti].color_rgb.clone();
+                    self.datasets[i].color_rgb = own;
                 }
             }
             outer = Some(name);

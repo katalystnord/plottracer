@@ -125,6 +125,8 @@ fn a_wider_band_is_recorded_beside_the_inner_one_and_said() {
     assert_values(&a, 0, &t["series"]["A"]["bands"][0], unit, zero, 78);
     let names: Vec<String> = a.w().session.get_dataset_infos().iter().map(|d| d.name.clone()).collect();
     assert_eq!(names, ["A", "95% CI outer upper", "95% CI outer lower"]);
+    let colors: Vec<_> = a.w().session.get_dataset_infos().iter().map(|d| format!("{:?}", d.color)).collect();
+    assert!(colors.iter().all(|c| *c == colors[0]), "the edges have their line's color: {colors:?}");
     // pressed again, nothing is doubled
     let n: Vec<usize> = a.w().session.get_dataset_infos().iter().map(|d| d.point_count).collect();
     a.press(FIND);
