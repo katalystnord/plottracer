@@ -666,6 +666,9 @@ Two bundled examples make the difference visible. *Error bars - tensile strength
 asymmetric 95% CI* is lopsided at every point, which is the case a mirror
 cannot do for you.
 
+A third, *Lines with a band - stress relaxation, 95% CI*, has two lines, each in its
+shaded band, to try **Find error bars and bands** on.
+
 **More than one kind on the same point.** Capture a second bar under a different
 name and both are kept. An `SD` bar and a `95% CI` bar on the same datum are
 separate pairs; deleting one leaves the other standing.

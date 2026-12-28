@@ -67,6 +67,40 @@ fn an_edge_drawn_as_a_line_is_the_middle_of_it() {
     check("outlined", "A", 1.0);
 }
 #[test]
+fn an_edge_crossing_a_grid_line_keeps_its_course() {
+    let (w, h) = (400usize, 300usize);
+    let (ink, tint, paper) = ([30.0, 80.0, 130.0], 0.22, 255.0);
+    // edges sloping gently, and grid lines 1 and 2 px thick that they cross
+    let (top, bottom) = (|x: f64| 60.0 + 0.09 * x, |x: f64| 190.0 + 0.12 * x);
+    let mut data = vec![255u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let grid = [75, 76, 215].contains(&y) || x == 200;
+            let under = if grid { 216.0 } else { paper };
+            let (t, b) = (top(x as f64), bottom(x as f64));
+            let covered = ((y as f64 + 1.0).min(b) - (y as f64).max(t)).clamp(0.0, 1.0);
+            let on_line = (y as f64 - 130.0).abs() <= 1.0;
+            for c in 0..3 {
+                let v = under + (ink[c] - under) * tint * covered;
+                data[(y * w + x) * 4 + c] = if on_line { ink[c] } else { v }.round() as u8;
+            }
+        }
+    }
+    let line: Vec<OnLine> = (5..395).step_by(3).map(|x| OnLine { at: Point2D { x: x as f64, y: 130.0 }, along: Point2D { x: 0.0, y: -1.0 }, reach: [129.0, 168.0] }).collect();
+    let band = find_band(&RasterImage { data: &data, width: w, height: h }, &line, Some(ink)).unwrap();
+    let mut far = Vec::new();
+    for (p, e) in line.iter().zip(&band.edges) {
+        for (e, y) in [(e[0], top(p.at.x)), (e[1], bottom(p.at.x))] {
+            match e {
+                ErrorEnd::Found { end, .. } if (end.y - y).abs() <= 0.5 => {}
+                ErrorEnd::Found { end, .. } => far.push((p.at.x, end.y - y)),
+                _ => far.push((p.at.x, f64::NAN)),
+            }
+        }
+    }
+    assert!(far.is_empty(), "{far:?}");
+}
+#[test]
 fn a_compressed_picture_is_read_all_the_same() {
     check("soft", "A", 0.95);
 }
@@ -110,6 +144,7 @@ fn many_figures() {
     let dir = std::path::PathBuf::from(std::env::var("BANDS").unwrap());
     let all: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("bands.json")).unwrap()).unwrap();
     let (mut edges, mut found, mut wrong, mut missed) = (0, 0, 0, 0);
+    let mut more_than_one = 0;
     for (name, f) in all.as_object().unwrap() {
         let mut d = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(dir.join(format!("{name}.png"))).unwrap()));
         d.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
@@ -132,6 +167,7 @@ fn many_figures() {
             }
             let bad = off.iter().flatten().filter(|d| d.abs() > 3.0).count();
             let got = off.iter().flatten().count();
+            more_than_one += off.iter().flatten().filter(|d| d.abs() > 1.0).count();
             edges += off.len();
             found += got;
             wrong += bad;
@@ -140,5 +176,5 @@ fn many_figures() {
             }
         }
     }
-    println!("{edges} edges, {found} found, {wrong} more than 3 px off; {missed} bands not seen");
+    println!("{edges} edges, {found} found, {wrong} more than 3 px off, {more_than_one} more than 1; {missed} bands not seen");
 }

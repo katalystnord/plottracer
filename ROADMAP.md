@@ -49,7 +49,24 @@ The versions and their order are David's (2026-12-28). The old roadmap had only 
 
 ## 3.8: autotrace
 
-- [ ] Not described yet
+A figure goes in and its data comes out, with nobody helping. `plottracer read` is the start of it. Measured with 3.4 on 150
+published figures, 30 of each kind (`tools/autotrace/score.py`). Right: at least 95% of the values found, and at least 90%
+of what was read is true.
+
+| | Right | At least 80% and 80% | Axes not read |
+|---|---|---|---|
+| Vertical bars | 9 of 30 | 12 | 11 |
+| Lines | 6 of 30 | 8 | 5 |
+| Scatter | 4 of 30 | 6 | 2 |
+| Horizontal bars | 0 of 30 | 0 | 29 |
+| Box plots (read from 3.5 on) | 0 of 30 | 0 | 4 |
+
+- [ ] Horizontal bars: in 27 of the 30 it sees that they are horizontal, and then asks for a box to be ticked
+- [ ] The axes of vertical bars: 11 of 30 stop there
+- [ ] Error bars and bands recorded without being asked for, and the names of categories
+- [ ] Pie, spider, polar and ternary figures, which stop at their axes
+- [ ] It says which figures it doubts, with the second check of 3.7
+- [ ] The same 150 figures measured again after each release
 
 ## 3.9: the data and plot model reviewed
 
