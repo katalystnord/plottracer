@@ -41,6 +41,20 @@ pub fn get_error_relation(dataset: &Dataset) -> Option<ErrorRelation> {
     Some(ErrorRelation { role, of: of.to_string() })
 }
 
+/// Set on a series whose errors were read off a shaded band, so they are drawn as its edges.
+pub const ERROR_BAND_METADATA_KEY: &str = "errorBand";
+
+/// Whether the errors of this series are the edges of a band.
+pub fn is_band(dataset: &Dataset) -> bool {
+    dataset.get_metadata().get(ERROR_BAND_METADATA_KEY).and_then(|v| v.as_bool()) == Some(true)
+}
+
+pub fn set_band(dataset: &mut Dataset) {
+    let mut meta = dataset.get_metadata();
+    meta.insert(ERROR_BAND_METADATA_KEY.into(), json!(true));
+    dataset.set_metadata(meta);
+}
+
 /// Declare (or, with None, clear) the relation `dataset` carries.
 pub fn set_error_relation(dataset: &mut Dataset, relation: Option<&ErrorRelation>) {
     let mut meta = dataset.get_metadata();

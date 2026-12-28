@@ -247,6 +247,8 @@ pub fn radial_label_centre(axes_kind: &str, axes: Option<&AnyAxes>) -> Option<Po
 
 /// Everything [`build_canvas_markers`] reads, as plain state.
 pub struct CanvasMarkerInput<'a> {
+    /// The active series' errors are the edges of a band.
+    pub on_band: bool,
     pub steps: &'a [CalibStepInfo],
     pub placed_points: &'a HashMap<String, PlacedCalibPoint>,
     pub pending_pixel: Option<(f64, f64)>,
@@ -337,7 +339,11 @@ pub fn build_canvas_markers(input: &CanvasMarkerInput) -> Vec<CanvasMarker> {
     }
 
     let active_color = input.dataset_infos.iter().find(|d| d.active).map_or_else(|| input.fallback_color.to_string(), |d| rgb(d.color));
-    let (active_dense, active_strays) = run_coverage(input.data_points);
+    // the edges of a band are not on the curve in its middle
+    let is_cap = |i: usize| input.on_band && input.cap_roles.is_some_and(|c| c.get(i).is_some_and(Option::is_some));
+    let own: Vec<usize> = (0..input.data_points.len()).filter(|&i| !is_cap(i)).collect();
+    let (active_dense, strays) = run_coverage(&own.iter().map(|&i| input.data_points[i]).collect::<Vec<_>>());
+    let active_strays: Vec<usize> = strays.into_iter().map(|k| own[k]).collect();
     let is_error_link_anchor_series = input.mode == "error-bars" && input.active_dataset_index == input.error_target_index;
     let ordinal_of = reading_ordinals(input.cap_roles);
     for (i, &(px, py)) in input.data_points.iter().enumerate() {
@@ -351,7 +357,7 @@ pub fn build_canvas_markers(input: &CanvasMarkerInput) -> Vec<CanvasMarker> {
         } else {
             Some(i) == input.active_point_index
         };
-        let plain_dense = active_dense && !is_interp && !is_anchor && !active_strays.contains(&i);
+        let plain_dense = active_dense && !is_interp && !is_anchor && !is_cap(i) && !active_strays.contains(&i);
         if plain_dense && !selected {
             continue;
         }

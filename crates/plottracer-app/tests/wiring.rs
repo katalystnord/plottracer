@@ -1739,7 +1739,7 @@ fn error_bars_found_are_one_step_and_go_to_the_series_chosen() {
     a.0.run_steps(3);
     a.press(BARS);
     a.type_in("Name", "SD");
-    one_step(&mut a, "error bars found", |a| a.press("Find error bars"));
+    one_step(&mut a, "error bars found", |a| a.press("Find error bars and bands"));
     let mut a = apart();
     a.press(BARS);
     a.type_in("Name", "SD");

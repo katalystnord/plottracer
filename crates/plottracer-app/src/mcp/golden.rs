@@ -234,6 +234,43 @@ fn an_agent_gives_the_size_key_and_reads_sizes() {
     assert!(said.contains("(5, 5, 400)") && said.contains("by the size key"), "{said}");
 }
 
+/// Case 12 of docs/v3.4-bands-cases.md.
+#[test]
+fn an_agent_finds_the_band_around_a_line_under_the_name_it_gives() {
+    let mut app = started(&json!({ "config": "xy", "clicks": [[50, 250, ["0"]], [250, 250, ["10"]], [50, 250, ["0"]], [50, 50, ["10"]]], "lines": null }));
+    let ask = |app: &mut PlotTracerApp, args: Value| {
+        let stage = app.agent_do("find_error_bars", Args::new(args)).unwrap();
+        let r = carried_out(app, stage);
+        (r.refused, r.content.iter().filter_map(|c| if let Content::Text(t) = c { Some(t.as_str()) } else { None }).collect::<String>())
+    };
+    // a blue line at 150, and its tint 20 px to either side
+    let mut img = (**app.w.image.as_ref().unwrap()).clone();
+    let (w, h) = (img.width, img.height);
+    let mut rgba = vec![255u8; w * h * 4];
+    for y in 130..170 {
+        for x in 60..240 {
+            let c: [u8; 4] = if (149..151).contains(&y) { [31, 119, 180, 255] } else { [199, 221, 236, 255] };
+            rgba[(y * w + x) * 4..][..4].copy_from_slice(&c);
+        }
+    }
+    img.rgba = rgba.into();
+    app.w.image = Some(std::sync::Arc::new(img));
+    let (refused, said) = ask(&mut app, json!({ "name": "95% CI" }));
+    assert!(refused && said.contains("at least one point"), "{said}");
+    for x in (70..=230).step_by(20) {
+        app.w.session.add_data_point(f64::from(x), 150.0).unwrap();
+    }
+    app.w.commit();
+    assert!(ask(&mut app, json!({ "name": " " })).0);
+    let (refused, said) = ask(&mut app, json!({ "name": "95% CI" }));
+    assert!(!refused && said.contains("both edges of its band at 9 of 9 points"), "{said}");
+    assert_eq!(app.w.error_bars.base_name, "", "the card keeps what the person typed");
+    let stage = app.agent_do("export", Args::new(json!({ "format": "csv" }))).unwrap();
+    let r = carried_out(&mut app, stage);
+    let csv = r.content.iter().filter_map(|c| if let Content::Text(t) = c { Some(t.as_str()) } else { None }).collect::<String>();
+    assert!(csv.contains("95% CI upper") && csv.contains("95% CI lower"), "{csv}");
+}
+
 /// Case 20 of docs/v3.3-bubble-cases.md.
 #[test]
 fn an_agent_is_given_names_and_told_what_each_number_of_a_bubble_is() {

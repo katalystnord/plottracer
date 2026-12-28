@@ -24,7 +24,7 @@ fn the_examples_open_as_what_they_are() {
             _ if file == "bar-box-plot-tensile-strength.png" => "boxplot",
             // the recorder's round paper is a type of its own, which the model was not taught
             "candlestick" | "circular" => continue,
-            "categorical" | "errorbar" | "scatter" | "xy" => "xy",
+            "band" | "categorical" | "errorbar" | "scatter" | "xy" => "xy",
             "donut" => "pie",
             "histogram" => "bar",
             // not taught either: what it is nearest to

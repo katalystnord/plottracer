@@ -273,10 +273,16 @@ pub fn auto_extract_not_read(name: &str) -> String {
 /// What Auto-extract says where it read markers that carry error bars: not data, and the control that records them.
 pub fn error_bars_seen_text(name: &str, count: f64) -> String {
     format!(
-        "{name}: {} of its points {}, not read as data. To record them, open Error bars (6), name them as the caption does, and press Find error bars.",
+        "{name}: {} of its points {}, not read as data. To record them, open Error bars (6), name them as the caption does, and press Find error bars and bands.",
         v8::num_to_string(count),
         if count == 1.0 { "has an error bar" } else { "have error bars" }
     )
+}
+
+/// The same for a line with a shaded band around it, whose edges may be drawn as lines and were read as such.
+pub fn band_seen_text(name: &str, edges_left_out: usize) -> String {
+    let edges = if edges_left_out > 0 { " Its edges are drawn as lines, and were not kept as series." } else { "" };
+    format!("{name}: a shaded band lies around it.{edges} To record its edges, open Error bars (6), name them as the caption does, and press Find error bars and bands.")
 }
 
 /// Said once under every series' line: where the places to check are, when there are some, and the undo.

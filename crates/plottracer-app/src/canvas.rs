@@ -701,8 +701,21 @@ fn engine_marks(w: &Workspace, i: &Inputs) -> Vec<Mark> {
     for t in s.get_tuple_glyphs() {
         o.segments(&t, ink, 2.0);
     }
+    let edges = s.get_band_edges();
+    // on a curve read point by point the dots would run into one another
+    let dots = !edges.iter().any(|e| plottracer_engine::series_line::run_coverage(&e.through).0);
+    for e in edges {
+        o.push(Mark::Line(LineMark::new(e.through).color(theme::rgb(e.color)).width(1.8)));
+    }
     for g in s.get_error_whiskers() {
         let selected = g.cap_marker_id.as_ref().is_some_and(|id| selected_cap.contains(id));
+        // an end on the edge of a band is a dot on that edge; picked, it is an error bar's end like any other
+        if g.on_band && !selected {
+            if dots && g.cap_marker_id.is_some() {
+                o.push(Mark::Circle { at: px(g.shape.bar.to), radius: Radius::Screen(2.5), stroke: Stroke::NONE, dashed: false, fill: Some(theme::rgb(g.color)) });
+            }
+            continue;
+        }
         o.push(Mark::Whisker { glyph: g, selected });
     }
 

@@ -1,6 +1,7 @@
 //! Rust port of `algorithms/`.
 
 pub mod axis_ticks;
+pub mod band_find;
 pub mod bar_fill;
 pub mod bar_outline;
 pub mod bar_split;

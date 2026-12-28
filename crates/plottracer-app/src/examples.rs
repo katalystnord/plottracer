@@ -27,13 +27,14 @@ macro_rules! sample {
     };
 }
 
-pub static EXAMPLES: [Example; 32] = [
+pub static EXAMPLES: [Example; 33] = [
     image("xy", "Stress-strain curve", "xy", sample!("xy-stress-strain.png")),
     image("xy-multi", "Multiseries - 4 curves", "xy", sample!("xy-multiseries-modulus.png")),
     image("scatter", "Scatter - modulus vs. crosslinker", "xy", sample!("scatter-crosslink-modulus.png")),
     image("dashed", "Dashed curves - dash-coded release", "xy", sample!("xy-dashed-release.png")),
     image("errorbar", "Error bars - tensile strength ± SD", "xy", sample!("errorbar-tensile-cure.png")),
     image("errorbar-asym", "Error bars - asymmetric 95% CI", "xy", sample!("errorbar-failure-time-asymmetric.png")),
+    image("band", "Lines with a band - stress relaxation, 95% CI", "xy", sample!("band-stress-relaxation.png")),
     image("histogram", "Pore size distribution", "histogram", sample!("histogram-pore-size.png")),
     image("heatmap", "Weld cross-section temperature", "heatmap", sample!("heatmap-weld-temperature.png")),
     image("heatmap-log", "IC50 assay - named axes, log key", "heatmap", sample!("heatmap-assay-log.png")),
@@ -66,7 +67,7 @@ impl Example {
     /// Its graph type's glyph, or that of what it is there to show.
     pub fn icon(&self) -> Icon {
         match self.id {
-            "errorbar" | "errorbar-asym" => Icon::ErrorBars,
+            "errorbar" | "errorbar-asym" | "band" => Icon::ErrorBars,
             "donut" => Icon::GraphDonut,
             _ => graph_type_icon(self.axes),
         }

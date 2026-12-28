@@ -40,16 +40,16 @@ const NEEDS_REGION: &str = "Give the rectangle as region: { x, y, width, height 
 /// The longest series name an agent may give, in characters.
 const MAX_NAME: usize = 200;
 
-const NEEDS_CALIBRATION: [&str; 27] = [
-    "add_series", "rename_series", "remove_series", "place_points", "place_guide_points", "move_point", "select_points", "delete_points", "split_line", "keep_markers", "join_lines", "move_to_line", "set_level", "set_shape",
+const NEEDS_CALIBRATION: [&str; 28] = [
+    "find_error_bars", "add_series", "rename_series", "remove_series", "place_points", "place_guide_points", "move_point", "select_points", "delete_points", "split_line", "keep_markers", "join_lines", "move_to_line", "set_level", "set_shape",
     "use_label_read", "find_lines", "mask_area", "export", "auto_extract", "curve_fit", "clear_curve_fit", "geometry", "clear_geometry", "colour_trace", "fill_region", "erase", "use_category_names",
 ];
 const BEFORE_CALIBRATE: [&str; 4] = ["capture_figure", "set_graph_type", "detect_axes", "calibrate"];
 const DURING_CHALLENGE: [&str; 5] = ["list_folder", "list_points", "select_points", "export", "undo"];
 
 /// Every tool of this file, so that a name that is none of them is told apart before anything else is said.
-const TOOLS: [&str; 41] = [
-    "add_graph", "go_to_graph", "list_folder", "open_figure", "capture_figure", "set_graph_type", "mark_data_area", "detect_axes", "calibrate", "detect_legend", "mark_legend", "mark_size_key", "auto_extract", "colour_trace", "fill_region", "erase",
+const TOOLS: [&str; 42] = [
+    "find_error_bars", "add_graph", "go_to_graph", "list_folder", "open_figure", "capture_figure", "set_graph_type", "mark_data_area", "detect_axes", "calibrate", "detect_legend", "mark_legend", "mark_size_key", "auto_extract", "colour_trace", "fill_region", "erase",
     "use_category_names", "add_series", "rename_series", "remove_series", "list_points", "place_points", "place_guide_points", "move_point", "select_points", "delete_points", "split_line", "keep_markers", "join_lines",
     "move_to_line", "set_level", "set_shape", "use_label_read", "find_lines", "mask_area", "curve_fit", "clear_curve_fit", "geometry", "clear_geometry", "measure", "set_scale",
 ];
@@ -397,6 +397,7 @@ impl PlotTracerApp {
             "calibrate" => c.card(Card::Calibrate),
             "detect_legend" => c.card(Card::DetectLegend),
             "auto_extract" => c.card(Card::AutoExtract),
+            "find_error_bars" => c.find_error_bars(),
             "use_category_names" => c.card(Card::UseCategoryNames),
             "colour_trace" => {
                 let given = c.args.text("colour").filter(|t| is_color(t)).map(str::to_lowercase);
@@ -840,6 +841,26 @@ impl Call<'_> {
         };
         self.step(label);
         Ok(text(said).into())
+    }
+
+    /// The Error bars card's button; the name is this call's own, and the card keeps what the person typed.
+    fn find_error_bars(self) -> Done {
+        let name = self.args.text("name").map(js::trim).filter(|n| !n.is_empty()).ok_or("Give name: what the figure or its caption calls the error bars or the band, such as SD or 95% CI.")?;
+        if name.chars().count() > MAX_NAME {
+            return Err(format!("That name is longer than {MAX_NAME} characters."));
+        }
+        let name = name.to_string();
+        let w = &mut self.app.w;
+        let before = w.stamp();
+        let theirs = std::mem::replace(&mut w.error_bars.base_name, name.clone());
+        w.find_error_bars();
+        w.error_bars.base_name = theirs;
+        if let Some(why) = w.error_bars.notice.take() {
+            return Err(why);
+        }
+        let said: Vec<String> = w.error_bars.found.iter().flatten().map(|(t, _)| t.clone()).collect();
+        self.app.agent_step_if_changed(before, format!("Found error bars and bands ({name})"));
+        Ok(text(said.join("\n")).into())
     }
 
     fn use_label_read(mut self) -> Done {

@@ -9,6 +9,7 @@ mod driver;
 use driver::{px, repo, truth, App};
 use egui::accesskit::Role;
 use egui::{Key, Modifiers};
+use plottracer_core::model::export_precision::PrecisionMode;
 use plottracer_models::reader::ModelDirs;
 use plottracer_models::Models;
 use egui_kittest::kittest::Queryable;
@@ -165,6 +166,45 @@ fn scatter_with_a_fit() {
 
 #[test]
 #[ignore = "takes the website's pictures"]
+fn bands() {
+    let mut a = start("XY", "band-stress-relaxation");
+    detect(&mut a);
+    auto_legend(&mut a);
+    auto_extract(&mut a, "Auto-extract all series");
+    a.press("Error bars (add to a traced series)");
+    a.0.state_mut().w.error_bars.base_name = "95% CI".into();
+    a.0.run_steps(3);
+    a.press("Find error bars and bands");
+    wait(&mut a, "the bands", |a| a.w().error_bars.found.is_some());
+    println!("{:?}", a.w().error_bars.found);
+    // at every time of the truth, the two edges at the recorded point nearest to it
+    let t = truth("band-stress-relaxation");
+    let (x1, x2) = (px(&t["calibration"]["anchors"]["x1"]).0, px(&t["calibration"]["anchors"]["x2"]).0);
+    for (i, s) in t["series"].as_array().unwrap().iter().enumerate() {
+        a.0.state_mut().w.session.set_active_dataset(i as i64);
+        let rows = a.w().session.get_error_rows(i as i64, PrecisionMode::Full);
+        // the line's own points come first, the ends of its error bars after them
+        let at: Vec<f64> = a.w().session.get_data_points().iter().take(rows.len()).map(|p| (p.px - x1) / (x2 - x1) * 120.0).collect();
+        let mut good = 0;
+        for p in s["points"].as_array().unwrap() {
+            let n = |k: &str| p[k].as_f64().unwrap();
+            let near = (0..at.len()).min_by(|&a, &b| (at[a] - n("x")).abs().total_cmp(&(at[b] - n("x")).abs())).unwrap();
+            let (up, down) = (rows[near][0], rows[near][1]);
+            let ok = |got: Option<f64>, want: f64| got.is_some_and(|g| (g - want).abs() < 0.15);
+            good += usize::from(ok(up, n("yUpper"))) + usize::from(ok(down, n("yLower")));
+            if !ok(up, n("yUpper")) || !ok(down, n("yLower")) {
+                println!("{} at {}: {up:?} {down:?} for {} {}", s["name"], n("x"), n("yUpper"), n("yLower"));
+            }
+        }
+        println!("{}: {good} of 46", s["name"]);
+        assert!(good >= 44, "{good}");
+    }
+    a.0.state_mut().w.session.set_active_dataset(0);
+    finish(&mut a, "shot-bands");
+}
+
+#[test]
+#[ignore = "takes the website's pictures"]
 fn error_bars() {
     let mut a = start("XY", "errorbar-failure-time-asymmetric");
     detect(&mut a);
@@ -173,7 +213,7 @@ fn error_bars() {
     a.press("Error bars (add to a traced series)");
     a.tick(Role::TextInput, "Name");
     a.press("95% CI  95% confidence interval");
-    a.press("Find error bars");
+    a.press("Find error bars and bands");
     wait(&mut a, "the error bars", |a| a.w().error_bars.found.is_some());
     picture(&mut a, "shot-errorbars");
 }
@@ -275,6 +315,49 @@ fn spider() {
     auto_extract(&mut a, "Auto-extract all series");
     assert_eq!(a.w().session.series_count(), 3);
     picture(&mut a, "shot-spider");
+}
+
+#[test]
+#[ignore = "takes the website's pictures"]
+fn bubble() {
+    let mut a = start("Bubble", "bubble-catalyst-screening");
+    detect(&mut a);
+    auto_legend(&mut a);
+    a.press("Mark size key");
+    a.drag((750.0, 210.0), (882.0, 382.0));
+    wait(&mut a, "the size key", |a| !a.w().extraction.busy() && a.w().session.get_size_key().len() == 3);
+    assert!(a.w().session.get_size_key().iter().all(|k| k.value.is_some()), "{:?}", a.w().session.get_size_key());
+    auto_extract(&mut a, "Auto-extract all series");
+    picture(&mut a, "shot-bubble");
+}
+
+#[test]
+#[ignore = "takes the website's pictures"]
+fn mosaic() {
+    let mut a = start("Mosaic", "mosaic-packaging-market");
+    detect(&mut a);
+    auto_legend(&mut a);
+    auto_extract(&mut a, "Auto-extract all series");
+    assert!(a.w().session.series_count() >= 3);
+    picture(&mut a, "shot-mosaic");
+}
+
+#[test]
+#[ignore = "takes the website's pictures"]
+fn area() {
+    let mut a = start("Area", "map-collection-sites");
+    a.0.state_mut().w.session.set_option("units", "km");
+    a.mark((40.0, 100.0), (960.0, 660.0));
+    a.step("p1", (90.0, 730.0), &[]);
+    a.step("p2", (290.0, 730.0), &["200"]);
+    a.calibrate();
+    a.press("Data extraction");
+    a.press("Place points");
+    a.press("Area");
+    a.press("Fill a region");
+    a.click(600.0, 400.0);
+    assert!(a.w().session.measure_shape(0).is_some());
+    picture(&mut a, "shot-area");
 }
 
 // The user guide's own pictures (`guide-*.png`, for plottracer-book); its others are the website's.
