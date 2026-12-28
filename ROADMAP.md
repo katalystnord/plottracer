@@ -228,6 +228,7 @@ cases: `docs/v3.2-graphs-cases.md` (*suggested by Claude, for David to try and c
       without a band none was read.
 - [x] **Find error bars for AI agents:** the tool `find_error_bars` (*suggested by Claude*)
 - [ ] Bands of three lines and more over each other: better told apart
+- [ ] `plottracer read` takes a bubble or mosaic chart for an XY or bar chart unless `--type` says what it is
 
 ## Not placed
 
