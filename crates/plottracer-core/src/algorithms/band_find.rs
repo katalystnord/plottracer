@@ -210,6 +210,46 @@ fn between(w: &Walk, a: &Flat, b: &Flat) -> f64 {
     (a.to + b.from) as f64 / 2.0
 }
 
+/// How far aside a grid line is looked at where it is clear of the edge, px.
+const ASIDE: usize = 120;
+
+/// Where between two stretches the tint ends when a grid line lies there: the line runs on beside the walk, where it is
+/// wholly outside the tint or wholly in it, so each px here is known with the tint and without, and says how much of it is
+/// tinted. None where nothing runs across: a line drawn on the edge follows the edge, and is not beside it.
+fn over_grid(img: &RasterImage, p: &OnLine, side: usize, w: &Walk, a: &Flat, b: &Flat, tint: &Tint) -> Option<f64> {
+    let s = if side == 0 { 1.0 } else { -1.0 };
+    let at = |o: f64, t: usize| sample(img, p.at.x + p.along.x * s * t as f64 - p.along.y * o, p.at.y + p.along.y * s * t as f64 + p.along.x * o);
+    let (step, size) = (minus(a.color, b.color), apart(a.color, b.color));
+    let near = SAME.min(0.3 * size);
+    let strength = tint.strength.unwrap_or(0.0);
+    // a grid line's own soft edge can pass for the tint or the paper: a little further both ways
+    let (from, to) = (a.to.saturating_sub(2).max(a.from), (b.from + 2).min(b.to));
+    let gap = from + 1..to;
+    // a grid line keeps to its px; another band's edge does not
+    let level = |o: f64| gap.clone().all(|t| [8.0, 16.0, 24.0].into_iter().all(|k| apart(at(o + o.signum(), t), at(o + o.signum() * k, t)) <= near));
+    // the px of the gap a little aside, where all around them is of one color
+    let clear = |color: Rgb| -> Option<Vec<Rgb>> {
+        let all = |o: f64| [from, to].into_iter().all(|t| apart(at(o, t), color) <= near);
+        (3..=ASIDE).flat_map(|o| [o as f64, -(o as f64)]).find(|&o| (0..3).all(|k| all(o + o.signum() * k as f64)) && level(o)).map(|o| gap.clone().map(|t| at(o + o.signum(), t)).collect())
+    };
+    let bare = clear(b.color).or_else(|| Some(clear(a.color)?.into_iter().map(|c| [0, 1, 2].map(|i| (c[i] - step[i] - strength * b.color[i]) / (1.0 - strength))).collect()))?;
+    if bare.iter().all(|&c| apart(c, b.color) <= near) {
+        return None;
+    }
+    let mut tinted = 0.0;
+    for (t, bare) in gap.zip(bare) {
+        let adds = [0, 1, 2].map(|i| step[i] + strength * (b.color[i] - bare[i]));
+        let has = minus(w.colors[t], bare);
+        let share = dot(has, adds) / dot(adds, adds).max(1.0);
+        // something else is drawn here too
+        if !(-0.35..=1.35).contains(&share) || length(minus(has, adds.map(|v| v * share))) > 0.35 * size {
+            return None;
+        }
+        tinted += share.clamp(0.0, 1.0);
+    }
+    Some(from as f64 + 0.5 + tinted)
+}
+
 /// Whether a straight line runs across the walk at this place: a frame or an axis, which cuts a band off.
 fn frame_at(img: &RasterImage, p: &OnLine, side: usize, t: f64, inside: Rgb, outside: Rgb) -> bool {
     let s = if side == 0 { 1.0 } else { -1.0 };
@@ -237,7 +277,7 @@ fn edges_on(img: &RasterImage, p: &OnLine, side: usize, w: &Walk, tint: &Tint, p
             continue;
         }
         if let Some(misfit) = misfit(here.color, next.color, tint, paper) {
-            let t = between(w, &here, next);
+            let t = over_grid(img, p, side, w, &here, next, tint).unwrap_or_else(|| between(w, &here, next));
             let rest = minus(next.color, paper);
             let k = dot(rest, whole) / (size * size);
             out.push(Edge {
