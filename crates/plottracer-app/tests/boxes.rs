@@ -129,7 +129,7 @@ fn a_project_keeps_the_outliers_of_each_series() {
     assert_eq!(after, before);
     assert!(b.w.session.holds_outliers(1) && b.w.notice.is_none(), "{:?}", b.w.notice);
     // and one press takes the whole read back
-    a.press("Undo");
+    a.0.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
     a.0.run_steps(3);
     assert_eq!(names(&a).iter().map(|n| n.1).sum::<usize>(), 0);
 }
@@ -145,6 +145,8 @@ fn outliers_are_placed_by_hand_any_number_to_a_category() {
     }
     assert_eq!(names(&a), [("Series 1".to_string(), 0), ("Series 1 outliers".to_string(), 2)]);
     a.shot("boxes-outliers-by-hand");
+    let said = a.w().session.capture_progress().text.unwrap();
+    assert!(said.contains("an outlier - any number to a category"), "{said}");
     a.press("Place points");
     a.0.run_steps(2);
     assert_eq!(a.w().session.get_active_dataset_index(), 0);

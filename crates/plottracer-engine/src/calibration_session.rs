@@ -6850,6 +6850,10 @@ impl CalibrationSession {
 
     /// Where capture IS: the slot the next click fills, in which datum, and what was left incomplete.
     pub fn capture_progress(&self) -> crate::capture_progress::CaptureProgress {
+        if self.holds_outliers(self.active_dataset_index) {
+            // each is one click, and is whole at once
+            return crate::capture_progress::CaptureProgress { text: Some("Next: an outlier - any number to a category".into()), filled: 0, slots: 1, incomplete_elsewhere: 0 };
+        }
         crate::capture_progress::describe_capture_progress_of(
             &self.get_current_slot_label(),
             self.get_current_tuple_index(),
@@ -6876,7 +6880,7 @@ impl CalibrationSession {
             has_slots: self.has_slots(),
             current_group_label: self.get_current_slot_label(),
             current_tuple_index: self.get_current_tuple_index().and_then(|t| usize::try_from(t).ok()),
-            tuple_noun: self.tuple_noun().to_string(),
+            tuple_noun: if self.holds_outliers(self.active_dataset_index) { "outlier" } else { self.tuple_noun() }.to_string(),
             capture_progress_text: self.capture_progress().text,
             category_axis_unplaced: self.category_axis_incomplete(),
         }
