@@ -11,7 +11,7 @@ Claude's suggestion and David has not decided it.
 |---|---|
 | **PlotTracer 2** (TypeScript, Electron) | 2.9.8, its last version, out everywhere 2026-12-25. Its code is public in `plottracer-ts`. |
 | **PlotTracer 3** (Rust, egui) | 3.3.0 out 2026-12-28 for Linux, Windows and Mac. |
-| **The web version** | The same Rust code in a browser, AI models included. Goes on the web with 3.0.0 (David, 2026-12-25). |
+| **The web version** | The same Rust code in a browser, AI models included. Every release has it as a zip; the address where it opens is not decided yet. |
 
 Every fix is made twice until the Rust app takes over. Ending that is the reason for the order below.
 
