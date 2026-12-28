@@ -1,84 +1,133 @@
 # PlotTracer roadmap
 
-Updated 2026-12-28. What 3.0 needs is in `docs/v3.0-plan.md` (draft). It replaces the roadmap of 2026-11-07 in `plottracer-ref`.
-
-It lives beside the code so that it changes in the same commit as the work. Where a line says *suggested*, it is
-Claude's suggestion and David has not decided it.
+Updated 2026-12-28. What is open comes first, what is done after it. It lives beside the code so that it changes in the
+same commit as the work. Where a line says *suggested*, it is Claude's suggestion and David has not decided it.
 
 ## Where things stand
 
 | | |
 |---|---|
-| **PlotTracer 2** (TypeScript, Electron) | 2.9.8, its last version, out everywhere 2026-12-25. Its code is public in `plottracer-ts`. |
-| **PlotTracer 3** (Rust, egui) | 3.3.0 out 2026-12-28 for Linux, Windows and Mac. |
-| **The web version** | The same Rust code in a browser, AI models included. Every release has it as a zip; the address where it opens is not decided yet. |
+| **PlotTracer 3** (Rust) | 3.3.0 out 2026-12-28 for Linux, Windows and Mac. |
+| **Next** | 3.4, bands around a line: built, on the apt server as a test version, for David to try. |
+| **The web version** | Every release has it as a zip. The address where it opens is not decided yet. |
+| **PlotTracer 2** (TypeScript) | 2.9.8 was its last version. Its code is public in `plottracer-ts`. |
 
-Every fix is made twice until the Rust app takes over. Ending that is the reason for the order below.
+**Before everything else in this file:** what bothers David when he uses PlotTracer on his own figures.
 
-## Now: the Rust app becomes PlotTracer 3.0
+## 3.4: bands around a line
 
-*Suggested: the Rust app is 3.0, today's app gets fixes only until then, and new features go into Rust alone.*
+- [x] The shaded band around a line, read into the error columns; the same for AI agents (details below)
+- [ ] David has tried it on his own figures
 
-**Used for real**
-- [ ] David uses it on his own figures for a while. What bothers him goes before everything else in this file.
+## 3.5: boxes (*suggested, order and content*)
 
-**Runs everywhere today's app does**
-- [x] Linux: AppImage, `.deb`
-- [x] Windows: installer built, installed and started on GitHub, all tests pass (2026-12-25). Not used by a person yet
-- [x] macOS, Apple chips: built and started on GitHub (2026-12-25). Not used by a person yet; no Intel version
-- [x] On the apt server under the name `plottracer`, as an ordinary update (3.0.0-rc.1, 2026-12-25)
-      (the preview package asked for the newest glibc, 2.43, and would have been refused on older systems; since
-      2026-12-24 it asks for 2.35, as the AppImage does. Installed over 2.9.8 and started on Ubuntu 22.04 and 24.04 and Debian 12 and 13,
-      2026-12-27)
+- [ ] **Box plots read automatically:** the two whisker ends, the quartiles and the median of every box, upright and
+      sideways, filled and not, several to a category. Today each box takes five clicks
+- [ ] **Candlesticks** by the same method: they are boxes with whiskers too, and take four clicks each
+- [ ] **Outliers:** the points drawn beyond a box's whiskers. The table has no place for them yet
+- [ ] **`plottracer read` recognizes** bubble and mosaic charts without `--type`
 
-**Gaps against today's app**
-- [x] The usual kinds of error bars listed with what they stand for, the one a figure prints first (David, 2026-12-24).
-      Not in today's app
-- [x] The questions over the window: a title, buttons named for what they do, and no taller than their words (David,
-      2026-12-24). Not in today's app
-- [x] The models on a graphics card, in the Linux app (2026-12-24, GTX 1650): finding a chart's elements takes 0.25 s
-      instead of 0.55 to 0.75, with the same elements on 111 published figures. A card is kept only where it is faster and
-      answers as the processor does (brick's Intel graphics is not), and one that fails later is left for the processor.
-      Needs glibc 2.38 (Ubuntu 24.04); the app runs without it on older systems. Not tried on an AMD card; not in the Windows
-      build yet
-- [x] Memory the models had already freed goes back to the system (2026-12-24): after reading a figure 453 MB instead of
-      620, and 432 on the card
-- [x] Fax TIFFs packed two-dimensionally or as Huffman codes (2026-12-24)
-- [x] Annotations in PDFs are drawn, and Hebrew and Arabic come out in reading order (2026-12-24)
-- [x] Claude Code connects to the agents' server, and two figures read through it from opening to a saved file (2026-12-24).
-      Found there and fixed: axes asked for right after opening were thrown away when the suggested graph type came
-      while they were being read. Fixed in today's app too, on the branch
-      `ts-detect-after-suggestion`, for its next release
-- [ ] An agent working by itself in the Rust app: David starts those sessions himself
-- [x] A program that leaves without signing off no longer keeps the next agent out: after ten minutes of silence its place
-      is free (2026-12-26; *the ten minutes are suggested*)
-- [x] Speed and memory of both apps on a quiet computer (2026-12-24; brick, drawn in software, models on the processor,
-      three runs each, today's app 2.9.6). Empty 339 against 215 MB in Rust; a figure open 523 against 328 MB; after
-      reading three figures about 1,550 against 660 MB. Ready to use after 0.76 s empty, against 0.61 s in Rust with
-      the figure already open. Axes, legend and Auto-extract together: a bar chart 3.2 against 3.0 s, a line chart 4.5
-      against 3.7 s
-- [x] The detector looks at a picture once: finding the legend took 2.1 s on a bar chart, now 0.06 s (2026-12-24)
-- [ ] The same on a slower computer, a real one: holding both apps to two cores here gave no trustworthy numbers (2026-12-24)
+## The web version
 
-**The web version**
-- [x] Remembers settings, the panel's width and the best scores between visits (2026-12-24)
-- [ ] Tried in Safari. Firefox 162 runs it: opening and capturing a figure, Automatic axis
-      detection and Auto-extract tried on 2026-12-24
-- [ ] Somewhere to live: a host that takes a 29 MB file and sends the two headers for several threads
+- [ ] Where it opens: David's to decide. *Suggested: plottracer.com/app*
+- [ ] A host that takes a 29 MB file. With the two headers of `web/build.sh` the models run on up to four threads,
+      without them on one, so slower
 - [ ] A "Try it in your browser" button on the website (*suggested*)
+- [ ] Tried in Safari. Firefox 162 runs it (2026-12-24)
 
-**Before the release**
-- [x] The accuracy benchmark run on the Rust app (`benchmark/engine-shim`): on all 1,726 figures of the two corpora
-      the Rust readers and today's give the same answer, figure by figure. Lines 69.3% and 92.0%, scatter 93.6% and
-      60.8%, as on the accuracy page; bars with the detector 79.3% on the real figures, where the page says 79.5%
-- [ ] The manual and the website brought up to date
-      (2.9.3 to 2.9.6 drafted for the website's release page, on the branch `website-2.9.6`; David reads them first)
-- [x] The license for 3.0: GPL-3.0 (David, 2026-12-25). 2.9 stays AGPL-3.0
-- [x] The Rust code compared with WebPlotDigitizer's: ours (`docs/cleanroom/review-2026-12-23.md`)
-- [x] The recognizable names left over from it replaced in the Rust (2026-12-24)
-- [ ] What outside contributors agree to, before the first contribution is accepted (*suggested*)
+## Read better, in no version yet
 
-## Next: more read automatically
+- [ ] Bands of three lines and more over each other: better told apart
+- [ ] Scatter markers read into two series, where the color tolerance reaches the next entry's shade: 3230 of the 29,315
+      points read on 103 published scatter plots. Tried 2026-12-27: leaving a marker to the entry whose color its middle is
+      nearest took 381 of the double ones away and 193 true points with them, as colors read off a legend are often a little
+      wrong. Not kept (*suggested by Claude, for David to try and correct*)
+- [ ] The marker model where each series has an ink of its own, for "Keep only the markers" (*suggested by Claude, for
+      David to try and correct*)
+
+## Not placed
+
+- Forest plots (skipped for now; David, 2026-12-20)
+- Extraction checked by a second method
+- Autotrace
+- A review of the data and plot model
+- Typable error cells
+- An agent working by itself in the app: David starts those sessions himself
+- Speed and memory on a slower computer, a real one: holding the app to two cores gave no trustworthy numbers (2026-12-24)
+- What outside contributors agree to, before the first contribution is accepted (*suggested*)
+
+## Done
+
+| Release | Date | What |
+|---|---|---|
+| 2.7 | 2026-11-09 | One workflow: the automatic tools inside the cards, PaddleOCR, figures drawn in PDFs |
+| 2.8 | 2026-11-30 | Agents can use PlotTracer (MCP) |
+| 2.9 | 2026-12-21 | Find error bars, the graph type suggested on opening, models run natively and on graphics cards |
+| 2.9.1 to 2.9.6 | 2026-12-22 and 23 | Fixes, most of them found while porting and reviewing the Rust app |
+| 3.0 | 2026-12-27 | The whole app rebuilt in Rust, under the GPL, with a web version |
+| 3.1 | 2026-12-28 | Export at chosen X values, degrees and minutes, JPEG 2000 |
+| 3.2 | 2026-12-28 | Several graphs on one figure, keys drawn in bands, the command line |
+| 3.3 | 2026-12-28 | Bubble charts, mosaic charts, areas |
+
+## Done, in detail
+
+### 3.4: bands around a line
+
+- [x] **Bands:** the shaded band around a line (a confidence interval, a standard deviation, a range) is read by the button
+      that reads error bars, both edges at every point, into the same columns. Cases: `docs/v3.4-bands-cases.md`
+      (*suggested by Claude, for David to try and correct*). Measured on 200 figures drawn in random styles
+      (`fixtures/bands/many.py`):
+
+      | lines with a band on the figure | edges found | of those, more than 3 px off |
+      |---|---|---|
+      | one | 98.4% | 0.8% |
+      | two | 91.1% | 1.4% |
+      | three | 84.9% | 5.5% |
+
+      32 of the bands were not seen at all, most of them where three lie over each other. On 415 published figures
+      without a band none was read.
+- [x] **Find error bars for AI agents:** the tool `find_error_bars` (*suggested by Claude*)
+
+### 3.3: more kinds of figure
+
+- [x] **Area:** the Map type becomes points, lines and areas, with their lengths and areas, holes and islands, a region's
+      outline in one click, and GeoJSON. Cases: `docs/v3.3-area-cases.md` (*the record agreed 2026-10-07; the buttons and
+      the words suggested by Claude, for David to try and correct*)
+- [x] **Mosaic charts:** each tile by its four edges, read automatically with the columns' names. Cases:
+      `docs/v3.3-mosaic-cases.md` (*suggested by Claude, for David to try and correct*)
+- [x] **Bubble charts:** each bubble's middle and width, and its size by the figure's own key. Cases:
+      `docs/v3.3-bubble-cases.md` (*suggested by Claude, for David to try and correct*)
+- [x] **Bubbles beside names, and color as a value:** names on either axis or both, and a value read off the color key,
+      as enrichment plots have. Cases 11 to 20 of `docs/v3.3-bubble-cases.md` (*suggested by Claude, for David to try
+      and correct*)
+- [x] **A picture pasted, dropped or opened over unsaved work** can stand beside it: "Keep both" makes it another figure of
+      the project. And **Close** empties the window (*suggested by Claude, for David to try and correct*)
+
+### 3.2: several graphs on one figure
+
+Bars with a line, two Y axes, insets and panels. A figure holds several graphs over one picture, each with its type, its
+axes and its series, so which series belongs to which axis is given by where it is, and the export says it. Design and
+cases: `docs/v3.2-graphs-cases.md` (*suggested by Claude, for David to try and correct*).
+
+- [x] Add a graph with the same X and its own Y axis, on the same axes, or with its own
+- [x] Undo, crop and rotate, projects, exports, and the agents' tools cover all graphs of a figure
+- [x] Another program's project with several axis sets opens whole
+- [x] Automatic axis detection of a Y axis at the right
+- [x] Rows at common X values over graphs that share their X axis
+
+### What Engauge Digitizer did and PlotTracer did not
+
+From its user manual (12.1) against our code, 2026-12-25. Its author stopped in 2022 and removed the repository; others keep
+it running.
+- [x] **Export at chosen X values** (3.1): every curve's Y at the X values of all curves, of one, or at an even step, in
+      one table
+- [x] **Several coordinate systems in one picture** (3.2): graphs, below
+- [x] **Degrees, minutes and seconds** as axis values (3.1), typed or read from the labels; recorded as decimal degrees
+- [x] **Import and export from the command line** without a window (3.2): `plottracer export` and `plottracer read`,
+      `docs/v3.2-command-line-cases.md` (*suggested by Claude, for David to try and correct*)
+- [x] **JPEG 2000** pictures (3.1)
+
+### More read automatically
 
 - [x] **Automatic axis detection on heatmaps** (David, 2026-11-04), color key included: the corners, values or
       categories, how many columns and rows, and the key's strip and two of its values (branch `heatmap-axes`,
@@ -152,12 +201,6 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       of 957, and read points on no true line from 2786 of 19166 to 612 of 10287. Two figures got a little worse
       Reviewed 2026-12-27 and measured again: on the 16 line charts it changes, 481 of 981 true points under their own name
       (242 without it); on the 18 scatter plots, 810 of 923 (732 without it)
-- [ ] Scatter markers read into two series, where the color tolerance reaches the next entry's shade: 3230 of the 29,315
-      points read on 103 published scatter plots. Tried 2026-12-27: leaving a marker to the entry whose color its middle is
-      nearest took 381 of the double ones away and 193 true points with them, as colors read off a legend are often a little
-      wrong. Not kept (*suggested by Claude, for David to try and correct*)
-- [ ] The marker model where each series has an ink of its own, for "Keep only the markers" (*suggested by Claude, for
-      David to try and correct*)
 - [x] **Photographed, blurred and heavily compressed figures** measured on 200 charts made worse on purpose
       (`benchmark/degrade.py`): 100 line charts, and 100 bar charts of which the 47 with a legend are scored for
       their bars. The lines are from before their pieces were joined:
@@ -172,81 +215,51 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
 - [x] Bars on blurred figures looked into (2026-12-24): nearly all is lost in the legend, which the detector no longer
       sees at that blur. On charts as published it pairs names and samples in 207 of 209 legends, so nothing was built
 
-## What Engauge Digitizer still does and PlotTracer does not
+### 3.0: the Rust app
 
-From its user manual (12.1) against our code, 2026-12-25. Its author stopped in 2022 and removed the repository; others keep
-it running.
-- [x] **Export at chosen X values** (3.1): every curve's Y at the X values of all curves, of one, or at an even step, in
-      one table
-- [x] **Several coordinate systems in one picture** (3.2): graphs, below
-- [x] **Degrees, minutes and seconds** as axis values (3.1), typed or read from the labels; recorded as decimal degrees
-- [x] **Import and export from the command line** without a window (3.2): `plottracer export` and `plottracer read`,
-      `docs/v3.2-command-line-cases.md` (*suggested by Claude, for David to try and correct*)
-- [x] **JPEG 2000** pictures (3.1)
+**Runs everywhere today's app does**
+- [x] Linux: AppImage, `.deb`
+- [x] Windows: installer built, installed and started on GitHub, all tests pass (2026-12-25). Not used by a person yet
+- [x] macOS, Apple chips: built and started on GitHub (2026-12-25). Not used by a person yet; no Intel version
+- [x] On the apt server under the name `plottracer`, as an ordinary update (3.0.0-rc.1, 2026-12-25)
+      (the preview package asked for the newest glibc, 2.43, and would have been refused on older systems; since
+      2026-12-24 it asks for 2.35, as the AppImage does. Installed over 2.9.8 and started on Ubuntu 22.04 and 24.04 and Debian 12 and 13,
+      2026-12-27)
 
-## 3.2: several graphs on one figure
+**Gaps against today's app**
+- [x] The usual kinds of error bars listed with what they stand for, the one a figure prints first (David, 2026-12-24).
+      Not in today's app
+- [x] The questions over the window: a title, buttons named for what they do, and no taller than their words (David,
+      2026-12-24). Not in today's app
+- [x] The models on a graphics card, in the Linux app (2026-12-24, GTX 1650): finding a chart's elements takes 0.25 s
+      instead of 0.55 to 0.75, with the same elements on 111 published figures. A card is kept only where it is faster and
+      answers as the processor does (brick's Intel graphics is not), and one that fails later is left for the processor.
+      Needs glibc 2.38 (Ubuntu 24.04); the app runs without it on older systems. Not tried on an AMD card; not in the Windows
+      build yet
+- [x] Memory the models had already freed goes back to the system (2026-12-24): after reading a figure 453 MB instead of
+      620, and 432 on the card
+- [x] Fax TIFFs packed two-dimensionally or as Huffman codes (2026-12-24)
+- [x] Annotations in PDFs are drawn, and Hebrew and Arabic come out in reading order (2026-12-24)
+- [x] Claude Code connects to the agents' server, and two figures read through it from opening to a saved file (2026-12-24).
+      Found there and fixed: axes asked for right after opening were thrown away when the suggested graph type came
+      while they were being read. Fixed in today's app too, on the branch
+      `ts-detect-after-suggestion`, for its next release
+- [x] A program that leaves without signing off no longer keeps the next agent out: after ten minutes of silence its place
+      is free (2026-12-26; *the ten minutes are suggested*)
+- [x] Speed and memory of both apps on a quiet computer (2026-12-24; brick, drawn in software, models on the processor,
+      three runs each, today's app 2.9.6). Empty 339 against 215 MB in Rust; a figure open 523 against 328 MB; after
+      reading three figures about 1,550 against 660 MB. Ready to use after 0.76 s empty, against 0.61 s in Rust with
+      the figure already open. Axes, legend and Auto-extract together: a bar chart 3.2 against 3.0 s, a line chart 4.5
+      against 3.7 s
+- [x] The detector looks at a picture once: finding the legend took 2.1 s on a bar chart, now 0.06 s (2026-12-24)
 
-Bars with a line, two Y axes, insets and panels. A figure holds several graphs over one picture, each with its type, its
-axes and its series, so which series belongs to which axis is given by where it is, and the export says it. Design and
-cases: `docs/v3.2-graphs-cases.md` (*suggested by Claude, for David to try and correct*).
+**The web version**
+- [x] Remembers settings, the panel's width and the best scores between visits (2026-12-24)
 
-- [x] Add a graph with the same X and its own Y axis, on the same axes, or with its own
-- [x] Undo, crop and rotate, projects, exports, and the agents' tools cover all graphs of a figure
-- [x] Another program's project with several axis sets opens whole
-- [x] Automatic axis detection of a Y axis at the right
-- [x] Rows at common X values over graphs that share their X axis
-
-## 3.3: more kinds of figure
-
-- [x] **Area:** the Map type becomes points, lines and areas, with their lengths and areas, holes and islands, a region's
-      outline in one click, and GeoJSON. Cases: `docs/v3.3-area-cases.md` (*the record agreed 2026-10-07; the buttons and
-      the words suggested by Claude, for David to try and correct*)
-- [x] **Mosaic charts:** each tile by its four edges, read automatically with the columns' names. Cases:
-      `docs/v3.3-mosaic-cases.md` (*suggested by Claude, for David to try and correct*)
-- [x] **Bubble charts:** each bubble's middle and width, and its size by the figure's own key. Cases:
-      `docs/v3.3-bubble-cases.md` (*suggested by Claude, for David to try and correct*)
-- [x] **Bubbles beside names, and color as a value:** names on either axis or both, and a value read off the color key,
-      as enrichment plots have. Cases 11 to 20 of `docs/v3.3-bubble-cases.md` (*suggested by Claude, for David to try
-      and correct*)
-- [x] **A picture pasted, dropped or opened over unsaved work** can stand beside it: "Keep both" makes it another figure of
-      the project. And **Close** empties the window (*suggested by Claude, for David to try and correct*)
-
-## 3.4: bands around a line
-
-- [x] **Bands:** the shaded band around a line (a confidence interval, a standard deviation, a range) is read by the button
-      that reads error bars, both edges at every point, into the same columns. Cases: `docs/v3.4-bands-cases.md`
-      (*suggested by Claude, for David to try and correct*). Measured on 200 figures drawn in random styles
-      (`fixtures/bands/many.py`):
-
-      | lines with a band on the figure | edges found | of those, more than 3 px off |
-      |---|---|---|
-      | one | 98.4% | 0.8% |
-      | two | 91.1% | 1.4% |
-      | three | 84.9% | 5.5% |
-
-      32 of the bands were not seen at all, most of them where three lie over each other. On 415 published figures
-      without a band none was read.
-- [x] **Find error bars for AI agents:** the tool `find_error_bars` (*suggested by Claude*)
-- [ ] Bands of three lines and more over each other: better told apart
-- [ ] `plottracer read` takes a bubble or mosaic chart for an XY or bar chart unless `--type` says what it is
-
-## Not placed
-
-- Forest plots (skipped for now; David, 2026-12-20)
-- Extraction checked by a second method
-- Autotrace
-- A review of the data and plot model
-- Typable error cells
-
-## Done since the last roadmap
-
-| Release | Date | What |
-|---|---|---|
-| 2.7 | 2026-11-09 | One workflow: the automatic tools inside the cards, PaddleOCR, figures drawn in PDFs |
-| 2.8 | 2026-11-30 | Agents can use PlotTracer (MCP) |
-| 2.9 | 2026-12-21 | Find error bars, the graph type suggested on opening, models run natively and on graphics cards |
-| 2.9.1 to 2.9.6 | 2026-12-22 and 23 | Fixes, most of them found while porting and reviewing the Rust app |
-| Rust | 2026-12-21 to 23 | The whole app ported and reviewed; the web version |
-
-The "future proofing" planned for 3.0 (a code review of everything, refactoring, faults, papercuts) was done by the
-clean rewrite, the port and the review of 2026-12-23.
+**Before the release**
+- [x] The accuracy benchmark run on the Rust app (`benchmark/engine-shim`): on all 1,726 figures of the two corpora
+      the Rust readers and today's give the same answer, figure by figure. Lines 69.3% and 92.0%, scatter 93.6% and
+      60.8%, as on the accuracy page; bars with the detector 79.3% on the real figures, where the page says 79.5%
+- [x] The license for 3.0: GPL-3.0 (David, 2026-12-25). 2.9 stays AGPL-3.0
+- [x] The Rust code compared with WebPlotDigitizer's: ours (`docs/cleanroom/review-2026-12-23.md`)
+- [x] The recognizable names left over from it replaced in the Rust (2026-12-24)
