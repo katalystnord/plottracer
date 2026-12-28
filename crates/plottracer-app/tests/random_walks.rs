@@ -254,7 +254,8 @@ fn walk(starts: &[Value], seed: u64, log: &mut Vec<String>) -> Result<(), String
         }
     }
     put_down(&mut h);
-    if h.state().w.image_name != opened || h.state().w.challenge.by_hand() {
+    // another picture was opened, or this one closed
+    if h.state().w.image.is_none() || h.state().w.image_name != opened || h.state().w.challenge.by_hand() {
         return Ok(());
     }
     let left = document(h.state());
@@ -319,10 +320,12 @@ fn walks_by_chance_break_nothing() {
 }
 
 /// 87: a series without a bar plot's columns, in its table (`index out of bounds`).
+/// 261: two graphs on one figure, which the walks compared wrongly.
+/// 139: Close pressed on a figure without a name: another document, and its undo does not lead back.
 #[test]
 fn walks_that_once_broke_it() {
     let starts = starts();
-    for seed in [87] {
+    for seed in [87, 261, 139] {
         go(&starts, seed).unwrap_or_else(|e| panic!("{e}"));
     }
 }

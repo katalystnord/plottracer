@@ -27,6 +27,7 @@ use plottracer_engine::export_capability::ExportTarget;
 use plottracer_engine::curve_fit_panel::{curve_fit_report, run_curve_fit, set_curve_fit_state, RunCurveFitOptions, POLYNOMIAL};
 use plottracer_engine::geometry_panel::{geometry_summary, run_geometry, set_geometry_state, GeometryState};
 use plottracer_engine::measure_capture::{scale_from_draft, AREA_NEEDS_THREE};
+use plottracer_engine::shapes::ShapeKind;
 use plottracer_engine::table_formats::TableFormat;
 use plottracer_engine::tool_mode::{data_extraction_tool_greyed, ToolMode};
 use serde_json::Value;
@@ -39,18 +40,18 @@ const NEEDS_REGION: &str = "Give the rectangle as region: { x, y, width, height 
 /// The longest series name an agent may give, in characters.
 const MAX_NAME: usize = 200;
 
-const NEEDS_CALIBRATION: [&str; 26] = [
-    "add_series", "rename_series", "remove_series", "place_points", "place_guide_points", "move_point", "select_points", "delete_points", "split_line", "keep_markers", "join_lines", "move_to_line", "set_level",
+const NEEDS_CALIBRATION: [&str; 27] = [
+    "add_series", "rename_series", "remove_series", "place_points", "place_guide_points", "move_point", "select_points", "delete_points", "split_line", "keep_markers", "join_lines", "move_to_line", "set_level", "set_shape",
     "use_label_read", "find_lines", "mask_area", "export", "auto_extract", "curve_fit", "clear_curve_fit", "geometry", "clear_geometry", "colour_trace", "fill_region", "erase", "use_category_names",
 ];
 const BEFORE_CALIBRATE: [&str; 4] = ["capture_figure", "set_graph_type", "detect_axes", "calibrate"];
 const DURING_CHALLENGE: [&str; 5] = ["list_folder", "list_points", "select_points", "export", "undo"];
 
 /// Every tool of this file, so that a name that is none of them is told apart before anything else is said.
-const TOOLS: [&str; 39] = [
-    "add_graph", "go_to_graph", "list_folder", "open_figure", "capture_figure", "set_graph_type", "mark_data_area", "detect_axes", "calibrate", "detect_legend", "mark_legend", "auto_extract", "colour_trace", "fill_region", "erase",
+const TOOLS: [&str; 41] = [
+    "add_graph", "go_to_graph", "list_folder", "open_figure", "capture_figure", "set_graph_type", "mark_data_area", "detect_axes", "calibrate", "detect_legend", "mark_legend", "mark_size_key", "auto_extract", "colour_trace", "fill_region", "erase",
     "use_category_names", "add_series", "rename_series", "remove_series", "list_points", "place_points", "place_guide_points", "move_point", "select_points", "delete_points", "split_line", "keep_markers", "join_lines",
-    "move_to_line", "set_level", "use_label_read", "find_lines", "mask_area", "curve_fit", "clear_curve_fit", "geometry", "clear_geometry", "measure", "set_scale",
+    "move_to_line", "set_level", "set_shape", "use_label_read", "find_lines", "mask_area", "curve_fit", "clear_curve_fit", "geometry", "clear_geometry", "measure", "set_scale",
 ];
 
 /// The Data extraction card's tool a call uses: refused where the card grays it.
@@ -73,6 +74,11 @@ fn fmt(v: f64) -> String {
 fn values_text(v: &Option<Vec<f64>>) -> String {
     let Some(v) = v else { return "no values".into() };
     format!("({})", v.iter().map(|&d| if d.is_finite() { fmt(d) } else { "?".into() }).collect::<Vec<_>>().join(", "))
+}
+
+/// What a point is worth, in words where it has names.
+fn values_of(p: &crate::mcp::facts::Seen) -> String {
+    p.said.clone().unwrap_or_else(|| values_text(&p.values))
 }
 
 fn quoted(names: impl IntoIterator<Item = String>) -> String {
@@ -368,15 +374,21 @@ impl PlotTracerApp {
             }
             "add_graph" => c.add_graph(),
             "go_to_graph" => c.go_to_graph(),
-            "mark_data_area" | "mark_legend" | "erase" => {
+            "mark_data_area" | "mark_legend" | "mark_size_key" | "erase" => {
+                if name == "mark_size_key" && !c.app.w.reads_bubbles() {
+                    let label = c.app.w.session.get_config().label;
+                    return Err(format!("A {label} figure has no size key; mark_size_key is for Bubble charts."));
+                }
                 let r = c.args.region("region").ok_or(NEEDS_REGION)?;
                 if !c.app.w.in_figure((r.x, r.y)) || !c.app.w.in_figure((r.x + r.width, r.y + r.height)) {
                     let (w, h) = c.app.w.image.as_ref().map_or((0, 0), |i| (i.width, i.height));
                     return Err(format!("That rectangle is not inside the figure, which is {w} × {h} pixels."));
                 }
+                let values = c.args.get("values").and_then(Value::as_array).map(|v| v.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
                 c.card(match name {
                     "mark_data_area" => Card::DataArea(r),
                     "mark_legend" => Card::MarkLegend(r),
+                    "mark_size_key" => Card::MarkSizeKey(r, values),
                     _ => Card::Erase(r),
                 })
             }
@@ -414,6 +426,7 @@ impl PlotTracerApp {
             "join_lines" => c.join_lines(),
             "move_to_line" => c.move_to_line(),
             "set_level" => c.set_level(),
+            "set_shape" => c.set_shape(),
             "use_label_read" => c.use_label_read(),
             "find_lines" => c.find_lines(),
             "mask_area" => c.mask_area(),
@@ -440,6 +453,8 @@ impl Call<'_> {
         self.app.w.take_series(i);
         let before: Vec<Px> = points_of(&self.app.w.session, i).iter().map(|p| (p.x, p.y)).collect();
         let said = self.app.agent_fill(at)?;
+        // an area that has its outline already is left as it is: the region is the next one's
+        let i = self.app.w.session.get_active_dataset_index();
         let all = points_of(&self.app.w.session, i);
         let had: std::collections::HashSet<(u64, u64)> = before.iter().map(|p| (p.0.to_bits(), p.1.to_bits())).collect();
         let added: Vec<usize> = (0..all.len()).filter(|&k| !had.contains(&(all[k].x.to_bits(), all[k].y.to_bits()))).collect();
@@ -562,13 +577,23 @@ impl Call<'_> {
         let end = if end < 0.0 { pts.len() as f64 + end } else { end }.clamp(from as f64, pts.len() as f64) as usize;
         let line = |k: usize| {
             let p = &pts[k];
-            format!("  {}: pixel ({}, {}) \u{2192} {}{}", k + 1, fmt(p.x), fmt(p.y), values_text(&p.values), p.role.as_ref().map(|r| format!(", {r}")).unwrap_or_default())
+            format!("  {}: pixel ({}, {}) \u{2192} {}{}", k + 1, fmt(p.x), fmt(p.y), values_of(p), p.role.as_ref().map(|r| format!(", {r}")).unwrap_or_default())
         };
         let lines: Vec<String> = (from..end).map(line).collect();
         let more = if end < pts.len() { format!("\n({} more; pass from: {} to see them.)", pts.len() - end, end + 1) } else { String::new() };
+        let s = &self.app.w.session;
+        let third = if !self.app.w.reads_bubbles() {
+            String::new()
+        } else if pts.iter().any(|p| p.said.is_some()) {
+            format!("\nEach bubble: {}.", s.get_export_fields().join(", "))
+        } else if s.size_scale().is_some() {
+            "\nThe third value is the size, by the size key.".into()
+        } else {
+            "\nThe third value is the bubble's diameter in pixels; mark_size_key turns it into its size.".into()
+        };
         let worth = self.app.w.pixel_worth().map(|r| format!("\n{r}")).unwrap_or_default();
         let lines = if lines.is_empty() { "  (no points)".into() } else { lines.join("\n") };
-        Ok(text(format!("{}{worth}\n{lines}{more}", self.describe(i))).into())
+        Ok(text(format!("{}{third}{worth}\n{lines}{more}", self.describe(i))).into())
     }
 
     fn not_taken(&self, what: &str) -> String {
@@ -582,7 +607,8 @@ impl Call<'_> {
         self.app.w.take_series(i);
         let before = self.app.w.has_points(i);
         for &(x, y) in &pts {
-            self.app.w.place_point_like_a_click(x, y);
+            // the places are given, not aimed at: they do not depend on how large the figure is on the screen
+            self.app.w.place_point_like_a_click(x, y, 0.0);
         }
         let took = self.app.w.has_points(i).saturating_sub(before);
         if took == 0 {
@@ -596,6 +622,10 @@ impl Call<'_> {
                 placed.push(k);
             }
         }
+        // a bubble's point stands in its middle, not where the click was
+        if self.app.w.reads_bubbles() {
+            placed = (before..all.len()).collect();
+        }
         self.step(format!("Placed {} in \"{}\"", counted(took, "point", "points"), self.name(i)));
         self.app.w.show_selection(i, &placed);
         let at: Vec<Px> = placed.iter().map(|&k| (all[k].x, all[k].y)).collect();
@@ -605,7 +635,7 @@ impl Call<'_> {
             let recorded = self.app.agent_export(ExportTarget::Table(TableFormat::Csv), false, XValues::Recorded).map(|t| format!("\nAs PlotTracer records them now:\n{t}")).unwrap_or_default();
             format!("Placed {} in {}:\n{}{recorded}", counted(took, "click", "clicks"), self.named(i), clicks.join("\n"))
         } else {
-            let rows: Vec<String> = placed.iter().map(|&k| format!("  {}: pixel ({}, {}) \u{2192} {}", k + 1, fmt(all[k].x), fmt(all[k].y), values_text(&all[k].values))).collect();
+            let rows: Vec<String> = placed.iter().map(|&k| format!("  {}: pixel ({}, {}) \u{2192} {}", k + 1, fmt(all[k].x), fmt(all[k].y), values_of(&all[k]))).collect();
             let moved = took.saturating_sub(placed.len());
             let shifted = if moved > 0 { format!("\n{moved} point(s) were moved onto the axis they belong to, as a click would be; list_points shows where.") } else { String::new() };
             format!("Placed {} in {}, recorded as clicks:\n{}{shifted}", counted(took, "point", "points"), self.named(i), rows.join("\n"))
@@ -748,6 +778,44 @@ impl Call<'_> {
     fn contours_only(&self, tool: &str) -> Result<(), String> {
         let c = self.app.w.session.get_config();
         if c.id == "contour" { Ok(()) } else { Err(format!("A {} figure has no levels; {tool} is for contour plots.", c.label)) }
+    }
+
+    /// What a series of an Area figure records, and whether its next point begins another ring.
+    fn set_shape(mut self) -> Done {
+        let i = self.which("series", "series")?;
+        if !self.app.w.session.records_shapes() {
+            let c = self.app.w.session.get_config();
+            return Err(format!("A {} figure records no lines or areas of its own; set_shape is for Area figures.", c.label));
+        }
+        let kind = match self.args.text("shape") {
+            Some(t) => Some(ShapeKind::parse(t).ok_or("shape has to be one of points, line, area.")?),
+            None => None,
+        };
+        let ring = self.args.get("another_ring") == Some(&Value::Bool(true));
+        if kind.is_none() && !ring {
+            return Err("Give shape, another_ring, or both.".into());
+        }
+        let after = kind.unwrap_or(self.app.w.session.get_shape(i as i64));
+        if ring && (after != ShapeKind::Area || self.app.w.has_points(i) < after.least()) {
+            return Err(format!("{} is no area yet: another ring needs one of three points or more.", self.named(i)));
+        }
+        self.app.w.take_series(i);
+        let mut said = Vec::new();
+        if let Some(k) = kind {
+            self.app.w.session.set_shape(i as i64, k);
+            said.push(format!("{} records {}.", self.named(i), match k { ShapeKind::Points => "points", ShapeKind::Line => "a line", ShapeKind::Area => "an area" }));
+        }
+        if ring {
+            self.app.w.ask_ring(true);
+            said.push("The next point placed in it, or region filled, begins another ring.".into());
+        }
+        if let Some(r) = self.app.w.shape_reading(i) {
+            said.push(r.unwrap_or_else(str::to_string));
+        }
+        if kind.is_some() {
+            self.step(format!("Set what \"{}\" records", self.name(i)));
+        }
+        Ok(text(said.join(" ")).into())
     }
 
     fn set_level(mut self) -> Done {
@@ -971,7 +1039,8 @@ impl Call<'_> {
             "csv" => ExportTarget::Table(TableFormat::Csv),
             "tsv" => ExportTarget::Table(TableFormat::Tsv),
             "json" => ExportTarget::Json,
-            _ => return Err("format has to be one of csv, tsv, json.".into()),
+            "geojson" => ExportTarget::GeoJson,
+            _ => return Err("format has to be one of csv, tsv, json, geojson.".into()),
         };
         let mut which = format!("every series ({})", quoted(self.series.iter().map(|s| s.name.clone())));
         let one = self.args.get("series").is_some();
@@ -992,7 +1061,7 @@ impl Call<'_> {
             "The record of {which}. Shaped by the user's choices in PlotTracer (the Export menu and Settings): {}{}.",
             if self.app.full_precision() { "full precision" } else { "rounded to the figure's own resolution" },
             match (target, now.decimal_comma) {
-                (ExportTarget::Json, _) => "",
+                (ExportTarget::Json | ExportTarget::GeoJson, _) => "",
                 (_, true) => ", decimal comma",
                 _ => ", decimal point",
             }

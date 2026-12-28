@@ -33,6 +33,7 @@ use plottracer_engine::drawing_placement::PlacedText;
 use plottracer_engine::image_edit::CropRect;
 use plottracer_engine::legend_read::OcrWord;
 use plottracer_engine::picture_axes::Detection;
+use plottracer_engine::seen_markers::SeenMarker;
 use plottracer_engine::segment_fill_run::{run_segment_fill, Region};
 use plottracer_engine::spider_trace_run::spider_box_region;
 use plottracer_engine::tool_mode::{data_extraction_tools_for, find_lines_kind, ToolMode, AUTO_EXTRACT_MODES, DATA_EXTRACTION_MODES};
@@ -47,6 +48,10 @@ use web_time::Instant;
 pub trait FigureReaders: Send + Sync {
     /// The chart's parts: the legend and its samples, every drawn bar as one box, the labels.
     fn elements(&self, img: &Raster) -> Result<Vec<Detection>, String>;
+    /// The markers on the picture, the legend's among them, surest first.
+    fn markers(&self, _img: &Raster) -> Result<Vec<SeenMarker>, String> {
+        Ok(Vec::new())
+    }
     /// The words in a part of the picture, in the picture's own pixels. `whiten_color` takes colored ink away first.
     fn words(&self, img: &Raster, part: &CropRect, whiten_color: bool) -> Result<Vec<OcrWord>, String>;
     /// The names in a row of printed labels, each with the band it stands at.
@@ -126,6 +131,8 @@ pub enum RunKind {
     FindOne([f64; 2]),
     AutoExtract,
     DetectLegend,
+    /// A bubble chart's size key, in this box: x, y, width, height.
+    ReadSizeKey([f64; 4]),
 }
 
 enum News {
@@ -178,6 +185,12 @@ pub struct Extraction {
     /// The settings the tolerance and the threshold were last started from.
     pub(crate) started_from: Option<(f64, f64)>,
     pub(crate) pictures: crate::extraction_card::Pictures,
+    /// The figure's bubbles, found once for every click on it.
+    pub(crate) bubbles: crate::bubbles::Seen,
+    /// The colors of the series a bubble chart is being read into.
+    pub(crate) other_bubbles: Vec<plottracer_core::algorithms::find_lines::ink::Rgb>,
+    /// The run in hand takes every bubble, whatever its color.
+    pub every_bubble: bool,
     asked: Option<RunKind>,
     pub run: Option<Running>,
     /// The state of the document the last run left, when it changed it (`Workspace::stamp`).
@@ -297,7 +310,7 @@ impl Workspace {
                 self.extraction.said.fill_notice = None;
             }
             RunKind::AutoExtract => self.extraction.said.auto = None,
-            RunKind::DetectLegend => {}
+            RunKind::DetectLegend | RunKind::ReadSizeKey(_) => {}
         }
         self.calib.refusal = None;
         self.extraction.asked = Some(kind);
@@ -409,6 +422,7 @@ impl Workspace {
             RunKind::AutoExtract if self.is_heatmap() => self.auto_extract_cells(),
             RunKind::AutoExtract => self.auto_extract(),
             RunKind::DetectLegend => self.detect_legend(),
+            &RunKind::ReadSizeKey([x, y, width, height]) => self.read_key_box(DataArea { x, y, width, height }),
         }
     }
 
@@ -435,7 +449,7 @@ impl Workspace {
         match kind {
             RunKind::Trace => self.extraction.said.info = Some(why),
             RunKind::FindLines | RunKind::FindOne(_) => self.extraction.said.summary = Some(why),
-            RunKind::AutoExtract | RunKind::DetectLegend => self.calib.refusal = Some(why),
+            RunKind::AutoExtract | RunKind::DetectLegend | RunKind::ReadSizeKey(_) => self.calib.refusal = Some(why),
         }
     }
 
@@ -546,7 +560,7 @@ impl Workspace {
     }
 
     pub fn add_series(&mut self) {
-        self.session.add_dataset(None);
+        self.session.add_shape();
         self.clear_selection();
         self.commit();
     }
@@ -575,12 +589,29 @@ impl Workspace {
     pub(crate) fn fill_points(&mut self, x: f64, y: f64) -> Result<usize, String> {
         let img = self.reading_image().ok_or("No image loaded.")?;
         let region = self.search_region().map(|r| Region { x: r.x, y: r.y, width: r.width, height: r.height });
+        if self.shape_in_hand() == plottracer_engine::shapes::ShapeKind::Area {
+            return self.fill_outline(x, y, region);
+        }
         let i = &self.extraction.inputs;
         let r = run_segment_fill(&img.rgba, img.width, img.height, x, y, i.fill_threshold, i.points_per_trace, region)?;
         self.extraction.fill_error = None;
         let before = self.session.get_data_points().len();
         self.session.add_segment_fill_points(&r.points.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>());
         Ok(self.session.get_data_points().len().saturating_sub(before))
+    }
+
+    /// The outline of the region at a pixel: the active area's, a ring more of it, or the next area's.
+    fn fill_outline(&mut self, x: f64, y: f64, region: Option<Region>) -> Result<usize, String> {
+        let img = self.reading_image().ok_or("No image loaded.")?;
+        let mask = plottracer_engine::segment_fill_run::fill_region(&img.rgba, img.width, img.height, x, y, self.extraction.inputs.fill_threshold, region)?;
+        // the stairs of its pixels, two high where the edge is blurred, are the picture's and not the outline's
+        let outline = plottracer_engine::shapes::outline_of(&mask, img.width, img.height, 1.5);
+        self.extraction.fill_error = None;
+        let ring = self.ring_waits();
+        self.canvas.new_ring = None;
+        self.session.add_outline(&outline, ring);
+        self.clear_selection();
+        Ok(outline.len())
     }
 
     /// Follow guide points: another anchor, and the curve through all of them drawn again.
@@ -701,6 +732,7 @@ fn what_ran(kind: &RunKind) -> &'static str {
         RunKind::FindLines | RunKind::FindOne(_) => "Find lines",
         RunKind::AutoExtract => "Auto-extract",
         RunKind::DetectLegend => "Auto detect legend",
+        RunKind::ReadSizeKey(_) => "Mark size key",
     }
 }
 

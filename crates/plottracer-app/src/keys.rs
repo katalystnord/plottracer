@@ -139,6 +139,9 @@ impl PlotTracerApp {
             if key == Key::Enter && ctx.memory(|mem| mem.focused().is_some()) {
                 continue;
             }
+            if key == Key::Enter && !typing && self.w.next_shape_by_key() {
+                continue;
+            }
             let Some(name) = web_name(key) else { continue };
             let press = KeyPress { key: name, shift_key: m.shift, ctrl_key: m.ctrl || (m.command && !m.mac_cmd), meta_key: m.mac_cmd, target_is_text_field: typing };
             if let Some(action) = self.w.key_action(&press) {

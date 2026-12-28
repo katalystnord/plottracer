@@ -146,7 +146,7 @@ impl PlotTracerApp {
                 };
                 let c = self.w.session.get_config();
                 let repeats = !calibrated && self.w.session.get_repeating_step_info().is_some();
-                let corner = !calibrated && c.common_origin.is_some() && c.common_origin_always != Some(true);
+                let corner = !calibrated && !self.w.has_names_axis() && c.common_origin.is_some() && c.common_origin_always != Some(true);
                 let has_options = c.options.iter().flatten().any(|o| o.only_when.is_none_or(|k| option_bool(self.w.session.get_options(), k)));
                 let has_globals = !c.global_fields.is_empty();
                 if model.shows_walk {
@@ -172,6 +172,9 @@ impl PlotTracerApp {
                     } else if self.w.shows_category_stage() {
                         row(ui, self, &|a, ui| a.category_rows(ui));
                     }
+                }
+                if calibrated && self.w.calib_expanded && self.w.has_names_axis() {
+                    row(ui, self, &|a, ui| a.axis_names_row(ui));
                 }
                 if let Some(line) = &model.next_stage_line {
                     row(ui, self, &|_, ui| {

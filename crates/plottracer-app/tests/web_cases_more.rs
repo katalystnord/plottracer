@@ -39,7 +39,7 @@ fn a_category_s_name_is_there_for_the_next_series_and_in_the_file() {
 #[test]
 fn a_map_starts_at_the_bottom_left_and_a_recorder_at_a_week() {
     let on = |a: &App, n: &str| a.0.query_all_by_role_and_label(Role::RadioButton, n).next().unwrap_or_else(|| panic!("no choice {n:?}")).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True);
-    let a = App::web("Map");
+    let a = App::web("Area");
     assert!(on(&a, "Bottom left") && !on(&a, "Top left"));
     let mut a = App::web("XY");
     a.pick_type("XY", "Circular Chart Recorder");

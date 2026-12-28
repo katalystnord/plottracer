@@ -30,7 +30,7 @@ use plottracer_engine::pdf_detect::paged_document_format;
 use plottracer_engine::project_container::{
     deserialize_multi_figure_zip, deserialize_project_zip, is_multi_figure_container, is_zip_container, serialize_multi_figure_zip, serialize_project_zip,
 };
-use plottracer_engine::project_file::{self, deserialize_project, serialize_multi_figure_project, serialize_project, DeserializedMultiFigureProject, DeserializedProject, FigureToSave, ProjectStamp};
+use plottracer_engine::project_file::{self, deserialize_project, serialize_multi_figure_project, serialize_project, DeserializedMultiFigureProject, DeserializedProject, FigureSource, FigureToSave, ProjectStamp};
 use plottracer_engine::project_save_inputs::{figures_for_opened_project, shared_project_source, source_descriptor, SourceDocument};
 use plottracer_engine::starry_import::ImportError;
 use plottracer_engine::zip_read::{entry_is_intact, unpacked_size, MAX_TOTAL_UNCOMPRESSED};
@@ -45,6 +45,9 @@ pub const IMAGE_EXTENSIONS: [&str; 16] = ["png", "jpg", "jpeg", "gif", "bmp", "w
 pub(crate) const SUPPORTED_IMAGE_FORMATS: &str = "PNG, JPG, GIF, BMP, WEBP, SVG, PDF, TIFF, JPEG 2000";
 
 pub const UNSAVED_WORK: &str = "The calibration or data points of this figure have not been saved or exported.";
+
+/// What the third answer does, where a picture would replace the work.
+pub const KEEP_BOTH: &str = "Keep both opens the new picture as another figure of this project. The arrows at the top of the picture go from one to the other.";
 
 pub(crate) fn cannot_open(name: &str) -> String {
     let what = if name.is_empty() { "that file".to_string() } else { format!("\"{name}\"") };
@@ -120,6 +123,8 @@ pub enum Wanted {
     PickImage,
     PickProject,
     File(PathBuf, Door),
+    /// "Keep both" was pressed: the picture this brings is another figure, not one in place of those there are.
+    Beside(Box<Wanted>),
     /// What was read while the document changed under it (`Documents::parked`).
     Parked,
     SaveProject,
@@ -131,6 +136,8 @@ pub enum Wanted {
     /// All it lists that can be opened: those on one picture as graphs of one figure.
     EveryForeignFigure,
     Export(crate::export_menu::ExportFormat),
+    /// Put everything away: an empty window, as the app opens.
+    CloseDocument,
     CloseWindow,
 }
 
@@ -168,6 +175,8 @@ pub struct Documents {
     pub(crate) original: Option<Original>,
     pub figures: Figures,
     pub wanted: Option<Wanted>,
+    /// A file chosen in a dialog while a save or an export waited: after it.
+    then: Option<Wanted>,
     /// Another program's project whose figures are listed for choosing.
     pub picker: Option<Arc<ListedProject>>,
     parked: Option<Arrived>,
@@ -183,6 +192,12 @@ impl Documents {
         self.original = None;
         self.picker = None;
         self.figures = Figures::default();
+    }
+}
+
+impl Arrived {
+    fn is_picture(&self) -> bool {
+        matches!(self, Arrived::Image { .. } | Arrived::Page(_))
     }
 }
 
@@ -399,6 +414,7 @@ struct SavedGraph<'a> {
     image_name: &'a str,
     provenance: &'a plottracer_engine::project_file::Provenance,
     graph: Option<GraphPlace>,
+    source: FigureSource,
 }
 
 /// The figures of a project, the graphs of one put together again: each figure's name and its graphs' numbers.
@@ -455,8 +471,11 @@ fn figure_of(p: DeserializedProject, raster: Option<Arc<Raster>>, source: Option
         not_data_regions: p.not_data_regions,
         data_area: p.data_area,
     };
+    let mut session = session_of(loaded, height);
+    session.set_size_key(&p.size_key);
+    session.set_axis_names(&p.axis_names);
     FigureState {
-        session: session_of(loaded, height),
+        session,
         graphs: Default::default(),
         image: raster.clone(),
         original: Some(Original::new(p.image_data_url.into(), raster)),
@@ -516,7 +535,7 @@ impl Workspace {
     /// Ask for one of the file actions; it is carried out at the start of the next frame. One that replaces the
     /// document puts the question first when work would be lost.
     pub fn ask_for(&mut self, what: Wanted) {
-        let replaces = matches!(what, Wanted::PickImage | Wanted::PickProject | Wanted::File(..) | Wanted::CloseWindow | Wanted::Parked);
+        let replaces = matches!(what, Wanted::PickImage | Wanted::PickProject | Wanted::File(..) | Wanted::CloseDocument | Wanted::CloseWindow | Wanted::Parked);
         if replaces && self.is_dirty() {
             self.confirm = Some(Confirm::Discard(Box::new(AfterDiscard::Do(what))));
         } else {
@@ -524,10 +543,37 @@ impl Workspace {
         }
     }
 
-    fn arrived(&mut self, a: Arrived) {
+    /// What would replace the unsaved work is a picture, which can stand beside it as another figure.
+    pub(crate) fn can_keep_both(&self, then: &AfterDiscard) -> bool {
+        // a run under way would put what it finds in the wrong figure
+        !self.extraction.busy()
+            && match then {
+                AfterDiscard::OpenImage { .. } | AfterDiscard::Do(Wanted::PickImage) => true,
+                AfterDiscard::Do(Wanted::File(p, _)) => p.extension().is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.to_string_lossy().to_lowercase().as_str())),
+                AfterDiscard::Do(Wanted::Parked) => self.documents.parked.as_ref().is_some_and(Arrived::is_picture),
+                _ => false,
+            }
+    }
+
+    /// "Keep both", the third answer to the question about unsaved work.
+    pub fn keep_both(&mut self) {
+        let Some(Confirm::Discard(then)) = self.confirm.take() else { return };
+        match *then {
+            AfterDiscard::OpenImage { raster, name } => self.figure_beside(raster, name),
+            AfterDiscard::Do(what) => self.documents.wanted = Some(Wanted::Beside(Box::new(what))),
+            _ => {}
+        }
+    }
+
+    fn arrived(&mut self, a: Arrived, beside: bool) {
         match a {
             Arrived::Nothing | Arrived::Picked(..) | Arrived::Dropped(_) => {}
-            Arrived::Page(p) => self.show_page(*p),
+            Arrived::Page(mut p) => {
+                if beside {
+                    p.what = crate::paged::PageFor::Beside;
+                }
+                self.show_page(*p);
+            }
             Arrived::Refused(why) => self.error = Some(why),
             Arrived::Written { edits } => {
                 if edits == Some(self.documents.edits) {
@@ -535,7 +581,11 @@ impl Workspace {
                 }
             }
             Arrived::Image { raster, original, name } => {
-                self.open_image(raster, name);
+                if beside {
+                    self.figure_beside(raster, name);
+                } else {
+                    self.open_image(raster, name);
+                }
                 self.documents.original = original;
                 self.suggestion.opened();
             }
@@ -567,7 +617,9 @@ impl Workspace {
     }
 
     fn open_figures(&mut self, m: DeserializedMultiFigureProject, active_raster: Option<Arc<Raster>>) {
-        let source = m.source_document.map(|s| Arc::new(SourceDocument { name: s.name, bytes: s.bytes }));
+        let opened = |s: project_file::SourceDocument| Arc::new(SourceDocument { name: s.name, bytes: s.bytes });
+        let source = m.source_document.map(opened);
+        let others: Vec<_> = m.other_sources.into_iter().map(|s| s.map(opened)).collect();
         let relabeled: Vec<String> = m.figures.iter().filter_map(|f| f.project.notice.as_ref().map(|n| format!("{}: {n}", f.name))).collect();
         let pictures = pictures_of(&m.figures);
         let active_graph = m.active_figure as usize;
@@ -582,8 +634,12 @@ impl Workspace {
             let mut in_hand = None;
             for (k, n) in numbers.iter().enumerate() {
                 let Some(f) = figures[*n].take() else { continue };
-                // only a figure that came from the source document claims it
-                let own = source.clone().filter(|_| f.project.provenance.source.is_some());
+                let own = match f.source {
+                    // only a figure that came from the source document claims it
+                    FigureSource::Projects => source.clone().filter(|_| f.project.provenance.source.is_some()),
+                    FigureSource::Other(i) => others.get(i).cloned().flatten(),
+                    FigureSource::Missing => None,
+                };
                 let raster = active_raster.clone().filter(|_| i == shown);
                 let graph = f.graph.map_or(f.name, |g| g.name);
                 let state = figure_of(f.project, raster, own);
@@ -659,7 +715,7 @@ impl Workspace {
 
     /// The document as a project file, or why it cannot be saved yet.
     pub fn project_to_save(&self) -> Result<ProjectToSave, String> {
-        let stamp = ProjectStamp { app_version: Some(env!("CARGO_PKG_VERSION").into()), saved_at: Some(clock::iso_now()) };
+        let stamp = ProjectStamp { app_version: Some(crate::help::VERSION.into()), saved_at: Some(clock::iso_now()) };
         let docs = &self.documents;
         if docs.figures.several() || self.graphs.several() {
             // the figure in hand is the workspace itself, never an older copy of it
@@ -668,6 +724,7 @@ impl Workspace {
                 [] => vec![(None, in_hand)],
                 list => list.iter().map(|slot| (Some(&slot.name), slot.waiting.as_ref().map_or(in_hand, |f| (&f.session, &f.image, &f.original, f.image_name.as_str(), &f.measures, &f.provenance, &f.graphs)))).collect(),
             };
+            let (shared, other_sources, came_from) = self.sources_of_figures();
             let height = |image: &Option<Arc<Raster>>| image.as_ref().map_or(0, |i| i.height);
             let waiting: Vec<Vec<Option<CalibrationSession>>> = all.iter().map(|(_, f)| f.6.list.iter().map(|g| Some(g.waiting.as_ref()?.session(height(f.1)))).collect()).collect();
             let (mut pictures, mut graphs, mut active, mut left_out) = (Vec::new(), Vec::new(), 0, Vec::new());
@@ -678,7 +735,7 @@ impl Workspace {
                 }
                 if !others.several() {
                     pictures.push(picture());
-                    graphs.push(SavedGraph { name: figure.cloned().unwrap_or_default(), session, measures, image_name, provenance, graph: None });
+                    graphs.push(SavedGraph { name: figure.cloned().unwrap_or_default(), session, measures, image_name, provenance, graph: None, source: came_from[n] });
                     continue;
                 }
                 let before = graphs.len();
@@ -699,7 +756,7 @@ impl Workspace {
                     let name = figure.map_or_else(|| g.name.clone(), |f| format!("{f}: {}", g.name));
                     let place = GraphPlace { picture: n, figure: figure.map(|f| f.to_string()), name: g.name.clone() };
                     let (session, measures) = (was.as_ref().unwrap_or(session), g.waiting.as_ref().map_or(*measures, |w| &w.measures));
-                    graphs.push(SavedGraph { name, session, measures, image_name, provenance, graph: Some(place) });
+                    graphs.push(SavedGraph { name, session, measures, image_name, provenance, graph: Some(place), source: came_from[n] });
                 }
                 match graphs.len() - before {
                     0 => return Err(figure.map_or("Calibrate the axes before saving a project.".into(), |f| format!("Can't save \"{f}\" - Calibrate the axes before saving a project."))),
@@ -725,15 +782,11 @@ impl Workspace {
                     measures: Some(g.measures.to_project()),
                     provenance: Some(g.provenance.clone()),
                     graph: g.graph,
+                    source: g.source,
                 })
                 .collect();
-            let source = if docs.figures.several() {
-                let waiting: Vec<Option<Arc<SourceDocument>>> = docs.figures.list.iter().map(|s| s.waiting.as_ref().and_then(|f| f.source.clone())).collect();
-                described_source(shared_project_source(&waiting, docs.source.clone()).as_ref())
-            } else {
-                described_source(docs.source.as_ref())
-            };
-            let file = serialize_multi_figure_project(&figures, active as f64, source.as_ref(), Some(&stamp))?;
+            let mut file = serialize_multi_figure_project(&figures, active as f64, described_source(shared.as_ref()).as_ref(), Some(&stamp))?;
+            file.other_sources = other_sources.iter().filter_map(|s| described_source(Some(s))).collect();
             let file_name = match docs.figures.active_name() {
                 Some(n) => project_file_name(n),
                 None if self.image_name.is_empty() => project_file_name("figure"),
@@ -745,6 +798,31 @@ impl Workspace {
             return Err("Load an image before saving a project.".into());
         };
         self.one_to_save(&self.session, &self.measures, picture, &stamp, None)
+    }
+
+    /// The document the project says its figures came from, the others there are, and which of them is each figure's.
+    fn sources_of_figures(&self) -> (Option<Arc<SourceDocument>>, Vec<Arc<SourceDocument>>, Vec<FigureSource>) {
+        let docs = &self.documents;
+        let mine = (docs.source.clone(), self.provenance.source.is_some());
+        let of: Vec<(Option<Arc<SourceDocument>>, bool)> = match docs.figures.list.as_slice() {
+            [] => vec![mine],
+            list => list.iter().map(|s| s.waiting.as_ref().map_or_else(|| mine.clone(), |f| (f.source.clone(), f.provenance.source.is_some()))).collect(),
+        };
+        let shared = shared_project_source(&of.iter().map(|f| f.0.clone()).collect::<Vec<_>>(), docs.source.clone());
+        let same = |a: &Arc<SourceDocument>, b: &Arc<SourceDocument>| Arc::ptr_eq(a, b) || a == b;
+        let mut others: Vec<Arc<SourceDocument>> = Vec::new();
+        let whose = of
+            .iter()
+            .map(|(source, named)| match (source, &shared) {
+                (Some(s), Some(p)) if !same(s, p) => FigureSource::Other(others.iter().position(|o| same(o, s)).unwrap_or_else(|| {
+                    others.push(s.clone());
+                    others.len() - 1
+                })),
+                (None, Some(_)) if *named => FigureSource::Missing,
+                _ => FigureSource::Projects,
+            })
+            .collect();
+        (shared, others, whose)
     }
 
     /// A project of one figure with one graph.
@@ -774,6 +852,8 @@ pub struct Errand {
     writing: Arc<AtomicBool>,
     /// The window was asked to close meanwhile.
     close_after: bool,
+    /// The picture it brings is to stand beside the figures there are.
+    beside: bool,
 }
 
 /// After this long a reading makes way for the next thing asked for.
@@ -800,13 +880,13 @@ impl PlotTracerApp {
     /// Put in hand what was read, or say why it is not.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn take_opened(&mut self, a: Arrived) -> Result<(), String> {
-        self.w.arrived(a);
+        self.w.arrived(a, false);
         self.w.error.take().map_or(Ok(()), Err)
     }
 
     /// Open a file now, on this thread: the command line, and tests.
     pub fn open_path(&mut self, path: &Path) {
-        self.take_in(read_file(path, Door::Any), None);
+        self.take_in(read_file(path, Door::Any), None, false);
     }
 
     /// Read something off the drawing thread; what it gives is taken in when it is there.
@@ -845,20 +925,30 @@ impl PlotTracerApp {
     }
 
     /// `left_at`: the edits when the work left. A document changed since then is asked about before it is replaced.
-    fn take_in(&mut self, a: Arrived, left_at: Option<u64>) {
+    /// `beside`: a picture is another figure, and replaces nothing.
+    fn take_in(&mut self, a: Arrived, left_at: Option<u64>, beside: bool) {
         if let Arrived::Dropped(p) = a {
             self.w.ask_for(Wanted::File(p, Door::Any));
             return;
         }
         if let Arrived::Picked(p, door) = a {
             let what = Wanted::File(p, door);
-            if self.w.is_dirty() && left_at != Some(self.w.edits()) {
+            if self.w.is_dirty() && !beside && left_at != Some(self.w.edits()) {
                 self.w.ask_for(what);
-            } else {
-                self.w.documents.wanted = Some(what);
+                return;
             }
+            let what = if beside { Wanted::Beside(Box::new(what)) } else { what };
+            // what was asked for while the dialog was up is not forgotten for it
+            let next = if self.w.documents.wanted.is_some() { &mut self.w.documents.then } else { &mut self.w.documents.wanted };
+            *next = Some(what);
             return;
         }
+        if beside && a.is_picture() {
+            self.w.arrived(a, true);
+            return;
+        }
+        // the work was to be kept, and what came is no picture after all: ask again
+        let left_at = left_at.filter(|_| !beside);
         let replaces = !matches!(a, Arrived::Nothing | Arrived::Refused(_) | Arrived::Written { .. } | Arrived::Foreign(_))
             // another figure beside the others replaces none
             && !matches!(&a, Arrived::Page(p) if p.what == crate::paged::PageFor::Another);
@@ -867,7 +957,7 @@ impl PlotTracerApp {
             self.w.ask_for(Wanted::Parked);
             return;
         }
-        self.w.arrived(a);
+        self.w.arrived(a, false);
     }
 
     /// Everything about files that happens between frames: what was asked for, what came back, what was dropped or
@@ -875,10 +965,10 @@ impl PlotTracerApp {
     pub(crate) fn documents_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         match self.errand.rx.as_ref().map(Receiver::try_recv) {
             Some(Ok(a)) => {
-                let left_at = self.errand.edits;
+                let (left_at, beside) = (self.errand.edits, self.errand.beside);
                 let close = self.errand.close_after && matches!(a, Arrived::Written { .. });
                 self.errand = Errand::default();
-                self.take_in(a, Some(left_at));
+                self.take_in(a, Some(left_at), beside);
                 if close && self.w.is_dirty() {
                     self.w.ask_for(Wanted::CloseWindow);
                 } else if close {
@@ -910,7 +1000,8 @@ impl PlotTracerApp {
             self.errand = Errand::default();
         }
         if !self.errand.is_out() {
-            if let Some(w) = self.w.documents.wanted.take() {
+            let docs = &mut self.w.documents;
+            if let Some(w) = docs.wanted.take().or_else(|| docs.then.take()) {
                 self.carry_out(w, ctx, frame);
             }
         }
@@ -957,7 +1048,7 @@ impl PlotTracerApp {
             Some(Ok(img)) => {
                 let rgba = img.pixels().iter().flat_map(|p| p.to_srgba_unmultiplied()).collect();
                 let raster = Arc::new(Raster { rgba, width: img.resolution()[0], height: img.resolution()[1] });
-                self.take_in(Arrived::Image { raster, original: None, name: "image.png".into() }, None);
+                self.take_in(Arrived::Image { raster, original: None, name: "image.png".into() }, None, false);
             }
             Some(Err(p)) => self.w.ask_for(Wanted::File(p, Door::Any)),
             None => {}
@@ -973,8 +1064,15 @@ impl PlotTracerApp {
             (ctrl, Key::O, Wanted::PickImage),
             (shift, Key::S, Wanted::Export(crate::export_menu::ExportFormat::CSV)),
             (ctrl, Key::S, Wanted::SaveProject),
+            // a browser closes its own tab with it
+            #[cfg(not(target_arch = "wasm32"))]
+            (ctrl, Key::W, Wanted::CloseDocument),
         ];
         for (mods, key, what) in keys {
+            // in a text box it takes the word away, as everywhere
+            if key == Key::W && ctx.egui_wants_keyboard_input() {
+                continue;
+            }
             if ctx.input_mut(|i| i.consume_key(mods, key)) {
                 self.w.ask_for(what);
                 return;
@@ -994,6 +1092,15 @@ impl PlotTracerApp {
                 let asked = self.dialogs.open_file(&filters, frame);
                 self.send_asked(ctx, asked, |p| p.map_or(Arrived::Nothing, |p| Arrived::Picked(p, Door::Project)));
             }
+            Wanted::Beside(what) if *what == Wanted::Parked => {
+                if let Some(a) = self.w.documents.parked.take() {
+                    self.take_in(a, None, true);
+                }
+            }
+            Wanted::Beside(what) => {
+                self.carry_out(*what, ctx, frame);
+                self.errand.beside = true;
+            }
             Wanted::File(p, door) => self.send_out(ctx, move || read_file(&p, door)),
             Wanted::ForeignFigure(i) => {
                 let Some(listed) = self.w.documents.picker.clone() else { return };
@@ -1010,7 +1117,7 @@ impl PlotTracerApp {
             Wanted::Parked => {
                 if let Some(a) = self.w.documents.parked.take() {
                     let now = self.w.edits();
-                    self.take_in(a, Some(now));
+                    self.take_in(a, Some(now), false);
                 }
             }
             Wanted::SaveProject => match self.w.project_to_save() {
@@ -1027,6 +1134,9 @@ impl PlotTracerApp {
             Wanted::Export(f) => self.export(f, ctx, frame),
             Wanted::ExtractAnother => self.extract_another(ctx),
             Wanted::TurnPage(n) => self.draw_page(ctx, n),
+            // in the game the figure is a round's, and there is no round without it
+            Wanted::CloseDocument if self.w.challenge.phase.is_some() => self.w.end_challenge(),
+            Wanted::CloseDocument => self.w.close_document(),
             Wanted::CloseWindow => {
                 self.w.mark_clean();
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -1191,12 +1301,52 @@ mod tests {
         app.w = crate::workspace::tests::calibrated();
         let left = app.w.edits();
         app.w.commit();
-        app.take_in(Arrived::Picked("a.png".into(), Door::Image), Some(left));
+        app.take_in(Arrived::Picked("a.png".into(), Door::Image), Some(left), false);
         assert!(matches!(&app.w.confirm, Some(Confirm::Discard(_))) && app.w.documents.wanted.is_none());
         app.w.confirm = None;
         let now = app.w.edits();
-        app.take_in(Arrived::Picked("a.png".into(), Door::Image), Some(now));
+        app.take_in(Arrived::Picked("a.png".into(), Door::Image), Some(now), false);
         assert_eq!(app.w.documents.wanted, Some(Wanted::File("a.png".into(), Door::Image)));
+    }
+
+    fn a_picture() -> Arrived {
+        Arrived::Image { raster: Arc::new(Raster { rgba: vec![255; 4 * 20 * 20], width: 20, height: 20 }), original: None, name: "a.png".into() }
+    }
+
+    /// Unsaved work, a picture opened over it, and "Keep both".
+    fn kept() -> (PlotTracerApp, u64) {
+        let mut app = PlotTracerApp::default();
+        app.w = crate::workspace::tests::calibrated();
+        app.w.commit();
+        app.w.ask_for(Wanted::File("a.png".into(), Door::Any));
+        app.w.keep_both();
+        let now = app.w.edits();
+        (app, now)
+    }
+
+    #[test]
+    fn saving_while_a_kept_picture_is_read_does_not_cost_the_work() {
+        let (mut app, now) = kept();
+        assert_eq!(app.w.documents.wanted.take(), Some(Wanted::Beside(Box::new(Wanted::File("a.png".into(), Door::Any)))));
+        app.w.ask_for(Wanted::SaveProject);
+        app.take_in(a_picture(), Some(now), true);
+        assert_eq!((app.w.documents.figures.count(), app.w.documents.wanted.take()), (2, Some(Wanted::SaveProject)));
+    }
+
+    #[test]
+    fn a_save_that_ends_does_not_forget_keep_both() {
+        let (mut app, now) = kept();
+        app.take_in(Arrived::Written { edits: None }, Some(now), false);
+        assert!(matches!(&app.w.documents.wanted, Some(Wanted::Beside(_))), "the picture is still to come, beside the work");
+    }
+
+    #[test]
+    fn a_save_asked_for_while_a_dialog_is_up_is_not_forgotten() {
+        let (mut app, now) = kept();
+        app.w.documents.wanted = Some(Wanted::SaveProject);
+        app.take_in(Arrived::Picked("b.png".into(), Door::Image), Some(now), true);
+        assert_eq!(app.w.documents.wanted, Some(Wanted::SaveProject));
+        assert_eq!(app.w.documents.then, Some(Wanted::Beside(Box::new(Wanted::File("b.png".into(), Door::Image)))));
     }
 
     #[test]
@@ -1205,11 +1355,11 @@ mod tests {
         app.w = crate::workspace::tests::calibrated();
         app.w.commit();
         let now = app.w.edits();
-        app.take_in(Arrived::Dropped("a.png".into()), Some(now));
+        app.take_in(Arrived::Dropped("a.png".into()), Some(now), false);
         assert!(matches!(&app.w.confirm, Some(Confirm::Discard(_))) && app.w.documents.wanted.is_none());
         app.w.confirm = None;
         app.w.mark_clean();
-        app.take_in(Arrived::Dropped("a.png".into()), Some(now));
+        app.take_in(Arrived::Dropped("a.png".into()), Some(now), false);
         assert_eq!(app.w.documents.wanted, Some(Wanted::File("a.png".into(), Door::Any)));
     }
 }

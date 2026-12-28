@@ -156,7 +156,7 @@ pub struct Ruler {
     /// The vertex the arrow keys move: a measurement's id and which of its points.
     pub active: Option<(String, usize)>,
     next_id: u64,
-    key: Option<(KeyInputs, Option<ColorScale>)>,
+    key: Option<(KeyInputs, Option<std::sync::Arc<ColorScale>>)>,
 }
 
 impl Default for Ruler {
@@ -245,9 +245,23 @@ impl Workspace {
 
     /// The calibrated color key, sampled out of the picture; only once something needs it.
     pub fn refresh_color_key(&mut self) {
+        self.sample_color_key();
+        // a bubble's value is worked out in the session, which has no picture
+        let key = self.ruler.key.as_ref().and_then(|(_, s)| s.clone()).filter(|_| self.session.color_is_value() && self.session.is_calibrated());
+        let same = match (&key, self.session.color_key()) {
+            (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        if !same {
+            self.session.set_color_key(key);
+        }
+    }
+
+    fn sample_color_key(&mut self) {
         let wanted = self.ruler.tool == RecordedMeasureTool::Color || self.measures.list.iter().any(|m| m.tool == RecordedMeasureTool::Color);
         // a heatmap's card and cells show the bands of its key
         let wanted = wanted || (self.is_heatmap() && self.session.is_calibrated() && (self.calib_expanded || !self.heatmap.cells.is_empty()));
+        let wanted = wanted || (self.session.color_is_value() && self.session.is_calibrated());
         let Some(img) = self.image.clone().filter(|_| wanted) else {
             self.ruler.key = None;
             return;
@@ -262,12 +276,12 @@ impl Workspace {
         }
         let map = placed.iter().cloned().collect();
         let picture = SourceImage { data: &img.rgba, width: img.width, height: img.height };
-        let scale = if self.is_heatmap() { build_color_key(&map, &picture, log, &typed) } else { build_color_scale(&map, &picture, log) }.ok();
-        self.ruler.key = Some((inputs, scale));
+        let scale = if self.is_heatmap() || self.reads_bubbles() { build_color_key(&map, &picture, log, &typed) } else { build_color_scale(&map, &picture, log) }.ok();
+        self.ruler.key = Some((inputs, scale.map(std::sync::Arc::new)));
     }
 
     pub fn color_key(&self) -> Option<&ColorScale> {
-        self.ruler.key.as_ref().and_then(|(_, s)| s.as_ref())
+        self.ruler.key.as_ref().and_then(|(_, s)| s.as_deref())
     }
 
     pub fn measure_view(&self, m: &Measurement) -> MeasureView {

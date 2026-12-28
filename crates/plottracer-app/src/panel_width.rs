@@ -20,7 +20,7 @@ pub fn clamp(width: f32) -> f32 {
 pub fn default_for(panel: Option<OutputPanel>) -> f32 {
     match panel {
         Some(OutputPanel::Heatmap) => 530.0,
-        Some(OutputPanel::Bar | OutputPanel::Spider) => 480.0,
+        Some(OutputPanel::Bar | OutputPanel::Tiles | OutputPanel::Spider) => 480.0,
         _ => DEFAULT,
     }
 }

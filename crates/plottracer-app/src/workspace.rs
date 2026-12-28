@@ -547,7 +547,7 @@ impl Workspace {
                 let placed = self.session.get_placed_points();
                 common_origin_reuse(
                     self.session.get_config(),
-                    self.common_origin,
+                    self.shares_corner(),
                     step.as_ref().map(|s| s.key.as_str()),
                     &|k| placed.has(k),
                     step.as_ref(),
@@ -568,6 +568,11 @@ impl Workspace {
             }
         }
         adopted
+    }
+
+    /// The two axes start from one corner. An axis of names has none: its first name stands beside the corner.
+    pub fn shares_corner(&self) -> bool {
+        self.common_origin && !self.has_names_axis()
     }
 
     pub fn set_common_origin(&mut self, on: bool) {

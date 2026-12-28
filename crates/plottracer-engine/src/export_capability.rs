@@ -12,6 +12,8 @@ use crate::table_formats::TableFormat;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExportTarget {
     Json,
+    /// Shapes for a map program; the Area type's alone.
+    GeoJson,
     Xlsx,
     Ods,
     Table(TableFormat),
@@ -21,6 +23,7 @@ impl ExportTarget {
     pub fn from_id(id: &str) -> Option<ExportTarget> {
         Some(match id {
             "json" => ExportTarget::Json,
+            "geojson" => ExportTarget::GeoJson,
             "xlsx" => ExportTarget::Xlsx,
             "ods" => ExportTarget::Ods,
             other => ExportTarget::Table(TableFormat::from_id(other)?),
@@ -66,6 +69,9 @@ pub fn format_limitations(target: ExportTarget, content: &ExportContent) -> Vec<
             "text columns (series names, categories, point roles) make this a cell array rather than a numeric matrix"
                 .to_string(),
         );
+    }
+    if target == ExportTarget::GeoJson {
+        notes.push("the coordinates are the figure's own, as calibrated, not longitude and latitude, and the shapes are those of the graph in hand".to_string());
     }
     // Deliberately no count: the caller can only estimate how many blocks the export will hold, and a wrong number
     // would be its own false claim.

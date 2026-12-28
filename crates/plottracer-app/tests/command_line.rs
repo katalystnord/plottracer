@@ -294,7 +294,7 @@ fn the_program_reads_a_picture_without_a_display() {
     assert_eq!(r.status.code(), Some(0), "{:?} {}", r.status, String::from_utf8_lossy(&r.stderr));
     assert!(d.join("xy-stress-strain.zip").exists() && d.join("xy-stress-strain.csv").exists());
     let r = run(&["--version"]);
-    assert_eq!(String::from_utf8_lossy(&r.stdout).trim(), format!("PlotTracer {}", env!("CARGO_PKG_VERSION")));
+    assert_eq!(String::from_utf8_lossy(&r.stdout).trim(), format!("PlotTracer {}", plottracer_app::help::VERSION));
 }
 
 /// Following the advice to add --overwrite must not cost the project itself.

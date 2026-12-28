@@ -83,6 +83,8 @@ pub enum PageFor {
     Turned,
     /// Another figure beside those there are.
     Another,
+    /// A document just opened, as another figure beside those there are.
+    Beside,
 }
 
 pub struct ArrivedPage {
@@ -134,6 +136,11 @@ impl Workspace {
             PageFor::Opened => self.open_source(file.source.clone(), raster, origin),
             PageFor::Turned => self.open_page(raster, origin),
             PageFor::Another => self.another_figure(raster, origin),
+            PageFor::Beside => {
+                self.figure_beside(Arc::new(raster), String::new());
+                self.documents.source = Some(file.source.clone());
+                self.show_page_of(origin);
+            }
         }
         self.documents.pager = Some(Pager { file, page });
         if page > 1 && !turned {

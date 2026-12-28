@@ -14,9 +14,14 @@ use plottracer_engine::trace_challenge::{rounds_per_game, DEFAULT_GRADE_PLAN};
 pub const MANUAL_URL: &str = "https://github.com/katalystnord/plottracer/blob/master/MANUAL.md";
 const MANUAL_TIP: &str = "Open the full manual in your browser - every chart type, every export format, and what each tool refuses";
 
-/// The app's version, from the one place it is written down: Cargo.toml.
+/// The app's version: that of the package it was built for (packaging/), else the one in Cargo.toml.
+pub const VERSION: &str = match option_env!("PLOTTRACER_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 pub fn version() -> String {
-    env!("CARGO_PKG_VERSION").into()
+    VERSION.into()
 }
 
 /// The six steps, in the order they happen.
@@ -52,10 +57,13 @@ const EDITING: [(&str, &str); 6] = [
     ("Del", "Delete the active point"),
 ];
 
-const DOCUMENT: [(&str, &str); 5] = [
+const DOCUMENT: &[(&str, &str)] = &[
     ("Ctrl + Z", "Undo"),
     ("Ctrl + Shift + Z", "Redo"),
     ("Ctrl + O / S", "Open / save project"),
+    // a browser closes its own tab with it
+    #[cfg(not(target_arch = "wasm32"))]
+    ("Ctrl + W", "Close what is open"),
     ("Ctrl + + / \u{2212}", "Zoom in / out"),
     ("Ctrl + 0 / 1", "Fit / actual size"),
 ];
@@ -191,7 +199,7 @@ impl PlotTracerApp {
                     ui.label(RichText::new("How to use PlotTracer").font(theme::bold(17.0)));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let r = ui.add(egui::Button::new(RichText::new("\u{2715}").size(16.0).color(theme::TEXT_LEGEND)).frame(false));
-                        name(ui, &r, "Close");
+                        name(ui, &r, "Close help");
                         close = r.clicked();
                     });
                 });
@@ -226,7 +234,7 @@ impl PlotTracerApp {
                     column(ui, unit, |ui| {
                         keys(ui, "While you work", &EDITING);
                         ui.add_space(14.0);
-                        keys(ui, "Document & view", &DOCUMENT);
+                        keys(ui, "Document & view", DOCUMENT);
                     });
                 });
                 ui.add_space(8.0);

@@ -151,6 +151,7 @@ impl PlotTracerApp {
             ui.spacing_mut().item_spacing.x = 8.0;
             heading(ui, match self.w.session.get_config().output_panel {
                 Some(OutputPanel::Bins) => "Bins",
+                Some(OutputPanel::Tiles) => "Tiles",
                 Some(OutputPanel::Heatmap) => "Cells",
                 _ => "Data points",
             });
@@ -249,7 +250,7 @@ impl PlotTracerApp {
                 self.sidebar_state.editing = Editing::of_point(sheet, pixel);
             }
             let clipped = grid::show(ui, sheet, m, &mut self.sidebar_state.editing, &mut self.w, greyed);
-            if clipped && sheet.id == "bar" {
+            if clipped && matches!(sheet.id, "bar" | "mosaic") {
                 ui.label(RichText::new("More columns to the right - scroll sideways.").size(theme::SMALL).color(theme::TEXT_LEGEND));
             }
             if sheet.empty && !sheet.boxed {

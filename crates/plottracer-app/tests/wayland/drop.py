@@ -280,7 +280,7 @@ def walk(rig):
         rig.until("the drop to end", lambda: rig.log(s.name).count("drag ends copy") == before + 1)
         rig.picture(f"05-dropped-{turn}")
         shaded = rig.pixel(*figure)
-        rig.click(861, 588)  # "Discard work": the new name was unsaved work, which a dropped figure asks about
+        rig.click(861, 609)  # "Discard work": the new name was unsaved work, which a dropped figure asks about
         rig.fidget()
         time.sleep(0.5)
         step("the question about unsaved work is answered", rig.pixel(*figure) != shaded)
@@ -329,7 +329,7 @@ def walk(rig):
     time.sleep(2)
     rig.picture("08-nautilus")
     x, y, _, _ = rig.window("m\u00e5tt")
-    swatch = (1043, 199)  # the series color, which the refusal above it has pushed down
+    swatch = (1043, 259)  # the series color, which the refusal above it has pushed down
     pushed = rig.pixel(*swatch)
     drag(rig, start=(x + 280, y + 120), let_go=False)
     step("the hint is shown for a file from GNOME's file manager", rig.pixel(*edge) != plain)

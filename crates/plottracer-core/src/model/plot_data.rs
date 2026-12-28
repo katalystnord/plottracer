@@ -96,6 +96,10 @@ pub struct PlotData {
     heatmap_layer: Option<HeatmapLayer>,
     not_data_regions: Vec<NotDataRegion>,
     data_area: Option<Rect>,
+    /// A bubble chart's size key.
+    pub size_key: Vec<super::plot_data_format::KeyBubble>,
+    /// The names along a bubble chart's X axis and Y axis, from the first; none for an axis of numbers.
+    pub axis_names: [Vec<String>; 2],
     /// Deliberately survives `reset` (kept as the TypeScript has it).
     top_colors: Option<Value>,
     /// Nothing fills this in the current build; kept for the accessor.
@@ -124,6 +128,8 @@ impl PlotData {
         self.heatmap_layer = None;
         self.not_data_regions.clear();
         self.data_area = None;
+        self.size_key.clear();
+        self.axis_names = Default::default();
         self.grid_detection_data = None;
     }
 

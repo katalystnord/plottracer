@@ -14,6 +14,8 @@ use plottracer_core::model::plot_data_axes::AnyAxes;
 use plottracer_engine::auto_extract::shapes_counted;
 use plottracer_engine::axes_type_configs::{all_axes_type_configs, config_by_id, AxesKind, ExportShape};
 use plottracer_engine::calibration_session::CalibrationSession;
+use plottracer_core::algorithms::curve_fit::js_to_precision;
+use plottracer_engine::shapes::{too_few, ShapeKind};
 use plottracer_engine::curve_fit_panel::{format_curve_fit_equation, get_curve_fit_state};
 use plottracer_engine::data_area::DataArea;
 use plottracer_engine::geometry_panel::{geometry_summary, get_geometry_state, run_geometry};
@@ -40,7 +42,17 @@ pub fn whole_shapes(s: &CalibrationSession, i: usize) -> usize {
 /// A tuple type's record, counted as it is recorded: "8 points" for four bars would say nothing true. None where the
 /// record is points.
 pub fn record_count(s: &CalibrationSession, i: usize) -> Option<String> {
-    if !matches!(s.get_export_shape(), ExportShape::Tuples | ExportShape::Bins) {
+    let kind = s.get_shape(i as i64);
+    if kind != ShapeKind::Points {
+        let vertices = s.all_series().get(i).map_or(0, |d| d.get_count());
+        let measure = s.measure_shape(i as i64).map_or(too_few(kind).to_string(), |m| {
+            let unit = s.shape_units().map_or(String::new(), |u| format!(" {u}"));
+            let six = |v: f64| js_to_precision(v, 6);
+            m.area.map_or(format!("length {}{unit}", six(m.length)), |a| format!("area {} square{unit}, outline {}{unit}", six(a), six(m.length)))
+        });
+        return Some(format!("{} of {} ({measure})", if kind == ShapeKind::Area { "an area" } else { "a line" }, crate::mcp::state::counted(vertices, "vertex", "vertices")));
+    }
+    if !matches!(s.get_export_shape(), ExportShape::Tuples | ExportShape::Bins | ExportShape::Tiles) {
         return None;
     }
     let noun = s.get_config().tuple_noun.unwrap_or("box");
@@ -74,16 +86,38 @@ pub struct Seen {
     pub y: f64,
     pub values: Option<Vec<f64>>,
     pub role: Option<String>,
+    /// A bubble with a name or a value of its color: all of it in words.
+    pub said: Option<String>,
+}
+
+/// A bubble's values: its size after them, or with no size key its diameter in pixels.
+fn with_width(s: &CalibrationSession, series: usize, point: usize, mut v: Vec<f64>) -> Vec<f64> {
+    if s.records_bubbles() {
+        let d = s.bubble_diameter(series as i64, point as i64);
+        v.push(d.map_or(f64::NAN, |d| s.size_scale().map_or((d * 10.0).round() / 10.0, |k| k.shown(d))));
+    }
+    v
 }
 
 pub fn points_of(s: &CalibrationSession, i: usize) -> Vec<Seen> {
     let Some(d) = s.all_series().get(i) else { return Vec::new() };
     let roles = s.get_data_point_roles_for(i as i64);
     let axes = s.get_axes();
+    let worded = s.color_is_value() || (0..2).any(|a| s.names_along(a).is_some());
+    let said = |k: usize| {
+        use plottracer_core::model::export_values::ExportValue;
+        let word = |v: ExportValue| match v {
+            ExportValue::Num(n) => js::number_to_string(n),
+            ExportValue::Text(t) => format!("\"{t}\""),
+            ExportValue::Null => "?".into(),
+        };
+        worded.then(|| format!("({})", s.bubble_row(i as i64, k as i64).into_iter().map(word).collect::<Vec<_>>().join(", ")))
+    };
     let one = |(k, p): (usize, &plottracer_core::model::dataset::PixelPoint)| Seen {
         x: p.x,
         y: p.y,
-        values: axes.map(|a| values_at(a, p.x, p.y)),
+        values: axes.map(|a| values_at(a, p.x, p.y)).map(|v| with_width(s, i, k, v)),
+        said: said(k),
         role: roles.get(k).copied().flatten().map(|r| r.as_str().to_string()),
     };
     d.all_points().iter().enumerate().map(one).collect()

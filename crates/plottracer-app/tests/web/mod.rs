@@ -47,8 +47,10 @@ impl App {
     }
 
     pub fn pick_type(&mut self, now: &str, kind: &str) {
-        // the type's button is in the top bar, over the figure's own text
-        self.press(now);
+        // the type's button is in the top bar: a card's button may have the same word
+        let found = self.0.query_all_by_role_and_label(egui::accesskit::Role::Button, now).map(|n| n.rect().center());
+        let at = found.min_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or_else(|| panic!("no button {now:?} on screen"));
+        self.press_at(at, 1);
         self.press(kind);
     }
 

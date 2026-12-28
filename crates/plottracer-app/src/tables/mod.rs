@@ -3,6 +3,7 @@
 
 mod bar;
 pub mod grid;
+mod mosaic;
 mod points;
 mod spider;
 mod tuples;
@@ -202,6 +203,7 @@ pub fn build(w: &mut Workspace) -> Option<Sheet> {
             Some(OutputPanel::Bins) => tuples::bins(s),
             Some(OutputPanel::Spider) => spider::sheet(s, greyed),
             Some(OutputPanel::Bar) => bar::sheet(s, greyed),
+            Some(OutputPanel::Tiles) => mosaic::sheet(s),
             None if s.has_slots() => tuples::sheet(s),
             None => points::sheet(s, greyed),
         })

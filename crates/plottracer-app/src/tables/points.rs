@@ -6,6 +6,10 @@ use crate::cell_editor::Edit;
 use crate::format::{edit_seed, fmt_value, value_text};
 use crate::table_actions::{NameOf, ValueOf};
 use egui::Align;
+use plottracer_core::model::export_precision::round_to_resolution;
+use plottracer_engine::bubbles::{OnKey, SizeScale};
+use plottracer_engine::shapes::ring_indices;
+use std::collections::HashMap;
 use plottracer_core::model::date_conversion::{date_text, MonthNames};
 use plottracer_core::model::math_functions::js;
 use plottracer_engine::axes_type_configs::ExportShape;
@@ -15,16 +19,31 @@ use plottracer_engine::spreadsheet_model::{build_spreadsheet_series, is_cell_edi
 #[derive(Clone, Copy)]
 enum Part {
     Category,
+    /// The ring of an area the vertex is on, where a shape has several.
+    Ring,
     Value(usize),
     /// An error series' offset from the reading it belongs to.
     Delta,
     Error(usize),
+    /// What a bubble's width says.
+    Size,
+    /// What its color says: the value, or an end of its band.
+    Color(usize),
 }
 
 pub(super) struct Points {
     series: Vec<SpreadsheetSeries>,
     /// Column 1 and on: whose it is, and what.
     parts: Vec<(usize, Part)>,
+    /// By series: which ring each vertex is on, from 1.
+    rings: Vec<(usize, HashMap<usize, usize>)>,
+    /// By series: how wide each bubble is, in pixels; and what the size key makes of it.
+    widths: Vec<(usize, Vec<Option<f64>>)>,
+    scale: Option<SizeScale>,
+    /// By series: what each bubble's color is worth by the color key.
+    colors: Vec<(usize, Vec<Option<OnKey>>)>,
+    /// The names along an axis of names, X and Y; an empty one is not known yet.
+    names: [Option<Vec<String>>; 2],
     dates: Vec<Option<String>>,
     editable: bool,
     greyed: bool,
@@ -50,6 +69,11 @@ pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
     let number = Column { min: 0.0, align: Align::Max, pad: (8.0, 8.0), rule: false, title: "#".into() };
     let mut columns = vec![number];
     let mut parts = Vec::new();
+    let scale = s.size_scale();
+    let mut widths: Vec<(usize, Vec<Option<f64>>)> = Vec::new();
+    let mut colors: Vec<(usize, Vec<Option<OnKey>>)> = Vec::new();
+    let names_on = [0, 1].map(|axis| s.names_along(axis).map(|n| (0..n).map(|i| s.axis_name(axis, i).to_string()).collect::<Vec<_>>()));
+    let mut ring_numbers: Vec<(usize, HashMap<usize, usize>)> = Vec::new();
     let (mut groups, mut names, mut subs): (Vec<Head>, Vec<Head>, Vec<Head>) = Default::default();
     let mut corner = Head { tall: 2, ..Head::new(0, "#", Align::Max) };
     corner.ink = Ink::Legend;
@@ -75,12 +99,25 @@ pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
         if category {
             add(Part::Category, "Category");
         }
+        let rings = if s.records_shapes() { s.all_series().get(x.index).map(ring_indices).unwrap_or_default() } else { Vec::new() };
+        if rings.len() > 1 {
+            add(Part::Ring, "Ring");
+            ring_numbers.push((x.index, rings.into_iter().enumerate().flat_map(|(n, (_, at))| at.into_iter().map(move |i| (i, n + 1))).collect()));
+        }
         if x.deltas.is_empty() {
             for (d, label) in labels.iter().enumerate() {
                 add(Part::Value(d), label);
             }
         } else {
             add(Part::Delta, "\u{394}");
+        }
+        if s.records_bubbles() {
+            add(Part::Size, if scale.is_some() { "Size" } else { "Diameter (px)" });
+            widths.push((x.index, (0..s.all_series().get(x.index).map_or(0, |d| d.get_count())).map(|i| s.bubble_diameter(x.index as i64, i as i64)).collect()));
+            for (k, label) in s.color_value_labels().iter().enumerate() {
+                add(Part::Color(k), label);
+            }
+            colors.push((x.index, (0..s.all_series().get(x.index).map_or(0, |d| d.get_count())).map(|i| s.bubble_value(x.index as i64, i as i64)).collect()));
         }
         for (e, c) in x.error_columns.iter().enumerate() {
             add(Part::Error(e), &c.label);
@@ -106,7 +143,7 @@ pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
         heads.insert(0, groups);
     }
     let rows = spreadsheet_max_rows(&series);
-    let points = Points { series, parts, dates: s.get_table_date_formats(), editable, greyed };
+    let points = Points { series, parts, rings: ring_numbers, widths, scale, colors, names: names_on, dates: s.get_table_date_formats(), editable, greyed };
     Sheet { id: "points", columns, heads, rows, boxed: true, empty: rows == 0, body: Body::Points(points) }
 }
 
@@ -135,7 +172,7 @@ impl Points {
     /// A plain number in the cell: its bits, and whether it stands in brackets. That is all its text depends on.
     pub(super) fn number(&self, row: usize, col: usize) -> Option<(u64, bool)> {
         let &(k, Part::Value(dim)) = self.parts.get(col.checked_sub(1)?)? else { return None };
-        if self.dates.get(dim).is_some_and(|d| d.is_some()) {
+        if self.dates.get(dim).is_some_and(|d| d.is_some()) || self.names.get(dim).is_some_and(Option::is_some) {
             return None;
         }
         let s = &self.series[k];
@@ -165,9 +202,35 @@ impl Points {
                     beside(stored.to_string())
                 }
             }
+            Part::Ring => beside(self.rings.iter().find(|r| r.0 == s.index).and_then(|r| r.1.get(&pixel)).map_or(String::new(), usize::to_string)),
             Part::Delta => beside(s.deltas.get(row).copied().flatten().map_or(String::new(), |d| format!("{}{}", if d > 0.0 { "+" } else { "" }, fmt_value(d)))),
             Part::Error(e) => beside(super::error_text(s.error_values.get(row).and_then(|r| r.get(e).copied().flatten()))),
             Part::Value(dim) => self.value(s, row, pixel, dim),
+            Part::Color(end) => {
+                let shown = match self.colors.iter().find(|c| c.0 == s.index).and_then(|c| c.1.get(pixel).copied().flatten()) {
+                    None => return beside("-".into()).ink(Ink::Legend).tip("This bubble's color is not on the color key, or is there more than once"),
+                    Some(OnKey::Value(v, half)) => round_to_resolution(v, half),
+                    Some(OnKey::Band(low, high)) => if end == 0 { low } else { high },
+                };
+                let mut cell = beside(fmt_value(shown));
+                if s.active && self.editable && !self.greyed {
+                    cell.edit = Some(Edit::Value { at: ValueOf::BubbleColor { pixel }, seed: edit_seed(shown) });
+                    return cell.tip("Read off the color key. Double-click to edit - the bubble takes the color the key has there");
+                }
+                cell
+            }
+            Part::Size => {
+                let Some(d) = self.widths.iter().find(|w| w.0 == s.index).and_then(|w| w.1.get(pixel).copied().flatten()) else {
+                    return beside("-".into()).ink(Ink::Legend).tip("No bubble was seen where this point is: drag from one side of it to the other with Place points");
+                };
+                let (value, shown) = self.scale.map_or((d, (d * 10.0).round() / 10.0), |k| (k.size(d), k.shown(d)));
+                let mut cell = beside(fmt_value(shown));
+                if s.active && self.editable && !self.greyed {
+                    cell.edit = Some(Edit::Value { at: ValueOf::Bubble { pixel }, seed: edit_seed(value) });
+                    return cell.tip(if self.scale.is_some() { format!("{} px wide. Double-click to edit - makes the bubble as wide as that size is drawn", fmt_value((d * 10.0).round() / 10.0)) } else { "Double-click to edit. Mark the size key (Legend) to read sizes".into() });
+                }
+                cell
+            }
         }
     }
 
@@ -176,6 +239,11 @@ impl Points {
         let raw = s.values.get(row).and_then(|v| v.as_ref()).and_then(|v| v.get(dim)).copied();
         let target = Target::Value { series: s.index, pixel, derived };
         let Some(raw) = raw else { return Cell::default().target(target) };
+        if let Some(names) = self.names.get(dim).and_then(|n| n.as_ref()) {
+            let i = (raw.round().max(1.0) as usize).min(names.len()) - 1;
+            let tip = "Double-click to name this place on the axis, as the figure prints it. Drag the bubble on the figure to move it to another";
+            return Cell::name(NameOf::Axis { axis: dim, index: i }, &names[i], (i + 1).to_string(), tip);
+        }
         if let Some(format) = self.dates.get(dim).and_then(|d| d.as_ref()) {
             let c = Cell::text(date_text(raw, format, &MonthNames::ENGLISH)).target(target);
             return if derived { c.ink(Ink::Derived) } else { c };

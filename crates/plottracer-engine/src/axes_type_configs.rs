@@ -290,6 +290,10 @@ pub enum ExportShape {
     Bins,
     Heatmap,
     Contour,
+    /// An Area figure with a line or an area on it.
+    Shapes,
+    /// A mosaic's tiles, by their four edges.
+    Tiles,
 }
 
 impl ExportShape {
@@ -300,6 +304,8 @@ impl ExportShape {
             ExportShape::Bins => "bins",
             ExportShape::Heatmap => "heatmap",
             ExportShape::Contour => "contour",
+            ExportShape::Shapes => "shapes",
+            ExportShape::Tiles => "tiles",
         }
     }
 }
@@ -310,6 +316,7 @@ pub enum OutputPanel {
     Bins,
     Spider,
     Bar,
+    Tiles,
 }
 
 impl OutputPanel {
@@ -319,6 +326,7 @@ impl OutputPanel {
             OutputPanel::Bins => "bins",
             OutputPanel::Spider => "spider",
             OutputPanel::Bar => "bar",
+            OutputPanel::Tiles => "tiles",
         }
     }
 }
@@ -365,6 +373,8 @@ pub enum GraphType {
     Candlestick,
     Pie,
     Heatmap,
+    Mosaic,
+    Bubble,
     Map,
     Spider,
     Polar,
@@ -945,8 +955,62 @@ pub fn histogram_axes_config() -> AxesTypeConfig {
     }
 }
 
+const AXIS_KINDS: &[(&str, &str)] = &[("false", "Values"), ("true", "Categories")];
+
+/// A bubble chart: points whose width counts too, one series for each color.
+pub fn bubble_axes_config() -> AxesTypeConfig {
+    AxesTypeConfig {
+        graph_type: GraphType::Bubble,
+        id: "bubble",
+        label: "Bubble",
+        supports_curve_fit: Some(false),
+        supports_geometry: Some(false),
+        auto_extract_kind: Some(AutoExtractKind::BoundingBox),
+        tuple_noun: Some("bubble"),
+        // the third slot holds how many names an axis has
+        calibration_dimensions: Some(3),
+        options: Some(vec![
+            choice("xIsCategory", "", "false", AXIS_KINDS).group("X axis"),
+            checkbox("isLogX", "Log", false).group("X axis"),
+            choice("yIsCategory", "", "false", AXIS_KINDS).group("Y axis"),
+            checkbox("isLogY", "Log", false).group("Y axis"),
+            checkbox("hasColourKey", "Color is a value, with a key", false).group("Color"),
+            checkbox("isLogValue", "Log", false).active_when("hasColourKey").group("Color"),
+            checkbox("skipRotation", "Skip rotation", false),
+        ]),
+        log_scale_guards: Some(vec![
+            log_guard("isLogX", [0, 1], ValueSlot::Dx, "X", Some("xIsCategory")),
+            log_guard("isLogY", [2, 3], ValueSlot::Dy, "Y", Some("yIsCategory")),
+        ]),
+        ..xy_axes_config()
+    }
+}
+
+/// A mosaic (Marimekko) chart: tiles whose width and height both count, one series for each color.
+pub fn mosaic_axes_config() -> AxesTypeConfig {
+    AxesTypeConfig {
+        output_panel: Some(OutputPanel::Tiles),
+        export_shape: Some(ExportShape::Tiles),
+        auto_extract_kind: Some(AutoExtractKind::BoundingBox),
+        captures_as_box: Some(true),
+        default_slots: Some(OPPOSITE_CORNER_SLOTS.to_vec()),
+        tuple_noun: Some("tile"),
+        error_bars_refusal: Some("A mosaic's tiles have no error bars: a tile is measured by its four edges."),
+        derived_tuple_value: None,
+        fixed_steps: vec![
+            step("x1", "X1", "#e0a458", "Click a point of known X: a tick on the X axis or, where none is printed, the left side of the first tile, with the value 0. With Common origin ticked, click the corner both axes start from", vec![vf("x1", "X", ValueSlot::Dx)]),
+            step("x2", "X2", "#e0a458", "Click a second point of known X: another tick or, where none is printed, the right side of the last tile, with the value 100", vec![vf("x2", "X", ValueSlot::Dx)]),
+            step("y1", "Y1", "#5fb4e0", "Click a point of known Y: a tick on the Y axis or, where none is printed, the foot of the tiles, with the value 0", vec![vf("y1", "Y", ValueSlot::Dy)]),
+            step("y2", "Y2", "#5fb4e0", "Click a second point of known Y: another tick or, where none is printed, the top of the tiles, with the value 100", vec![vf("y2", "Y", ValueSlot::Dy)]),
+        ],
+        options: Some(vec![checkbox("skipRotation", "Skip rotation", false)]),
+        log_scale_guards: None,
+        ..AxesTypeConfig { graph_type: GraphType::Mosaic, id: "mosaic", label: "Mosaic", ..histogram_axes_config() }
+    }
+}
+
 pub fn heatmap_axes_config() -> AxesTypeConfig {
-    let kinds: &[(&str, &str)] = &[("false", "Values"), ("true", "Categories")];
+    let kinds = AXIS_KINDS;
     let conventions: &[(&str, &str)] = &[("false", CONVENTION_LABELS.edge), ("true", CONVENTION_LABELS.centred)];
     AxesTypeConfig {
         output_panel: Some(OutputPanel::Heatmap),
@@ -1182,7 +1246,7 @@ pub fn map_axes_config() -> AxesTypeConfig {
             step("p1", "P1", "#e0a458", "Click one end of a reference line of known real-world length", vec![]),
             step("p2", "P2", "#5fb4e0", "Click the other end of the reference line", vec![vf("scaleLength", "length", ValueSlot::Dx)]),
         ],
-        ..base(GraphType::Map, "map", "Map", AxesKind::Map)
+        ..base(GraphType::Map, "map", "Area", AxesKind::Map)
     }
 }
 
@@ -1274,6 +1338,7 @@ pub fn pie_axes_config() -> AxesTypeConfig {
 pub fn all_axes_type_configs() -> Vec<AxesTypeConfig> {
     vec![
         xy_axes_config(),
+        bubble_axes_config(),
         categorical_line_config(),
         histogram_axes_config(),
         bar_axes_config(),
@@ -1283,6 +1348,7 @@ pub fn all_axes_type_configs() -> Vec<AxesTypeConfig> {
         candlestick_axes_config(),
         pie_axes_config(),
         heatmap_axes_config(),
+        mosaic_axes_config(),
         map_axes_config(),
         spider_axes_config(),
         polar_axes_config(),
@@ -1304,47 +1370,40 @@ pub fn config_by_id(id: &str) -> Option<AxesTypeConfig> {
 /// Category axes replaced by their counted index frame (0..n, or 0.5..n-0.5 with ticks at band centres), so the
 /// XY transform needs no special case. Refuses a count that is not a whole number of 1 or more.
 fn heatmap_index_frame(cal: &Calibration, x_category: bool, y_category: bool, x_centred: bool, y_centred: bool) -> Result<Calibration, String> {
-    if !x_category && !y_category {
-        return Ok(cal.clone());
-    }
-    let columns = if x_category { slot_float(cal, 1, ValueSlot::Dz) } else { f64::NAN };
-    let rows = if y_category { slot_float(cal, 3, ValueSlot::Dz) } else { f64::NAN };
-    if x_category && !(is_integer(columns) && columns >= 1.0) {
-        return Err("Enter how many COLUMNS the figure has - a whole number, counted off the figure (the categories themselves are named later).".to_string());
-    }
-    if y_category && !(is_integer(rows) && rows >= 1.0) {
-        return Err("Enter how many ROWS the figure has - a whole number, counted off the figure (the categories themselves are named later).".to_string());
-    }
-    let span = |count: f64, centred: bool| -> (String, String) {
-        if centred {
-            (js::number_to_string(0.5), js::number_to_string(count - 0.5))
-        } else {
-            ("0".to_string(), js::number_to_string(count))
+    let ends = |category: bool, index: i64, centred: bool, noun: &str| -> Result<Option<(f64, f64)>, String> {
+        if !category {
+            return Ok(None);
         }
+        let n = slot_float(cal, index, ValueSlot::Dz);
+        if !(is_integer(n) && n >= 1.0) {
+            return Err(format!("Enter how many {noun} the figure has - a whole number, counted off the figure (the categories themselves are named later)."));
+        }
+        Ok(Some(if centred { (0.5, n - 0.5) } else { (0.0, n) }))
     };
-    let (x_lo, x_hi) = span(columns, x_centred);
-    let (y_lo, y_hi) = span(rows, y_centred);
+    Ok(index_frame(cal, ends(x_category, 1, x_centred, "COLUMNS")?, ends(y_category, 3, y_centred, "ROWS")?))
+}
+
+/// The calibration with the values of an axis's two points replaced by the places counted along it.
+fn index_frame(cal: &Calibration, x: Option<(f64, f64)>, y: Option<(f64, f64)>) -> Calibration {
+    if x.is_none() && y.is_none() {
+        return cal.clone();
+    }
     let mut next = Calibration::new(Some(cal.value_count()));
     let empty = || Some(CalValue::Str(String::new()));
+    let counted = |v: f64| Some(CalValue::Str(js::number_to_string(v)));
     for i in 0..cal.get_count() as i64 {
         let p = cal.get_point(i).expect("index in range");
-        let mut dx = p.dx.or_else(empty);
-        let mut dy = p.dy.or_else(empty);
-        if x_category && i == 0 {
-            dx = Some(CalValue::Str(x_lo.clone()));
-        }
-        if x_category && i == 1 {
-            dx = Some(CalValue::Str(x_hi.clone()));
-        }
-        if y_category && i == 2 {
-            dy = Some(CalValue::Str(y_lo.clone()));
-        }
-        if y_category && i == 3 {
-            dy = Some(CalValue::Str(y_hi.clone()));
+        let (mut dx, mut dy) = (p.dx.or_else(empty), p.dy.or_else(empty));
+        match (i, x, y) {
+            (0, Some((lo, _)), _) => dx = counted(lo),
+            (1, Some((_, hi)), _) => dx = counted(hi),
+            (2, _, Some((lo, _))) => dy = counted(lo),
+            (3, _, Some((_, hi))) => dy = counted(hi),
+            _ => {}
         }
         next.add_point(p.px, p.py, dx, dy, p.dz.or_else(empty));
     }
-    Ok(next)
+    next
 }
 
 fn category_count_value_check(cal: &Calibration, index: i64) -> Option<String> {
@@ -1401,6 +1460,11 @@ fn parsed_number(p: &Option<Parsed>) -> Option<f64> {
 }
 
 fn contour_check_values(cal: &Calibration, options: &StrMap) -> Option<String> {
+    key_check_values(cal, options, "isLogLevel", "level", "every line")
+}
+
+/// The refusals of a color key that is there by choice. `noun`: what it gives; `each`: to what.
+fn key_check_values(cal: &Calibration, options: &StrMap, log: &str, noun: &str, each: &str) -> Option<String> {
     if !option_bool(options, "hasColourKey") {
         return None;
     }
@@ -1421,10 +1485,10 @@ fn contour_check_values(cal: &Calibration, options: &StrMap) -> Option<String> {
         return None;
     }
     if a == b {
-        return Some("The color key\u{2019}s two labeled ticks have the same level - they must differ, or every line reads the same level.".to_string());
+        return Some(format!("The color key\u{2019}s two labeled ticks have the same {noun} - they must differ, or {each} reads the same {noun}."));
     }
-    if option_bool(options, "isLogLevel") && (a <= 0.0 || b <= 0.0) {
-        return Some("A log level axis cannot pass through zero or go negative - enter positive levels on the key (e.g. 1 and 100).".to_string());
+    if option_bool(options, log) && (a <= 0.0 || b <= 0.0) {
+        return Some(format!("A log {noun} axis cannot pass through zero or go negative - enter positive {noun}s on the key (e.g. 1 and 100)."));
     }
     None
 }
@@ -1666,16 +1730,91 @@ fn polar_steps_for_options(steps: &[CalibStepInfo], options: &StrMap) -> Vec<Cal
 
 fn contour_steps_for_options(steps: &[CalibStepInfo], options: &StrMap) -> Vec<CalibStepInfo> {
     let mut out = steps.to_vec();
-    if !option_bool(options, "hasColourKey") {
-        return out;
+    if option_bool(options, "hasColourKey") {
+        out.extend(key_steps("Level", "level"));
     }
-    out.extend([
+    out
+}
+
+/// The four points of a color key.
+fn key_steps(field: &str, noun: &str) -> [CalibStepInfo; 4] {
+    [
         step("k1", "Key corner", "#a87fd4", "Click one corner of the color key", vec![]).label_below(),
         step("k2", "Opposite corner", "#a87fd4", "Click the OPPOSITE corner of the color key", vec![]).label_below(),
-        step("kv1", "Key value 1", "#d47fa8", "Click a labeled tick on the color key and enter the level printed there", vec![vf("kv1", "Level", ValueSlot::Dy)]),
-        step("kv2", "Key value 2", "#d47fa8", "Click a second labeled tick on the color key and enter its level", vec![vf("kv2", "Level", ValueSlot::Dy)]),
-    ]);
+        step("kv1", "Key value 1", "#d47fa8", &format!("Click a labeled tick on the color key and enter the {noun} printed there"), vec![vf("kv1", field, ValueSlot::Dy)]),
+        step("kv2", "Key value 2", "#d47fa8", &format!("Click a second labeled tick on the color key and enter its {noun}"), vec![vf("kv2", field, ValueSlot::Dy)]),
+    ]
+}
+
+fn bubble_steps_for_options(steps: &[CalibStepInfo], options: &StrMap) -> Vec<CalibStepInfo> {
+    let mut out = steps.to_vec();
+    if ["xIsCategory", "yIsCategory"].iter().any(|o| option_bool(options, o)) {
+        // no corner is shared with an axis of names
+        out[0].prompt = "Click a labeled tick mark on the X axis and enter the number printed there".into();
+    }
+    for (axis, option, across) in [("X", "xIsCategory", "above"), ("Y", "yIsCategory", "level with")] {
+        if !option_bool(options, option) {
+            continue;
+        }
+        for st in out.iter_mut().filter(|s| s.key.starts_with(&axis.to_lowercase())) {
+            if st.key.ends_with('1') {
+                st.prompt = format!("Click {across} the FIRST name on the {axis} axis, where its bubbles stand: on its tick mark or its grid line");
+                st.value_fields = Vec::new();
+            } else {
+                st.prompt = format!("Click {across} the LAST name on the {axis} axis, where its bubbles stand, then enter how many NAMES the axis has");
+                st.value_fields = vec![vf(&format!("{}n", st.key), "Names", ValueSlot::Dz)];
+            }
+        }
+    }
+    if option_bool(options, "hasColourKey") {
+        out.extend(key_steps("Value", "number"));
+    }
     out
+}
+
+/// How many names stand along each axis; None for an axis of numbers.
+fn bubble_names(cal: &Calibration, options: &StrMap) -> [Option<f64>; 2] {
+    [("xIsCategory", 1), ("yIsCategory", 3)].map(|(option, at)| option_bool(options, option).then(|| slot_float(cal, at, ValueSlot::Dz)))
+}
+
+fn bubble_check_values(cal: &Calibration, options: &StrMap) -> Option<String> {
+    for (axis, index, n) in [("X", 1, bubble_names(cal, options)[0]), ("Y", 3, bubble_names(cal, options)[1])] {
+        let raw = cal_text(slot_of(cal, index, ValueSlot::Dz).as_ref());
+        let Some(n) = n.filter(|_| !js::trim(&raw).is_empty()) else { continue };
+        if !(is_integer(n) && n >= 2.0) {
+            return Some(format!("The number of names on the {axis} axis must be a whole number, 2 or more - count them off the figure."));
+        }
+        if let Some(problem) = bands_beyond_pixels(cal, index, &raw, "name", "names") {
+            return Some(problem);
+        }
+    }
+    key_check_values(cal, options, "isLogValue", "value", "every bubble")
+}
+
+fn build_bubble(cal: &Calibration, ctx: &BuildAxesContext) -> Result<XYAxes, String> {
+    let o = ctx.options;
+    let names = bubble_names(cal, o);
+    if names.iter().flatten().any(|n| !(is_integer(*n) && *n >= 2.0)) {
+        return Err("Enter how many names the axis has - a whole number, 2 or more, counted off the figure.".into());
+    }
+    let mut axes = XYAxes::new();
+    let log = |axis: usize, key: &str| names[axis].is_none() && option_bool(o, key);
+    let [x, y] = names.map(|n| n.map(|n| (1.0, n)));
+    if !axes.calibrate(&index_frame(cal, x, y), log(0, "isLogX"), log(1, "isLogY"), option_bool(o, "skipRotation"), ctx.clock) {
+        return Err(CALIBRATION_FAILED.to_string());
+    }
+    let count = |n: Option<f64>| n.map_or(String::new(), js::number_to_string);
+    set_graph_type(
+        &mut axes,
+        &[
+            (GRAPH_TYPE_METADATA_KEY, "bubble"),
+            ("bubbleXNames", &count(names[0])),
+            ("bubbleYNames", &count(names[1])),
+            ("bubbleColorKey", &bool_str(option_bool(o, "hasColourKey"))),
+            ("bubbleLogValue", &bool_str(option_bool(o, "isLogValue"))),
+        ],
+    );
+    Ok(axes)
 }
 
 fn build_xy(cal: &Calibration, ctx: &BuildAxesContext) -> Result<XYAxes, String> {
@@ -1792,7 +1931,7 @@ impl AxesTypeConfig {
     }
 
     pub fn has_check_values(&self) -> bool {
-        !matches!(self.graph_type, GraphType::Xy | GraphType::Histogram | GraphType::Ternary | GraphType::Spider)
+        !matches!(self.graph_type, GraphType::Xy | GraphType::Histogram | GraphType::Mosaic | GraphType::Ternary | GraphType::Spider)
     }
 
     /// The type's own refusal of the typed VALUES (`checkValues`), or None when usable or undeclared. Runs inside
@@ -1801,6 +1940,7 @@ impl AxesTypeConfig {
         match self.graph_type {
             GraphType::Contour => contour_check_values(cal, options),
             GraphType::Heatmap => heatmap_check_values(cal, options),
+            GraphType::Bubble => bubble_check_values(cal, options),
             GraphType::Bar | GraphType::Categorical | GraphType::BoxPlot | GraphType::Candlestick | GraphType::Stacked | GraphType::Span => {
                 bar_calibration_value_check(cal, options)
             }
@@ -1808,7 +1948,7 @@ impl AxesTypeConfig {
             GraphType::Map => map_check_values(cal),
             GraphType::Ccr => ccr_check_values(cal, global_values, clock),
             GraphType::Pie => pie_check_values(cal, options, global_values),
-            GraphType::Xy | GraphType::Histogram | GraphType::Ternary | GraphType::Spider => None,
+            GraphType::Xy | GraphType::Histogram | GraphType::Mosaic | GraphType::Ternary | GraphType::Spider => None,
         }
     }
 
@@ -1818,6 +1958,7 @@ impl AxesTypeConfig {
             GraphType::Contour => Some(contour_steps_for_options(steps, options)),
             GraphType::Heatmap => Some(heatmap_steps_for_options(steps, options)),
             GraphType::Polar => Some(polar_steps_for_options(steps, options)),
+            GraphType::Bubble => Some(bubble_steps_for_options(steps, options)),
             _ => None,
         }
     }
@@ -1835,9 +1976,10 @@ impl AxesTypeConfig {
                 set_graph_type(&mut axes, &[(GRAPH_TYPE_METADATA_KEY, "contour"), ("contourLogLevel", &level), ("contourColourKey", &key)]);
                 Ok(AnyAxes::XY(axes))
             }
-            GraphType::Histogram => {
+            GraphType::Bubble => build_bubble(cal, ctx).map(AnyAxes::XY),
+            GraphType::Histogram | GraphType::Mosaic => {
                 let mut axes = build_xy(cal, ctx)?;
-                set_graph_type(&mut axes, &[(GRAPH_TYPE_METADATA_KEY, "histogram")]);
+                set_graph_type(&mut axes, &[(GRAPH_TYPE_METADATA_KEY, self.id)]);
                 Ok(AnyAxes::XY(axes))
             }
             GraphType::Heatmap => build_heatmap(cal, ctx).map(AnyAxes::XY),
@@ -1952,7 +2094,17 @@ impl AxesTypeConfig {
             opts(&[("isLogX", bool_str(a.is_log_x())), ("isLogY", bool_str(a.is_log_y())), ("skipRotation", bool_str(a.no_rotation()))])
         };
         match (self.graph_type, axes) {
-            (GraphType::Xy | GraphType::Histogram, AnyAxes::XY(a)) => Some(xy_opts(a)),
+            (GraphType::Xy | GraphType::Histogram | GraphType::Mosaic, AnyAxes::XY(a)) => Some(xy_opts(a)),
+            (GraphType::Bubble, AnyAxes::XY(a)) => {
+                let meta = a.get_metadata();
+                let mut m = xy_opts(a);
+                for (option, key) in [("xIsCategory", "bubbleXNames"), ("yIsCategory", "bubbleYNames")] {
+                    m.insert(option.into(), bool_str(!meta_string(&meta, key, "").is_empty()));
+                }
+                m.insert("hasColourKey".into(), bool_str(meta_is(&meta, "bubbleColorKey", "true")));
+                m.insert("isLogValue".into(), bool_str(meta_is(&meta, "bubbleLogValue", "true")));
+                Some(m)
+            }
             (GraphType::Contour, AnyAxes::XY(a)) => {
                 let meta = a.get_metadata();
                 let mut m = xy_opts(a);

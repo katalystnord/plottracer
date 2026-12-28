@@ -752,15 +752,26 @@ impl Workspace {
     /// Add a point where the figure was clicked. A contour clicked all the way round closes by itself, when its own ink
     /// fills the gap back to where it began.
     pub fn place_point(&mut self, x: f64, y: f64) {
-        if self.place_point_like_a_click(x, y) {
+        // a line's own width on the screen, and a little: what looks like a click on it is one
+        if self.place_point_like_a_click(x, y, 5.0 / self.view.scale) {
             self.commit();
         }
     }
 
-    /// The point alone, not yet a step of its own. Whether it was placed.
-    pub(crate) fn place_point_like_a_click(&mut self, x: f64, y: f64) -> bool {
+    /// The point alone, not yet a step of its own. Whether it was placed. `reach`: how near an outline goes into it.
+    pub(crate) fn place_point_like_a_click(&mut self, x: f64, y: f64, reach: f64) -> bool {
         self.note_off_axis(x, y);
-        match self.session.add_data_point(x, y) {
+        let before = self.session.get_data_points().len();
+        let placed = if self.reads_bubbles() {
+            Ok(self.place_bubble(x, y))
+        } else if self.shape_in_hand() == plottracer_engine::shapes::ShapeKind::Points {
+            self.session.add_data_point(x, y)
+        } else {
+            let ring = self.ring_waits();
+            self.canvas.new_ring = None;
+            Ok(self.session.add_shape_vertex(x, y, ring, reach))
+        };
+        match placed {
             Ok(DataPointClickResult::PointAdded) => {}
             Ok(DataPointClickResult::Ignored) => return false,
             Err(e) => {
@@ -769,7 +780,8 @@ impl Workspace {
             }
         }
         let pts: Vec<Px> = self.session.get_data_points().iter().map(|p| (p.px, p.py)).collect();
-        self.active_point = index_of_placed_point(&pts, x, y, true).and_then(|i| usize::try_from(i).ok());
+        // a bubble's point stands in its middle, wherever on it the click was
+        self.active_point = if self.reads_bubbles() { Some(before) } else { index_of_placed_point(&pts, x, y, true).and_then(|i| usize::try_from(i).ok()) };
         self.canvas.picked = None;
         if self.config_id == "contour" && self.closes_on_its_ink() {
             let line = self.session.get_active_dataset_index() as i64;

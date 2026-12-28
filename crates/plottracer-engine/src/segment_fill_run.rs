@@ -4,7 +4,7 @@
 
 use plottracer_core::algorithms::find_lines::geom::js;
 use plottracer_core::algorithms::segment_fill::{
-    flood_fill, order_by_nearest_neighbour, points_from_column_runs, subsample, FillBounds, Point2D, DEFAULT_RUN_GAP,
+    flood_fill_up_to, order_by_nearest_neighbour, points_from_column_runs, subsample, FillBounds, FloodFillResult, Point2D, DEFAULT_RUN_GAP, MAX_FILL_PX,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -42,6 +42,22 @@ pub fn run_segment_fill(
     max_points: usize,
     region: Option<Region>,
 ) -> Result<SegmentFillSuccess, String> {
+    let result = filled_from(data, width, height, seed_x, seed_y, threshold, region, MAX_FILL_PX)?;
+    // One point per run per column (both branches of a doubling-back curve survive), walked into curve order,
+    // subsampled last so it thins a real curve rather than an arbitrary point cloud.
+    let runs = points_from_column_runs(&result.mask, width, height, DEFAULT_RUN_GAP);
+    let ordered = order_by_nearest_neighbour(&runs);
+    let points = subsample(&ordered, max_points);
+    Ok(SegmentFillSuccess { points, filled: result.filled })
+}
+
+/// The pixels of the region at a click, for its outline; refused as a trace from there would be.
+pub fn fill_region(data: &[u8], width: usize, height: usize, seed_x: f64, seed_y: f64, threshold: f64, region: Option<Region>) -> Result<Vec<u8>, String> {
+    filled_from(data, width, height, seed_x, seed_y, threshold, region, usize::MAX).map(|r| r.mask)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn filled_from(data: &[u8], width: usize, height: usize, seed_x: f64, seed_y: f64, threshold: f64, region: Option<Region>, most: usize) -> Result<FloodFillResult, String> {
     let sx = js::max(0.0, js::min(width as f64 - 1.0, js::round(seed_x)));
     let sy = js::max(0.0, js::min(height as f64 - 1.0, js::round(seed_y)));
     let bounds = region.map(|r| FillBounds {
@@ -55,14 +71,9 @@ pub fn run_segment_fill(
             return Err(OUTSIDE_DATA_AREA.to_string());
         }
     }
-    let result = flood_fill(data, width, height, sx as usize, sy as usize, threshold, bounds);
+    let result = flood_fill_up_to(data, width, height, sx as usize, sy as usize, threshold, bounds, most);
     if result.filled < MIN_FILLED_PIXELS {
         return Err(NO_CURVE.to_string());
     }
-    // One point per run per column (both branches of a doubling-back curve survive), walked into curve order,
-    // subsampled last so it thins a real curve rather than an arbitrary point cloud.
-    let runs = points_from_column_runs(&result.mask, width, height, DEFAULT_RUN_GAP);
-    let ordered = order_by_nearest_neighbour(&runs);
-    let points = subsample(&ordered, max_points);
-    Ok(SegmentFillSuccess { points, filled: result.filled })
+    Ok(result)
 }

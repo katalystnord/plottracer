@@ -9,7 +9,8 @@ umask 022
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 cd "$root"
-version=${1:-3.2.1-dev$(date +%Y%m%d.%H%M)}
+version=${1:-3.3.1-dev$(date +%Y%m%d.%H%M)}
+export PLOTTRACER_VERSION=$version
 
 # the part of an AppImage that opens it: the AppImage project's own (MIT), which needs no libfuse2
 runtime=$HOME/.cache/plottracer-appimage/runtime-x86_64
@@ -25,7 +26,7 @@ rm -rf "$dir"
 lib=$dir/usr/lib/plottracer
 mkdir -p "$lib/models"
 "$here/build-program.sh" "$lib/plottracer"
-(cd "$root/models" && git ls-files NOTICE ocr-model figtype-model figdet-model) | while read -r f; do
+(cd "$root/models" && git ls-files NOTICE ocr-model figtype-model figdet-model marker-model) | while read -r f; do
   install -D -m 644 "$root/models/$f" "$lib/models/$f"
 done
 # not every system with X11 has these two; the rest of the window libraries come with X11 itself

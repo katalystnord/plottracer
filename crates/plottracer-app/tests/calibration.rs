@@ -119,6 +119,33 @@ fn a_log_axis_is_an_option_under_its_axis() {
 }
 
 #[test]
+fn a_bubble_chart_shares_the_xy_walk() {
+    let t = truth("bubble-catalyst-screening");
+    let mut a = App::over("Bubble", "bubble-catalyst-screening");
+    let (from, to) = frame(&t);
+    a.mark(from, to);
+    a.walk_anchors(&t);
+    a.calibrate();
+    let got = a.reads((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+    close(got[0], 210.0, 0.2);
+    close(got[1], 50.0, 0.1);
+}
+
+#[test]
+fn a_mosaic_shares_the_xy_walk() {
+    let t = truth("mosaic-packaging-market");
+    let mut a = App::over("Mosaic", "mosaic-packaging-market");
+    let (from, to) = frame(&t);
+    a.mark(from, to);
+    a.walk_anchors(&t);
+    a.shot("cal-mosaic");
+    a.calibrate();
+    let got = a.reads((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+    close(got[0], 50.0, 0.1);
+    close(got[1], 50.0, 0.1);
+}
+
+#[test]
 fn a_histogram_shares_the_xy_walk() {
     let t = truth("histogram-pore-size");
     let mut a = App::over("Histogram", "histogram-pore-size");
@@ -268,7 +295,7 @@ fn a_ternary_figure_with_its_corners_named() {
 
 #[test]
 fn a_map_from_its_scale_bar() {
-    let mut a = App::over("Map", "map-collection-sites");
+    let mut a = App::over("Area", "map-collection-sites");
     a.mark((70.0, 170.0), (910.0, 640.0));
     a.step("p1", (90.0, 730.0), &[]);
     a.step("p2", (290.0, 730.0), &["200"]);

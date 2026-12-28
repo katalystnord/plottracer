@@ -24,6 +24,7 @@
 use plottracer_core::algorithms::color_bar::{strip_from_corners, Point2D};
 use plottracer_core::algorithms::error_bar::ERROR_ROLES;
 use plottracer_core::algorithms::error_extent::{error_group_count, has_error_slots, slot_for_role};
+use plottracer_core::algorithms::color_scale::ColorScale;
 use plottracer_core::model::angle_text::parse_degrees;
 use plottracer_core::model::banded_axis::edges_from_clicks;
 use plottracer_core::model::calibration::{CalValue, Calibration};
@@ -34,7 +35,7 @@ use plottracer_core::model::date_conversion::{Clock, TimeZone, Utc};
 use plottracer_core::model::math_functions::js;
 use plottracer_core::model::plot_data::PlotData;
 use plottracer_core::model::plot_data_axes::{AnyAxes, PlotAxes};
-use plottracer_core::model::plot_data_format::{HeatmapLayer, NotDataRegion, Rect};
+use plottracer_core::model::plot_data_format::{HeatmapLayer, KeyBubble, NotDataRegion, Rect};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
@@ -428,6 +429,11 @@ pub struct CalibrationSession {
     heatmap_layer: Option<HeatmapLayer>,
     not_data_regions: Vec<NotDataRegion>,
     data_area: Option<DataArea>,
+    size_key: Vec<KeyBubble>,
+    /// A bubble chart's names along X and along Y, from the first.
+    axis_names: [Vec<String>; 2],
+    /// The color key as it is on the picture; never saved, the app samples it again.
+    color_key: Option<std::sync::Arc<ColorScale>>,
     /// How many times the repeating step group is unrolled (the spider's spoke count); 0 for fixed shapes.
     repeat_count: usize,
     /// Armed by "Slice is exploded": the next sector's first click places its own APEX.
@@ -468,6 +474,9 @@ impl CalibrationSession {
             heatmap_layer: None,
             not_data_regions: Vec::new(),
             data_area: None,
+            size_key: Vec::new(),
+            axis_names: Default::default(),
+            color_key: None,
             repeat_count,
             exploded_apex_pending: false,
             pending_exploded_tuple: None,
@@ -1015,7 +1024,8 @@ impl CalibrationSession {
         }
         let candidate = PlacedCalibPoint { px, py, values: filled };
         let completes = self.get_steps().iter().all(|st| st.key == step.key || self.placed.has(&st.key));
-        let problem = if completes { self.problem_with(&step.key, Some(candidate.clone())) } else { None };
+        // how many names an axis has is refused where it is typed, not steps later
+        let problem = if completes || self.records_bubbles() { self.problem_with(&step.key, Some(candidate.clone())) } else { None };
         if problem.is_some() {
             self.calibration_error = problem;
             return false;
@@ -1077,6 +1087,7 @@ impl CalibrationSession {
             self.calibration_error = Some(e);
             return false;
         }
+        let named = self.names_on_picture();
         let ctx = BuildAxesContext { global_values: &self.global_values, options: &self.option_values, image_height: self.image_height, clock: &clock };
         match self.config.build_axes(&mut cal, &ctx) {
             Err(e) => {
@@ -1088,11 +1099,52 @@ impl CalibrationSession {
                 // Nothing is carried across from the old axes: the heatmap's record lives on the session.
                 self.axes = Some(PlotAxes::new(axes));
                 self.last_axes = None;
+                self.carry_names(named);
                 self.apply_axes_derived_slots();
                 if self.config.category_ticks.is_some() {
                     self.apply_calibrated_category_axis();
                 }
                 true
+            }
+        }
+    }
+
+    /// The names on each axis, with the place on the picture each stands at.
+    fn names_on_picture(&self) -> [Vec<(f64, f64, String)>; 2] {
+        let Some(any) = self.axes.as_ref().or(self.last_axes.as_ref()).map(|a| &a.axes) else { return Default::default() };
+        let AnyAxes::XY(xy) = any else { return Default::default() };
+        if self.axis_names.iter().all(Vec::is_empty) {
+            return Default::default();
+        }
+        // any place along the other axis will do
+        let Some(other) = self.placed.0.first().map(|(_, p)| any.as_axes().pixel_to_data(p.px, p.py)) else { return Default::default() };
+        [0, 1].map(|axis| {
+            let named = self.axis_names[axis].iter().enumerate().filter(|(_, n)| !n.is_empty());
+            named
+                .map(|(i, name)| {
+                    let mut at = [other[0], other[1]];
+                    at[axis] = i as f64 + 1.0;
+                    let (x, y) = xy.data_to_pixel(at[0], at[1]);
+                    (x, y, name.clone())
+                })
+                .collect()
+        })
+    }
+
+    /// A name belongs to what stands at its place on the picture. Where the names are counted otherwise, or from the other
+    /// end, each goes with its place; where those places have no whole number any more they were read for another axis,
+    /// and are let go.
+    fn carry_names(&mut self, named: [Vec<(f64, f64, String)>; 2]) {
+        for (axis, named) in named.into_iter().enumerate() {
+            self.axis_names[axis].clear();
+            let (Some(n), Some(axes)) = (self.names_along(axis), self.axes.as_ref().map(|a| a.axes.clone())) else { continue };
+            let place = |(x, y, name): (f64, f64, String)| {
+                let v = axes.as_axes().pixel_to_data(x, y)[axis];
+                ((v - v.round()).abs() < 0.2 && v.round() >= 1.0 && v.round() <= n as f64).then(|| (v.round() as usize - 1, name))
+            };
+            let Some(places) = named.into_iter().map(place).collect::<Option<Vec<_>>>() else { continue };
+            for (i, name) in places {
+                self.set_axis_name(axis, i, &name);
             }
         }
     }
@@ -1585,6 +1637,9 @@ impl CalibrationSession {
         self.heatmap_layer = None;
         self.not_data_regions.clear();
         self.data_area = None;
+        self.size_key.clear();
+        self.axis_names = Default::default();
+        self.color_key = None;
     }
 
     /// The project model this session's state serializes as: the axes (if calibrated), the category axis bound
@@ -1596,6 +1651,8 @@ impl CalibrationSession {
         pd.set_heatmap_layer(self.heatmap_layer.clone());
         pd.set_not_data_regions(&self.not_data_regions);
         pd.set_data_area(self.data_area.map(|a| Rect { x: a.x, y: a.y, width: a.width, height: a.height }));
+        pd.size_key = self.size_key.clone();
+        pd.axis_names = self.axis_names.clone();
         for d in &self.datasets {
             let id = pd.add_dataset(d.clone());
             if let Some(a) = axes_id {
@@ -1635,6 +1692,8 @@ impl CalibrationSession {
         self.heatmap_layer = pd.get_heatmap_layer().cloned();
         self.not_data_regions = pd.get_not_data_regions();
         self.data_area = pd.get_data_area().map(|r| DataArea { x: r.x, y: r.y, width: r.width, height: r.height });
+        self.size_key = pd.size_key.clone();
+        self.axis_names = pd.axis_names.clone();
         self.repeat_count = match &self.config.repeating_step {
             Some(r) => r.min.max(snapshot.repeat_count),
             None => 0,
@@ -3250,7 +3309,9 @@ impl CalibrationSession {
         // A file with no data area opens with the box round its calibration points (what the searches used before
         // the data area existed), only on XY and bar axes, whose points span the data.
         if self.data_area.is_none() && matches!(self.config.axes_kind.as_str(), "xy" | "bar") {
-            let pts: Vec<(f64, f64)> = self.placed.0.iter().map(|(_, p)| (p.px, p.py)).collect();
+            let bubbles = self.records_bubbles();
+            let on_axes = |k: &str| !bubbles || !matches!(k, "k1" | "k2" | "kv1" | "kv2");
+            let pts: Vec<(f64, f64)> = self.placed.0.iter().filter(|(k, _)| on_axes(k)).map(|(_, p)| (p.px, p.py)).collect();
             self.data_area = crate::data_area::box_round_points(&pts);
         }
         self.step_index = self.get_steps().len();
@@ -3345,12 +3406,26 @@ impl CalibrationSession {
         if let Some(a) = self.data_area {
             self.data_area = Some(crate::data_area::mapped_rect(&a, &map));
         }
+        // how wide a circle at this place becomes
+        let across = |x: f64, y: f64, d: f64| {
+            let ((ax, ay), (bx, by)) = (map(x - d / 2.0, y), map(x + d / 2.0, y));
+            (bx - ax).hypot(by - ay)
+        };
+        for k in &mut self.size_key {
+            let (x, y) = map(k.x, k.y);
+            *k = KeyBubble { x, y, diameter: across(k.x, k.y, k.diameter), value: k.value };
+        }
         self.pending_apex = self.pending_apex.map(|(x, y)| map(x, y));
         for d in self.datasets.iter_mut() {
             let pts: Vec<(f64, f64)> = d.all_points().iter().map(|p| (p.x, p.y)).collect();
             for (i, (x, y)) in pts.into_iter().enumerate() {
                 let (mx, my) = map(x, y);
                 d.move_point_to(i as i64, mx, my);
+                if let Some(m) = d.get_pixel(i as i64).map(|p| p.metadata.clone()) {
+                    if let Some(w) = crate::bubbles::diameter_of(&m) {
+                        d.set_point_metadata(i as i64, crate::bubbles::with_diameter(&m, Some(across(x, y, w))));
+                    }
+                }
                 // the tip an exploded slice is measured about is a place on the figure too
                 let at = |k: &str| meta_of(d, i as i64, k).map_or(f64::NAN, js_number_of);
                 let (ax, ay) = (at("apexX"), at("apexY"));
@@ -4595,6 +4670,223 @@ impl CalibrationSession {
         bins_from_corners(&corners)
     }
 
+    /// Whether this type's points have a width that counts.
+    pub fn records_bubbles(&self) -> bool {
+        self.config.id == "bubble"
+    }
+
+    pub fn get_size_key(&self) -> &[KeyBubble] {
+        &self.size_key
+    }
+
+    /// Only circles with a place and a width.
+    pub fn set_size_key(&mut self, key: &[KeyBubble]) {
+        self.size_key = key.iter().filter(|k| [k.x, k.y, k.diameter].iter().all(|v| v.is_finite()) && k.diameter > 0.0).copied().collect();
+        self.size_key.sort_by(|a, b| a.diameter.total_cmp(&b.diameter));
+    }
+
+    /// What the size key makes of a diameter; None without a key.
+    pub fn size_scale(&self) -> Option<crate::bubbles::SizeScale> {
+        self.records_bubbles().then(|| crate::bubbles::size_scale(&self.size_key)).flatten()
+    }
+
+    /// How wide a point's bubble was measured, in pixels.
+    pub fn bubble_diameter(&self, series: i64, point: i64) -> Option<f64> {
+        crate::bubbles::diameter_of(&self.entry_at(series)?.get_pixel(point)?.metadata)
+    }
+
+    /// A bubble into the active series; without a diameter it is a point alone.
+    pub fn add_bubble(&mut self, x: f64, y: f64, diameter: Option<f64>, color: Option<[f64; 3]>) -> DataPointClickResult {
+        if self.axes.is_none() {
+            return DataPointClickResult::Ignored;
+        }
+        let mut m = crate::bubbles::with_diameter(&Default::default(), diameter);
+        if let Some(c) = color {
+            m = crate::bubbles::with_color(&m, c);
+        }
+        self.datasets[self.active_dataset_index].add_pixel(x, y, m);
+        DataPointClickResult::PointAdded
+    }
+
+    pub fn set_bubble_diameter(&mut self, point: i64, diameter: f64) -> bool {
+        let d = &mut self.datasets[self.active_dataset_index];
+        let Some(m) = d.get_pixel(point).map(|p| p.metadata.clone()).filter(|_| diameter.is_finite() && diameter > 0.0) else { return false };
+        d.set_point_metadata(point, crate::bubbles::with_diameter(&m, Some(diameter)));
+        true
+    }
+
+    /// A size typed for a bubble: it becomes as wide as the key says that size is drawn.
+    pub fn set_bubble_size(&mut self, point: i64, size: f64) -> bool {
+        self.size_scale().and_then(|s| s.diameter(size)).is_some_and(|d| self.set_bubble_diameter(point, d))
+    }
+
+    // ---------------------------------------------------------------- names on an axis, and color as a value
+
+    /// How many names stand along X (0) or Y (1); None for an axis of numbers, and before Calibrate.
+    pub fn names_along(&self, axis: usize) -> Option<usize> {
+        let meta = self.axes_any().filter(|_| self.records_bubbles())?.as_axes().get_metadata();
+        // a file can say anything: no more names than a picture has room for
+        meta.get(["bubbleXNames", "bubbleYNames"][axis])?.as_str()?.parse().ok().filter(|n| (2..=20_000).contains(n))
+    }
+
+    /// Which name a place along an axis of names stands at, from 0; past the ends, the first or the last.
+    pub fn name_place(&self, axis: usize, value: f64) -> Option<usize> {
+        let n = self.names_along(axis)?;
+        value.is_finite().then(|| (value.round().max(1.0) as usize).min(n) - 1)
+    }
+
+    pub fn axis_name(&self, axis: usize, index: usize) -> &str {
+        self.axis_names[axis].get(index).map_or("", String::as_str)
+    }
+
+    /// False where the axis has no such place.
+    pub fn set_axis_name(&mut self, axis: usize, index: usize, name: &str) -> bool {
+        if self.names_along(axis).is_none_or(|n| index >= n) {
+            return false;
+        }
+        let names = &mut self.axis_names[axis];
+        if names.len() <= index {
+            names.resize(index + 1, String::new());
+        }
+        names[index] = name.to_string();
+        true
+    }
+
+    pub fn get_axis_names(&self) -> &[Vec<String>; 2] {
+        &self.axis_names
+    }
+
+    pub fn set_axis_names(&mut self, names: &[Vec<String>; 2]) {
+        self.axis_names = names.clone();
+    }
+
+    /// Whether a color stands for a value here, not for a series.
+    pub fn color_is_value(&self) -> bool {
+        self.records_bubbles() && crate::axes_type_configs::option_bool(&self.option_values, "hasColourKey")
+    }
+
+    pub fn color_key(&self) -> Option<&std::sync::Arc<ColorScale>> {
+        self.color_key.as_ref()
+    }
+
+    pub fn set_color_key(&mut self, key: Option<std::sync::Arc<ColorScale>>) {
+        self.color_key = key;
+    }
+
+    pub fn bubble_color(&self, series: i64, point: i64) -> Option<[f64; 3]> {
+        crate::bubbles::color_of(&self.entry_at(series)?.get_pixel(point)?.metadata)
+    }
+
+    pub fn set_bubble_color(&mut self, series: i64, point: i64, color: [f64; 3]) -> bool {
+        let Some(m) = self.entry_at(series).and_then(|d| d.get_pixel(point)).map(|p| p.metadata.clone()) else { return false };
+        self.datasets[series as usize].set_point_metadata(point, crate::bubbles::with_color(&m, color));
+        true
+    }
+
+    /// What the color key makes of a bubble's color; None where there is no key, or the color is not on it.
+    pub fn bubble_value(&self, series: i64, point: i64) -> Option<crate::bubbles::OnKey> {
+        crate::bubbles::value_on_key(self.color_key.as_deref().filter(|_| self.color_is_value())?, self.bubble_color(series, point)?)
+    }
+
+    /// A value typed for a bubble: it takes the color the key has there.
+    pub fn set_bubble_value(&mut self, point: i64, value: f64) -> bool {
+        let key = self.color_key.as_deref().filter(|_| self.color_is_value());
+        let Some(c) = key.and_then(|k| crate::bubbles::color_on_key(k, value)) else { return false };
+        self.set_bubble_color(self.active_dataset_index as i64, point, c)
+    }
+
+    /// The key is drawn in bands: a color on it is worth a range.
+    pub fn color_key_has_bands(&self) -> bool {
+        self.color_is_value() && self.color_key.as_ref().is_some_and(|k| k.edges.is_some())
+    }
+
+    /// The headings of what a bubble's color says.
+    pub fn color_value_labels(&self) -> &'static [&'static str] {
+        match (self.color_is_value(), self.color_key_has_bands()) {
+            (false, _) => &[],
+            (true, false) => &["Value"],
+            (true, true) => &["Value from", "Value to"],
+        }
+    }
+
+    /// A bubble as an export writes it: where it stands, its width, its size and its value, as far as each is known.
+    pub fn bubble_row(&self, series: i64, point: i64) -> Vec<ExportValue> {
+        let (Some(p), Some(axes)) = (self.entry_at(series).and_then(|d| d.get_pixel(point)), self.axes_any()) else { return Vec::new() };
+        let mode = PrecisionMode::Auto;
+        self.with_size(plottracer_core::model::export_values::value_at_pixel(axes, p, mode, &plottracer_core::model::date_conversion::MonthNames::ENGLISH), series, point, mode)
+    }
+
+    /// A row's values with what its width and its color say after them, and names where an axis has names.
+    fn with_size(&self, mut values: Vec<ExportValue>, series: i64, point: i64, mode: PrecisionMode) -> Vec<ExportValue> {
+        if self.records_bubbles() {
+            let d = self.bubble_diameter(series, point);
+            let (scale, full) = (self.size_scale(), mode == PrecisionMode::Full);
+            values.push(d.map_or(ExportValue::Null, |d| ExportValue::Num(if full { d } else { (d * 10.0).round() / 10.0 })));
+            if let Some(s) = scale {
+                values.push(d.map_or(ExportValue::Null, |d| ExportValue::Num(if full { s.size(d) } else { s.shown(d) })));
+            }
+            for axis in 0..2 {
+                let ExportValue::Num(v) = values[axis] else { continue };
+                if let Some(i) = self.name_place(axis, v) {
+                    let name = self.axis_name(axis, i);
+                    values[axis] = if name.is_empty() { ExportValue::Num((i + 1) as f64) } else { ExportValue::Text(name.to_string()) };
+                }
+            }
+            use crate::bubbles::OnKey;
+            use plottracer_core::model::export_precision::round_to_resolution;
+            let said = self.bubble_value(series, point);
+            let labels = self.color_value_labels().len();
+            values.extend(match said {
+                Some(OnKey::Value(v, half)) if labels == 1 => vec![ExportValue::Num(if full { v } else { round_to_resolution(v, half) })],
+                Some(OnKey::Band(low, high)) if labels == 2 => vec![ExportValue::Num(low), ExportValue::Num(high)],
+                _ => vec![ExportValue::Null; labels],
+            });
+        }
+        values
+    }
+
+    /// The whole tiles of every series of a mosaic, in the columns (or rows) they stand in.
+    pub fn get_mosaic(&self) -> crate::mosaic::Mosaic {
+        if self.config.id != "mosaic" || self.axes.is_none() {
+            return Default::default();
+        }
+        let ordered = |a: f64, b: f64| if a <= b { (a, b) } else { (b, a) };
+        let mut tiles = Vec::new();
+        for (series, d) in self.datasets.iter().enumerate() {
+            for (tuple, t) in d.tuples_snapshot().iter().enumerate() {
+                let views = self.tuple_views(d, t.as_deref().unwrap_or(&[]));
+                let (Some(Some(a)), Some(Some(b))) = (views.first(), views.get(1)) else { continue };
+                let read = |v: &DataPointView, k: usize| v.data.as_ref().and_then(|d| d.get(k).copied()).unwrap_or(f64::NAN);
+                let ((x0, x1), (y0, y1)) = (ordered(a.px, b.px), ordered(a.py, b.py));
+                let name = t.iter().flatten().flatten().find_map(|&i| tile_name(&d.get_pixel(i)?.metadata));
+                tiles.push(crate::mosaic::Tile { series, tuple, px: [x0, y0, x1, y1], x: ordered(read(a, 0), read(b, 0)), y: ordered(read(a, 1), read(b, 1)), name });
+            }
+        }
+        crate::mosaic::arrange(&tiles)
+    }
+
+    /// Names a mosaic's column or row. The name is kept by its tiles, so it stays theirs when others are added or taken
+    /// away.
+    pub fn name_mosaic_strip(&mut self, index: usize, name: &str) {
+        let Some(strip) = self.get_mosaic().strips.into_iter().nth(index) else { return };
+        for t in strip.tiles {
+            let d = &mut self.datasets[t.series];
+            let corners: Vec<i64> = d.tuple_points(t.tuple as i64).into_iter().flatten().flatten().copied().collect();
+            for i in corners {
+                let mut m = match d.get_pixel(i).map(|p| p.metadata.clone()) {
+                    Some(plottracer_core::model::dataset::PixelMetadata::Map(m)) => m,
+                    _ => serde_json::Map::new(),
+                };
+                if name.is_empty() {
+                    m.shift_remove(TILE_NAME_KEY);
+                } else {
+                    m.insert(TILE_NAME_KEY.into(), serde_json::Value::from(name));
+                }
+                d.set_point_metadata(i, if m.is_empty() { plottracer_core::model::dataset::PixelMetadata::default() } else { plottracer_core::model::dataset::PixelMetadata::Map(m) });
+            }
+        }
+    }
+
     fn bar_orientation(&self) -> Option<crate::box_plot_glyph::BoxPlotOrientation> {
         use crate::box_plot_glyph::BoxPlotOrientation;
         use plottracer_core::model::axes::bar::OrientationAxes;
@@ -4719,6 +5011,11 @@ impl CalibrationSession {
             Some(a) => plottracer_core::model::export_values::export_labels_for(a),
             None => self.config.value_labels.iter().map(|s| s.to_string()).collect(),
         }
+        .into_iter()
+        .chain(self.records_bubbles().then(|| "Diameter (px)".to_string()))
+        .chain(self.size_scale().map(|_| "Size".to_string()))
+        .chain(self.color_value_labels().iter().map(|l| l.to_string()))
+        .collect()
     }
 
     /// The table's value headings: the axes' last `data_dim` labels.
@@ -4757,6 +5054,9 @@ impl CalibrationSession {
         if let Some(s) = self.config.export_shape {
             return s;
         }
+        if self.records_shapes() && self.datasets.iter().any(|d| crate::shapes::shape_of(d) != crate::shapes::ShapeKind::Points) {
+            return ExportShape::Shapes;
+        }
         if self.has_slots() && self.config.tuple_members != Some(crate::axes_type_configs::TupleMembers::Independent) {
             ExportShape::Tuples
         } else {
@@ -4764,10 +5064,10 @@ impl CalibrationSession {
         }
     }
 
-    /// Whether the record is points (flat or contour) rather than tuples, bins or a grid.
+    /// Whether the record is points (flat, contour or shapes) rather than tuples, bins or a grid.
     pub fn records_points(&self) -> bool {
         use crate::axes_type_configs::ExportShape;
-        matches!(self.get_export_shape(), ExportShape::Flat | ExportShape::Contour)
+        matches!(self.get_export_shape(), ExportShape::Flat | ExportShape::Contour | ExportShape::Shapes)
     }
 
     /// One row per DATUM of a series, its cells rounded to half a pixel (unless `Full`); the categorical type
@@ -4837,7 +5137,7 @@ impl CalibrationSession {
                 Some(ExportRow {
                     px: p.x,
                     py: p.y,
-                    values: plottracer_core::model::export_values::value_at_pixel(axes, p, mode, &plottracer_core::model::date_conversion::MonthNames::ENGLISH),
+                    values: self.with_size(plottracer_core::model::export_values::value_at_pixel(axes, p, mode, &plottracer_core::model::date_conversion::MonthNames::ENGLISH), dataset_index, i, mode),
                     role: role_at(i),
                     supplied: supplied_at(i, &|dm| Some(dm + label_column)),
                 })
@@ -5551,6 +5851,15 @@ fn sheet_column(c: ErrorColumn) -> crate::spreadsheet_model::ErrorColumn {
     crate::spreadsheet_model::ErrorColumn { role: c.role, value_index: c.value_index, label: c.label }
 }
 
+const TILE_NAME_KEY: &str = "column";
+
+fn tile_name(m: &plottracer_core::model::dataset::PixelMetadata) -> Option<String> {
+    match m {
+        plottracer_core::model::dataset::PixelMetadata::Map(m) => m.get(TILE_NAME_KEY).and_then(serde_json::Value::as_str).map(str::to_string),
+        _ => None,
+    }
+}
+
 impl CalibrationSession {
     /// Every series' points in the spreadsheet's own shape (a point without a reading reads as no values).
     pub fn spreadsheet_points(&self) -> Vec<crate::spreadsheet_model::DatasetPointsView> {
@@ -5587,6 +5896,12 @@ impl crate::project_file::ProjectSession for CalibrationSession {
     }
     fn not_data_regions(&self) -> Vec<NotDataRegion> {
         self.not_data_regions.clone()
+    }
+    fn size_key(&self) -> Vec<KeyBubble> {
+        self.size_key.clone()
+    }
+    fn axis_names(&self) -> [Vec<String>; 2] {
+        self.axis_names.clone()
     }
     fn data_area(&self) -> Option<Rect> {
         self.data_area.map(|a| Rect { x: a.x, y: a.y, width: a.width, height: a.height })
@@ -5663,6 +5978,8 @@ impl crate::export_assembly::ExportSession for CalibrationSession {
             A::Bins => E::Bins,
             A::Heatmap => E::Heatmap,
             A::Contour => E::Contour,
+            A::Shapes => E::Shapes,
+            A::Tiles => E::Tiles,
         }
     }
     fn histogram_bins(&self) -> Vec<Option<plottracer_core::algorithms::histogram::HistogramBin>> {
@@ -5717,6 +6034,15 @@ impl crate::export_assembly::ExportSession for CalibrationSession {
     }
     fn contour_level(&self, index: usize) -> Option<crate::contour_level::ContourLevel> {
         self.get_contour_level(index as i64)
+    }
+    fn mosaic(&self) -> crate::mosaic::Mosaic {
+        self.get_mosaic()
+    }
+    fn shape_measure(&self, index: usize) -> Option<crate::shapes::ShapeMeasure> {
+        self.measure_shape(index as i64)
+    }
+    fn shape_units(&self) -> Option<String> {
+        CalibrationSession::shape_units(self)
     }
 }
 
@@ -5957,6 +6283,9 @@ impl CalibrationSession {
     pub fn series_lines(&self, fallback_color: &str) -> Vec<crate::canvas_overlays::SeriesLine> {
         let points: Vec<(f64, f64)> = self.get_data_points().iter().map(|p| (p.px, p.py)).collect();
         let (all, infos) = self.overlay_series();
+        if self.get_export_shape() == crate::axes_type_configs::ExportShape::Shapes {
+            return Vec::new();
+        }
         crate::canvas_overlays::build_series_lines(&crate::canvas_overlays::SeriesLineInput {
             has_slots: self.has_slots(),
             all_datasets_data: &all,
@@ -5964,6 +6293,124 @@ impl CalibrationSession {
             dataset_infos: &infos,
             fallback_color,
         })
+    }
+
+    // ---------------------------------------------------------------- shapes (the Area type); new in the Rust app
+
+    /// Whether this type records shapes: points, lines and areas.
+    pub fn records_shapes(&self) -> bool {
+        self.config.id == "map"
+    }
+
+    pub fn get_shape(&self, index: i64) -> crate::shapes::ShapeKind {
+        if !self.records_shapes() {
+            return Default::default();
+        }
+        self.entry_at(index).map(crate::shapes::shape_of).unwrap_or_default()
+    }
+
+    /// Say what a series' points are. The vertices stay. Whether anything changed.
+    pub fn set_shape(&mut self, index: i64, kind: crate::shapes::ShapeKind) -> bool {
+        if !self.records_shapes() || self.get_shape(index) == kind {
+            return false;
+        }
+        let Some(d) = usize::try_from(index).ok().and_then(|i| self.datasets.get_mut(i)) else { return false };
+        crate::shapes::set_shape(d, kind);
+        true
+    }
+
+    /// Another series for the next shape, of the same kind as the active one.
+    pub fn add_shape(&mut self) -> usize {
+        let kind = self.get_shape(self.active_dataset_index as i64);
+        let i = self.add_dataset(None);
+        self.set_shape(i as i64, kind);
+        i
+    }
+
+    /// A vertex of the active line or area: into the edge it was clicked on, where that is no farther than `near` pixels
+    /// away, or else after the last one of the newest ring. `new_ring`: it begins one.
+    pub fn add_shape_vertex(&mut self, px: f64, py: f64, new_ring: bool, near: f64) -> DataPointClickResult {
+        if self.axes.is_none() || self.get_dataset().has_slots() {
+            return DataPointClickResult::Ignored;
+        }
+        let kind = self.get_shape(self.active_dataset_index as i64);
+        let closed = kind == crate::shapes::ShapeKind::Area;
+        let d = &mut self.datasets[self.active_dataset_index];
+        let rings = crate::shapes::ring_indices(d);
+        let newest = rings.last().map_or(0, |r| r.0);
+        if new_ring && !rings.is_empty() {
+            d.add_pixel(px, py, crate::shapes::on_ring(newest + 1));
+            return DataPointClickResult::PointAdded;
+        }
+        let p = d.all_points();
+        let mut best: Option<(f64, usize, u64)> = None;
+        // while a ring is begun it is that one's vertex: another's outline can run close by
+        let begun = rings.last().is_some_and(|r| r.1.len() < kind.least());
+        for (ring, at) in &rings[if begun { rings.len() - 1 } else { 0 }..] {
+            let edges = at.windows(2).map(|w| (w[0], w[1], w[1])).chain((closed && at.len() > 2).then(|| (at[at.len() - 1], at[0], at[at.len() - 1] + 1)));
+            for (a, b, into) in edges {
+                let (a, b) = (&p[a], &p[b]);
+                let (ux, uy) = (b.x - a.x, b.y - a.y);
+                let along = ((px - a.x) * ux + (py - a.y) * uy) / (ux * ux + uy * uy);
+                // past an edge's end it is the next vertex, not one between
+                if along > 0.0 && along < 1.0 {
+                    let off = (px - a.x - along * ux).hypot(py - a.y - along * uy);
+                    if off <= near && best.is_none_or(|b| off < b.0) {
+                        best = Some((off, into, *ring));
+                    }
+                }
+            }
+        }
+        match best {
+            Some((_, into, ring)) => d.insert_point(into as i64, px, py, crate::shapes::on_ring(ring)),
+            None => {
+                d.add_pixel(px, py, crate::shapes::on_ring(newest));
+            }
+        }
+        DataPointClickResult::PointAdded
+    }
+
+    /// An outline read off the picture: a ring more of the active area, or the whole of one. Where the active series holds
+    /// an outline already it is the next area's, in a series of its own.
+    pub fn add_outline(&mut self, outline: &[plottracer_core::algorithms::geometry::Point2D], as_ring: bool) -> usize {
+        if self.axes.is_none() || outline.len() < 3 {
+            return self.active_dataset_index;
+        }
+        let begun = self.get_dataset().get_count() > 0;
+        if begun && !as_ring {
+            self.add_shape();
+        }
+        let i = self.active_dataset_index;
+        let d = &mut self.datasets[i];
+        let ring = crate::shapes::ring_indices(d).last().map_or(0, |r| r.0 + 1);
+        for p in outline {
+            d.add_pixel(p.x, p.y, crate::shapes::on_ring(ring));
+        }
+        i
+    }
+
+    /// The shape's rings in data coordinates.
+    pub fn shape_rings(&self, index: i64) -> Vec<Vec<plottracer_core::algorithms::geometry::Point2D>> {
+        use plottracer_core::algorithms::geometry::Point2D;
+        let (Some(d), Some(axes)) = (self.entry_at(index), self.axes_any()) else { return Vec::new() };
+        let read = |p: Point2D| {
+            let v = axes.pixel_to_data(p.x, p.y);
+            Point2D { x: v.first().copied().unwrap_or(f64::NAN), y: v.get(1).copied().unwrap_or(f64::NAN) }
+        };
+        crate::shapes::rings(d).into_iter().map(|r| r.into_iter().map(read).collect()).collect()
+    }
+
+    /// How long the line is, or how large the area and how long its outline.
+    pub fn measure_shape(&self, index: i64) -> Option<crate::shapes::ShapeMeasure> {
+        crate::shapes::measure(self.get_shape(index), &self.shape_rings(index))
+    }
+
+    /// The unit the figure's scale bar counts in.
+    pub fn shape_units(&self) -> Option<String> {
+        match self.axes_any()? {
+            AnyAxes::Map(m) => m.get_units().map(|u| js::trim(u).to_string()).filter(|u| !u.is_empty()),
+            _ => None,
+        }
     }
 
     /// The category axis's line and tick marks, one glyph per mark with its grip.
@@ -6064,7 +6511,12 @@ impl CalibrationSession {
 
     /// The tips bar's sentence for this state and the Workspace's.
     pub fn guidance_tip(&self, ui: &GuidanceUi) -> String {
-        crate::guidance_tip::guidance_tip(&self.guidance_facts().tip_input(ui))
+        let tip = crate::guidance_tip::guidance_tip(&self.guidance_facts().tip_input(ui));
+        let kind = self.get_shape(self.active_dataset_index as i64);
+        if kind == crate::shapes::ShapeKind::Points || self.axes.is_none() || ui.eyedropper.is_some() {
+            return tip;
+        }
+        crate::shapes::shape_tip(kind, ui.mode, self.get_dataset().get_count()).map_or(tip, str::to_string)
     }
 
     /// The metadata the heatmap frame reads off the axes; None before calibration.

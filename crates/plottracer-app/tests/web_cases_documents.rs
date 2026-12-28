@@ -60,7 +60,7 @@ fn a_saved_project_holds_the_figure_the_points_and_what_wrote_it() {
     assert_eq!(p["plotData"]["datasetColl"][0]["data"].as_array().unwrap().len(), 1);
     assert!(p["image"]["dataURL"].is_null());
     assert_eq!((p["image"]["path"].as_str(), p["image"]["mime"].as_str(), p["image"]["fileName"].as_str()), (Some("image.png"), Some("image/png"), Some("xy-stress-strain.png")));
-    assert_eq!(p["appVersion"].as_str(), Some(env!("CARGO_PKG_VERSION")));
+    assert_eq!(p["appVersion"].as_str(), Some(plottracer_app::help::VERSION));
     assert!(p["savedAt"].as_str().is_some_and(|t| t.starts_with("20") && t.ends_with('Z')));
     assert_eq!(std::fs::read(&at).unwrap()[..4], [0x50, 0x4b, 3, 4]);
     let mut a = App::web_empty();

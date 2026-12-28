@@ -6,6 +6,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 cd "$root"
 version=${1:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)}
+# what Help and --version say
+export PLOTTRACER_VERSION=$version
 target=aarch64-apple-darwin
 export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-13.4}
 cargo build --release -p plottracer-app --bin plottracer --target $target
@@ -13,7 +15,7 @@ stage=$root/dist/mac
 app=$stage/PlotTracer.app/Contents
 rm -rf "$stage" && mkdir -p "$app/MacOS" "$app/Resources/models"
 cp target/$target/release/plottracer "$app/MacOS/plottracer" && strip -x "$app/MacOS/plottracer"
-(cd models && git ls-files NOTICE ocr-model figtype-model figdet-model) | while read -r f; do
+(cd models && git ls-files NOTICE ocr-model figtype-model figdet-model marker-model) | while read -r f; do
   mkdir -p "$app/Resources/models/$(dirname "$f")" && cp "models/$f" "$app/Resources/models/$f"
 done
 cp "$root/LICENSE" "$app/Resources/LICENSE.txt"; cp "$root/NOTICE" "$app/Resources/NOTICE.txt"; cp "$root/icons/NOTICE" "$app/Resources/NOTICE-icons.txt"

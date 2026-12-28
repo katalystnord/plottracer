@@ -10,7 +10,7 @@ Claude's suggestion and David has not decided it.
 | | |
 |---|---|
 | **PlotTracer 2** (TypeScript, Electron) | 2.9.8, its last version, out everywhere 2026-12-25. Its code is public in `plottracer-ts`. |
-| **PlotTracer 3** (Rust, egui) | 3.2.0 out 2026-12-28 for Linux, Windows and Mac. |
+| **PlotTracer 3** (Rust, egui) | 3.3.0 out 2026-12-28 for Linux, Windows and Mac. |
 | **The web version** | The same Rust code in a browser, AI models included. Goes on the web with 3.0.0 (David, 2026-12-25). |
 
 Every fix is made twice until the Rust app takes over. Ending that is the reason for the order below.
@@ -107,6 +107,9 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       `more-graph-types` (2026-12-25): they opened as XY before. On 536 published figures checked by hand 445 get the
       right type, or rightly none, and 31 a wrong one (332 and 94 before): spider 47 of 53, ternary 19 of 26, contour 12
       of 33, polar 7 of 15, heatmaps 28 of 33 (13 before), and the common charts about as often as before. Not in today's app
+      Taught again 2026-12-26 with 100 more contour and 185 more polar figures, picked by eye: no better on the same 536
+      (contour 6 of 33, polar 5 of 15, and 435 right in all), so the first one stays. Contour figures in papers differ more
+      from each other than the ones found by searching for them
 - [x] *Suggested, from walking the web version cold* (3.1): where axis detection finds no points to fix, it asks whether
       the graph type is right. And "Keep only the markers" is pressed once per series: one press takes all the
       listed ones
@@ -130,7 +133,7 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       markers (2026-12-24). On the published line figures read that way, points on no true marker went from 312 of 584
       to 189 of 454, and true points under their own name from 184 to 209. On 58 scatter plots 205 points went, 4 true
       markers among them. Unlike today's app, which still reads them
-- [ ] Lines in one ink given their own names by the *markers* on them: 27% is still the weakest number of all, and
+- [x] Lines in one ink given their own names by the *markers* on them (built 2026-12-27, below): 27% is still the weakest number of all, and
       most of the figures where no line gets its name tell them apart by marker shape, not by dashes. Tried
       2026-12-24: comparing a line's markers with the legend's has little to work on yet, as such lines are read in
       pieces between their markers. Following a line *through* its markers comes first. Tried the same day: filling the
@@ -139,6 +142,22 @@ Every fix is made twice until the Rust app takes over. Ending that is the reason
       Tried the same day: finding each legend marker's likes in the plot and keeping the chain of them the ink joins from
       left to right. On 25 figures it gave 420 of 1398 true points their own name at best, the app 437, so it was not
       built. It does better on some figures and worse on others, and nothing seen tells which beforehand
+      Looked at once more 2026-12-27, on the same 25 figures: matching the legend's markers finds only 363 of the 1398 true
+      points at all, so no better way of sharing them out can pass the app's 437. Used only for the 28 series the app
+      leaves empty it adds 43 right points, and 21 of its 76 lie on no true line. Not built. What is missing is a way to *see*
+      markers: a detector trained on them (*suggested by Claude*)
+      Built the same day (David: "start on 2"): a small model of our own sees the markers (`models/marker-model/MODEL-CARD.md`),
+      and Auto-extract gives each to the legend entry with the same marker, where the legend shows a marker for every
+      entry in that ink. It changes 15 of the 312 figures. On them, true points under their own name went from 225 to 416
+      of 957, and read points on no true line from 2786 of 19166 to 612 of 10287. Two figures got a little worse
+      Reviewed 2026-12-27 and measured again: on the 16 line charts it changes, 481 of 981 true points under their own name
+      (242 without it); on the 18 scatter plots, 810 of 923 (732 without it)
+- [ ] Scatter markers read into two series, where the color tolerance reaches the next entry's shade: 3230 of the 29,315
+      points read on 103 published scatter plots. Tried 2026-12-27: leaving a marker to the entry whose color its middle is
+      nearest took 381 of the double ones away and 193 true points with them, as colors read off a legend are often a little
+      wrong. Not kept (*suggested by Claude, for David to try and correct*)
+- [ ] The marker model where each series has an ink of its own, for "Keep only the markers" (*suggested by Claude, for
+      David to try and correct*)
 - [x] **Photographed, blurred and heavily compressed figures** measured on 200 charts made worse on purpose
       (`benchmark/degrade.py`): 100 line charts, and 100 bar charts of which the 47 with a legend are scored for
       their bars. The lines are from before their pieces were joined:
@@ -177,11 +196,20 @@ cases: `docs/v3.2-graphs-cases.md` (*suggested by Claude, for David to try and c
 - [x] Automatic axis detection of a Y axis at the right
 - [x] Rows at common X values over graphs that share their X axis
 
-## Later, in this order
+## 3.3: more kinds of figure
 
-1. **Area:** the Map type becomes points, lines and areas
-2. **Mosaic charts**
-3. **Bubble charts**
+- [x] **Area:** the Map type becomes points, lines and areas, with their lengths and areas, holes and islands, a region's
+      outline in one click, and GeoJSON. Cases: `docs/v3.3-area-cases.md` (*the record agreed 2026-10-07; the buttons and
+      the words suggested by Claude, for David to try and correct*)
+- [x] **Mosaic charts:** each tile by its four edges, read automatically with the columns' names. Cases:
+      `docs/v3.3-mosaic-cases.md` (*suggested by Claude, for David to try and correct*)
+- [x] **Bubble charts:** each bubble's middle and width, and its size by the figure's own key. Cases:
+      `docs/v3.3-bubble-cases.md` (*suggested by Claude, for David to try and correct*)
+- [x] **Bubbles beside names, and color as a value:** names on either axis or both, and a value read off the color key,
+      as enrichment plots have. Cases 11 to 20 of `docs/v3.3-bubble-cases.md` (*suggested by Claude, for David to try
+      and correct*)
+- [x] **A picture pasted, dropped or opened over unsaved work** can stand beside it: "Keep both" makes it another figure of
+      the project. And **Close** empties the window (*suggested by Claude, for David to try and correct*)
 
 ## Not placed
 
@@ -191,7 +219,6 @@ cases: `docs/v3.2-graphs-cases.md` (*suggested by Claude, for David to try and c
 - Autotrace
 - A review of the data and plot model
 - Typable error cells
-- What pasting over a loaded figure does, and a way to clear the window
 
 ## Done since the last roadmap
 

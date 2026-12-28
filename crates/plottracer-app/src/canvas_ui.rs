@@ -26,6 +26,8 @@ pub struct CanvasUi {
     pub lines: Vec<(i64, i64)>,
     /// The point the user picked to look at, not merely the one just placed: a spider's live spoke follows it.
     pub picked: Option<usize>,
+    /// The next vertex begins another ring of this series' shape.
+    pub new_ring: Option<usize>,
     /// Names offered under the category ticks, one per tick.
     pub offered_names: Option<Vec<Option<String>>>,
     /// What a connected agent is pointing at, while it is up.

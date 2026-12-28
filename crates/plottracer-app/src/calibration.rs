@@ -126,6 +126,7 @@ impl Workspace {
     /// Calibrate has read the axes: what can be read from them now is.
     pub fn after_calibrate(&mut self) {
         self.read_levels_from_key();
+        self.read_missing_colors();
         // one press of Calibrate is one step, the grid it finds included
         if self.is_heatmap() {
             self.find_grid();
@@ -229,7 +230,7 @@ impl Workspace {
         self.session.get_pending_pixel()?;
         let step = self.session.get_current_step()?;
         let placed = self.session.get_placed_points();
-        let (from, _) = common_origin_reuse(self.session.get_config(), self.common_origin, Some(&step.key), &|k| placed.has(k), Some(&step))?;
+        let (from, _) = common_origin_reuse(self.session.get_config(), self.shares_corner(), Some(&step.key), &|k| placed.has(k), Some(&step))?;
         Some(self.session.get_steps().into_iter().find(|s| s.key == from).map_or(from, |s| s.label))
     }
 
@@ -372,6 +373,9 @@ impl Workspace {
                 for (i, name) in &named {
                     wrote |= self.session.rename_category(*i as f64, name);
                 }
+            }
+            LabelTarget::Columns | LabelTarget::Rows if self.reads_bubbles() => {
+                wrote = self.name_axis(read.target == LabelTarget::Columns, &named);
             }
             LabelTarget::Columns | LabelTarget::Rows => {
                 wrote = !named.is_empty();

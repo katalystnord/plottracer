@@ -41,6 +41,7 @@ pub fn tool_gesture(w: &Workspace) -> Option<GestureKind> {
         ToolMode::Select if w.canvas.select == SelectWay::Rectangle => Some(GestureKind::Box { solid: false, done: Workspace::select_box }),
         ToolMode::Select if w.canvas.select == SelectWay::Lasso => Some(GestureKind::Lasso { done: Workspace::select_loop }),
         ToolMode::Eraser if w.eyedropper.is_none() => Some(GestureKind::Box { solid: false, done: Workspace::erase_box }),
+        ToolMode::PlacePoint if w.eyedropper.is_none() && w.reads_bubbles() => Some(GestureKind::Box { solid: true, done: Workspace::bubble_dragged }),
         ToolMode::PlacePoint if w.eyedropper.is_none() && w.session.get_config().captures_as_box == Some(true) => Some(GestureKind::Box { solid: true, done: Workspace::capture_box }),
         _ => None,
     }

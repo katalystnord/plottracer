@@ -116,6 +116,9 @@ fn tool_for(tools: &[AutoExtractTool], sample: Option<SampleKind>) -> AutoExtrac
 /// Closer than this in RGB, two inks are one color to a color reader.
 pub const SAME_INK: f64 = 40.0;
 
+/// The same between fills: neighboring shades of one color are often series of their own.
+pub const SAME_FILL: f64 = plottracer_core::algorithms::mosaic_read::OTHER;
+
 fn dist(a: &[f64], b: &[f64]) -> f64 {
     v8::hypot(&[a[0] - b[0], a[1] - b[1], a[2] - b[2]])
 }
@@ -135,6 +138,7 @@ pub struct PlanSeries {
 /// after the series it goes into, else the next "Series N" that no series and no entry already has.
 pub fn plan_auto_extract(config: &AutoExtractConfig, entries: &[LegendEntry], series: &[PlanSeries]) -> Vec<AutoExtractStep> {
     let tools = auto_extract_tools(config);
+    let same = if matches!(config.id, "mosaic" | "bubble") { SAME_FILL } else { SAME_INK };
     if tools.is_empty() {
         return Vec::new();
     }
@@ -169,7 +173,7 @@ pub fn plan_auto_extract(config: &AutoExtractConfig, entries: &[LegendEntry], se
             steps.push(AutoExtractStep::Skip { entry: i, name, skip });
             continue;
         };
-        let first = read_by.iter().find(|q| dist(&q.colour, &c) < SAME_INK);
+        let first = read_by.iter().find(|q| dist(&q.colour, &c) < same);
         let tool = tool_for(&tools, e.sample);
         if let Some(f) = first {
             if f.tool == tool && (tool == AutoExtractTool::Lines || tool == AutoExtractTool::Points) {
@@ -193,7 +197,7 @@ pub fn plan_auto_extract(config: &AutoExtractConfig, entries: &[LegendEntry], se
         let free = |s: &&PlanSeries| !claimed.contains(&s.index);
         let by_name = if !name.is_empty() { series.iter().filter(free).find(|s| trim(&s.name) == name) } else { None };
         let by_colour = if name.is_empty() {
-            series.iter().filter(free).find(|s| s.point_count > 0 && s.color.as_deref().is_some_and(|col| dist(col, &c) < SAME_INK))
+            series.iter().filter(free).find(|s| s.point_count > 0 && s.color.as_deref().is_some_and(|col| dist(col, &c) < same))
         } else {
             None
         };

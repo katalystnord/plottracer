@@ -89,6 +89,19 @@ pub fn ending_button(ui: &mut Ui, label: &str) -> Response {
 /// Cancel, side by side at its lower right. The row has a height of its own: one that fills what is left would keep
 /// the window as tall as it once was.
 pub fn answers(ui: &mut Ui, yes: Option<&str>) -> Option<bool> {
+    three_answers(ui, yes, None).map(|a| a == Answer::Yes)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    Yes,
+    /// The other way out, between the two.
+    Instead,
+    No,
+}
+
+/// The same with a third button, where there is another way out than going on or going back.
+pub fn three_answers(ui: &mut Ui, yes: Option<&str>, instead: Option<&str>) -> Option<Answer> {
     const TALL: f32 = 32.0;
     let mut answer = None;
     ui.allocate_ui_with_layout(vec2(ui.available_width(), TALL), egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -98,11 +111,16 @@ pub fn answers(ui: &mut Ui, yes: Option<&str>) -> Option<bool> {
         if let Some(yes) = yes {
             let text = RichText::new(yes).font(theme::bold(theme::REGULAR)).color(Color32::WHITE);
             if ui.add(egui::Button::new(text).fill(theme::PRIMARY).stroke(theme::line(theme::PRIMARY)).corner_radius(theme::RADIUS).min_size(size)).clicked() {
-                answer = Some(true);
+                answer = Some(Answer::Yes);
+            }
+        }
+        if let Some(words) = instead {
+            if ui.add(quiet(egui::Button::new(words)).min_size(size)).clicked() {
+                answer = Some(Answer::Instead);
             }
         }
         if ui.add(quiet(egui::Button::new("Cancel")).min_size(size)).clicked() {
-            answer = Some(false);
+            answer = Some(Answer::No);
         }
     });
     answer

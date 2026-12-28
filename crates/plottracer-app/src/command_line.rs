@@ -72,7 +72,7 @@ impl To {
     }
 
     fn is_text(self) -> bool {
-        matches!(self, To::Data(ExportTarget::Json | ExportTarget::Table(_)))
+        matches!(self, To::Data(ExportTarget::Json | ExportTarget::GeoJson | ExportTarget::Table(_)))
     }
 }
 
@@ -98,7 +98,7 @@ impl Wish {
 }
 
 fn types() -> Vec<String> {
-    plottracer_engine::axes_type_configs::all_axes_type_configs().into_iter().map(|c| c.id.to_string()).collect()
+    plottracer_engine::axes_type_configs::all_axes_type_configs().into_iter().map(|c| if c.id == "map" { "area".to_string() } else { c.id.to_string() }).collect()
 }
 
 fn understood(args: &[String]) -> Result<Wish, String> {
@@ -124,7 +124,9 @@ fn understood(args: &[String]) -> Result<Wish, String> {
             "--out" => w.out = Some(value("a file or a folder")?),
             "--type" => {
                 let v = value("a graph type")?;
-                if !types().contains(&v) {
+                // as the window calls it; projects keep the name the type had before it held areas
+                let v = if v == "area" { "map".to_string() } else { v };
+                if v != "map" && !types().contains(&v) {
                     return Err(format!("There is no graph type \"{v}\". The types are {}.", types().join(", ")));
                 }
                 w.kind = Some(v);
@@ -211,7 +213,7 @@ struct Run<'a> {
 pub fn run(args: &[String], models: impl FnOnce() -> Models, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     match args.first().map(String::as_str) {
         Some("--version" | "-V") => {
-            let _ = writeln!(out, "PlotTracer {}", env!("CARGO_PKG_VERSION"));
+            let _ = writeln!(out, "PlotTracer {}", crate::help::VERSION);
             return 0;
         }
         Some("export" | "read") if !args.iter().any(|a| a == "--help" || a == "-h") => {}

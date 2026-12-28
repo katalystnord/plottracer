@@ -70,6 +70,8 @@ pub struct Analysis {
     pub geometry: Option<GeometryState>,
     pub measured: Option<Result<GeometryResult, String>>,
     path: Vec<Px>,
+    /// An Area figure's lines and areas.
+    pub(crate) shapes: Vec<crate::shapes::Drawn>,
     /// The enclosed area as triangles over `path`.
     enclosed: Vec<[usize; 3]>,
 }
@@ -92,6 +94,7 @@ impl Workspace {
         }
         let a = &mut self.analysis;
         a.seen = seen;
+        a.shapes = crate::shapes::drawn(&self.session);
         let d = self.session.get_dataset();
         let config = self.session.get_config();
         let axes = self.session.get_axes();

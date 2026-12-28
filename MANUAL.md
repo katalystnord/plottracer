@@ -26,6 +26,13 @@ clipboard (`Ctrl+V`). Supported: PNG, JPG, GIF, BMP, WebP, SVG, JPEG 2000, TIFF,
 trackpad); pan with the middle mouse button or `Space`+drag;
 fit the view with `Ctrl+0`.
 
+A new picture takes the place of the one that is open. While that one holds work you
+have not saved or exported, PlotTracer asks first, and **Keep both** opens the new
+picture as another figure of the same project; the arrows at the top of the picture go
+from one to the other. **Close** (top bar, `Ctrl+W`) puts everything away and leaves an
+empty window, after the same question. Each figure of a project keeps the PDF it came
+from.
+
 ## 2. Capture the figure
 
 Frame the figure in the window (on a whole page, zoom and pan to it) and press
@@ -49,16 +56,17 @@ the picture, use **Mask an area** on the Legend card (section 4).
 
 Pick the graph type from the **card picker** in the top bar - each type shows its
 own icon, so a bar chart and a histogram are told apart by their shape rather than
-by reading two similar names. The types are **XY** (linear/log/date), **Contour**,
-**Bar**, **Span chart**, **Stacked bar**, **Polar**, **Spider / Radar**,
-**Pie / Donut**, **Heatmap**, **Ternary**, **Map**, **Circular chart recorder**,
+by reading two similar names. The types are **XY** (linear/log/date), **Bubble**, **Contour**,
+**Bar**, **Span chart**, **Stacked bar**, **Mosaic**, **Polar**, **Spider / Radar**,
+**Pie / Donut**, **Heatmap**, **Ternary**, **Area** (maps and
+micrographs), **Circular chart recorder**,
 **Histogram**, **Box plot**, **Candlestick**, or **Line** (categorical X).
 
 PlotTracer looks at a picture the moment it is opened, dropped or pasted, and at a page
 of a document once its figure is captured, and may **suggest** a graph type: that type's
 card in the picker is outlined green with **Suggested** under its name. While nothing has
 been done to the figure yet, the type switches to it. A type you pick yourself, even the
-same one, is your choice and is never overridden. It can suggest XY, Bar, Box plot, Pie, Map, Heatmap, Spider,
+same one, is your choice and is never overridden. It can suggest XY, Bar, Box plot, Pie, Area, Heatmap, Spider,
 Ternary, Polar and Contour, and says nothing when it is not sure or when the figure
 is of a type it cannot name. Polar and contour figures are the ones it misses most.
 
@@ -256,11 +264,12 @@ the graph type is grayed).
   **bridged**. **Bars** in one color are told apart by their **pattern**: a plain and
   a hatched bar each go to the legend entry filled the same way, and a bar that could
   be two entries', or is none's, is a place to check. Scatter series
-  in one ink are told apart by their **markers**: each marker goes to the entry
-  whose legend marker it looks like, markers drawn over each other are taken apart
-  into one point each, and an entry whose markers look nearly as much like another
-  entry's has one place to check saying how many (move any that are wrong with
-  **Move selected to**). A short report
+  in one ink, and lines in one ink where the legend shows each with a marker of its
+  own, are told apart by their **markers**: each marker goes to the entry
+  whose legend marker it looks like, and the markers are the series' points. An
+  entry whose markers look nearly as much like another entry's has one place to check
+  saying how many (move any that are wrong with **Move selected to**), and so has one
+  with markers like none in the legend. A short report
   says what each series' read found, one line each; every problem (a line no
   sample matches, a piece that runs alongside its series' line, an entry whose
   style no line has, entries whose styles cannot be told apart) is listed once,
@@ -297,7 +306,7 @@ the graph type is grayed).
   - **Color trace** - every pixel of the picked color inside the data area, in
     one pass; on XY and Contour it reads markers (one point per marker, and markers
     drawn over each other taken apart into one point each), where Find lines reads
-    the lines. On Polar, Ternary, Map and the circular chart recorder,
+    the lines. On Polar, Ternary, Area and the circular chart recorder,
     where Find lines does not run, its **Shape** choice reads a curve or scattered
     points. The series then **takes that color**.
   - **Fill a region** - click one point on a solid curve; it spreads along the
@@ -403,6 +412,78 @@ stopped, so nothing is recorded and the message says which axis and what to chec
 (usually a known point calibrated on an inner ring). Those axes stay empty and the
 capture cursor lands on them, so what the trace refused is what you are asked for
 next. A reading you placed by hand is never overwritten.
+
+### The bubbles of a bubble chart
+
+A **Bubble** chart is calibrated as an XY graph is. Each bubble is recorded by its middle
+and its width, and a ring shows on the figure how wide it was measured.
+
+**Auto-extract all series** reads the bubbles, one series for each color or legend
+entry, also where they are see-through, drawn in outline, or lie partly over each other.
+A bubble narrower than 7 pixels, or more than half under another, is for you to click. **Color
+trace** reads the bubbles of one color. With **Place points**, click anywhere on a bubble;
+one the tool does not see is drawn by dragging from one side of it to the other.
+
+To turn widths into sizes, open **Legend** (`3`), press **Mark size key** and drag a box
+round the key: its circles and the numbers beside them. They are listed on the card. Type
+the number of a circle that was not read, or take a circle out with its cross. One circle
+is enough, where a bubble's area stands for its size; three or more also tell a chart
+whose bubbles are sized by their width. The table then has a **Size** column.
+Double-click a size to correct it, and the ring follows.
+
+Where an axis carries **names** instead of numbers, as in the enrichment charts of
+biology, choose **Categories** for that axis on the calibration card. Click the first
+name and the last one, and type how many there are. The table then says which name each
+bubble stands at. **Read row names** and **Read column names** read them off the figure,
+and a double-click on a name in the table corrects it.
+
+Where the **color** of a bubble stands for a number, tick **Color is a value, with a
+key**. Click two opposite corners of the color key, then two numbers beside it. All the
+bubbles are then one series, with a **Value** column. Where the key is drawn in bands of
+one color each, the table gives the two ends of the band. **Automatic axis detection**
+finds the names and the color key by itself where it can.
+
+### The tiles of a mosaic chart
+
+On a **Mosaic** (Marimekko) chart the width of a column counts as much as the height of
+its parts. Where no scale is printed, calibrate on the tiles themselves: the prompts
+say how.
+
+**Auto-extract all series** reads the tiles filled with a plain color, one series for each color or legend
+entry, and the names printed under or over the columns. **Color trace** reads the
+tiles of one color, and with **Place points** you drag from one corner of a tile to
+the opposite one. The table has a row for each column with its width and the height of
+each tile; double-click a name to edit it. The export gives every tile's four edges, its
+width and its height.
+
+### Points, lines and areas on a map or micrograph
+
+On an **Area** figure, calibrated by its scale bar, each series is one of three
+things, picked with **Points | Line | Area** on the Data extraction card or over the
+table:
+
+- **Points**: each click is a place of its own.
+- **Line**: the clicks are joined, and the **length** is shown.
+- **Area**: the clicks go round it, the last joined to the first. The inside is
+  shaded, and the **area** and the length of the outline are shown.
+
+Changing the kind keeps the points. A click on the line itself puts a point in
+between; drag, nudge and delete work as for any point. **Next area** (or **Next
+line**, or `Enter`) finishes the one in hand: the next click begins another, in a
+series of its own.
+
+**Another ring** gives an area a further outline. One drawn inside is taken off, a
+lake in a park; one drawn beside is added, an island. What is shaded is what is
+counted.
+
+**Fill a region** on an Area series takes the outline of the region you click, with
+names and symbols printed on it left in. The next region you click is an area of its
+own.
+
+The export has a row for every point, with its shape and ring, and a second table with
+the length and area of each. **GeoJSON** in the Export menu writes the shapes of the
+graph in hand for mapping programs. Its coordinates are the figure's own, in the unit
+you calibrated, not longitude and latitude.
 
 ## 6. Correct
 

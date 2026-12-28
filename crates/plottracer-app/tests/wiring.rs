@@ -160,7 +160,7 @@ fn a_capture_goes_to_the_calibration() {
 
 #[test]
 fn a_map_picked_after_the_picture_counts_from_its_bottom() {
-    let mut a = App::web("Map");
+    let mut a = App::web("Area");
     a.mark_area((90.0, 150.0), (420.0, 450.0));
     a.tap(100.0, 300.0);
     a.tap(400.0, 300.0);
@@ -309,7 +309,7 @@ fn a_step_chosen_puts_the_data_area_s_chip_down() {
 
 #[test]
 fn a_press_that_needs_no_value_is_one_step_of_undo() {
-    let mut a = App::web("Map");
+    let mut a = App::web("Area");
     a.mark_area((90.0, 150.0), (420.0, 450.0));
     a.tap(100.0, 300.0);
     assert!(a.w().session.get_placed_points().has("p1"));
@@ -2166,7 +2166,7 @@ fn a_data_area_that_is_not_the_axes_own_is_saved_and_a_color_with_its_three_numb
 #[test]
 fn a_map_measured_up_from_the_foot_reads_the_same_after_it_was_saved() {
     let at = folder("wiring-map").join("p.zip");
-    let mut a = App::web("Map");
+    let mut a = App::web("Area");
     a.mark_area((90.0, 150.0), (420.0, 450.0));
     a.tap(100.0, 300.0);
     a.tap(400.0, 300.0);
@@ -2720,7 +2720,7 @@ fn a_grid_laid_over_a_logarithmic_key_is_not_said_to_have_moved() {
 #[test]
 fn a_map_saved_and_opened_calibrates_again_as_it_did() {
     let d = folder("wiring-map-again");
-    let mut a = App::web("Map");
+    let mut a = App::web("Area");
     a.mark_area((90.0, 150.0), (420.0, 450.0));
     a.tap(100.0, 300.0);
     a.tap(400.0, 300.0);

@@ -116,6 +116,7 @@ fn three_figures(dir: &Path) -> PathBuf {
         .iter()
         .map(|f| plottracer_engine::project_file::FigureToSave {
             graph: None,
+            source: Default::default(),
             name: f.name.clone(),
             session: &f.project,
             image_data_url: f.project.image_data_url.clone(),
@@ -804,4 +805,225 @@ fn a_dropped_file_is_told_by_what_it_holds() {
     h.input_mut().hovered_files.push(Default::default());
     h.step();
     shot(&mut h, "09-drop-hint");
+}
+
+/// The name typed over: work that is not saved, with every point still there.
+fn unsaved(h: &mut Window) {
+    h.state_mut().w.session.rename_dataset(0, "Renamed");
+    h.state_mut().w.commit();
+    assert!(h.state().w.is_dirty());
+}
+
+fn red_picture() -> egui::Event {
+    egui::Event::PasteImage(std::sync::Arc::new(egui::ColorImage::filled([40, 30], egui::Color32::RED)))
+}
+
+/// A figure with unsaved work, and a picture pasted over it.
+fn pasted_over_work(d: &Path) -> Window<'static> {
+    let mut h = window();
+    h.state_mut().open_path(&one_figure(d));
+    h.run_steps(3);
+    unsaved(&mut h);
+    paste(&mut h, red_picture());
+    h
+}
+
+#[test]
+fn a_picture_pasted_over_unsaved_work_can_stand_beside_it() {
+    let d = folder("keep-both");
+    let mut h = pasted_over_work(&d);
+    h.get_by_label("Discard unsaved work?");
+    shot(&mut h, "10-paste-over-work");
+    press(&mut h, "Keep both");
+    settle(&mut h);
+    h.get_by_label("Figure 2 of 2");
+    assert_eq!((h.state().w.image.as_ref().unwrap().width, points(&h)), (40, 0));
+    assert!(h.state().w.is_dirty(), "the first figure's work is as unsaved as it was");
+    shot(&mut h, "11-kept-both");
+    press(&mut h, "Previous figure");
+    assert_eq!((points(&h), h.state().w.image_name.as_str()), (3, "cure.png"));
+    press(&mut h, "Next figure");
+    assert_eq!(h.state().w.image.as_ref().unwrap().width, 40);
+}
+
+#[test]
+fn a_picture_pasted_over_unsaved_work_can_replace_it_or_be_refused() {
+    let d = folder("paste-over");
+    let mut h = pasted_over_work(&d);
+    press(&mut h, "Cancel");
+    settle(&mut h);
+    assert_eq!((points(&h), h.state().w.documents.figures.count()), (3, 1));
+    paste(&mut h, red_picture());
+    press(&mut h, "Discard work");
+    settle(&mut h);
+    assert_eq!((h.state().w.image.as_ref().unwrap().width, points(&h), h.state().w.documents.figures.count()), (40, 0, 1));
+}
+
+#[test]
+fn a_picture_file_stands_beside_the_work_and_a_project_is_not_offered_to() {
+    let d = folder("keep-both-file");
+    let mut h = window();
+    let project = one_figure(&d);
+    h.state_mut().open_path(&project);
+    h.run_steps(3);
+    unsaved(&mut h);
+    paste(&mut h, egui::Event::Paste(format!("file://{}", project.display())));
+    h.get_by_label("Discard unsaved work?");
+    assert!(h.query_by_role_and_label(Role::Button, "Keep both").is_none(), "a project replaces what is open");
+    press(&mut h, "Cancel");
+    let picture = repo().join("samples/scatter-crosslink-modulus.png");
+    paste(&mut h, egui::Event::Paste(format!("file://{}", picture.display())));
+    press(&mut h, "Keep both");
+    settle(&mut h);
+    h.get_by_label("Figure 2 of 2");
+    assert_eq!(h.state().w.image_name, "scatter-crosslink-modulus.png");
+    // a choice made once is not made for the next file
+    paste(&mut h, egui::Event::Paste(format!("file://{}", picture.display())));
+    press(&mut h, "Discard work");
+    settle(&mut h);
+    assert_eq!(h.state().w.documents.figures.count(), 1);
+}
+
+/// Named as a picture and a project within: "Keep both" must not cost the work.
+#[test]
+fn a_project_under_a_pictures_name_asks_again_before_it_replaces_the_work() {
+    let d = folder("keep-both-misnamed");
+    let mut h = window();
+    let project = one_figure(&d);
+    h.state_mut().open_path(&project);
+    h.run_steps(3);
+    clear_points(&mut h);
+    let misnamed = d.join("figure.png");
+    std::fs::copy(&project, &misnamed).unwrap();
+    paste(&mut h, egui::Event::Paste(format!("file://{}", misnamed.display())));
+    press(&mut h, "Keep both");
+    settle(&mut h);
+    assert_eq!(points(&h), 0, "the work still stands");
+    assert!(h.state().w.is_dirty());
+    h.get_by_label("Discard unsaved work?");
+    assert!(h.query_by_role_and_label(Role::Button, "Keep both").is_none());
+}
+
+#[test]
+fn closing_leaves_an_empty_window_and_asks_first_about_unsaved_work() {
+    let d = folder("close-figure");
+    let mut h = window();
+    assert!(h.get_by_role_and_label(Role::Button, "Close").accesskit_node().is_disabled(), "nothing to close yet");
+    h.state_mut().open_path(&three_figures(&d));
+    h.run_steps(3);
+    shot(&mut h, "12-close");
+    press(&mut h, "Close");
+    settle(&mut h);
+    let w = &h.state().w;
+    assert!(w.image.is_none() && !w.is_dirty() && w.documents.figures.count() == 1 && !w.session.is_calibrated());
+    h.get_by_label("Open an image to start digitizing");
+    shot(&mut h, "13-closed");
+
+    h.state_mut().open_path(&one_figure(&d));
+    h.run_steps(3);
+    clear_points(&mut h);
+    chord(&mut h, egui::Modifiers::COMMAND, egui::Key::W);
+    settle(&mut h);
+    h.get_by_label(LOSES);
+
+    assert!(h.query_by_role_and_label(Role::Button, "Keep both").is_none());
+    press(&mut h, "Cancel");
+    assert!(h.state().w.image.is_some());
+    press(&mut h, "Close");
+    press(&mut h, "Discard work");
+    settle(&mut h);
+    assert!(h.state().w.image.is_none() && !h.state().w.is_dirty());
+}
+
+#[test]
+fn ctrl_w_in_a_text_box_does_not_close_the_figure() {
+    let d = folder("ctrl-w");
+    let mut h = window();
+    h.state_mut().open_path(&three_figures(&d));
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::TextInput, "Name this figure").click();
+    h.run_steps(2);
+    assert!(h.ctx.egui_wants_keyboard_input(), "the name is being typed");
+    chord(&mut h, egui::Modifiers::COMMAND, egui::Key::W);
+    settle(&mut h);
+    assert!(h.state().w.image.is_some());
+}
+
+#[test]
+fn a_pdf_opened_over_unsaved_work_stands_beside_it_with_its_pages() {
+    let d = folder("keep-both-pdf");
+    let mut h = window();
+    h.state_mut().open_path(&one_figure(&d));
+    h.run_steps(3);
+    unsaved(&mut h);
+    let pdf = repo().join("samples/multipage-figures.pdf");
+    paste(&mut h, egui::Event::Paste(format!("file://{}", pdf.display())));
+    press(&mut h, "Keep both");
+    settle(&mut h);
+    h.get_by_label("Figure 2 of 2");
+    let w = &h.state().w;
+    assert!(w.documents.source.is_some() && w.documents.pager.is_some(), "its pages can be turned");
+    press(&mut h, "Previous figure");
+    assert_eq!(points(&h), 3);
+    assert!(h.state().w.documents.source.is_none(), "the first figure did not come from that document");
+}
+
+/// Two papers: each figure keeps its own, also through a saved project.
+#[test]
+fn two_figures_from_two_pdfs_keep_each_its_own_pdf_through_save_and_open() {
+    let d = folder("two-pdfs");
+    let samples = repo().join("samples");
+    let (one, two) = (d.join("one.pdf"), d.join("two.pdf"));
+    std::fs::copy(samples.join("multipage-figures.pdf"), &one).unwrap();
+    let mut other = std::fs::read(samples.join("multipage-figures.pdf")).unwrap();
+    other.extend_from_slice(b"\n% another paper\n");
+    std::fs::write(&two, &other).unwrap();
+    let calibrated = |h: &mut Window| {
+        press(h, "Capture figure");
+        driver::say_yes(h);
+        let w = &mut h.state_mut().w;
+        for (at, value) in [((50.0, 250.0), "0"), ((350.0, 250.0), "10"), ((50.0, 250.0), "0"), ((50.0, 50.0), "100")] {
+            if w.session.get_pending_pixel().is_none() {
+                w.canvas_click(at.0, at.1);
+            }
+            w.value_inputs[0] = value.into();
+            w.confirm_value();
+        }
+        w.run_calibration();
+        assert!(w.session.is_calibrated(), "{:?}", w.session.get_calibration_error());
+    };
+    let mut h = window();
+    h.state_mut().open_path(&one);
+    h.run_steps(3);
+    calibrated(&mut h);
+    paste(&mut h, egui::Event::Paste(format!("file://{}", two.display())));
+    press(&mut h, "Keep both");
+    settle(&mut h);
+    calibrated(&mut h);
+    let to = d.join("saved.zip");
+    answer(&mut h, &to);
+    press(&mut h, "Save Project");
+    settle(&mut h);
+    assert!(to.is_file(), "{:?}", h.state().w.error);
+    let mut again = window();
+    again.state_mut().open_path(&to);
+    again.run_steps(3);
+    let name = |h: &Window| h.state().w.documents.source.as_ref().map(|s| (s.name.clone().unwrap(), s.bytes.len()));
+    assert_eq!(name(&again), Some(("two.pdf".into(), other.len())));
+    press(&mut again, "Previous figure");
+    assert_eq!(name(&again), Some(("one.pdf".into(), other.len() - 17)));
+}
+
+/// Closing the figure of a round ends the game: no timer and no grade over an empty window.
+#[test]
+fn close_during_the_trace_challenge_ends_the_round() {
+    let mut h = window();
+    h.state_mut().w.start_challenge();
+    h.run_steps(3);
+    h.state_mut().w.begin_challenge();
+    h.run_steps(3);
+    assert!(h.state().w.challenge.phase.is_some() && h.state().w.image.is_some());
+    press(&mut h, "Close");
+    settle(&mut h);
+    assert!(h.state().w.challenge.phase.is_none() && h.state().w.image.is_none());
 }

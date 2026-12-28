@@ -8,7 +8,7 @@ use crate::raster::Raster;
 use crate::workspace::Workspace;
 use plottracer_core::model::banded_axis::TickConvention;
 use plottracer_core::model::math_functions::js;
-use plottracer_engine::axis_detection::{bar_calibration_from_labels, calibration_from_labels};
+use plottracer_engine::axis_detection::{axis_ends, bar_calibration_from_labels, calibration_from_labels, names_beside_axes, DetectedNames};
 use plottracer_engine::calibration_session::CalibrationClickResult;
 use plottracer_engine::data_area::{drawn_frame, DataArea};
 use plottracer_engine::drawing_placement::PlacedText;
@@ -156,7 +156,9 @@ impl PlotTracerApp {
         };
         let Some(img) = self.w.reading_image() else { return };
         let Some((dividers, along, axis_at)) = self.w.label_frame(target) else {
-            let why = if target == LabelTarget::Category {
+            let why = if self.w.reads_bubbles() {
+                "Calibrate first - where the names stand is what splits the box you drew."
+            } else if target == LabelTarget::Category {
                 "Mark the category axis first - its dividers are what split the box you drew."
             } else {
                 "Place the grid first - its boundaries are what split the box you drew."
@@ -216,7 +218,8 @@ impl Workspace {
     /// The marks that split a row of labels, which way they run, and where the axis stands across it.
     pub(crate) fn label_frame(&self, target: LabelTarget) -> Option<(Vec<(f64, f64)>, Along, f64)> {
         if target != LabelTarget::Category {
-            let (dividers, x) = self.band_frame(target == LabelTarget::Columns)?;
+            let columns = target == LabelTarget::Columns;
+            let (dividers, x) = if self.reads_bubbles() { self.names_frame(columns)? } else { self.band_frame(columns)? };
             let at = dividers.first().map(|d| if x { d.1 } else { d.0 })?;
             return Some((dividers, if x { Along::X } else { Along::Y }, at));
         }
@@ -281,6 +284,10 @@ impl Workspace {
         let area = read.data_area.is_some_and(|a: DataArea| self.session.set_data_area(a));
         if area {
             self.calib.data_area_chosen = false;
+        }
+        // a key that was read is a key the figure has
+        if self.reads_bubbles() && matches!(read.key, Some(Ok(_))) {
+            self.session.set_option("hasColourKey", "true");
         }
         let refusal = self.place_points(read);
         let refusal = match (self.has_key_steps(), refusal) {
@@ -353,7 +360,7 @@ impl Workspace {
             Some(Err(why)) => return Some(why.clone()),
             None => return Some("No numbers were found along a color key, so its points are still to place.".into()),
         };
-        let log = if self.is_heatmap() { "isLogValue" } else { "isLogLevel" };
+        let log = if self.is_heatmap() || self.reads_bubbles() { "isLogValue" } else { "isLogLevel" };
         self.session.set_option(log, &key.log.to_string());
         for (step, (px, py)) in ["k1", "k2"].into_iter().zip(key.corners) {
             self.place_read(step, px, py, None);
@@ -409,6 +416,30 @@ impl Workspace {
         (!missing.is_empty()).then(|| format!("Still to place by hand: {}.", missing.join(", and ")))
     }
 
+    /// A bubble chart with names on an axis: the first and the last of them and their count, and the numbers of the other.
+    fn place_names(&mut self, read: &AxesFromLabels, names: &[Option<DetectedNames>; 2]) -> Option<String> {
+        let mut missing = Vec::new();
+        for (k, axis) in ["x", "y"].into_iter().enumerate() {
+            self.session.set_option(&format!("{axis}IsCategory"), &names[k].is_some().to_string());
+            let (one, two) = (format!("{axis}1"), format!("{axis}2"));
+            if let Some(n) = &names[k] {
+                self.place_values(&one, n.first.0, n.first.1, &[]);
+                self.place_values(&two, n.last.0, n.last.1, &[n.count.to_string()]);
+                continue;
+            }
+            let side = if k == 0 { &read.x } else { &read.y };
+            let Some((a, b)) = axis_ends(side) else {
+                missing.push(format!("the numbers along {} could not be read", axis.to_uppercase()));
+                continue;
+            };
+            self.session.set_option(&format!("isLog{}", axis.to_uppercase()), &side.outcome.as_ref().is_ok_and(|r| r.log).to_string());
+            for (key, p) in [(one, a), (two, b)] {
+                self.place_read(&key, p.0, p.1, Some(js::number_to_string(p.2)));
+            }
+        }
+        (!missing.is_empty()).then(|| format!("Still to place by hand: {}.", missing.join(", and ")))
+    }
+
     fn place_points(&mut self, read: &AxesFromLabels) -> Option<String> {
         if self.is_heatmap() {
             return self.place_heatmap(read);
@@ -450,6 +481,15 @@ impl Workspace {
                 self.place_read("c2", c.last.0, c.last.1, number(c.count as f64));
             }
             return None;
+        }
+        let names = if self.reads_bubbles() { names_beside_axes(read) } else { [None, None] };
+        if names.iter().any(Option::is_some) {
+            return self.place_names(read, &names);
+        }
+        if self.reads_bubbles() {
+            for k in ["xIsCategory", "yIsCategory"] {
+                self.session.set_option(k, "false");
+            }
         }
         let Some(found) = calibration_from_labels(read) else { return Some(NONE_FIXED.into()) };
         // the box says what was read: one shared corner, or X1 and Y1 apart

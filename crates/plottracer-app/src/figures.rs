@@ -234,7 +234,7 @@ impl Workspace {
         }
     }
 
-    fn show_page_of(&mut self, o: PageOrigin) {
+    pub(crate) fn show_page_of(&mut self, o: PageOrigin) {
         self.image_name = o.name.clone().unwrap_or_default();
         self.provenance.source = Some(ProvenanceSource { name: o.name, page: Some(o.page as f64), page_transform: o.page_transform });
         self.start_history();
@@ -247,8 +247,15 @@ impl Workspace {
 
     /// Extract another graph: the figure in hand waits, and a new one starts on this page of the same document.
     pub fn another_figure(&mut self, raster: Raster, origin: PageOrigin) {
-        let dirty = self.is_dirty();
         let source = self.documents.source.clone();
+        self.figure_beside(Arc::new(raster), String::new());
+        self.documents.source = source;
+        self.show_page_of(origin);
+    }
+
+    /// The figure in hand waits, and a new one starts on this picture.
+    pub fn figure_beside(&mut self, raster: Arc<Raster>, name: String) {
+        let dirty = self.is_dirty();
         let live = self.take_figure();
         let mut figs = std::mem::take(&mut self.documents.figures);
         if figs.list.is_empty() {
@@ -258,10 +265,8 @@ impl Workspace {
         let names: Vec<String> = figs.list.iter().map(|f| f.name.clone()).collect();
         figs.list.push(FigureSlot { name: unique_dataset_name(&format!("Figure {}", figs.list.len() + 1), &names), waiting: None });
         figs.active = figs.list.len() - 1;
-        self.open_image(Arc::new(raster), String::new());
-        self.documents.source = source;
+        self.open_image(raster, name);
         self.documents.figures = figs;
-        self.show_page_of(origin);
         if dirty {
             self.mark_unsaved();
         }

@@ -21,7 +21,7 @@ fn help_opens_from_its_button_and_from_f1_and_an_example_from_it() {
     assert!(h.query_by_label_contains("THE WORKFLOW").is_none());
     h.key_press(egui::Key::F1);
     h.run_steps(3);
-    press(&mut h, "Close");
+    press(&mut h, "Close help");
     assert!(h.query_by_label_contains("THE WORKFLOW").is_none());
 
     open_example(&mut h, "Donut flavours");

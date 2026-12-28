@@ -25,7 +25,7 @@ runtime=web/node_modules/onnxruntime-web
 mkdir -p dist/web/ort dist/web/models
 cp "$runtime"/dist/ort-wasm-simd-threaded.{mjs,wasm} dist/web/ort/
 cp models/NOTICE dist/web/models/
-for m in ocr-model figtype-model figdet-model; do
+for m in ocr-model figtype-model figdet-model marker-model; do
   cp -r "models/$m" dist/web/models/
 done
 du -h dist/web/plottracer_bg.wasm

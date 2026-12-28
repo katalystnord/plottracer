@@ -1786,6 +1786,98 @@ def gen_contour():
         "series": series,
     })
 
+def gen_mosaic():
+    """Packaging market - a MOSAIC (Marimekko, v3.3): the column's width is the
+    region's share of the market, a tile's height the material's share within the
+    region. Truth = each tile's four edges, in percent."""
+    name = "mosaic-packaging-market"
+    regions = [("Europe", 34), ("Asia", 30), ("Americas", 24), ("Africa", 12)]
+    parts = [
+        ("Paper", "#1f4e79", [42, 28, 35, 22]),
+        ("Plastics", "#5fb4e0", [27, 45, 33, 51]),
+        ("Glass", "#e0a458", [18, 12, 14, 19]),
+        ("Metal", "#8e44ad", [13, 15, 18, 8]),
+    ]
+    fig, ax = plt.subplots(figsize=(9, 7), dpi=100)
+    fig.patch.set_facecolor("white")
+    series = []
+    left = np.cumsum([0] + [w for _, w in regions])
+    bottom = np.zeros(len(regions))
+    for label, color, vals in parts:
+        tiles = []
+        for i, (region, w) in enumerate(regions):
+            ax.bar(left[i], vals[i], width=w, bottom=bottom[i], align="edge", color=color, edgecolor="white", linewidth=1.5, label=label if i == 0 else None)
+            ax.text(left[i] + w / 2, bottom[i] + vals[i] / 2, f"{vals[i]}%", ha="center", va="center", color="white", fontsize=11)
+            tiles.append({"column": region, "xStart": int(left[i]), "xEnd": int(left[i + 1]), "yStart": int(bottom[i]), "yEnd": int(bottom[i] + vals[i])})
+        bottom += np.array(vals, dtype=float)
+        series.append({"name": label, "tiles": tiles})
+    ax.set_xlim(0, 100)
+    ax.set_ylim(0, 100)
+    ax.set_ylabel("Share of the region (%)", fontsize=13)
+    ax.set_title("Packaging market by region and material", fontsize=15, pad=34)
+    ax.set_xticks([0, 20, 40, 60, 80, 100])
+    ax.set_xlabel("Share of the market (%)", fontsize=13)
+    for i, (region, w) in enumerate(regions):
+        ax.text(left[i] + w / 2, 101.5, region, ha="center", va="bottom", fontsize=12)
+    ax.legend(fontsize=10, loc="upper left", bbox_to_anchor=(1.01, 1))
+    ax.tick_params(labelsize=11)
+    fig.tight_layout()
+    calib = _xy_calibration(fig, ax, 0, 100, 0, 100)
+    _save(fig, name)
+    _write_truth(name, {
+        "source": {"imagePath": name + ".png", "note": "Synthetic ground truth - each tile's edges in percent: x is the share of the market, y the share of the region."},
+        "graphType": "mosaic",
+        "axes": {"x": {"label": "Share of the market (%)", "min": 0, "max": 100},
+                 "y": {"label": "Share of the region (%)", "min": 0, "max": 100}},
+        "calibration": calib,
+        "series": series,
+    })
+
+
+def gen_bubble():
+    """Catalysts - a BUBBLE chart (v3.3): x is the reaction temperature, y the
+    yield, and a bubble's area the surface area of the catalyst, with a size key
+    outside the plot. Truth = each bubble's x, y and size."""
+    name = "bubble-catalyst-screening"
+    parts = [
+        ("Zeolites", "#1f77b4", [(120, 22, 310), (155, 38, 420), (190, 55, 560), (225, 63, 480), (262, 58, 250)]),
+        ("Oxides", "#d95f02", [(135, 12, 60), (178, 24, 95), (214, 37, 140), (249, 45, 110), (288, 41, 45)]),
+        ("Carbons", "#2ca02c", [(128, 47, 900), (170, 66, 780), (205, 78, 650), (243, 81, 720), (281, 70, 380)]),
+    ]
+    fig, ax = plt.subplots(figsize=(9, 6), dpi=100)
+    fig.patch.set_facecolor("white")
+    # points squared for each m2/g
+    per = 2.0
+    series = []
+    handles = []
+    for label, color, vals in parts:
+        ax.scatter([v[0] for v in vals], [v[1] for v in vals], s=[v[2] * per for v in vals], color=color, alpha=0.6, edgecolors="black", linewidths=0.8)
+        handles.append(plt.Line2D([], [], marker="o", linestyle="", color=color, alpha=0.6, markeredgecolor="black", markersize=8, label=label))
+        series.append({"name": label, "points": [{"x": x, "y": y, "size": s} for x, y, s in vals]})
+    ax.set_xlim(100, 320)
+    ax.set_ylim(0, 100)
+    ax.grid(True, color="#dddddd", linewidth=0.8)
+    ax.set_axisbelow(True)
+    ax.set_xlabel("Temperature (°C)", fontsize=13)
+    ax.set_ylabel("Yield (%)", fontsize=13)
+    ax.set_title("Catalyst screening", fontsize=15)
+    ax.tick_params(labelsize=11)
+    ax.add_artist(ax.legend(handles=handles, fontsize=11, loc="upper left", bbox_to_anchor=(1.01, 1)))
+    sizes = [ax.scatter([], [], s=v * per, color="white", edgecolors="black", linewidths=0.8, label=str(v)) for v in (100, 400, 800)]
+    ax.legend(handles=sizes, title="Surface (m²/g)", fontsize=11, loc="upper left", bbox_to_anchor=(1.01, 0.68), labelspacing=1.6, borderpad=1.2, handletextpad=1.4)
+    fig.tight_layout()
+    calib = _xy_calibration(fig, ax, 100, 320, 0, 100)
+    _save(fig, name)
+    _write_truth(name, {
+        "source": {"imagePath": name + ".png", "note": "Synthetic ground truth - each bubble's middle and size; its area on the figure is in proportion to the size."},
+        "graphType": "bubble",
+        "axes": {"x": {"label": "Temperature (°C)", "min": 100, "max": 320},
+                 "y": {"label": "Yield (%)", "min": 0, "max": 100}},
+        "calibration": calib,
+        "series": series,
+    })
+
+
 if __name__ == "__main__":
     gen_scatter()
     gen_multiseries()
@@ -1820,4 +1912,6 @@ if __name__ == "__main__":
     gen_heatmap_assay()
     gen_heatmap_timecourse()
     gen_contour()
+    gen_mosaic()
+    gen_bubble()
     print("generated all 25 examples (+ .truth.json each): 11 PNG series types, ternary, map, multipage-pdf, spider, pie, exploded pie, donut, grouped bar, grouped bar with a missing category, stacked bar, floating bar.")

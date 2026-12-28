@@ -101,7 +101,7 @@ fn r2_turning_the_picture_leaves_every_cell_its_value() {
 
 #[test]
 fn r3_a_map_measures_up_from_the_pictures_foot_after_an_undo_across_types() {
-    let mut a = App::web("Map");
+    let mut a = App::web("Area");
     a.mark_area((90.0, 150.0), (420.0, 450.0));
     a.tap(100.0, 300.0);
     a.tap(400.0, 300.0);
@@ -110,7 +110,7 @@ fn r3_a_map_measures_up_from_the_pictures_foot_after_an_undo_across_types() {
     a.points_tool();
     a.tap(200.0, 200.0);
     let was = a.row(0);
-    a.pick_type("Map", "XY");
+    a.pick_type("Area", "XY");
     if a.asked() {
         a.say_yes();
     }

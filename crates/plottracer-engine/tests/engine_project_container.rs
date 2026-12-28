@@ -145,6 +145,7 @@ fn matches_the_typescript() {
                     .iter()
                     .map(|f| FigureToSave {
                         graph: None,
+                        source: Default::default(),
                         name: f.name.clone(),
                         session: &f.project,
                         image_data_url: f.project.image_data_url.clone(),
