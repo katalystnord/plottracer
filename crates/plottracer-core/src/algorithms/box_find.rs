@@ -159,6 +159,13 @@ impl View<'_> {
         out
     }
 
+    /// The color near a box's two sides at a height.
+    fn beside_middle(&self, a: usize, b: usize, v: usize) -> Color {
+        let edge = ((b - a) / 7).max(2);
+        let wide = ((b - a) / 5).max(1);
+        middle((a + edge..=a + edge + wide).chain(b.saturating_sub(edge + wide)..=b - edge).map(|u| self.at(u, v)).collect())
+    }
+
     /// The boxes' outer lines: where each begins and ends, across and along. From every level line its two sides are
     /// followed up and down to where they stop. An edge that lies on a line of the grid needs no line of its own that way.
     fn frames(&self, levels: &[Level]) -> Vec<Level> {
@@ -235,25 +242,35 @@ impl View<'_> {
         }
         let line = if far(ink_a, fill) >= far(ink_b, fill) { ink_a } else { ink_b };
         // the lines between the edges: the strongest is the median; one that goes on outside the box is the grid's
+        let lines_in = |seen: &[Color]| -> Vec<(f64, f64)> {
+        let ground = middle(seen[top + 1..bottom].to_vec());
         let mut lines: Vec<(f64, f64)> = Vec::new();
         let mut i = in_a + 1;
         while i < in_b {
             let from = i;
             let (mut weight, mut sum) = (0.0, 0.0);
-            while i < in_b && far(rows[i], fill) > OTHER / 2.0 {
-                let d = far(rows[i], fill);
+            while i < in_b && far(seen[i], ground) > OTHER / 2.0 {
+                let d = far(seen[i], ground);
                 weight += d;
                 sum += d * i as f64;
                 i += 1;
             }
-            let most = (from..i).map(|k| far(rows[k], fill)).fold(0.0, f64::max);
-            if most > OTHER && i - from <= 2 * thick {
+            let most = (from..i).map(|k| far(seen[k], ground)).fold(0.0, f64::max);
+            // its thickness where it is at least half as strong: a soft edge is not part of it
+            if most > OTHER && (from..i).filter(|&k| far(seen[k], ground) > most / 2.0).count() <= 2 * thick {
                 let v = lo + (sum / weight).round() as usize;
                 let beside = |u: usize| (v.saturating_sub(4)..=(v + 4).min(self.h - 1)).map(|y| far(self.at(u, v), self.at(u, y))).fold(0.0, f64::max) > OTHER;
                 let grid = a >= 6 && b + 6 < self.w && beside(a - 6) && beside(b + 6);
                 lines.push((lo as f64 + sum / weight + 0.5, if grid { most / 4.0 } else { weight }));
             }
             i = i.max(from + 1);
+        }
+        lines
+        };
+        // near the sides first, where a mean's marker does not reach; a notched box's median is in the middle only
+        let mut lines = lines_in(&(lo..=hi).map(|v| self.beside_middle(a, b, v)).collect::<Vec<_>>());
+        if lines.is_empty() {
+            lines = lines_in(&rows);
         }
         // no line, and two colors: the median is where one passes into the other
         let two = || {
@@ -284,6 +301,33 @@ impl View<'_> {
         let half = (b - a) / 2;
         // how far from the middle the ground beside a whisker is looked at: past a cap as wide as the box
         let aside = half + 4;
+        // a line of the grid through the box's middle comes out at both ends of the plot
+        let far_end = |v: usize| {
+            let own = (mid.saturating_sub(1)..=(mid + 1).min(self.w - 1)).map(|u| self.at(u, v));
+            let beside = self.at(mid.checked_sub(aside).unwrap_or(mid + aside).min(self.w - 1), v);
+            own.max_by(|x, y| far(*x, beside).total_cmp(&far(*y, beside))).filter(|c| far(*c, beside) > OTHER / 2.0)
+        };
+        let reach = 40.min(self.h / 6).max(9);
+        let ends = |rows: std::ops::Range<usize>| -> Option<Color> {
+            let n = rows.len();
+            let seen: Vec<Color> = rows.filter_map(far_end).collect();
+            (seen.len() * 4 >= n && seen.len() >= 3).then(|| middle(seen))
+        };
+        let grid = match (ends(3..reach.min(self.h)), ends(self.h.saturating_sub(reach)..self.h.saturating_sub(3))) {
+            (Some(p), Some(q)) if far(p, q) < OTHER * 2.0 => Some(p),
+            _ => None,
+        };
+        // the whisker's own color: the strongest near the box, which a fainter line of the grid along it has not
+        let stem_color = (2..14).filter_map(|i| {
+            let v = edge as isize + out * i;
+            (v >= 0 && (v as usize) < self.h).then_some(v as usize)
+        }).map(|v| {
+            let beside = self.at(mid.checked_sub(aside).unwrap_or(mid + aside).min(self.w - 1), v);
+            let own = self.at(mid, v);
+            (far(own, beside), own)
+        }).max_by(|x, y| x.0.total_cmp(&y.0)).map(|c| c.1);
+        // a whisker that itself reaches the end of the plot is no line of the grid
+        let grid = grid.filter(|&g| stem_color.is_some_and(|s| far(s, g) > OTHER * 1.5));
         // a row outward: how wide the ink through the middle is, and its middle
         let row = |i: usize| -> Option<(usize, usize)> {
             let v = edge as isize + out * i as isize;
@@ -291,8 +335,12 @@ impl View<'_> {
                 return None;
             }
             let v = v as usize;
-            let ground = [mid.checked_sub(aside), Some(mid + aside).filter(|&u| u < self.w)].into_iter().flatten().map(|u| self.at(u, v)).collect::<Vec<_>>();
-            let ink = |u: usize| ground.iter().all(|&g| far(self.at(u, v), g) > OTHER * 1.5);
+            let mut ground = [mid.checked_sub(aside), Some(mid + aside).filter(|&u| u < self.w)].into_iter().flatten().map(|u| self.at(u, v)).collect::<Vec<_>>();
+            ground.extend(grid);
+            let ink = |u: usize| {
+                let c = self.at(u, v);
+                ground.iter().all(|&g| far(c, g) > OTHER * 1.5 && (grid.is_none() || stem_color.is_none_or(|s| far(c, s) < 1.5 * far(c, g))))
+            };
             let near = (0..=3.min(half / 2)).flat_map(|d| [mid - d, mid + d]).find(|&u| u < self.w && ink(u));
             let Some(c) = near else { return Some((0, mid)) };
             let (mut l, mut r) = (c, c);
@@ -386,12 +434,12 @@ pub fn find_boxes(src: &PixelSource, area: (f64, f64, f64, f64), lying: bool) ->
         };
         line(1) && line(3)
     };
-    let sure: Vec<&FoundBox> = read.iter().filter(|b| b.1 && b.0.marks[2].is_some() && !goes_on(&b.0)).map(|b| &b.0).collect();
+    let sure: Vec<&FoundBox> = read.iter().filter(|b| b.1 && !goes_on(&b.0)).map(|b| &b.0).collect();
     let columns = |w: f64| {
         let mut at: Vec<f64> = sure.iter().filter(|b| (wide(b) / w - 1.0).abs() < 0.15).map(|b| (b.across.0 + b.across.1) / 2.0).collect();
         at.sort_by(f64::total_cmp);
         at.dedup_by(|a, b| (*a - *b).abs() < 0.5 * w);
-        at.len() as f64 * w.sqrt()
+        at.len() as f64 * w.powf(0.25)
     };
     let Some(usual) = sure.iter().map(|b| (columns(wide(b)), wide(b))).max_by(|a, b| a.0.total_cmp(&b.0)).map(|w| w.1) else { return Vec::new() };
     let mut near: Vec<f64> = sure.iter().map(|b| wide(b)).filter(|w| (w / usual - 1.0).abs() < 0.15).collect();
