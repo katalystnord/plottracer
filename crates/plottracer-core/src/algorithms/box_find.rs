@@ -267,7 +267,7 @@ impl View<'_> {
             }
             let most = (from..i).map(|k| far(seen[k], ground)).fold(0.0, f64::max);
             // its thickness where it is at least half as strong: a soft edge is not part of it
-            if most > OTHER && (from..i).filter(|&k| far(seen[k], ground) > most / 2.0).count() <= 2 * thick {
+            if most > OTHER && (from..i).filter(|&k| far(seen[k], ground) > most / 2.0).count() <= 3 * thick {
                 let v = lo + (sum / weight).round() as usize;
                 let beside = |u: usize| (v.saturating_sub(4)..=(v + 4).min(self.h - 1)).map(|y| far(self.at(u, v), self.at(u, y))).fold(0.0, f64::max) > OTHER;
                 let grid = a >= 6 && b + 6 < self.w && beside(a - 6) && beside(b + 6);
@@ -313,17 +313,19 @@ impl View<'_> {
         let aside = half + 4;
         // a line of the grid through the box's middle comes out at both ends of the plot
         let far_end = |v: usize| {
-            let own = (mid.saturating_sub(1)..=(mid + 1).min(self.w - 1)).map(|u| self.at(u, v));
+            let own = (mid.saturating_sub(3)..=(mid + 3).min(self.w - 1)).map(|u| self.at(u, v));
             let beside = self.at(mid.checked_sub(aside).unwrap_or(mid + aside).min(self.w - 1), v);
             own.max_by(|x, y| far(*x, beside).total_cmp(&far(*y, beside))).filter(|c| far(*c, beside) > OTHER / 2.0)
         };
-        let reach = 40.min(self.h / 6).max(9);
+        // past the ticks of the axes
+        let reach = 40.min(self.h / 6).max(16);
+        let ticks = reach / 4;
         let ends = |rows: std::ops::Range<usize>| -> Option<Color> {
             let n = rows.len();
             let seen: Vec<Color> = rows.filter_map(far_end).collect();
             (seen.len() * 4 >= n && seen.len() >= 3).then(|| middle(seen))
         };
-        let grid = match (ends(3..reach.min(self.h)), ends(self.h.saturating_sub(reach)..self.h.saturating_sub(3))) {
+        let grid = match (ends(ticks..reach.min(self.h)), ends(self.h.saturating_sub(reach)..self.h.saturating_sub(ticks))) {
             (Some(p), Some(q)) if far(p, q) < OTHER * 2.0 => Some(p),
             _ => None,
         };
@@ -331,9 +333,9 @@ impl View<'_> {
         let stem_color = (2..14).filter_map(|i| {
             let v = edge as isize + out * i;
             (v >= 0 && (v as usize) < self.h).then_some(v as usize)
-        }).map(|v| {
+        }).flat_map(|v| (mid.saturating_sub(3)..=(mid + 3).min(self.w - 1)).map(move |u| (u, v))).map(|(u, v)| {
             let beside = self.at(mid.checked_sub(aside).unwrap_or(mid + aside).min(self.w - 1), v);
-            let own = self.at(mid, v);
+            let own = self.at(u, v);
             (far(own, beside), own)
         }).max_by(|x, y| x.0.total_cmp(&y.0)).map(|c| c.1);
         // a whisker that itself reaches the end of the plot is no line of the grid
@@ -371,18 +373,32 @@ impl View<'_> {
         }
         let first = i;
         let (mut last, mut gap, mut longest_gap, mut inked) = (None, 0, 3, 0);
+        let (mut run, mut dash) = (0, 0);
         while let Some((w, _)) = row(i) {
             if w == 0 {
                 gap += 1;
                 if gap > longest_gap * 2 + 2 || (last.is_none() && gap > 8) {
-                    break;
+                    // a dashed line with wide gaps: the next dash is as long as those before it
+                    let narrow = |k: usize| row(k).is_some_and(|r| r.0 > 0 && r.0 <= stem);
+                    let next = (i..i + (3 * dash).min(24)).find(|&k| narrow(k));
+                    match next {
+                        Some(k) if dash >= 4 && (k..k + dash / 2 + 1).all(narrow) => {
+                            longest_gap = longest_gap.max((k - i + gap) / 2);
+                            i = k;
+                            continue;
+                        }
+                        _ => break,
+                    }
                 }
+                run = 0;
             } else if w <= stem {
                 if last.is_some() && gap > 0 {
                     longest_gap = longest_gap.max(gap.min(8));
                 }
                 gap = 0;
                 inked += 1;
+                run += 1;
+                dash = dash.max(run);
                 last = Some(i);
             } else {
                 // wide: a cap where it is thin, else something else that stands there
@@ -445,13 +461,19 @@ pub fn find_boxes(src: &PixelSource, area: (f64, f64, f64, f64), lying: bool) ->
         i32::from(line(1)) + i32::from(line(3))
     };
     let goes_on = |b: &FoundBox| gone(b) == 2;
-    let sure: Vec<&FoundBox> = read.iter().filter(|b| b.1 > 0 && !goes_on(&b.0)).map(|b| &b.0).collect();
+    let with_whisker: Vec<&(FoundBox, i32)> = read.iter().filter(|b| b.1 > 0 && !goes_on(&b.0)).collect();
     let columns = |w: f64| {
-        let mut at: Vec<f64> = sure.iter().filter(|b| (wide(b) / w - 1.0).abs() < 0.15).map(|b| (b.across.0 + b.across.1) / 2.0).collect();
-        at.sort_by(f64::total_cmp);
-        at.dedup_by(|a, b| (*a - *b).abs() < 0.5 * w);
-        at.len() as f64 * w.powf(0.25)
+        let mut at: Vec<(f64, i32)> = with_whisker.iter().filter(|b| (wide(&b.0) / w - 1.0).abs() < 0.15).map(|b| ((b.0.across.0 + b.0.across.1) / 2.0, b.1)).collect();
+        at.sort_by(|a, b| a.0.total_cmp(&b.0));
+        at.dedup_by(|a, b| {
+            let one = (a.0 - b.0).abs() < 0.5 * w;
+            b.1 = if one { b.1.max(a.1) } else { b.1 };
+            one
+        });
+        // one whisker may be a side of the next box, or a line of the grid; two are a box's
+        at.iter().map(|c| if c.1 == 2 { 1.0 } else { 0.25 }).sum::<f64>() * w.powf(0.25)
     };
+    let sure: Vec<&FoundBox> = with_whisker.iter().map(|b| &b.0).collect();
     let Some(usual) = sure.iter().map(|b| (columns(wide(b)), wide(b))).max_by(|a, b| a.0.total_cmp(&b.0)).map(|w| w.1) else { return Vec::new() };
     let mut near: Vec<f64> = sure.iter().map(|b| wide(b)).filter(|w| (w / usual - 1.0).abs() < 0.15).collect();
     near.sort_by(f64::total_cmp);
