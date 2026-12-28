@@ -1,0 +1,87 @@
+"""How well `plottracer read` does on published figures with nobody helping: python3 score.py PROGRAM FIGURES OUT [-v]
+
+FIGURES is the unpacked CHART-Info 2022 PMC test set (for testing only, never for training); OUT keeps what was read, so
+give each version a new folder. The same 150 figures every time, 30 of each kind. A value counts as found within 2% of the
+range of the data. The starting point, 3.4, is in ROADMAP.md under 3.8. Boxes are not scored yet: 3.5 reads them.
+"""
+import json,glob,random,os,sys,math,subprocess,collections,itertools
+from concurrent.futures import ThreadPoolExecutor
+A,C,S=os.path.abspath(sys.argv[1]),os.path.join(sys.argv[2],''),os.path.join(sys.argv[3],'')
+os.makedirs(S,exist_ok=True)
+by=collections.defaultdict(dict)
+for f in sorted(glob.glob(C+'final_full_GT/*/annotations_JSON/*.json')):
+    d=json.load(open(f)); n=os.path.basename(f)[:-5]
+    img=glob.glob(C+'chart_images/'+f.split('/')[-3]+'/images/'+glob.escape(n)+'.*')
+    if img: by[d['task1']['output']['chart_type']][n]=(img[0],d['task6']['output']['data series'])
+r=random.Random(34); jobs=[]
+for t in sorted(by): jobs+=[(t,n)+by[t][n] for n in r.sample(sorted(by[t]),30)]
+def run(j):
+    t,n,img,_=j; out=S+n+'.json'
+    if os.path.exists(S+n+'.log'): return
+    try: p=subprocess.run([A,'read',img,'--to','json','--out',out,'--overwrite'],capture_output=True,text=True,timeout=100); s=p.stdout+p.stderr+f'\nexit {p.returncode}'
+    except subprocess.TimeoutExpired: s='exit timeout'
+    open(S+n+'.log','w').write(s)
+with ThreadPoolExecutor(4) as e: list(e.map(run,jobs))
+num=lambda v:isinstance(v,(int,float)) and not isinstance(v,bool)
+def scale(vs):
+    vs=[v for v in vs if num(v)]
+    if not vs: return None
+    if min(vs)>0 and max(vs)/min(vs)>300: return lambda v:math.log10(v) if v>0 else -99, (math.log10(max(vs))-math.log10(min(vs)))
+    return (lambda v:v),(max(vs)-min(vs))
+def pair(T,V):   # one to one, nearest first; coordinates already in shares of the range
+    c=sorted((max(abs(a-b) for a,b in zip(t,v)),i,k) for i,t in enumerate(T) for k,v in enumerate(V) if all(abs(a-b)<=.02 for a,b in zip(t,v)))
+    I,K=set(),set()
+    for _,i,k in c:
+        if i not in I and k not in K: I.add(i);K.add(k)
+    return len(I)
+def score(t,n,truth):
+    log=open(S+n+'.log').read(); kind=next((l.split('read as ')[1].strip(' .') for l in log.splitlines() if 'read as ' in l and 'not recogn' not in l),None)
+    if 'not read, as' in log: return 'axes not read',0,0,log
+    if not os.path.exists(S+n+'.json'): return 'nothing written',0,0,log
+    v=json.load(open(S+n+'.json')); ser=v.get('series') or []
+    if t=='vertical box':
+        got=sum(len(s.get('tuples',[])) for s in ser); return f'as {kind}',0,0,log
+    if 'bar' in t:
+        T=[p['y'] for s in truth for p in s['data'] if num(p.get('y'))]
+        V=[p['Value'] for s in ser for p in s.get('tuples',[]) if num(p.get('Value'))]
+        if not T: return 'no truth',None,None,log
+        f,_=scale(T) ; w=max(map(abs,T)) if f(10)==10 else scale(T)[1]
+        k=pair([(f(a)/w,) for a in T],[(f(a)/w,) for a in V]); return f'as {kind}',k/len(T),k/max(1,len(V)),log
+    P=[(p.get('x'),p.get('y')) for s in truth for p in s['data']]
+    if not all(num(x) for x,_ in P):
+        names=[]
+        for x,_ in P:
+            if x not in names: names.append(x)
+        fix=lambda x:names.index(x)+1
+    else: fix=lambda x:x
+    V=[[(p.get('X',p.get('position')),p.get('Y',p.get('Value'))) for p in s.get('points',s.get('tuples',[]))] for s in ser]
+    V=[[p for p in s if num(p[0]) and num(p[1])] for s in V]
+    TS=[[(fix(p['x']),p['y']) for p in s['data'] if num(p.get('y'))] for s in truth]
+    al=[p for s in TS for p in s]
+    if not al: return 'no truth',None,None,log
+    fx,wx=scale([p[0] for p in al]); fy,wy=scale([p[1] for p in al]); wx=wx or 1; wy=wy or 1
+    g=lambda s:[(fx(a)/wx,fy(b)/wy) for a,b in s]
+    TS=[g(s) for s in TS]; V=[sorted(g(s)) for s in V]
+    if t=='scatter':
+        a=[p for s in TS for p in s]; b=[p for s in V for p in s]; k=pair(a,b) if len(a)*len(b)<4e7 else 0
+        return f'as {kind}',k/len(a),k/max(1,len(b)),log
+    def on(p,s):
+        x,y=p
+        near=[q for q in s if abs(q[0]-x)<=.02]
+        if any(abs(q[1]-y)<=.02 for q in near): return True
+        for a,b in zip(s,s[1:]):
+            if a[0]<=x<=b[0] and b[0]>a[0]: return abs(a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0])-y)<=.02
+        return False
+    # each true line against one read line; and the reverse, what was read that is on some true line
+    m=sorted(((sum(on(p,s) for p in ts),i,k) for i,ts in enumerate(TS) for k,s in enumerate(V)),reverse=True); I,K,h=set(),set(),0
+    for c,i,k in m:
+        if i not in I and k not in K: I.add(i);K.add(k);h+=c
+    b=[p for s in V for p in s]; st=[sorted(s) for s in TS]; ok=sum(any(on(p,s) for s in st) for p in b)
+    return f'as {kind}',h/len(al),ok/max(1,len(b)),log
+if __name__=='__main__':
+    for t in sorted(by):
+        R=[(n,)+score(t,n,tr) for tt,n,_,tr in jobs if tt==t]; R=[r for r in R if r[2] is not None]
+        q=lambda a,b:sum(r[2]>=a and r[3]>=b for r in R)
+        print(f"{t}: {len(R)} figures; right (95% found, 90% true) {q(.95,.9)}; mostly (80/80) {q(.8,.8)}; half {q(.5,.5)}; mean found {sum(r[2] for r in R)/len(R):.2f}", dict(collections.Counter(r[1] for r in R)))
+        if '-v' in sys.argv:
+            for r in R: print('   ',r[0],r[1],f'{r[2]:.2f} {r[3]:.2f}')
