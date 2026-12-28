@@ -19,18 +19,19 @@ same commit as the work. Where a line says *suggested*, it is Claude's suggestio
 - [x] The shaded band around a line, read into the error columns; the same for AI agents (details below)
 - [ ] David has tried it on his own figures
 
-The order of 3.5 to 3.11 is *suggested*; the web version comes last (David, 2026-12-28). The old roadmap had
-only a name for 3.8, 3.9 and 3.11: what they say is Claude's reading of it, for David to correct.
+The versions and their order are David's (2026-12-28). The old roadmap had only a name for the typed error cells, 3.7 and
+3.9: what they say is Claude's reading of it, for David to correct.
 
-## 3.5: boxes
+## 3.5: boxes, and errors typed in
 
 - [ ] **Box plots read automatically:** the two whisker ends, the quartiles and the median of every box, upright and
       sideways, filled and not, several to a category. Today each box takes five clicks
 - [ ] **Candlesticks** by the same method: they are boxes with whiskers too, and take four clicks each
 - [ ] **Outliers:** the points drawn beyond a box's whiskers. The table has no place for them yet
 - [ ] **`plottracer read` recognizes** bubble and mosaic charts without `--type`
+- [ ] **Error cells that can be typed in:** an error's value typed in the table moves its cap on the figure
 
-## 3.6: lines and points read better
+## 3.6: lines and points read better, and forest plots
 
 - [ ] Bands of three lines and more over each other: better told apart
 - [ ] Scatter markers read into two series, where the color tolerance reaches the next entry's shade: 3230 of the 29,315
@@ -39,29 +40,22 @@ only a name for 3.8, 3.9 and 3.11: what they say is Claude's reading of it, for 
       wrong. Not kept (*suggested by Claude, for David to try and correct*)
 - [ ] The marker model where each series has an ink of its own, for "Keep only the markers" (*suggested by Claude, for
       David to try and correct*)
+- [ ] **Forest plots:** categories down the side, a marker with an interval on each row (`docs/error-bars-design.md`).
+      Skipped on 2026-12-20, placed here by David on 2026-12-28
 
-## 3.7: forest plots
-
-- [ ] Categories down the side, a marker with an interval on each row (`docs/error-bars-design.md`). Skipped on 2026-12-20,
-      placed here once whiskers are read well
-
-## 3.8: error cells that can be typed in
-
-- [ ] An error's value typed in the table moves its cap on the figure
-
-## 3.9: extraction checked by a second method
+## 3.7: extraction checked by a second method
 
 - [ ] What was read is checked by another way of reading it, and what disagrees is shown
 
-## 3.10: autotrace
+## 3.8: autotrace
 
 - [ ] Not described yet
 
-## 3.11: the data and plot model reviewed
+## 3.9: the data and plot model reviewed
 
 - [ ] What each graph type records, against what is needed to draw the figure again
 
-## 3.12: the web version
+## 4.0: the web version
 
 - [ ] Where it opens: David's to decide. *Suggested: plottracer.com/app*
 - [ ] A host that takes a 29 MB file. With the two headers of `web/build.sh` the models run on up to four threads,
