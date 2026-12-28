@@ -325,10 +325,8 @@ impl View<'_> {
             let seen: Vec<Color> = rows.filter_map(far_end).collect();
             (seen.len() * 4 >= n && seen.len() >= 3).then(|| middle(seen))
         };
-        let grid = match (ends(ticks..reach.min(self.h)), ends(self.h.saturating_sub(reach)..self.h.saturating_sub(ticks))) {
-            (Some(p), Some(q)) if far(p, q) < OTHER * 2.0 => Some(p),
-            _ => None,
-        };
+        let (first_rows, last_rows) = (ticks..reach.min(self.h), self.h.saturating_sub(reach)..self.h.saturating_sub(ticks));
+        let at_ends = (ends(first_rows.clone()), ends(last_rows.clone()));
         // the whisker's own color: the strongest near the box, which a fainter line of the grid along it has not
         let stem_color = (2..14).filter_map(|i| {
             let v = edge as isize + out * i;
@@ -338,8 +336,25 @@ impl View<'_> {
             let own = self.at(u, v);
             (far(own, beside), own)
         }).max_by(|x, y| x.0.total_cmp(&y.0)).map(|c| c.1);
-        // a whisker that itself reaches the end of the plot is no line of the grid
-        let grid = grid.filter(|&g| stem_color.is_some_and(|s| far(s, g) > OTHER * 1.5));
+        let grid = match (at_ends, stem_color) {
+            // the whisker itself may reach one end of the plot: the line of the grid is what the other end shows
+            ((Some(p), Some(q)), Some(s)) => {
+                let (line, other) = if far(p, s) > far(q, s) { (p, q) } else { (q, p) };
+                (far(line, s) > OTHER * 1.5 && (far(p, q) < OTHER * 2.0 || far(other, s) < far(line, s))).then_some(line)
+            }
+            _ => None,
+        };
+        // a dotted line of the grid in the whisker's own color: its longest dot. A whisker drawn solid ends where they begin
+        let dots = match (at_ends, stem_color) {
+            ((Some(p), Some(q)), Some(s)) if grid.is_none() && far(p, s).min(far(q, s)) < OTHER * 2.0 => {
+                let longest = |rows: std::ops::Range<usize>| {
+                    let mut run = 0;
+                    rows.map(|v| { run = if far_end(v).is_some() { run + 1 } else { 0 }; run }).max().unwrap_or(0)
+                };
+                Some(longest(first_rows).min(longest(last_rows)))
+            }
+            _ => None,
+        };
         // a row outward: how wide the ink through the middle is, and its middle
         let row = |i: usize| -> Option<(usize, usize)> {
             let v = edge as isize + out * i as isize;
@@ -377,6 +392,9 @@ impl View<'_> {
         while let Some((w, _)) = row(i) {
             if w == 0 {
                 gap += 1;
+                if gap == 2 && dots.is_some_and(|d| dash > 3 * d) {
+                    break;
+                }
                 if gap > longest_gap * 2 + 2 || (last.is_none() && gap > 8) {
                     // a dashed line with wide gaps: the next dash is as long as those before it
                     let narrow = |k: usize| row(k).is_some_and(|r| r.0 > 0 && r.0 <= stem);
