@@ -6,6 +6,7 @@ pub mod bar_fill;
 pub mod bar_outline;
 pub mod bar_split;
 pub mod blob_detect;
+pub mod box_find;
 pub mod category_axis_from_fragments;
 pub mod category_extent;
 pub mod challenge_score;
