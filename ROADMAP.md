@@ -93,7 +93,8 @@ of what was read is true.
       set by hand, 133 are read right, from 115
 - [x] Legends found only in part, names with a wide space in them, and samples right of their names. The frame of the plot,
       in pieces between its ticks, was recorded as markers of a gray or pale series
-- [ ] With no legend, the mixed shades of bands over each other are read as series (`fixtures/bands/three.png`)
+- [x] With no legend, the mixed shades of bands over each other were read as series, and so were gridlines seen through a
+      band. In `fixtures/bands/three.png` the three lines are read whole, and three short bits of gridline stay
 - [x] Error bars and bands recorded without being asked for: by `plottracer read`, wherever Auto-extract sees some, and on
       bar charts where a stem stands free on a quarter of the bars or more. The columns are called Error, or what
       `--errors` says

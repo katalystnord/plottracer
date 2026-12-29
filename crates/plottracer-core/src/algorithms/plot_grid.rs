@@ -22,6 +22,8 @@ pub struct PlotGrid {
 const INK: f64 = 14.0;
 /// Two gridlines' colors are no further apart.
 const ONE_COLOR: f64 = 40.0;
+/// And the same color is this near.
+const SAME: f64 = 10.0;
 /// A gridline is at most this thick.
 const THICK: usize = 3;
 /// Its dashes are at most this far apart.
@@ -64,6 +66,19 @@ impl Plot<'_> {
         far(self.at(a, c), self.paper) > INK
     }
 
+    /// What a line along `c` is drawn on there: paper, or the band whose color is on both sides of it.
+    fn beside(&self, a: usize, c: usize) -> Option<[f64; 3]> {
+        let (p, q) = (c - THICK, c + THICK);
+        if !self.ink(a, p) && !self.ink(a, q) {
+            return Some(self.paper);
+        }
+        // a band goes on there; the two edges of a marker do not
+        let on = self.at(a, p);
+        let out = [c.saturating_sub(2 * THICK).max(self.across.0), (c + 2 * THICK).min(self.across.1 - 1)];
+        let same = |c: usize| far(self.at(a, c), on) <= INK;
+        (same(q) && (same(out[0]) || same(out[1]))).then_some(on)
+    }
+
     /// The color of the thin line along `c`, where there is one across the plot.
     fn line_at(&self, c: usize) -> Option<[f64; 3]> {
         let (from, to) = self.along;
@@ -71,25 +86,35 @@ impl Plot<'_> {
             return None;
         }
         let (mut covered, mut open, mut last) = (0usize, 0usize, None::<usize>);
-        let mut colors: Vec<[f64; 3]> = Vec::new();
+        // its color on paper, and on a band as it would be on paper
+        let (mut colors, mut on_bands): (Vec<[f64; 3]>, Vec<[f64; 3]>) = Default::default();
+        let mut seen = 0usize;
         for a in from..to {
-            let clear = |c: usize| !self.ink(a, c);
-            // its paper is close on both sides; where something else is drawn over it, nothing can be said
-            let thin = clear(c - THICK) && clear(c + THICK);
-            if !thin {
+            // what it is drawn on is close on both sides, paper or a band; where something else is drawn over it, nothing
+            // can be said
+            let Some(on) = self.beside(a, c).filter(|on| far(*on, self.paper) <= INK || far(self.at(a, c), *on) > INK) else {
                 last = last.map(|_| a);
                 continue;
-            }
+            };
             open += 1;
-            if self.ink(a, c) {
+            if far(self.at(a, c), on) > INK {
                 covered += last.map_or(1, |l| if a - l <= DASH { a - l } else { 1 }).min(open);
                 last = Some(a);
-                colors.push(self.at(a, c));
+                seen += 1;
+                let v = self.at(a, c);
+                if on == self.paper {
+                    colors.push(v);
+                } else {
+                    on_bands.push(std::array::from_fn(|k| (self.paper[k] + v[k] - on[k]).clamp(0.0, 255.0)));
+                }
             }
         }
         let long = to - from;
-        if open * 2 < long || (covered.min(open) as f64) < ACROSS * open as f64 || colors.len() * 5 < open {
+        if open * 2 < long || (covered.min(open) as f64) < ACROSS * open as f64 || seen * 5 < open {
             return None;
+        }
+        if colors.len() * 5 < seen {
+            colors = on_bands;
         }
         // dots and thin lines fade into the paper, so each short stretch gives its strongest color. The line's is the
         // middle one of those: an error bar on a gridline is stronger still, and stands on less than half of it
@@ -137,7 +162,11 @@ fn even_ones(at: &[usize], ends: (usize, usize)) -> Vec<usize> {
             };
             let of: Vec<usize> = at.iter().copied().filter(|v| whole(*v)).collect();
             let framed = whole(ends.0) || whole(ends.1) || whole(ends.1.saturating_sub(1));
-            if of.len() > best.len() && (of.len() >= 3 || framed) {
+            // a grid goes through the whole plot: two lines at two of ten such places are limits drawn on it
+            let inside = |v: f64| v >= ends.0 as f64 + step / 4.0 && v < ends.1 as f64 - step / 4.0;
+            let places = (-99..=99).filter(|n| inside(a as f64 + f64::from(*n) * step)).count();
+            let filled = if of.len() == 2 { places <= 3 } else { of.len() * 2 >= places };
+            if of.len() > best.len() && filled && (of.len() >= 3 || framed) {
                 best = of;
             }
         }
@@ -164,15 +193,24 @@ pub fn without_plot_grid(rgba: &[u8], width: usize, height: usize, paper: [f64; 
     let area = Area { x1: area.x1.min(width), y1: area.y1.min(height), ..area };
     let (x, y) = ((area.x0, area.x1), (area.y0, area.y1));
     for (level, lines, along, across) in [(true, &grid.level, x, y), (false, &grid.upright, y, x)] {
-        let p = Plot { rgba, width, paper, along, across, level };
+        // what the first way left where two gridlines cross goes the second
+        let before = out.clone();
+        let (p, whole) = (Plot { rgba: &before, width, paper, along, across, level }, Plot { rgba, width, paper, along, across, level });
         for &c in lines {
-            let Some(color) = p.line_at(c) else { continue };
+            let Some(color) = whole.line_at(c) else { continue };
             for a in along.0..along.1 {
-                let crossed = p.ink(a, c - THICK) && p.ink(a, c + THICK);
+                let on = if p.ink(a, c - THICK) && p.ink(a, c + THICK) { p.beside(a, c) } else { Some(paper) };
+                // along the edge of a band the sides differ, and what has the grid's color between them is the grid
+                let (one, other) = (p.at(a, c - THICK), p.at(a, c + THICK));
+                let at_edge = far(p.at(a, c), color) <= SAME && far(one, color) > ONE_COLOR && far(other, color) > ONE_COLOR;
+                let Some(on) = on.or(at_edge.then_some(one)) else { continue };
+                // drawn under a band, or over it
+                let line = if on == paper { color } else { std::array::from_fn(|k| (color[k] - paper[k] + on[k]).clamp(0.0, 255.0)) };
                 for q in c + 1 - THICK..c + THICK {
-                    if !crossed && mixed(p.at(a, q), color, paper) {
+                    // on a band, where colors are closer, something stronger than the gridline is drawn over it
+                    if (mixed(p.at(a, q), line, on) || mixed(p.at(a, q), color, on)) && (on == paper || far(p.at(a, q), on) <= far(line, on) + INK) {
                         let i = p.index(a, q);
-                        (0..3).for_each(|k| out[i + k] = paper[k] as u8);
+                        (0..3).for_each(|k| out[i + k] = on[k] as u8);
                     }
                 }
             }

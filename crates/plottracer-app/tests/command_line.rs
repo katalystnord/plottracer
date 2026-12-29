@@ -550,6 +550,39 @@ fn error_bars_on_bars_are_recorded_and_outlines_are_none() {
     }
 }
 
+/// 3.8: with no legend, the shades of bands and of where they overlap are no series, nor is a grid seen through them.
+#[test]
+fn bands_over_each_other_are_no_series() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/bands/bands.json"))).unwrap();
+    for (figure, ext) in [("one", "png"), ("two", "png"), ("three", "png"), ("soft", "png")] {
+        let out = folder("bands").join(format!("{figure}.json"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/bands/{figure}.{ext}"))), "--to", "json", "--out", at(&out)]);
+        let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+        let anchors = &truth[figure]["calibration"]["anchors"];
+        let on = |axis: [&str; 2], pixel: &str, v: f64| {
+            let of = |k: &str, w: &str| anchors[k][w].as_f64().unwrap();
+            of(axis[0], "value") + (v - of(axis[0], pixel)) * (of(axis[1], "value") - of(axis[0], "value")) / (of(axis[1], pixel) - of(axis[0], pixel))
+        };
+        let lines: Vec<Vec<(f64, f64)>> = got["series"].as_array().unwrap().iter().filter_map(|s| s["points"].as_array()).map(|p| p.iter().filter_map(|p| Some((p["X"].as_f64()?, p["Y"].as_f64()?))).collect()).collect();
+        let want = truth[figure]["series"].as_object().unwrap();
+        // "Series 1 2" is a second piece in the ink of "Series 1"
+        let inks: std::collections::BTreeSet<String> = got["series"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap().split(' ').take(2).collect::<Vec<_>>().join(" ")).filter(|n| n.starts_with("Series")).collect();
+        assert_eq!(inks.len(), want.len(), "{figure}: {}", said.err);
+        let mut every: Vec<(f64, f64)> = Vec::new();
+        for (name, s) in want {
+            let line: Vec<(f64, f64)> = s["line"].as_array().unwrap().iter().map(|p| (on(["x1", "x2"], "px", p[0].as_f64().unwrap()), on(["y1", "y2"], "py", p[1].as_f64().unwrap()))).collect();
+            let missed = |l: &Vec<(f64, f64)>| line.iter().filter(|w| !l.iter().any(|p| (p.0 - w.0).abs() < 0.15 && (p.1 - w.1).abs() < 0.8)).count();
+            let fewest = lines.iter().map(missed).min().unwrap();
+            assert!(fewest * 20 <= line.len(), "{figure} {name}: {fewest} of {} are missing. {}", line.len(), said.err);
+            every.extend(line);
+        }
+        // a few bits of gridline may stay where a band ends
+        let all: Vec<&(f64, f64)> = lines.iter().flatten().collect();
+        let stray = all.iter().filter(|p| !every.iter().any(|w| (p.0 - w.0).abs() < 0.2 && (p.1 - w.1).abs() < 1.5)).count();
+        assert!(stray * 8 <= all.len(), "{figure}: {stray} of {} points are on no line. {}", all.len(), said.err);
+    }
+}
+
 /// 3.8: every slice of a pie or a donut with its share and its name, from beside it or from the legend.
 #[test]
 fn pies_are_read_with_the_names_of_their_slices() {
