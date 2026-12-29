@@ -427,6 +427,7 @@ impl Workspace {
             RunKind::FindLines => self.find_lines(None, &Default::default()).found.is_some(),
             RunKind::FindOne(at) => self.find_lines(None, &crate::extraction_runs::FindOptions { at: Some(*at), ..Default::default() }).found.is_some(),
             RunKind::AutoExtract if self.is_heatmap() => self.auto_extract_cells(),
+            RunKind::AutoExtract if self.is_pie() => self.auto_extract_slices(),
             RunKind::AutoExtract => self.auto_extract(),
             RunKind::DetectLegend => self.detect_legend(),
             RunKind::Check => {
@@ -472,7 +473,7 @@ impl Workspace {
     /// Why Auto-extract is grayed on this figure, or None when it applies.
     pub fn auto_extract_greyed(&self) -> Option<&'static str> {
         let by_hand = self.challenge.by_hand();
-        if self.is_heatmap() && !by_hand {
+        if (self.is_heatmap() || self.is_pie()) && !by_hand {
             return None;
         }
         auto_extract_all_greyed(&self.session.auto_extract_config(), by_hand)

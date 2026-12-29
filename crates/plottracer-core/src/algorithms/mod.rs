@@ -37,6 +37,7 @@ pub mod marker_fit;
 pub mod marker_shape;
 pub mod mosaic_read;
 pub mod nonlinear_fit;
+pub mod pie_read;
 pub mod rule_join;
 pub mod sample_pixel;
 pub mod segment_fill;

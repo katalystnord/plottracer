@@ -51,6 +51,7 @@ pub mod paged;
 pub mod panel_width;
 pub mod panel;
 pub mod overlays;
+pub mod pie;
 pub mod places;
 pub mod rail;
 pub mod raster;

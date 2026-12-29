@@ -1,0 +1,282 @@
+{
+ "plain": {
+  "start": 90,
+  "slices": [
+   [
+    "Hydro",
+    41.0
+   ],
+   [
+    "Nuclear",
+    30.0
+   ],
+   [
+    "Wind",
+    20.0
+   ],
+   [
+    "Solar",
+    2.0
+   ],
+   [
+    "Biomass",
+    7.0
+   ]
+  ]
+ },
+ "other-way": {
+  "start": 0,
+  "slices": [
+   [
+    "Hydro",
+    41.0
+   ],
+   [
+    "Nuclear",
+    30.0
+   ],
+   [
+    "Wind",
+    20.0
+   ],
+   [
+    "Solar",
+    2.0
+   ],
+   [
+    "Biomass",
+    7.0
+   ]
+  ]
+ },
+ "legend": {
+  "start": 90,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "donut": {
+  "start": 90,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "thin-donut": {
+  "start": 90,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "outlined": {
+  "start": 90,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "grays": {
+  "start": 90,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "pulled-out": {
+  "start": 90,
+  "slices": [
+   [
+    "Hydro",
+    41.0
+   ],
+   [
+    "Nuclear",
+    30.0
+   ],
+   [
+    "Wind",
+    20.0
+   ],
+   [
+    "Solar",
+    2.0
+   ],
+   [
+    "Biomass",
+    7.0
+   ]
+  ]
+ },
+ "small": {
+  "start": 90,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "many": {
+  "start": 90,
+  "slices": [
+   [
+    "Site A",
+    18.0
+   ],
+   [
+    "Site B",
+    15.0
+   ],
+   [
+    "Site C",
+    13.0
+   ],
+   [
+    "Site D",
+    12.0
+   ],
+   [
+    "Site E",
+    10.0
+   ],
+   [
+    "Site F",
+    9.0
+   ],
+   [
+    "Site G",
+    8.0
+   ],
+   [
+    "Site H",
+    7.0
+   ],
+   [
+    "Site I",
+    5.0
+   ],
+   [
+    "Site J",
+    3.0
+   ]
+  ]
+ },
+ "one-half": {
+  "start": 90,
+  "slices": [
+   [
+    "Yes",
+    50.0
+   ],
+   [
+    "No",
+    50.0
+   ]
+  ]
+ },
+ "all-pulled-out": {
+  "start": 90,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ }
+}

@@ -768,6 +768,12 @@ impl Workspace {
         if !entries.is_empty() {
             return Ok(bare(entries));
         }
+        Ok(bare(self.legend_entries(img, legend)?))
+    }
+
+    /// What the legend names, each with its color.
+    pub(crate) fn legend_entries(&mut self, img: &Raster, legend: DataArea) -> Result<Vec<LegendEntry>, String> {
+        let bx = as_box(&legend);
         // the picture itself: the legend is masked for every reader, never for its own read
         let parts = self.parts_on_figure();
         let readers = self.extraction.inputs.readers.clone().ok_or(NO_READER)?;
@@ -778,7 +784,7 @@ impl Workspace {
             let read: Vec<_> = pairs.iter().map(|(name, _)| readers.words(img, &grown(name, 2.0), false)).collect();
             let names: Vec<String> = read.into_iter().map(|w| w.map(|w| name_of(&w))).collect::<Result<_, _>>()?;
             if names.iter().all(|n| !n.is_empty()) {
-                return Ok(bare(names.into_iter().zip(pairs).map(|(n, (name, sample))| entry_of(n, name, sample, &img.rgba, img.width, img.height)).collect()));
+                return Ok(names.into_iter().zip(pairs).map(|(n, (name, sample))| entry_of(n, name, sample, &img.rgba, img.width, img.height)).collect());
             }
         }
         // a sample is not text: left in, a swatch is read as a letter of the name beside it
@@ -787,7 +793,7 @@ impl Workspace {
         let words = readers.words(&bare_names, &grown(&bx, 0.0), true)?;
         // a read word's box can reach a pixel past the legend it was read in
         let around = as_box(&DataArea { x: bx.x0 - 3.0, y: bx.y0 - 3.0, width: bx.x1 - bx.x0 + 6.0, height: bx.y1 - bx.y0 + 6.0 });
-        Ok(bare(read_legend_from_pixels(&words, &img.rgba, img.width, img.height, &around)))
+        Ok(read_legend_from_pixels(&words, &img.rgba, img.width, img.height, &around))
     }
 
     fn auto_extract_in(&mut self) -> Result<(), String> {

@@ -157,5 +157,5 @@ pub fn auto_axes_applies<S: AsRef<str>>(axes_kind: &str, has_category_ticks: boo
     if axes_kind == "xy" && has(&["x1", "x2", "y1", "y2"]) && step_keys.len() == 4 + key {
         return true;
     }
-    has_category_ticks && has(&["c1", "c2"])
+    axes_kind == "pie" || (has_category_ticks && has(&["c1", "c2"]))
 }

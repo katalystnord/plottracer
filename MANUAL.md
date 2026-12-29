@@ -171,7 +171,13 @@ printed, such as `12°30'W`, and are recorded as decimal degrees. Log and date a
 are options on the card.
 When every reference is placed, press **Calibrate**. The card shows **Calibrated ✓**.
 
-**Pie and donut charts** are calibrated from the **outline**, not from the center.
+**Pie and donut charts** are read by two buttons. **Automatic outline detection** places three points on the rim; press
+**Calibrate**, and **Auto-extract all slices** finds the edges of every slice, names the slices from the legend or from
+what is printed beside them, and compares each with the percentage printed on it. One slice pulled out of the pie is
+measured between the edges of its two neighbors. A tilted pie, half a pie, or one whose slices all stand apart is read by
+hand, as follows, and so is anything you want to correct.
+
+By hand a pie is calibrated from the **outline**, not from the center.
 Click three or more points around the rim - three fit a circle exactly, five or more
 fit an ellipse and let the app tell you how well the rim really is one - and the
 center is worked out from them. Nothing asks you to click the middle, because a

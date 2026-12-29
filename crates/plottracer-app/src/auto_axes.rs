@@ -116,6 +116,10 @@ impl PlotTracerApp {
         if self.auto_axes.busy() || !self.w.auto_axes_apply() {
             return;
         }
+        if self.w.is_pie() {
+            self.w.place_outline(&img);
+            return;
+        }
         // a drawn figure whose labels are shapes has no text to read: the picture reader reads it instead, and it
         // always reads one with a color key, which is looked for in the pixels
         if let Some(d) = self.w.extraction.inputs.drawing.clone().filter(|_| !self.w.has_key_steps()) {

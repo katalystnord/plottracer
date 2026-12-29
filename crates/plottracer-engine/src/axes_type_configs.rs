@@ -1372,7 +1372,7 @@ pub fn spider_axes_config() -> AxesTypeConfig {
 pub fn pie_axes_config() -> AxesTypeConfig {
     AxesTypeConfig {
         auto_extract_kind: Some(AutoExtractKind::None),
-        auto_extract_refusal: Some("Auto-extract finds a filled shape\u{2019}s middle; a slice is measured by its two edges. Click each boundary in turn."),
+        auto_extract_refusal: Some("Auto-extract finds a filled shape\u{2019}s middle; a slice is measured by its two edges. Auto-extract all slices finds them, or click each in turn."),
         data_dim: 1,
         value_labels: vec!["Value"],
         global_fields: vec![

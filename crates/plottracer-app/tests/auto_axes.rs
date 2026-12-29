@@ -786,3 +786,23 @@ fn names_along_the_bottom_of_an_xy_graph_say_to_pick_line() {
     assert_eq!(a.w().calib.refusal, None);
     a.calibrate();
 }
+
+/// 3.8: the two buttons on a pie: its outline, then every slice, each one step to undo.
+#[test]
+fn a_pie_is_read_by_two_buttons() {
+    let mut a = with_models("Pie / Donut", "pie-filler-composition");
+    a.press("Automatic outline detection");
+    a.calibrate();
+    assert!(a.w().session.is_calibrated());
+    a.press("Data extraction");
+    a.press("Auto-extract all slices");
+    wait(&mut a, "the slices", |a| !a.w().extraction.busy());
+    a.shot("auto-extract-pie");
+    let names: Vec<String> = a.w().session.get_tuple_rows(None).iter().map(|r| r.label.clone()).collect();
+    assert_eq!(names, ["Cellulose", "Lignin", "Hemicellulose", "Ash", "Extractives"]);
+    let read: Vec<f64> = a.w().session.get_tuple_rows(None).iter().filter_map(|r| r.derived).collect();
+    assert_eq!(read.len(), 5, "{read:?}");
+    for (got, want) in read.iter().zip([42.0, 23.0, 18.0, 9.0, 8.0]) {
+        assert!((got - want).abs() < 0.2, "{read:?}");
+    }
+}

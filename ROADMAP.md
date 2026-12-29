@@ -90,8 +90,12 @@ of what was read is true.
 - [x] A scatter plot whose points have a color each: every one is recorded. Markers in two shades are recorded once
 - [ ] With no legend, the mixed shades of bands over each other are read as series (`fixtures/bands/three.png`)
 - [ ] Error bars and bands recorded without being asked for
-- [ ] Pie, spider, polar and ternary figures, which stop at their axes (*suggested: the center of a pie and the spokes of a
-      radar chart first*)
+- [x] Pies and donuts, which stopped at their axes: the outline, every slice and its name are read in one go, in the window
+      by two buttons. Of 240 drawn at random (2 to 10 slices, half of them compressed or small), 202 are read with every
+      share within 0.7 of a percent, and 90% of their names; about ten cannot be read, as two slices beside each other have
+      one color and no line between them
+- [ ] Spider, polar and ternary figures, which stop at their axes, and tilted pies (*suggested: the spokes of a spider
+      chart can be found from their lines*)
 - [x] It says which figures it doubts: after several pictures `plottracer read` names those that have something to check. Of 145
       published figures, 78% of those with nothing to check were read right, and 32% of the others
 - [ ] The same 150 figures measured again after each release

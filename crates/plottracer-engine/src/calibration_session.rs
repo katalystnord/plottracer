@@ -2377,6 +2377,16 @@ impl CalibrationSession {
         }
     }
 
+    /// Drops the slice in hand of a chain, which only holds the edge it shares with the last: the ring is read, and no
+    /// click is to come.
+    pub fn end_chain(&mut self) {
+        let Some(open) = self.cursors[self.active_dataset_index].tuple_index else { return };
+        let d = self.get_dataset();
+        if self.config.chain_tuples == Some(true) && tuple_at(d, open).is_some_and(|t| Self::own_slot_values(d, t).iter().any(|v| v.is_none())) {
+            self.discard_tuple(open);
+        }
+    }
+
     /// Removes a tuple AND the pixels only it held, the other tuples keeping their pixels.
     fn discard_tuple(&mut self, tuple_index: i64) {
         let ai = self.active_dataset_index;

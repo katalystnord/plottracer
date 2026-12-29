@@ -67,6 +67,7 @@ pub mod ocr_words_to_ticks;
 pub mod ods_export;
 pub mod pdf_detect;
 pub mod pdf_drawing;
+pub mod pie_names;
 pub mod picture_axes;
 pub mod printed_power;
 pub mod project_container;

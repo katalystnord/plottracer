@@ -62,10 +62,10 @@ pub struct OcrWord {
 }
 
 #[derive(Clone, Debug)]
-struct TextLine {
-    text: String,
-    r#box: IBox,
-    size: f64,
+pub(crate) struct TextLine {
+    pub(crate) text: String,
+    pub(crate) r#box: IBox,
+    pub(crate) size: f64,
 }
 
 fn inside(b: &IBox, r: &IBox) -> bool {
@@ -79,7 +79,7 @@ fn or_else(a: f64, b: f64) -> f64 {
 
 /// Text pieces joined into the legend's lines of text: pieces that overlap in height and follow each other closely;
 /// a wider gap starts another entry (a legend set in columns). Top to bottom, then left to right.
-fn lines_of(pieces: Vec<TextLine>) -> Vec<TextLine> {
+pub(crate) fn lines_of(pieces: Vec<TextLine>) -> Vec<TextLine> {
     let mut sorted: Vec<TextLine> = pieces.into_iter().filter(|p| !trim(&p.text).is_empty()).collect();
     js::sort_by(&mut sorted, |a, b| or_else(a.r#box.y0 - b.r#box.y0, a.r#box.x0 - b.r#box.x0));
     let mut lines: Vec<TextLine> = Vec::new();
@@ -261,7 +261,7 @@ pub fn read_legend_from_pixels(words: &[OcrWord], rgba: &[u8], width: usize, hei
     let mut out = Vec::new();
     for l in lines {
         let strip = strip_of(l);
-        let colour = swatch_fill(rgba, width, height, &strip).or_else(|| sample_ink(rgba, width, height, &strip));
+        let colour = fill_of(rgba, width, height, &strip).or_else(|| sample_ink(rgba, width, height, &strip));
         let kind = colour.and_then(|c| sample_kind(rgba, width, &strip, c, l.r#box.y1 - l.r#box.y0));
         out.push(LegendEntry {
             name: l.text.clone(),
@@ -308,6 +308,59 @@ fn sample_kind(rgba: &[u8], width: usize, strip: &IBox, colour: Rgb, text_height
         return Some((SampleKind::Marker, IBox { x0: x0 - 1.0, y0: y0 - 1.0, x1: x1 + 1.0, y1: y1 + 1.0 }));
     }
     None
+}
+
+/// The color a sample is filled with: the flat color there is most of, or what its outline holds where that color is the
+/// outline's own.
+fn fill_of(rgba: &[u8], width: usize, height: usize, b: &IBox) -> Option<Rgb> {
+    let flat = swatch_fill(rgba, width, height, b);
+    let outline = |c: &Rgb| c.iter().all(|v| *v <= 45.0);
+    if flat.as_ref().is_some_and(|c| !outline(c)) {
+        return flat;
+    }
+    framed_fill(rgba, width, height, b).or(flat)
+}
+
+/// The color inside a sample that is a frame closed all round, where that is one color and not the paper's. In a compressed
+/// picture a fill is not flat, and in a small one hardly any of it is left, while the outline is as black as ever.
+pub fn framed_fill(rgba: &[u8], width: usize, height: usize, b: &IBox) -> Option<Rgb> {
+    let (x0, y0) = (b.x0.max(0.0).floor() as usize, b.y0.max(0.0).floor() as usize);
+    let (x1, y1) = ((b.x1.ceil().max(0.0) as usize).min(width.checked_sub(1)?), (b.y1.ceil().max(0.0) as usize).min(height.checked_sub(1)?));
+    let at = |x: usize, y: usize| -> Rgb { std::array::from_fn(|k| f64::from(rgba[(y * width + x) * 4 + k])) };
+    if x1 < x0 + 4 || y1 < y0 + 4 {
+        return None;
+    }
+    let far = |p: &Rgb, q: &Rgb| js::max_of([(p[0] - q[0]).abs(), (p[1] - q[1]).abs(), (p[2] - q[2]).abs()]);
+    // the outline is the darkest there is: a dark fill is still lighter
+    let ink = (y0..=y1).flat_map(|y| (x0..=x1).map(move |x| (x, y))).map(|(x, y)| at(x, y)).min_by(|p, q| p.iter().sum::<f64>().total_cmp(&q.iter().sum()))?;
+    let dark = |x: usize, y: usize| far(&at(x, y), &ink) <= 45.0;
+    let (rows, columns) = (|y: usize| (x0..=x1).filter(|&x| dark(x, y)).count(), |x: usize| (y0..=y1).filter(|&y| dark(x, y)).count());
+    // the outline's sides: the first and the last row and column that are dark for most of the frame's length
+    let long = (y0..=y1).map(rows).max()?;
+    let tall = (x0..=x1).map(columns).max()?;
+    if long < 5 || tall < 4 {
+        return None;
+    }
+    let sides = |mut of: Vec<usize>| (of.len() >= 2).then(|| (of.remove(0), of.pop().unwrap_or(0)));
+    let (top, bottom) = sides((y0..=y1).filter(|&y| rows(y) * 10 >= long * 9).collect())?;
+    let (left, right) = sides((x0..=x1).filter(|&x| columns(x) * 10 >= tall * 9).collect())?;
+    // a frame, and not a filled dark sample or a line with a marker on it
+    if long > right - left + 3 || tall > bottom - top + 3 || long * 10 < (right - left + 1) * 9 || tall * 10 < (bottom - top + 1) * 9 {
+        return None;
+    }
+    let inside: Vec<Rgb> = (top + 1..bottom).flat_map(|y| (left + 1..right).map(move |x| (x, y))).filter(|&(x, y)| !dark(x, y)).map(|(x, y)| at(x, y)).collect();
+    if inside.len() < 4 || inside.len() * 4 < (bottom - top - 1) * (right - left - 1) {
+        return None;
+    }
+    let middle: Rgb = std::array::from_fn(|k| {
+        let mut v: Vec<f64> = inside.iter().map(|p| p[k]).collect();
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    });
+    let even = inside.iter().filter(|p| far(p, &middle) <= 25.0).count() * 4 >= inside.len() * 3;
+    // strokes close together are gray in a small picture: only a hue is sure to be a fill
+    let hue = js::max_of(middle) - middle.iter().copied().fold(f64::INFINITY, f64::min) >= 12.0;
+    (even && hue && far(&middle, &paper_colour(rgba, width, height)) > 8.0).then_some(middle)
 }
 
 /// A filled swatch's color: its FILL, not its outline. The flat color (each channel within 12) with the most
@@ -465,7 +518,7 @@ pub fn entry_of(name: String, text_box: IBox, sample: IBox, rgba: &[u8], width: 
         x1: js::min(sample.x1.ceil(), width as f64 - 1.0),
         y1: js::min(sample.y1.ceil(), height as f64 - 1.0),
     };
-    let colour = swatch_fill(rgba, width, height, &strip).or_else(|| sample_ink(rgba, width, height, &strip));
+    let colour = fill_of(rgba, width, height, &strip).or_else(|| sample_ink(rgba, width, height, &strip));
     let kind = colour.and_then(|c| sample_kind(rgba, width, &strip, c, text_box.y1 - text_box.y0));
     LegendEntry { name, colour, sample: kind.map(|k| k.0), text_box, sample_box: Some(kind.map_or(strip, |k| k.1)) }
 }

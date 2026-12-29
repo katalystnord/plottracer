@@ -222,15 +222,15 @@ fn case_8_rows_at_common_x_values() {
 fn case_9_10_and_11_pictures_are_read_into_projects_to_check() {
     let d = folder("read");
     let of = |n: &str| repo().join(format!("samples/{n}.png"));
-    let (lines, pie, bars) = (of("xy-multiseries-modulus"), of("pie-filler-composition"), of("bar-grouped-viability"));
+    let (lines, pie, bars) = (of("xy-multiseries-modulus"), of("pie-tilted-market-segments"), of("bar-grouped-viability"));
     let r = run(&["read", at(&lines), at(&pie), at(&bars), "--to", "csv", "--out", at(&d)]);
     assert_eq!(r.code, 1);
-    assert!(r.err.contains("pie-filler-composition.png: not read, as Pie") && r.err.contains("2 of 3 done"), "{}", r.err);
+    assert!(r.err.contains("pie-tilted-market-segments.png: not read, as Pie") && r.err.contains("2 of 3 done"), "{}", r.err);
     // the figure whose lines have markers is one to look at, the bars are not, and the pie was not read
     let last = r.err.split("2 of 3 done.").nth(1).unwrap();
     assert!(last.contains("Read with nothing to check: 1. Look first at this one:\n  ") && last.contains("xy-multiseries-modulus.png"), "{last}");
-    assert!(!last.contains("bar-grouped") && !last.contains("pie-filler"), "{last}");
-    assert!(!d.join("pie-filler-composition.zip").exists());
+    assert!(!last.contains("bar-grouped") && !last.contains("pie-tilted"), "{last}");
+    assert!(!d.join("pie-tilted-market-segments.zip").exists());
     assert!(!r.err.contains("capturing"), "nothing is said of a window there is not: {}", r.err);
     assert!(r.err.contains("check: Blend A has 9 markers") && !r.err.contains("Undo"), "{}", r.err);
     let mut app = opened(&d.join("xy-multiseries-modulus.zip"));
@@ -469,6 +469,24 @@ fn names_and_outlines_on_a_scatter_plot_are_no_series() {
         for w in want {
             let near = |p: &serde_json::Value| (p["X"].as_f64().unwrap() - w[0].as_f64().unwrap()).abs() < 0.1 && (p["Y"].as_f64().unwrap() - w[1].as_f64().unwrap()).abs() < 0.8;
             assert!(points.iter().any(near), "{figure}: {w} in {points:?}");
+        }
+    }
+}
+
+/// 3.8: every slice of a pie or a donut with its share and its name, from beside it or from the legend.
+#[test]
+fn pies_are_read_with_the_names_of_their_slices() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/pies/pies.json"))).unwrap();
+    for figure in ["plain", "legend", "donut", "pulled-out", "one-half"] {
+        let out = folder("pies").join(format!("{figure}.csv"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/pies/{figure}.png"))), "--to", "csv", "--out", at(&out)]);
+        let csv = read(&out);
+        let got: Vec<(String, f64)> = csv.lines().skip(1).map(|l| (l.split(',').next().unwrap().to_string(), l.rsplit(',').next().unwrap().parse().unwrap())).collect();
+        let want = truth[figure]["slices"].as_array().unwrap();
+        assert_eq!(got.len(), want.len(), "{figure}: {csv} {}", said.err);
+        for (g, w) in got.iter().zip(want) {
+            assert_eq!(g.0, w[0].as_str().unwrap(), "{figure}");
+            assert!((g.1 - w[1].as_f64().unwrap()).abs() < 0.3, "{figure}: {g:?}, not {w}");
         }
     }
 }
