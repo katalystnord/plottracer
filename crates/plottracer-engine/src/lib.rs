@@ -82,6 +82,7 @@ pub mod series_names;
 pub mod bubbles;
 pub mod mosaic;
 pub mod shapes;
+pub mod spider_read;
 pub mod spider_trace_run;
 pub mod spreadsheet_model;
 pub mod starry_import;

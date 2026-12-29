@@ -18,6 +18,7 @@ use plottracer_engine::label_calibration::{read_axes_from_labels, AxesFromLabels
 use plottracer_engine::ocr_region::axis_runs_along_x;
 use plottracer_engine::ocr_words_to_ticks::{Along, TickReading};
 use plottracer_engine::picture_axes::Picture;
+use plottracer_engine::spider_read::SpiderRead;
 use std::sync::Arc;
 
 const NONE_FIXED: &str = "No calibration points could be fixed on this figure - place them by hand: click a point\u{2019}s chip, then the figure.";
@@ -42,6 +43,8 @@ pub struct LabelBand {
 /// What reads a picture's labels. It answers off the drawing thread, and says in a sentence what it could not do.
 pub trait FigureReader {
     fn axes(&self, img: Arc<Raster>, wake: Wake) -> Answer<AxesFromLabels>;
+    /// The center and the axes of a spider chart; None where none was found.
+    fn spider(&self, img: Arc<Raster>, wake: Wake) -> Answer<Option<SpiderRead>>;
     /// The names along a row, and the angle they were read at, in radians.
     fn names(&self, img: Arc<Raster>, band: LabelBand, wake: Wake) -> Answer<(Vec<TickReading>, f64)>;
 }
@@ -71,17 +74,18 @@ struct AskedNames {
 pub struct AutoAxes {
     pub reader: Option<Box<dyn FigureReader>>,
     axes: Option<(Asked, Answer<AxesFromLabels>)>,
+    spider: Option<(Asked, Answer<Option<SpiderRead>>)>,
     names: Option<AskedNames>,
 }
 
 impl AutoAxes {
     pub fn busy(&self) -> bool {
-        self.axes.is_some()
+        self.axes.is_some() || self.spider.is_some()
     }
 
     /// A reader is at work on the axes or on the names.
     pub fn reading(&self) -> bool {
-        self.axes.is_some() || self.names.is_some()
+        self.busy() || self.names.is_some()
     }
 
     pub fn reading_again(&self) -> bool {
@@ -118,6 +122,15 @@ impl PlotTracerApp {
         }
         if self.w.is_pie() {
             self.w.place_outline(&img);
+            return;
+        }
+        if self.w.is_spider() {
+            let Some(reader) = &self.auto_axes.reader else {
+                self.w.calib.refusal = Some(READER_MISSING.into());
+                return;
+            };
+            let answer = reader.spider(img, Self::wake(ctx));
+            self.auto_axes.spider = Some((self.asked(), answer));
             return;
         }
         // a drawn figure whose labels are shapes has no text to read: the picture reader reads it instead, and it
@@ -201,6 +214,17 @@ impl PlotTracerApp {
                 }
             }
         }
+        if let Some((of, answer)) = &mut self.auto_axes.spider {
+            if *of != here {
+                self.auto_axes.spider = None;
+            } else if let Some(read) = answer() {
+                self.auto_axes.spider = None;
+                match read {
+                    Ok(read) => self.w.place_spider(read.as_ref()),
+                    Err(why) => self.w.calib.refusal = Some(why),
+                }
+            }
+        }
         let Some(asked) = &mut self.auto_axes.names else { return };
         if asked.of != here {
             self.auto_axes.names = None;
@@ -268,7 +292,7 @@ impl Workspace {
         self.place_values(key, px, py, value.as_slice());
     }
 
-    fn place_values(&mut self, key: &str, px: f64, py: f64, values: &[String]) {
+    pub(crate) fn place_values(&mut self, key: &str, px: f64, py: f64, values: &[String]) {
         if self.session.choose_step(key) && self.session.handle_calibration_click(px, py) == CalibrationClickResult::AwaitingValue && !values.is_empty() {
             self.session.confirm_calibration_values(values);
         }

@@ -11,6 +11,8 @@ use plottracer_app::auto_axes::{Answer, FigureReader, LabelBand, Wake};
 use plottracer_app::raster::Raster;
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
 use plottracer_core::model::banded_axis::TickConvention;
+use plottracer_core::model::plot_data_axes::AnyAxes;
+use plottracer_engine::spider_read::{SpiderAxis, SpiderRead};
 use plottracer_engine::data_area::DataArea;
 use plottracer_engine::label_calibration::{AxesFromLabels, AxisFromLabels, AxisRead, LabelPair, PastBreak, Side};
 use plottracer_engine::ocr_words_to_ticks::TickReading;
@@ -45,13 +47,14 @@ fn with_models(kind: &str, sample: &str) -> App {
 struct Fake {
     ready: Arc<AtomicBool>,
     axes: Result<AxesFromLabels, String>,
+    spider: Option<SpiderRead>,
     names: Arc<Mutex<Result<Vec<&'static str>, String>>>,
     asked: Arc<Mutex<Vec<LabelBand>>>,
 }
 
 impl Fake {
     fn new() -> Fake {
-        Fake { ready: Arc::new(AtomicBool::new(true)), axes: Err("Could not find the chart's axes: a test.".into()), names: Arc::new(Mutex::new(Ok(vec![]))), asked: Arc::default() }
+        Fake { ready: Arc::new(AtomicBool::new(true)), axes: Err("Could not find the chart's axes: a test.".into()), spider: None, names: Arc::new(Mutex::new(Ok(vec![]))), asked: Arc::default() }
     }
 
     fn give(&self, a: &mut App) {
@@ -63,6 +66,11 @@ impl FigureReader for Fake {
     fn axes(&self, _: Arc<Raster>, _: Wake) -> Answer<AxesFromLabels> {
         let (ready, axes) = (self.ready.clone(), self.axes.clone());
         Box::new(move || ready.load(Ordering::Relaxed).then(|| axes.clone()))
+    }
+
+    fn spider(&self, _: Arc<Raster>, _: Wake) -> Answer<Option<SpiderRead>> {
+        let read = self.spider.clone();
+        Box::new(move || Some(Ok(read.clone())))
     }
 
     fn names(&self, _: Arc<Raster>, band: LabelBand, _: Wake) -> Answer<(Vec<TickReading>, f64)> {
@@ -347,6 +355,45 @@ fn a_type_that_cannot_be_read_so_greys_the_button_and_says_why() {
     fake.give(&mut a);
     a.press(DETECT);
     assert!(!a.0.state().auto_axes.busy() && a.w().calib.refusal.is_none());
+}
+
+fn a_spider(center: Option<f64>) -> SpiderRead {
+    let axis = |i: usize| SpiderAxis { turn: std::f64::consts::TAU * i as f64 / 5.0, name: (i != 3).then(|| format!("Axis named {i}")), at: 150.0, value: center.map(|_| 10.0) };
+    SpiderRead { x: 400.0, y: 300.0, center, axes: (0..5).map(axis).collect() }
+}
+
+fn detect_spider(read: Option<SpiderRead>) -> App {
+    let mut a = App::over("Spider / Radar", "spider-material-profile");
+    Fake { spider: read, ..Fake::new() }.give(&mut a);
+    a.press(DETECT);
+    wait(&mut a, "the spider's axes", |a| !a.0.state().auto_axes.busy());
+    a
+}
+
+/// 3.8: the center and each axis with its name; what was not read is said.
+#[test]
+fn a_spider_s_center_and_axes_are_placed() {
+    let mut a = detect_spider(Some(a_spider(Some(0.0))));
+    assert_eq!((a.w().calib.refusal.clone(), a.w().session.get_repeat_count()), (None, 5));
+    assert!(a.has("5 axes. Check the center, the values and the names, 4 of 5 read, against the figure."));
+    a.calibrate();
+    let Some(AnyAxes::Spider(s)) = a.w().session.get_axes() else { panic!("not calibrated") };
+    assert_eq!((s.get_origin(), s.get_spokes().len(), s.get_spoke_label(2)), ((400.0, 300.0), 5, "Axis named 2".to_string()));
+    assert!((s.project_on_spoke(0, 400.0, 225.0).unwrap().value - 5.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_spider_with_unread_numbers_gets_its_number_of_axes_and_says_so() {
+    let a = detect_spider(Some(a_spider(None)));
+    assert_eq!(a.w().session.get_repeat_count(), 5);
+    assert_eq!(a.w().calib.refusal.as_deref(), Some("5 axes were found, but not their numbers. Click the center, then a point of known value on each axis."));
+    assert!(a.w().session.get_placed_points().0.is_empty());
+}
+
+#[test]
+fn where_no_spider_is_found_it_says_what_to_click() {
+    let a = detect_spider(None);
+    assert!(a.w().calib.refusal.as_deref().unwrap().starts_with("No spider chart was found"));
 }
 
 /// A bar figure at its Categories stage.

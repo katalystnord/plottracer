@@ -23,6 +23,7 @@ pub fn trace_spider_along_spokes(mask: &[u8], width: usize, height: usize, ox: f
         min_run_px: or(opts[2], d.min_run_px),
         ignore_centre_px: or(opts[3], d.ignore_centre_px),
         crossing_max_fraction: or(opts[4], d.crossing_max_fraction),
+        ..d
     };
     let rays: Vec<SpokeRay> = spokes.chunks_exact(3).map(|s| SpokeRay { ux: s[0], uy: s[1], length_px: s[2] }).collect();
     let mut out = Vec::new();

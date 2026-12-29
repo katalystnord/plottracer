@@ -1212,3 +1212,14 @@ pub(crate) fn read_right_axis(d: &PlacedDrawing, text: &[PlacedText], width: f64
     let (_, ty) = ticks_of(d, width, height);
     read_axis(false, true, true, &ty, &labels, &factors, d.px_per_pt)
 }
+
+/// The numbers among words read off a picture, commas and dots as the figure uses them; "(75 %)" is 75. New in 3.8.
+pub(crate) fn numbers_of(words: &[crate::legend_read::OcrWord]) -> Vec<(f64, IBox)> {
+    let bare = |t: &str| t.trim_matches(|c: char| matches!(c, '(' | ')' | '%' | ' ')).to_string();
+    let pieces: Vec<PlacedText> = words
+        .iter()
+        .map(|w| PlacedText { str: bare(&w.text), r#box: w.bbox, size: w.bbox.y1 - w.bbox.y0, confidence: None, alternatives: None })
+        .filter(|p| p.str.bytes().any(|b| b.is_ascii_digit()))
+        .collect();
+    labels_of(&pieces).0.into_iter().map(|l| (l.value, l.r#box)).collect()
+}

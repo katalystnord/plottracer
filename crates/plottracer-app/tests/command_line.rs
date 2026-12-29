@@ -550,6 +550,52 @@ fn error_bars_on_bars_are_recorded_and_outlines_are_none() {
     }
 }
 
+/// 3.8: a spider chart with nobody helping: center, axes, their names and numbers, and every series.
+#[test]
+fn a_spider_chart_is_read_from_start_to_finish() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/spiders/spiders.json"))).unwrap();
+    for (figure, t) in truth.as_object().unwrap() {
+        let out = folder("spiders").join(format!("{figure}.json"));
+        let said = run(&["read", at(&repo().join("fixtures/spiders").join(figure)), "--to", "json", "--out", at(&out)]);
+        let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+        let (names, want) = (t["names"].as_array().unwrap(), t["series"].as_object().unwrap());
+        let range = t["hi"].as_f64().unwrap() - t["lo"].as_f64().unwrap();
+        let series = got["series"].as_array().unwrap();
+        assert_eq!(series.len(), want.len(), "{figure}: the web is no series. {}", said.err);
+        let (mut right, mut named) = (0, 0);
+        for (name, values) in want {
+            let s = if want.len() == 1 { &series[0] } else { series.iter().find(|s| s["name"] == name.as_str()).unwrap_or_else(|| panic!("{figure}: no {name}. {}", said.err)) };
+            for (axis, v) in names.iter().zip(values.as_array().unwrap()) {
+                let point = s["points"].as_array().unwrap().iter().find(|p| p["Name"].as_str().is_some_and(|n| n.starts_with(&axis.as_str().unwrap()[..4])));
+                named += usize::from(point.is_some_and(|p| p["Name"] == *axis));
+                right += usize::from(point.and_then(|p| p["Value"].as_f64()).is_some_and(|got| (got - v.as_f64().unwrap()).abs() < 0.03 * range));
+            }
+        }
+        let all = names.len() * want.len();
+        assert!(right * 10 >= all * 9, "{figure}: {right} of {all}. {}", said.err);
+        // a ring that touches a name can cost it a letter
+        assert!(named * 10 >= all * 8, "{figure}: {named} of {all} by their whole name. {}", said.err);
+    }
+}
+
+/// Every axis of the sample has a scale of its own, and one of its numbers lies under a line.
+#[test]
+fn a_spider_with_its_own_scale_on_every_axis_is_read() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("samples/spider-material-profile.truth.json"))).unwrap();
+    let out = folder("spider-own").join("own.json");
+    let said = run(&["read", at(&repo().join("samples/spider-material-profile.png")), "--to", "json", "--out", at(&out)]);
+    let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    let ends = [120.0, 60.0, 25.0, 100.0, 80.0, 5.0];
+    for (s, t) in got["series"].as_array().unwrap().iter().zip(truth["series"].as_array().unwrap()) {
+        assert_eq!(s["name"], t["name"]);
+        for ((p, w), end) in s["points"].as_array().unwrap().iter().zip(t["points"].as_array().unwrap()).zip(ends) {
+            assert_eq!(p["Name"], w["name"]);
+            assert!((p["Value"].as_f64().unwrap() - w["value"].as_f64().unwrap()).abs() < 0.02 * end, "{p} {w} {}", said.err);
+        }
+        assert_eq!(s["points"].as_array().unwrap().len(), 6);
+    }
+}
+
 /// 3.8: with no legend, the shades of bands and of where they overlap are no series, nor is a grid seen through them.
 #[test]
 fn bands_over_each_other_are_no_series() {

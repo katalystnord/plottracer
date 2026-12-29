@@ -6,6 +6,8 @@ use crate::picture::Picture;
 use crate::runtime::{Gpu, Model, Place, Stop, CANCELLED, OUT_OF_TIME};
 use crate::{figdet, figtype, markers};
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
+use plottracer_core::algorithms::sample_pixel::PixelSource;
+use plottracer_engine::spider_read::{number_places, read_spider, rescale, SpiderRead};
 use plottracer_engine::figure_type::{suggest_graph_type, OwnModel, OWN};
 use plottracer_engine::heatmap_axes::{key_crops, key_from_labels, with_key_labels};
 use plottracer_engine::image_edit::CropRect;
@@ -329,6 +331,35 @@ impl Reader {
         let (sx, sy) = (rect.width / crop.width as f64, rect.height / crop.height as f64);
         let home = |b: &WordBox| IBox { x0: rect.x + b.x0 * sx, y0: rect.y + b.y0 * sy, x1: rect.x + b.x1 * sx, y1: rect.y + b.y1 * sy };
         Ok(read.words.into_iter().map(|w| plottracer_engine::legend_read::OcrWord { bbox: home(&w.bbox), text: w.text }).collect())
+    }
+
+    /// The center and the axes of a spider chart: from all the words of the figure, and where those have no scale from
+    /// the number of each ring, looked for where it stands.
+    pub fn read_spider_axes(&mut self, img: &Picture, stop: &Stop) -> Result<Option<SpiderRead>, String> {
+        let whole = CropRect { x: 0.0, y: 0.0, width: img.width as f64, height: img.height as f64 };
+        let mut words = self.read_region_words(img, &whole, false, stop)?;
+        let src = PixelSource { data: img.data, width: img.width, height: img.height };
+        let Some(mut read) = read_spider(&src, &words) else { return Ok(None) };
+        if read.center.is_some() {
+            return Ok(Some(read));
+        }
+        for side in number_places(&src, &read, &words) {
+            let had = words.len();
+            for (b, crop) in side {
+                let crop = upscale_for_ocr(&crop, OCR_MIN_HEIGHT);
+                let Some(crop) = Picture::new(&crop.data, crop.width, crop.height) else { continue };
+                let text = self.read_text(&crop, true, stop)?.text;
+                if text.bytes().any(|b| b.is_ascii_digit()) {
+                    words.push(plottracer_engine::legend_read::OcrWord { text, bbox: b });
+                }
+            }
+            rescale(&src, &mut read, &words);
+            if read.center.is_some() {
+                break;
+            }
+            words.truncate(had);
+        }
+        Ok(Some(read))
     }
 
     /// One contour label, already turned upright, isolated and margined. Confidence is 0 to 1.

@@ -55,7 +55,7 @@ use plottracer_engine::line_edits::{thin_found_line, FoundRole, THIN_STEP};
 use plottracer_engine::seen_markers::{a_scatter_plot, loose_markers, marker_inks, may_be_markers, share_in_markers, share_seen_markers, too_few_for_lines, SeenMarker, Shared};
 use plottracer_engine::marker_series::{self, MarkerSeriesPlan, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
 use plottracer_engine::picture_axes::{legend_from_detections, Detection, DETECTION_AT};
-use plottracer_engine::spider_trace_run::run_spider_trace;
+use plottracer_engine::spider_trace_run::{inks_that_are_series, run_spider_trace};
 use plottracer_engine::style_series::{pieces_of_one_line, plan_style_series, LeftLine, StyledLine};
 use plottracer_engine::tool_mode::{find_lines_kind, FindLinesKind};
 use plottracer_models::reader::Band;
@@ -264,7 +264,7 @@ impl Workspace {
             self.extraction.inputs.tolerance,
             ColorFilterMode::Foreground,
             region.as_ref(),
-            &SpiderTraceOptions::default(),
+            &SpiderTraceOptions { beside_px: 6.0, ..Default::default() },
         )?;
         let placed = self.session.add_spider_trace_points(&r.readings.iter().map(|x| x.point).collect::<Vec<_>>());
         let readings: Vec<ReportedReading> = r
@@ -836,6 +836,16 @@ impl Workspace {
             error_bars.truncate(entries.len());
             if entries.is_empty() {
                 (entries, error_bars) = self.entries_to_read(&img, None)?;
+            }
+        }
+        if legend.is_none() {
+            if let Some(AnyAxes::Spider(axes)) = self.session.get_axes() {
+                let region = self.search_region();
+                let colors: Vec<Option<[f64; 3]>> = entries.iter().map(|e| e.colour.map(|c| c.map(f64::from))).collect();
+                let mut series = inks_that_are_series(&img.rgba, img.width, img.height, axes, &colors, self.extraction.inputs.tolerance, region.as_ref()).into_iter();
+                let mut also = series.clone();
+                entries.retain(|_| series.next().unwrap_or(true));
+                error_bars.retain(|_| also.next().unwrap_or(true));
             }
         }
         let mut markers = None;

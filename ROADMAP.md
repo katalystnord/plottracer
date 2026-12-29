@@ -103,8 +103,11 @@ of what was read is true.
       by two buttons. Of 240 drawn at random (2 to 10 slices, half of them compressed or small), 202 are read with every
       share within 0.7 of a percent, and 90% of their names; about ten cannot be read, as two slices beside each other have
       one color and no line between them
-- [ ] Spider, polar and ternary figures, which stop at their axes, and tilted pies (*suggested: the spokes of a spider
-      chart can be found from their lines*)
+- [x] Spider charts, which stopped at their axes: the center, every axis with its name and numbers, and every series, in the
+      window by two buttons. Of 120 drawn at random, 104 are read; every third of them measured gives 92% of the values it
+      reads within 2% of the range. Of 34 published ones the number of axes is right on 30 and the numbers are read on 23
+- [ ] A spider with three or four axes is often not recognized as one (*suggested by Claude*)
+- [ ] Polar and ternary figures, which stop at their axes, and tilted pies
 - [x] It says which figures it doubts: after several pictures `plottracer read` names those that have something to check. Of 145
       published figures, 78% of those with nothing to check were read right, and 32% of the others
 - [ ] The same 150 figures measured again after each release
