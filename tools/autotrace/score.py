@@ -1,7 +1,8 @@
 """How well `plottracer read` does on published figures with nobody helping: python3 score.py PROGRAM FIGURES OUT [-v]
 
 FIGURES is the unpacked CHART-Info 2022 PMC test set (for testing only, never for training); OUT keeps what was read, so
-give each version a new folder. ONLY=box scores one kind. The same 150 figures every time, 30 of each kind. A value counts as found within 2% of the
+give each version a new folder. ONLY=box scores one kind. SET=2 takes 150 others, from papers that have
+no figure in the first 150. The same 150 figures every time, 30 of each kind. A value counts as found within 2% of the
 range of the data. The starting point, 3.4, is in ROADMAP.md under 3.8.
 """
 import json,glob,random,re,os,sys,math,subprocess,collections,itertools
@@ -14,7 +15,11 @@ for f in sorted(glob.glob(C+'final_full_GT/*/annotations_JSON/*.json')):
     img=glob.glob(C+'chart_images/'+f.split('/')[-3]+'/images/'+glob.escape(n)+'.*')
     if img: by[d['task1']['output']['chart_type']][n]=(img[0],d['task6']['output']['data series'])
 ONLY=os.environ.get('ONLY'); r=random.Random(34); jobs=[]
-for t in sorted(by): jobs+=[(t,n)+by[t][n] for n in r.sample(sorted(by[t]),30)]
+first={t:r.sample(sorted(by[t]),30) for t in sorted(by)}; pick=first
+if os.environ.get('SET')=='2':
+    paper=lambda n:n.split('___')[0]; seen={paper(n) for v in first.values() for n in v}
+    pick={t:r.sample([n for n in sorted(by[t]) if paper(n) not in seen],30) for t in sorted(by)}
+for t in sorted(by): jobs+=[(t,n)+by[t][n] for n in pick[t]]
 if ONLY: jobs=[j for j in jobs if ONLY in j[0]]; by={t:by[t] for t in by if ONLY in t}
 def run(j):
     t,n,img,_=j; out=S+n+'.json'

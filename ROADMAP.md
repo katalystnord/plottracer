@@ -118,6 +118,9 @@ of what was read is true.
 - [ ] Polar and ternary figures, which stop at their axes, and tilted pies
 - [x] It says which figures it doubts: after several pictures `plottracer read` names those that have something to check. Of 145
       published figures, 78% of those with nothing to check were read right, and 32% of the others
+- [ ] Lines on figures never measured before. A second set of 150 (`SET=2`), from papers without a figure in the first,
+      gives 37 right with 3.8 where the first set gives 58 (3.4: 17 and 19); of its 30 line charts 1 is right. One line comes
+      out in many pieces, a line is left where it runs along the frame, and words and arrows are read as lines
 - [ ] The same 150 figures measured again after each release
 
 ## 3.9: the data and plot model reviewed
