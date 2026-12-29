@@ -84,8 +84,9 @@ of what was read is true.
 - [x] A line over names: taken for a Line chart, and recorded at each name (`docs/v3.8-autotrace-cases.md`)
 - [x] The words of slanted names, numbers close under the plot or along its top, "50 000", and numbers printed beside their
       ticks by a constant step
-- [ ] On a scatter plot with no legend, printed names, underlines and outlines are read as series of their own: most of the
-      14,106 points that are still off (*suggested by Claude, for David to try and correct*)
+- [x] On a scatter plot with no legend, printed names, underlines and outlines were read as series of their own. The figure's
+      markers together say it is a scatter plot, and a color without markers is then data only where it draws a line across the
+      plot. Of 103 published scatter plots whose axes were set by hand, 51 are read right, from 45; of 312 line charts 115, from 114
 - [ ] With no legend, the mixed shades of bands over each other are read as series (`fixtures/bands/three.png`)
 - [ ] Error bars and bands recorded without being asked for
 - [ ] Pie, spider, polar and ternary figures, which stop at their axes (*suggested: the center of a pie and the spokes of a

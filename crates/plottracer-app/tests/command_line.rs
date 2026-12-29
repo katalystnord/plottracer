@@ -448,6 +448,27 @@ fn lines_and_bars_over_slanted_names_are_read_whole_with_nobody_helping() {
     }
 }
 
+/// 3.8: a scatter plot with no legend: the names beside its points, their underlines and the outline round some of them
+/// are no series, and are said to be left out. A line across the plot is one.
+#[test]
+fn names_and_outlines_on_a_scatter_plot_are_no_series() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/names/names.json"))).unwrap();
+    for (figure, series, left_out) in [("scatter-names", 1, "2 more colors are drawn in the plot"), ("scatter-names-trend", 2, "2 more colors are drawn in the plot")] {
+        let out = folder("scatter-names").join(format!("{figure}.json"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/names/{figure}.png"))), "--to", "json", "--out", at(&out)]);
+        assert!(said.err.contains(left_out), "{figure}: {}", said.err);
+        let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+        let got = got["series"].as_array().unwrap();
+        assert_eq!(got.len(), series, "{figure}: {}", said.err);
+        let want = truth[figure]["points"].as_array().unwrap();
+        let points = got.iter().map(|s| s["points"].as_array().unwrap()).find(|p| p.len() == want.len()).unwrap_or_else(|| panic!("{figure}: {}", said.err));
+        for w in want {
+            let near = |p: &serde_json::Value| (p["X"].as_f64().unwrap() - w[0].as_f64().unwrap()).abs() < 0.1 && (p["Y"].as_f64().unwrap() - w[1].as_f64().unwrap()).abs() < 0.8;
+            assert!(points.iter().any(near), "{figure}: {w} in {points:?}");
+        }
+    }
+}
+
 /// 3.6: a forest plot, whose rows end in a year that is no number of an axis.
 #[test]
 fn a_forest_plot_is_read_whole_with_nobody_helping() {

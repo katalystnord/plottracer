@@ -99,6 +99,21 @@ fn read(job: &Value, models: &Models) -> Result<Value, String> {
     let (of, look) = w.disagreements(&img, markers.as_deref());
     let check: Vec<Value> = look.odd.iter().map(|d| json!({ "series": of[d.series], "odd": format!("{:?}", d.odd), "at": d.at, "count": d.count })).collect();
     let places: Vec<String> = w.extraction.places.iter().map(|p| w.place_text(p)).collect();
-    let seen: Vec<[f64; 4]> = markers.unwrap_or_default().iter().map(|m| [m.x, m.y, m.width, m.score]).collect();
-    Ok(json!({ "seen": seen, "series": series, "said": w.extraction.said.auto, "refused": w.calib.refusal, "places": places, "check": check, "unknown": look.unknown.len() }))
+    let seen: Vec<[f64; 4]> = markers.iter().flatten().map(|m| [m.x, m.y, m.width, m.score]).collect();
+    let boxed = |v: &Value| corners(v).map(|[x0, y0, x1, y1]| plottracer_core::algorithms::find_lines::ink::Box { x0, y0, x1, y1 });
+    let legend: Vec<_> = boxed(&job["legend"]).into_iter().collect();
+    let shared = plottracer_engine::seen_markers::Shared {
+        rgba: &img.rgba,
+        width: img.width,
+        height: img.height,
+        paper: plottracer_core::algorithms::line_style::paper_colour(&img.rgba, img.width, img.height),
+        region: boxed(&job["box"]).ok_or("no box")?,
+        not_data: &legend,
+        ink: [0.0; 3],
+        other_inks: &[],
+        samples: &[],
+        other_samples: &[],
+    };
+    let stand = markers.as_ref().map(|m| plottracer_engine::seen_markers::a_scatter_plot(m, &shared));
+    Ok(json!({ "stand": stand, "seen": seen, "series": series, "said": w.extraction.said.auto, "refused": w.calib.refusal, "places": places, "check": check, "unknown": look.unknown.len() }))
 }

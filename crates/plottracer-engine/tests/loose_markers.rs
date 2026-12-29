@@ -1,7 +1,7 @@
 //! Whether an ink is markers by themselves or a line with markers on it.
 
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
-use plottracer_engine::seen_markers::{loose_markers, SeenMarker, Shared, FAMILIES, FILLS};
+use plottracer_engine::seen_markers::{a_scatter_plot, loose_markers, may_be_markers, SeenMarker, Shared, FAMILIES, FILLS};
 
 const W: usize = 400;
 const H: usize = 300;
@@ -36,7 +36,11 @@ impl Figure {
     }
 
     fn loose(&self) -> Option<usize> {
-        let shared = Shared {
+        loose_markers(&self.seen, &self.blue(), false).map(|p| p.len())
+    }
+
+    fn blue(&self) -> Shared<'_> {
+        Shared {
             rgba: &self.rgba,
             width: W,
             height: H,
@@ -47,8 +51,7 @@ impl Figure {
             other_inks: &[],
             samples: &[],
             other_samples: &[],
-        };
-        loose_markers(&self.seen, &shared).map(|p| p.len())
+        }
     }
 }
 
@@ -98,4 +101,37 @@ fn a_few_dashes_that_pass_for_markers_are_a_line() {
 fn three_markers_by_themselves_are_markers_and_two_are_too_few_to_say() {
     assert_eq!(scattered(3).loose(), Some(3));
     assert_eq!(scattered(2).loose(), None);
+}
+
+#[test]
+fn a_figure_is_a_scatter_plot_by_all_its_markers_and_then_one_marker_of_an_ink_is_enough() {
+    let mut f = scattered(6);
+    // one of another ink, with a name set against it
+    f.marker(200, 150);
+    let red = |f: &mut Figure, x: usize, y: usize| f.rgba[(y * W + x) * 4..][..3].copy_from_slice(&[200, 0, 0]);
+    (145..156).for_each(|y| (195..240).for_each(|x| red(&mut f, x, y)));
+    let s = Shared { ink: [200.0, 0.0, 0.0], ..f.blue() };
+    assert!(a_scatter_plot(&f.seen, &s));
+    assert_eq!(loose_markers(&f.seen, &s, true).map(|p| p.len()), Some(1));
+    assert_eq!(loose_markers(&f.seen, &s, false), None);
+}
+
+#[test]
+fn a_line_with_markers_is_no_scatter_plot() {
+    let mut f = Figure::new();
+    let y = |x: usize| 250 - x / 2;
+    (40..=360).for_each(|x| f.dot(x, y(x), 1));
+    (0..9).for_each(|k| f.marker(40 + 40 * k, y(40 + 40 * k)));
+    assert!(!a_scatter_plot(&f.seen, &f.blue()));
+}
+
+#[test]
+fn a_dot_the_model_overlooked_may_be_a_marker_and_a_letter_of_its_ink_is_none() {
+    let mut f = scattered(6);
+    f.dot(200, 150, 4);
+    // a letter as large: a T
+    (296..=304).for_each(|x| f.dot(x, 97, 0));
+    (97..=105).for_each(|y| f.dot(300, y, 0));
+    let places = [(200.5, 150.5), (300.5, 101.0), (f.seen[0].x, f.seen[0].y)].map(|(x, y)| plottracer_core::algorithms::segment_fill::Point2D { x, y });
+    assert_eq!(may_be_markers(&places, &f.seen, &f.blue()).0, [true, false, true]);
 }
