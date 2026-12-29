@@ -108,7 +108,7 @@ of what was read is true.
       reads within 2% of the range. Of 34 published ones the number of axes is right on 30 and the numbers are read on 23
 - [ ] A second Y axis: `plottracer read` says that it is there and reads its series on the left one. The colors of the axes
       often say which series is whose, as in the example *Fermentation - two Y axes*
-- [ ] A thick line with round markers sheds short pieces at the edges of its markers, as in that example (*suggested by Claude*)
+- [x] A thick line with round markers shed short pieces at the edges of its markers, as in that example
 - [ ] A spider with three or four axes is often not recognized as one (*suggested by Claude*)
 - [ ] Polar and ternary figures, which stop at their axes, and tilted pies
 - [x] It says which figures it doubts: after several pictures `plottracer read` names those that have something to check. Of 145

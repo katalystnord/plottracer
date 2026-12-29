@@ -18,7 +18,7 @@ use plottracer_core::algorithms::find_lines::from_drawing::{error_bars_in_drawin
 use plottracer_core::algorithms::find_lines::geom::js as v8;
 use plottracer_core::algorithms::find_lines::ink::{inside_box, masked, Box, Rgb};
 use plottracer_core::algorithms::find_lines::labels::{label_slots, read_slots, slot_crop, LabelSlot, RawRead};
-use plottracer_core::algorithms::find_lines::lines::{find_lines, FindLinesOptions, Place, PlaceKind, PointRole};
+use plottracer_core::algorithms::find_lines::lines::{find_lines, without_marker_rims, FindLinesOptions, Place, PlaceKind, PointRole};
 use plottracer_core::algorithms::grid_removal::hex_to_rgb;
 use plottracer_core::algorithms::plot_grid::{find_plot_grid, without_plot_grid, Area, PlotGrid};
 use plottracer_core::algorithms::line_markers::{in_order, line_under, markers_on_lines, LinePicture};
@@ -520,7 +520,8 @@ impl Workspace {
         let from_drawing = drawn.is_some();
         let mut res = drawn.unwrap_or_else(|| {
             let opts = FindLinesOptions { contour: contours, masks, colours_are_levels: has_key, residual_tolerance: None, other_inks: o.other_inks.clone() };
-            find_lines(&img.rgba, img.width, img.height, target, plot, &opts)
+            let found = find_lines(&img.rgba, img.width, img.height, target, plot, &opts);
+            if contours { found } else { without_marker_rims(found, &img.rgba, img.width, img.height, target) }
         });
         if res.lines.is_empty() {
             let place = if area.is_some() { "inside the data area" } else { "on the figure" };
@@ -1738,20 +1739,23 @@ impl Workspace {
         line_sets[series]
     }
 
-    /// An end a join has closed is no place where a line stops, and a piece given to no entry is one place, not three.
+    /// An end a join has closed is no place where a line stops, nor one where pieces were left apart, and a piece given to no entry is one place, not three.
     fn drop_closed_ends(&mut self, left_ids: &[f64]) {
         let ends: Vec<(f64, f64)> = (0..self.session.series_count())
             .filter_map(|i| self.session.get_line_points(i as i64).filter(|p| !p.is_empty()))
             .flat_map(|p| [(p[0].x, p[0].y), (p[p.len() - 1].x, p[p.len() - 1].y)])
             .collect();
         self.extraction.places.retain(|p| {
-            if p.sort != PlaceSort::End {
-                return true;
-            }
-            if !p.line_ids.is_empty() && p.line_ids.iter().all(|id| left_ids.contains(id)) {
+            let near = match p.sort {
+                PlaceSort::End => 12.0,
+                // pieces that were left apart have their ends there; joined since, they are not apart
+                PlaceSort::Split => 20.0,
+                _ => return true,
+            };
+            if p.sort == PlaceSort::End && !p.line_ids.is_empty() && p.line_ids.iter().all(|id| left_ids.contains(id)) {
                 return false;
             }
-            ends.iter().any(|q| v8::hypot(&[q.0 - p.at[0], q.1 - p.at[1]]) < 12.0)
+            ends.iter().any(|q| v8::hypot(&[q.0 - p.at[0], q.1 - p.at[1]]) < near)
         });
     }
 

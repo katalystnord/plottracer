@@ -578,6 +578,17 @@ fn a_spider_chart_is_read_from_start_to_finish() {
     }
 }
 
+/// 3.8: the rim of a filled marker is no piece of a line, and pieces that were joined are not said to be apart.
+#[test]
+fn a_thick_line_through_round_markers_is_one_line() {
+    let out = folder("rims").join("rims.json");
+    let said = run(&["read", at(&repo().join("samples/xy-two-y-axes-fermentation.png")), "--to", "json", "--out", at(&out)]);
+    let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    let names: Vec<&str> = got["series"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Biomass", "Dissolved oxygen"], "{}", said.err);
+    assert!(!said.err.contains("left apart") && !said.out.contains("left apart"), "{}{}", said.out, said.err);
+}
+
 /// Every axis of the sample has a scale of its own, and one of its numbers lies under a line.
 #[test]
 fn a_spider_with_its_own_scale_on_every_axis_is_read() {

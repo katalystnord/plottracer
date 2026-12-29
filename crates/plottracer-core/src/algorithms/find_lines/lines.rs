@@ -414,6 +414,43 @@ pub fn find_lines(rgba: &[u8], w: usize, h: usize, colour: Rgb, b: Box, opts: &F
     }
 }
 
+/// The lines without the rims of the markers on them. A dot wider than the paper is looked for in is found hollow: the
+/// line goes along one side of its rim, and the other side is left as a short piece. Such a piece is wholly on one
+/// solid mark, which a longer line reaches too.
+pub fn without_marker_rims(mut res: FindLinesResult, rgba: &[u8], w: usize, h: usize, colour: Rgb) -> FindLinesResult {
+    let extent: Vec<f64> = res.lines.iter().map(|l| bbox_ext(&l.points)).collect();
+    let solid = |x: usize, y: usize| (0..3).all(|k| (f64::from(rgba[(y * w + x) * 4 + k]) - colour[k]).abs() < 60.0);
+    // how far the ink reaches round a pixel, as a square: enough to tell a mark from a line
+    let reach = |x: usize, y: usize| {
+        (0..20).take_while(|r| x >= *r && y >= *r && x + r < w && y + r < h && (0..=2 * r).all(|t| solid(x - r + t, y - r) && solid(x - r + t, y + r) && solid(x - r, y - r + t) && solid(x + r, y - r + t))).count()
+    };
+    let rim = |i: usize| {
+        let points = &res.lines[i].points;
+        if extent[i] > 40.0 || points.is_empty() {
+            return false;
+        }
+        let side = |k: usize, of: usize| {
+            let (low, high) = points.iter().fold((f64::INFINITY, 0.0f64), |s, p| (s.0.min(p[k]), s.1.max(p[k])));
+            (low - 6.0).max(0.0) as usize..((high + 7.0).max(0.0) as usize).min(of)
+        };
+        let Some((r, at)) = side(1, h).flat_map(|y| side(0, w).map(move |x| (x, y))).map(|(x, y)| (reach(x, y), [x as f64, y as f64])).max_by_key(|m| m.0) else { return false };
+        let on = |p: &Pt| norm(sub(*p, at)) <= 1.5 * r as f64 + 2.0;
+        r >= 4 && points.iter().all(on) && (0..res.lines.len()).any(|j| extent[j] > 2.0 * extent[i] && res.lines[j].points.iter().any(on))
+    };
+    let left: Vec<bool> = (0..res.lines.len()).map(|i| !rim(i)).collect();
+    if left.iter().all(|l| *l) {
+        return res;
+    }
+    let now: Vec<usize> = left.iter().scan(0, |n, l| Some(std::mem::replace(n, *n + usize::from(*l)))).collect();
+    res.places.retain(|p| p.lines.iter().all(|l| left[*l]));
+    for p in &mut res.places {
+        p.lines.iter_mut().for_each(|l| *l = now[*l]);
+    }
+    let mut keep = left.iter();
+    res.lines.retain(|_| *keep.next().unwrap_or(&true));
+    res
+}
+
 /// Does a dot stand on paper? A dot of a dotted line is drawn on the plot's background; a fleck of this ink's
 /// color against ANOTHER ink is that ink's anti-aliased edge. The paper is the crop's commonest color (looked up
 /// once, and only when a dot is asked about); another ink is a pixel outside this color's mask and far from it.
