@@ -818,7 +818,7 @@ fn a_minus_sign_drawn_as_a_shape_is_read() {
 /// A line over names, taken for an XY graph: its X axis has no numbers to read, and what to pick instead is said.
 #[test]
 fn names_along_the_bottom_of_an_xy_graph_say_to_pick_line() {
-    let mut a = with_models("XY", "categorical-fibre-modulus");
+    let mut a = with_models("XY", "categorical-fiber-modulus");
     a.press(DETECT);
     a.0.run_steps(2);
     wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());
@@ -826,7 +826,7 @@ fn names_along_the_bottom_of_an_xy_graph_say_to_pick_line() {
     assert!(said.contains("Pick Line as the graph type and press Automatic axis detection again."), "{said}");
     assert!(a.has(&said));
     // and what it says to do reads them
-    let mut a = with_models("Line", "categorical-fibre-modulus");
+    let mut a = with_models("Line", "categorical-fiber-modulus");
     a.press(DETECT);
     a.0.run_steps(2);
     wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());

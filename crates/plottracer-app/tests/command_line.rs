@@ -414,7 +414,7 @@ fn a_figure_s_marks_say_what_type_it_is() {
         ("bar-hatched-extraction-yield", "Bar"),
         ("bar-box-plot-lap-shear", "Box Plot"),
         ("forest-curing-additive", "Forest plot"),
-        ("categorical-fibre-modulus", "Line"),
+        ("categorical-fiber-modulus", "Line"),
     ] {
         let said = run(&["read", at(&repo().join(format!("samples/{figure}.png"))), "--to", "json", "--out", at(&d.join(format!("{figure}.json")))]);
         assert!(said.err.contains(&format!("read as {want}\n")), "{figure}: {}", said.err);

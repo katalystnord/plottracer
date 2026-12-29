@@ -19,7 +19,7 @@
     },
     {
       "axis": 3,
-      "name": "Water-vapour barrier (a.u.)",
+      "name": "Water-vapor barrier (a.u.)",
       "centre": 0.0,
       "max": 25
     },
@@ -67,7 +67,7 @@
         "px": 646.89,
         "py": 475.84,
         "value": 25,
-        "name": "Water-vapour barrier (a.u.)"
+        "name": "Water-vapor barrier (a.u.)"
       },
       "spoke4": {
         "px": 450.0,
@@ -105,7 +105,7 @@
         },
         {
           "axis": 3,
-          "name": "Water-vapour barrier (a.u.)",
+          "name": "Water-vapor barrier (a.u.)",
           "value": 21
         },
         {
@@ -140,7 +140,7 @@
         },
         {
           "axis": 3,
-          "name": "Water-vapour barrier (a.u.)",
+          "name": "Water-vapor barrier (a.u.)",
           "value": 12
         },
         {
@@ -175,7 +175,7 @@
         },
         {
           "axis": 3,
-          "name": "Water-vapour barrier (a.u.)",
+          "name": "Water-vapor barrier (a.u.)",
           "value": 19
         },
         {

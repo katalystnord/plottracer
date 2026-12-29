@@ -292,7 +292,7 @@ fn pie_with_a_slice_pulled_out() {
 #[test]
 #[ignore = "takes the website's pictures"]
 fn donut() {
-    pie("donut-donut-flavours", "shot-donut");
+    pie("donut-donut-flavors", "shot-donut");
 }
 
 #[test]

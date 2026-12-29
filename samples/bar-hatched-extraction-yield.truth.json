@@ -1,7 +1,7 @@
 {
   "source": {
     "imagePath": "bar-hatched-extraction-yield.png",
-    "note": "Synthetic ground truth - per-bar value. The bars are HATCHED, so a colour trace returns each one in pieces until they are rejoined."
+    "note": "Synthetic ground truth - per-bar value. The bars are HATCHED, so a color trace returns each one in pieces until they are rejoined."
   },
   "graphType": "bar",
   "axes": {

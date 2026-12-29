@@ -6,7 +6,7 @@
   "graphType": "heatmap",
   "axes": {
     "x": {
-      "label": "Distance from weld centre (mm)",
+      "label": "Distance from weld center (mm)",
       "min": 0.0,
       "max": 14.0,
       "kind": "value"

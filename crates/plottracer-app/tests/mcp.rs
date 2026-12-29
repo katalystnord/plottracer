@@ -659,7 +659,7 @@ fn a_tool_the_card_greys_is_refused_in_the_cards_words() {
 
 #[test]
 fn a_line_chart_greys_the_curve_tools_in_the_cards_words() {
-    let (mut app, c, _own, _f) = connected("line", &[("samples/categorical-fibre-modulus.png", "line.png")], &[]);
+    let (mut app, c, _own, _f) = connected("line", &[("samples/categorical-fiber-modulus.png", "line.png")], &[]);
     steps(&mut app, &c, &[("open_figure", json!({ "path": "line.png" })), ("capture_figure", json!({})), ("set_graph_type", json!({ "type": "categorical" })), ("detect_axes", json!({}))]);
     assert!(app.has("press Calibrate"));
     app.press("Calibrate");

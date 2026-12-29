@@ -221,8 +221,8 @@ fn a_candlestick_figure() {
 
 #[test]
 fn a_line_over_categories() {
-    let t = truth("categorical-fibre-modulus");
-    let mut a = App::over("Line", "categorical-fibre-modulus");
+    let t = truth("categorical-fiber-modulus");
+    let mut a = App::over("Line", "categorical-fiber-modulus");
     a.mark((68.0, 39.0), (885.0, 660.0));
     a.step("v1", (68.0, 660.0), &["0"]);
     a.step("v2", (68.0, 39.3), &["35"]);
@@ -435,7 +435,7 @@ fn a_round_pie() {
 
 #[test]
 fn a_donut_with_its_own_total() {
-    pie("donut-donut-flavours", false);
+    pie("donut-donut-flavors", false);
 }
 
 #[test]
