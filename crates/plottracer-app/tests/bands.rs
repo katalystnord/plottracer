@@ -116,6 +116,18 @@ fn each_of_two_lines_gets_its_own_band() {
 }
 
 #[test]
+fn each_of_three_lines_whose_bands_lie_over_each_other_gets_its_own() {
+    let (mut a, t) = figure("three");
+    let said = find(&mut a);
+    a.shot("band-three");
+    assert_eq!(said.len(), 3, "{said:?}");
+    let (unit, zero) = scale(&t);
+    for (i, name) in ["A", "B", "C"].into_iter().enumerate() {
+        assert_values(&a, i as i64, &t["series"][name]["bands"][0], unit, zero, 74);
+    }
+}
+
+#[test]
 fn a_wider_band_is_recorded_beside_the_inner_one_and_said() {
     let (mut a, t) = figure("nested");
     let said = find(&mut a);

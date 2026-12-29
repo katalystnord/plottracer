@@ -60,7 +60,8 @@ by reading two similar names. The types are **XY** (linear/log/date), **Bubble**
 **Bar**, **Span chart**, **Stacked bar**, **Mosaic**, **Polar**, **Spider / Radar**,
 **Pie / Donut**, **Heatmap**, **Ternary**, **Area** (maps and
 micrographs), **Circular chart recorder**,
-**Histogram**, **Box plot**, **Candlestick**, or **Line** (categorical X).
+**Histogram**, **Box plot**, **Candlestick**, **Forest plot** (names down the side,
+a marker with an interval on each row), or **Line** (categorical X).
 
 PlotTracer looks at a picture the moment it is opened, dropped or pasted, and at a page
 of a document once its figure is captured, and may **suggest** a graph type: that type's
@@ -102,7 +103,7 @@ on the value axis; only where that axis has no 0 (a log axis, or one that starts
 above 0) is the line the bars stand on measured at Cat 1. In the **Categories** stage after Calibrate you say whether the
 figure draws its ticks at the categories' centers (the default) or between them;
 the tick marks move on screen to show which, and Cat 1 and Cat n stay where you
-clicked them. While you calibrate, the card names this stage last, in gray
+clicked them. On a **Forest plot** these two are **Row 1**, the one at the top, and **Row n**. While you calibrate, the card names this stage last, in gray
 ("Categories: next, after Calibrate"). Calibrate opens the card straight into it:
 the heading reads **Calibrated ✓**, the count ("5 categories") and **Mark
 categories**, the button that finishes the step, where **Calibrate** stood; under
@@ -136,6 +137,15 @@ them first. Nothing is written until you do. If nothing could be read, the botto
 bar says no calibration points could be fixed, with the warning triangle. A
 message with the warning triangle stays until you pick another tool, open another
 figure or change the graph type.
+
+**A broken axis** leaves out a stretch, marked by two slashes or a gap. Tick **Broken X**
+or **Broken Y** (**Broken axis** where there is one value axis) and three steps join the
+walk: the **break** itself, and two labeled ticks **past** it. Each side is then read by
+its own numbers, so the two scales may differ. A bar that goes through the break is one
+bar. A number typed in the table that lies in the stretch left out is not taken, as it has
+no place on the figure. Automatic axis detection ticks the box and places the break by
+itself where at least five numbers show it, two or more on each side; it puts the break
+halfway between the numbers around it, so check that against the figure's own mark.
 
 You can click any point's chip and then the figure at any time to place or move
 it. **Any change to the calibration loses it** - a moved point, even a one-pixel
@@ -278,7 +288,7 @@ the graph type is grayed).
   **With no legend marked**, the series are what the figure draws inside the data
   area: on a bar chart, each bar color; on a line or scatter chart, each ink,
   read as a line where it runs in one long piece and as points where it is many
-  small markers, into Series 1, Series 2 and on, the most ink first. An ink's
+  small markers, also where a frame or an outline is drawn in the same ink, into Series 1, Series 2 and on, the most ink first. An ink's
   lighter edge pixels are part of it, and ink that stays in one small corner (a
   legend inside the plot, an annotation) is not a series. Series drawn in one ink
   come out as one series; mark the legend to have them told apart. On a **Spider**
@@ -336,6 +346,13 @@ same reason: the blob's own *bounding box* is its two ends, so nothing is
 averaged or centroided away. It is grayed out for **Heatmap**, **Line**
 (categorical X) and **Pie / Donut** - a matrix, a categorical point and a slice
 are none of them a bounding box - so those are placed by hand with the loupe.
+
+**The rows of a forest plot are read whole.** On a **Forest plot**, Auto-extract and
+Color trace find the marker of every row and both ends of its interval. The marker is
+the row's value; the ends are its error, *Interval upper* and *Interval lower*, or
+under the name typed in the Error bars card. An interval that ends in an arrow goes on
+past the plot, so that end stays empty. A pooled estimate drawn as a wide diamond has
+its ends at the diamond's points. The first row is the one at the top.
 
 **Boxes and candles are read by the marks they are drawn with.** On a **Box plot**
 or a **Candlestick**, Auto-extract and Color trace find every box, standing or
@@ -630,7 +647,7 @@ section is the same by hand.
 **Bands.** The same press reads a shaded band around a line: a confidence interval, a standard
 deviation, a range. At every point of the line both edges are recorded, in the same columns an
 error bar has, and drawn on the figure as two lines. Bands of several lines may lie over each
-other; each line gets its own. A band inside a wider one gives both, the wider one as
+other; each line gets its own. Give every such line its points first: its color tells its band from the others. A band inside a wider one gives both, the wider one as
 series of their own named "outer", which are exported with **All series**. Where the band runs out of the figure, or its edge cannot be told, nothing is recorded
 there and the place is listed in **Places to check**. Put the points on the line first, by hand
 or with **Auto-extract**, which says when a band lies around a line.
@@ -1099,7 +1116,7 @@ never replaced. `--x-values every`, or a step
 such as `--x-values 0.5`, gives one table at common X values.
 
 **read** does what the automatic buttons do: it recognizes the graph type (or takes yours from `--type`; bubbles, mosaics,
-stacked bars and candlesticks are told by their marks), detects the axes
+stacked bars, candlesticks and forest plots are told by their marks), detects the axes
 and the legend, takes the names printed along a category axis, and extracts the series. It saves a project for each picture, to open and check, and prints what is
 worth checking in it, such as a second Y axis whose series it read on the first one. With `--out -` or a file for `--out`
 you get the data alone. A picture whose axes it cannot read is named, with the reason, and gets no file.

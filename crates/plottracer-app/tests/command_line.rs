@@ -409,6 +409,7 @@ fn a_figure_s_marks_say_what_type_it_is() {
         ("bar-grouped-viability", "Bar"),
         ("bar-hatched-extraction-yield", "Bar"),
         ("bar-box-plot-lap-shear", "Box Plot"),
+        ("forest-curing-additive", "Forest plot"),
     ] {
         let said = run(&["read", at(&repo().join(format!("samples/{figure}.png"))), "--to", "json", "--out", at(&d.join(format!("{figure}.json")))]);
         assert!(said.err.contains(&format!("read as {want}\n")), "{figure}: {}", said.err);
@@ -421,4 +422,61 @@ fn a_figure_s_marks_say_what_type_it_is() {
     // and a type that is named is taken
     let said = run(&["read", at(&repo().join("samples/bubble-catalyst-screening.png")), "--type", "xy", "--to", "json", "--out", at(&d.join("named.json"))]);
     assert!(said.err.contains("read as XY\n"), "{}", said.err);
+}
+
+/// 3.6: a forest plot, whose rows end in a year that is no number of an axis.
+#[test]
+fn a_forest_plot_is_read_whole_with_nobody_helping() {
+    let out = folder("forest").join("read.json");
+    let said = run(&["read", at(&repo().join("samples/forest-curing-additive.png")), "--to", "json", "--out", at(&out)]);
+    assert!(said.err.contains("read as Forest plot\n"), "{}", said.err);
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("samples/forest-curing-additive.truth.json"))).unwrap();
+    let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    let (got, want) = (got["series"][0]["points"].as_array().unwrap(), truth["series"][0]["points"].as_array().unwrap());
+    assert_eq!(got.len(), want.len(), "{got:?}");
+    for (i, (g, w)) in got.iter().zip(want).enumerate() {
+        assert_eq!((&g["Category"], g["Position"].as_f64()), (&w["category"], Some(i as f64 + 1.0)), "{g}");
+        for (mine, theirs) in [("Value", "value"), ("Interval lower", "lower"), ("Interval upper", "upper")] {
+            let (a, b) = (g[mine].as_f64().unwrap_or_else(|| panic!("{mine} of {g}")), w[theirs].as_f64().unwrap());
+            assert!((a / b - 1.0).abs() < 0.015, "{mine}: {a} is not {b}, {g}");
+        }
+    }
+}
+
+/// 3.6: an axis that leaves out a stretch, read on both sides of its break, and the bars through it whole.
+#[test]
+fn bars_through_a_broken_axis_are_read_whole_with_nobody_helping() {
+    let out = folder("broken").join("read.json");
+    let said = run(&["read", at(&repo().join("samples/bar-broken-leaching.png")), "--to", "json", "--out", at(&out)]);
+    let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("samples/bar-broken-leaching.truth.json"))).unwrap();
+    let (rows, want) = (got["series"][0]["tuples"].as_array().unwrap(), truth["series"][0]["points"].as_array().unwrap());
+    assert_eq!(rows.len(), want.len(), "{} {rows:?}", said.err);
+    for (r, w) in rows.iter().zip(want) {
+        assert_eq!(r["category"], w["category"]);
+        let (g, w) = (r["Value"].as_f64().unwrap(), w["value"].as_f64().unwrap());
+        assert!((g / w - 1.0).abs() < 0.015, "{g} is not {w}");
+    }
+}
+
+/// Case 10 of `docs/v3.6-forest-cases.md`: two series to a row, told apart by the legend.
+#[test]
+fn a_forest_plot_with_two_series_to_a_row_gives_both_with_nobody_helping() {
+    let dry = [(0.8, 0.55, 1.1), (0.6, 0.4, 0.9), (1.1, 0.8, 1.5), (0.9, 0.7, 1.2), (0.7, 0.5, 1.0), (0.85, 0.6, 1.2)];
+    let wet = [(1.3, 1.0, 1.7), (1.0, 0.7, 1.4), (1.6, 1.2, 2.1), (1.2, 0.9, 1.6), (1.1, 0.8, 1.5), (1.4, 1.1, 1.8)];
+    let out = folder("forest-two").join("read.json");
+    let said = run(&["read", at(&repo().join("fixtures/forest/two-series.png")), "--to", "json", "--out", at(&out)]);
+    let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    for (i, (name, want)) in [("Dry", dry), ("Wet", wet)].into_iter().enumerate() {
+        let s = &got["series"][i];
+        assert_eq!(s["name"], name, "{}", said.err);
+        let rows = s["points"].as_array().unwrap();
+        assert_eq!(rows.len(), want.len(), "{name}: {rows:?}");
+        for (r, w) in rows.iter().zip(want) {
+            for (k, w) in [("Value", w.0), ("Interval lower", w.1), ("Interval upper", w.2)] {
+                let g = r[k].as_f64().unwrap();
+                assert!((g - w).abs() < 0.02, "{name} {} {k}: {g} is not {w}", r["Category"]);
+            }
+        }
+    }
 }

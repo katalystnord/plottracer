@@ -27,7 +27,7 @@ macro_rules! sample {
     };
 }
 
-pub static EXAMPLES: [Example; 34] = [
+pub static EXAMPLES: [Example; 36] = [
     image("xy", "Stress-strain curve", "xy", sample!("xy-stress-strain.png")),
     image("xy-multi", "Multiseries - 4 curves", "xy", sample!("xy-multiseries-modulus.png")),
     image("scatter", "Scatter - modulus vs. crosslinker", "xy", sample!("scatter-crosslink-modulus.png")),
@@ -40,6 +40,7 @@ pub static EXAMPLES: [Example; 34] = [
     image("heatmap-log", "IC50 assay - named axes, log key", "heatmap", sample!("heatmap-assay-log.png")),
     image("heatmap-mixed", "Time course - named rows, timed columns", "heatmap", sample!("heatmap-timecourse.png")),
     image("bar", "Tensile strength", "bar", sample!("bar-tensile-strength.png")),
+    image("bar-broken", "Leached metals - broken axis", "bar", sample!("bar-broken-leaching.png")),
     image("bar-hatched", "Extraction yield - hatched bars", "bar", sample!("bar-hatched-extraction-yield.png")),
     image("bar-grouped", "Cell viability - control vs. treatment", "bar", sample!("bar-grouped-viability.png")),
     image("bar-grouped-missing", "Enzyme activity - a series with a missing bar", "bar", sample!("bar-grouped-missing-assay.png")),
@@ -49,6 +50,7 @@ pub static EXAMPLES: [Example; 34] = [
     image("bar-floating", "Monthly temperature range", "span", sample!("bar-floating-temperature.png")),
     image("candlestick", "Trading week", "candlestick", sample!("candlestick-trading-week.png")),
     image("categorical", "Fibre modulus", "categorical", sample!("categorical-fibre-modulus.png")),
+    image("forest", "Cracking after curing - forest plot", "forest", sample!("forest-curing-additive.png")),
     image("boxplot", "Tensile strength (box plot)", "boxplot", sample!("bar-box-plot-tensile-strength.png")),
     image("boxplot-grouped", "Lap shear strength - two boxes to a category", "boxplot", sample!("bar-box-plot-lap-shear.png")),
     image("polar", "Diffusion rate", "polar", sample!("polar-diffusion-rate.png")),

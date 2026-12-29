@@ -170,7 +170,7 @@ sections below).
 up to about 2 px past the data, ggplot's butt ends exactly at it. That is below what reading a figure can resolve,
 so it is not corrected and not a question: David, 2026-12-20.)
 
-## Forest plots: skipped for now (David, 2026-12-20)
+## Forest plots: skipped for now (David, 2026-12-20), built in 3.6 (`v3.6-forest-cases.md`)
 
 Proposed by Claude, not agreed; set aside for now, not decided either way.
 

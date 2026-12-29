@@ -1,0 +1,98 @@
+{
+  "source": {
+    "imagePath": "forest-curing-additive.png",
+    "note": "Synthetic ground truth - an estimate and its 95% interval per row."
+  },
+  "graphType": "forest",
+  "axes": {
+    "x": {
+      "label": "Risk ratio",
+      "min": 0.2,
+      "max": 2.5,
+      "log": true
+    }
+  },
+  "calibration": {
+    "imageWidth": 900,
+    "imageHeight": 600,
+    "anchors": {
+      "v1": {
+        "px": 407.55,
+        "py": 539.72,
+        "value": 0.5
+      },
+      "v2": {
+        "px": 818.8,
+        "py": 539.72,
+        "value": 2
+      },
+      "c1": {
+        "px": 135.72,
+        "py": 70.61
+      },
+      "c2": {
+        "px": 135.72,
+        "py": 508.45,
+        "value": 8
+      }
+    },
+    "options": {
+      "isLog": true
+    }
+  },
+  "series": [
+    {
+      "name": "Risk ratio",
+      "points": [
+        {
+          "category": "Lindgren 2009",
+          "value": 0.72,
+          "lower": 0.48,
+          "upper": 1.08
+        },
+        {
+          "category": "Okafor 2011",
+          "value": 0.55,
+          "lower": 0.36,
+          "upper": 0.84
+        },
+        {
+          "category": "Moreau 2013",
+          "value": 1.12,
+          "lower": 0.7,
+          "upper": 1.79
+        },
+        {
+          "category": "Tanaka 2014",
+          "value": 0.81,
+          "lower": 0.62,
+          "upper": 1.06
+        },
+        {
+          "category": "Silva 2016",
+          "value": 0.64,
+          "lower": 0.41,
+          "upper": 1.0
+        },
+        {
+          "category": "Novak 2019",
+          "value": 0.9,
+          "lower": 0.71,
+          "upper": 1.14
+        },
+        {
+          "category": "Haddad 2022",
+          "value": 0.47,
+          "lower": 0.27,
+          "upper": 0.82
+        },
+        {
+          "category": "Pooled",
+          "value": 0.76,
+          "lower": 0.67,
+          "upper": 0.86
+        }
+      ]
+    }
+  ]
+}

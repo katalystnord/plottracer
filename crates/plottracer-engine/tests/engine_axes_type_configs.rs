@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{enc, num, replay, Case};
+use common::{enc, num, replay, without_breaks, Case};
 use plottracer_core::model::calibration::{CalValue, Calibration};
 use plottracer_core::model::date_conversion::{Clock, Utc};
 use plottracer_core::model::plot_data_axes::AnyAxes;
@@ -110,9 +110,14 @@ fn run(c: &Case, clock: &Clock) -> Option<Value> {
                 o["autoExtractKind"] = json!("none");
                 o["autoExtractRefusal"] = json!(why);
             }
+            without_breaks(&mut o);
             o
         }
-        "defaultOptionValues" => map_json(&default_option_values(&config(i))),
+        "defaultOptionValues" => {
+            let mut o = map_json(&default_option_values(&config(i)));
+            without_breaks(&mut o);
+            o
+        }
         "commonOriginPairs" => Value::Array(
             common_origin_pairs(&config(i))
                 .iter()

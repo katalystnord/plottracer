@@ -1471,3 +1471,47 @@ fn the_error_bars_card_offers_the_kind_the_figure_prints() {
     assert_eq!(h.state().w.error_bars.printed, [("95% CI".to_string(), "95% confidence interval".to_string())]);
     assert_eq!(h.state().w.error_bars.base_name, "");
 }
+
+/// Blue markers of a scatter plot with no legend, with a frame round them and a line in the same ink; or joined by a line.
+fn scatter_in_a_frame(joined: bool) -> Workspace {
+    let mut img = Raster::open(&repo().join("samples/xy-dashed-release.png")).unwrap();
+    let mut dot = |x: usize, y: usize, r: usize, c: [u8; 3]| (y - r..=y + r).for_each(|y| (x - r..=x + r).for_each(|x| img.rgba[(y * img.width + x) * 4..][..3].copy_from_slice(&c)));
+    let blue = [0, 0, 200];
+    for y in (45..630).step_by(3) {
+        (82..872).for_each(|x| dot(x, y, 1, [255; 3]));
+    }
+    let y_at = |k: usize| if joined { 500 - 30 * k } else { 150 + (k * 170) % 400 };
+    if joined {
+        (130..=690).for_each(|x| dot(x, 500 - (x - 130) * 3 / 8, 1, blue));
+    } else {
+        (100..850).for_each(|x| [100, 600].into_iter().for_each(|y| dot(x, y, 1, blue)));
+        (100..600).for_each(|y| [100, 850].into_iter().for_each(|x| dot(x, y, 1, blue)));
+    }
+    let mut seen = Vec::new();
+    for k in 0..8 {
+        let (x, y) = (130 + 80 * k, y_at(k));
+        dot(x, y, 5, blue);
+        let (mut shape, mut fill) = ([0.0; 11], [0.0; 3]);
+        (shape[0], fill[0]) = (1.0, 1.0);
+        seen.push(SeenMarker { x: x as f64 + 0.5, y: y as f64 + 0.5, width: 11.0, score: 0.9, shape, fill });
+    }
+    let (mut w, _) = figure("xy-dashed-release", "xy");
+    w.image = Some(Arc::new(img));
+    w.extraction.inputs.readers = Some(Arc::new(Told { seen, ..Default::default() }));
+    w.run_now(RunKind::AutoExtract);
+    w
+}
+
+#[test]
+fn a_frame_in_the_ink_of_the_markers_does_not_make_them_a_line() {
+    let w = scatter_in_a_frame(false);
+    assert_eq!(with_points(&w).iter().map(|s| s.1).collect::<Vec<_>>(), [8], "{:?}", w.extraction.said.auto);
+}
+
+#[test]
+fn markers_with_a_line_through_them_are_still_read_along_the_line() {
+    let w = scatter_in_a_frame(true);
+    let read: usize = with_points(&w).iter().map(|s| s.1).sum();
+    assert!(read >= 8, "{:?} {:?}", with_points(&w), w.extraction.said.auto);
+    assert!(w.session.all_series().iter().flat_map(|s| s.all_points()).all(|p| (p.y - (500.0 - (p.x - 130.0) * 3.0 / 8.0)).abs() < 4.0));
+}

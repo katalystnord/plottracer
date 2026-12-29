@@ -349,7 +349,7 @@ pub fn guidance_tip_base(input: &GuidanceTipInput) -> String {
                 if i.has_slots {
                     return format!("Click to add a point - filling {}{}.", i.current_group_label, tuple_at(format!(" (new {tuple_noun})")));
                 }
-                if config.id == "categorical" {
+                if matches!(config.id, "categorical" | "forest") {
                     return "Click each category’s marker in turn - where you click on the value axis IS the number recorded.".into();
                 }
                 // a heatmap is not captured by clicking the figure: its cells come from a grid
@@ -462,7 +462,7 @@ pub fn no_points_hint(mode: ToolMode, config: &GuidanceConfig, heatmap_has_grid:
         _ => {}
     }
     // a categorical line has no bars, and mirrors the tips bar's wording for its gesture
-    if config.id == "categorical" {
+    if matches!(config.id, "categorical" | "forest") {
         return if mode == ToolMode::PlacePoint {
             "No points yet - click each category’s marker in turn to record its value."
         } else {

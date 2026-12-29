@@ -103,7 +103,7 @@ fn a_legends_numbers_beside_a_strip_of_changing_color_are_a_color_keys() {
 }
 
 fn no_numbers(axis: char) -> AxisFromLabels {
-    AxisFromLabels { axis, outcome: Err("no numbers were read along it".into()), pairs: vec![], unused: vec![] }
+    AxisFromLabels { axis, outcome: Err("no numbers were read along it".into()), pairs: vec![], unused: vec![], past: None }
 }
 
 fn numbers(axis: char, pairs: &[(f64, f64)]) -> AxisFromLabels {
@@ -111,7 +111,7 @@ fn numbers(axis: char, pairs: &[(f64, f64)]) -> AxisFromLabels {
         .iter()
         .map(|&(at, value)| LabelPair { value, label: value.to_string(), label_box: IBox { x0: 0.0, y0: 0.0, x1: 1.0, y1: 1.0 }, tick: if axis == 'x' { [at, 160.0] } else { [50.0, at] }, vetted: None })
         .collect();
-    AxisFromLabels { axis, outcome: Ok(AxisRead { log: false, side: Side::Bottom, second: None }), pairs, unused: vec![] }
+    AxisFromLabels { axis, outcome: Ok(AxisRead { log: false, side: Side::Bottom, second: None }), pairs, unused: vec![], past: None }
 }
 
 /// Cells 40 px wide and 30 high from (50, 40), five by four.

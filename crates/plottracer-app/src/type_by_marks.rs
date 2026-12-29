@@ -36,6 +36,11 @@ impl Workspace {
             return None;
         }
         let img = self.reading_image()?;
+        if !self.session.is_calibrated() {
+            // numbers along the bottom and none up the side: rows with a name, and an interval on each
+            let rows = matches!(self.config_id.as_str(), "xy" | "boxplot") && self.rows_on(&img) >= 3;
+            return rows.then_some("forest");
+        }
         match self.config_id.as_str() {
             "xy" => {
                 let mut widths: Vec<f64> = self.bubbles_read(&img).iter().map(|c| c.r).collect();

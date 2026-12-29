@@ -12,7 +12,7 @@ use plottracer_app::raster::Raster;
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
 use plottracer_core::model::banded_axis::TickConvention;
 use plottracer_engine::data_area::DataArea;
-use plottracer_engine::label_calibration::{AxesFromLabels, AxisFromLabels, AxisRead, LabelPair, Side};
+use plottracer_engine::label_calibration::{AxesFromLabels, AxisFromLabels, AxisRead, LabelPair, PastBreak, Side};
 use plottracer_engine::ocr_words_to_ticks::TickReading;
 use plottracer_engine::tool_mode::ToolMode;
 use plottracer_models::reader::ModelDirs;
@@ -435,11 +435,11 @@ fn a_figure_drawn_in_a_pdf_is_read_from_its_own_text_without_any_model() {
 fn axis(axis: char, log: bool, ticks: &[(f64, f64, f64)]) -> AxisFromLabels {
     let pair = |&(x, y, value): &(f64, f64, f64)| LabelPair { value, label: value.to_string(), label_box: IBox { x0: x - 9.0, y0: y - 9.0, x1: x + 9.0, y1: y + 9.0 }, tick: [x, y], vetted: None };
     let side = if axis == 'x' { Side::Bottom } else { Side::Left };
-    AxisFromLabels { axis, outcome: Ok(AxisRead { log, side, second: None }), pairs: ticks.iter().map(pair).collect(), unused: vec![] }
+    AxisFromLabels { axis, outcome: Ok(AxisRead { log, side, second: None }), pairs: ticks.iter().map(pair).collect(), unused: vec![], past: None }
 }
 
 fn no_axis(axis: char) -> AxisFromLabels {
-    AxisFromLabels { axis, outcome: Err("a test".into()), pairs: vec![], unused: vec![] }
+    AxisFromLabels { axis, outcome: Err("a test".into()), pairs: vec![], unused: vec![], past: None }
 }
 
 #[test]
@@ -472,6 +472,68 @@ fn a_bar_figure_s_scale_and_ticks_are_as_they_were_read() {
     assert!(a.w().calib.checking.is_some());
     a.press("Cancel");
     assert!(a.w().calib.checking.is_none() && a.w().calib.name_offer.is_none() && !a.has("Use them"));
+}
+
+/// Case 7 of docs/v3.6-forest-cases.md: where the numbers stand says which way the bars run, and the box is ticked, or
+/// unticked, to match.
+#[test]
+fn bars_that_lie_tick_their_box_by_themselves() {
+    let area = Some(DataArea { x: 77.5, y: 39.3, width: 807.5, height: 621.0 });
+    let beside = [150.0, 300.0, 450.0].map(|y| IBox { x0: 20.0, y0: y - 7.0, x1: 70.0, y1: y + 7.0 });
+    let below = [150.0, 300.0, 450.0].map(|x| IBox { x0: x - 20.0, y0: 668.0, x1: x + 20.0, y1: 682.0 });
+    let along = AxesFromLabels { x: axis('x', false, &[(100.0, 660.0, 0.0), (800.0, 660.0, 70.0)]), y: no_axis('y'), points: None, data_area: area, tick_labels: Some(beside.to_vec()), key: None, right: None };
+    let up = AxesFromLabels { x: no_axis('x'), y: axis('y', false, &[(77.5, 600.0, 0.0), (77.5, 100.0, 50.0)]), tick_labels: Some(below.to_vec()), ..along.clone() };
+    for (read, ticked, at, value) in [(along, "false", (450.0, 300.0), 35.0), (up, "true", (300.0, 350.0), 25.0)] {
+        let mut fake = Fake::new();
+        fake.axes = Ok(read);
+        let mut a = App::over("Bar", "bar-tensile-strength");
+        a.0.state_mut().w.session.set_option("isRotated", ticked);
+        fake.give(&mut a);
+        a.press(DETECT);
+        a.0.run_steps(4);
+        assert_eq!(a.w().calib.refusal, None);
+        assert_eq!(a.w().session.get_options().get("isRotated").is_some_and(|v| v == "true"), ticked == "false");
+        assert!(a.w().notice.as_deref().is_some_and(|n| n.contains("Horizontal bars")), "{:?}", a.w().notice);
+        a.calibrate();
+        close(a.reads(at.0, at.1)[0], value, 0.01);
+        assert_eq!(a.w().session.get_category_axis().get_category_count(), 3);
+    }
+}
+
+/// Broken axes (docs/v3.6-broken-axes-cases.md): the numbers past the break tick the box and are placed too. A type without broken axes says why it places nothing.
+#[test]
+fn a_break_the_numbers_show_is_placed_with_the_axis() {
+    let mut y = axis('y', false, &[(68.0, 637.0, 0.0), (68.0, 437.0, 20.0)]);
+    let plain = y.clone();
+    y.past = Some(PastBreak { at: [68.0, 337.0], pairs: axis('y', false, &[(68.0, 237.0, 200.0), (68.0, 39.0, 299.0)]).pairs });
+    let of = |y| AxesFromLabels { x: axis('x', false, &[(68.0, 637.0, 0.0), (885.0, 637.0, 15.0)]), y, points: None, data_area: None, tick_labels: None, key: None, right: None };
+    let detected = |kind: &str, y| {
+        let mut fake = Fake::new();
+        fake.axes = Ok(of(y));
+        let mut a = App::over(kind, "xy-stress-strain");
+        fake.give(&mut a);
+        a.press(DETECT);
+        a.0.run_steps(4);
+        (a, fake)
+    };
+    let (mut a, _) = detected("XY", y.clone());
+    assert_eq!(a.w().calib.refusal, None);
+    assert!(a.w().notice.as_deref().is_some_and(|n| n.contains("read as broken")), "{:?}", a.w().notice);
+    a.calibrate();
+    for (at, want) in [(537.0, 10.0), (138.0, 249.5), (300.0, 168.5)] {
+        close(a.reads(400.0, at)[1], want, 0.01);
+    }
+    // numbers without a break say nothing against a box the user ticked: its points are left to place
+    let mut fake = Fake::new();
+    fake.axes = Ok(of(plain));
+    let mut a = App::over("XY", "xy-stress-strain");
+    a.tick(Role::CheckBox, "Broken Y");
+    fake.give(&mut a);
+    a.press(DETECT);
+    wait(&mut a, "the axes", |a| a.w().session.get_placed_points().has("y2"));
+    assert_eq!(a.w().session.get_current_step().map(|s| s.key).as_deref(), Some("ybreak"));
+    let (a, _) = detected("Contour", y);
+    assert!(a.w().calib.refusal.as_deref().is_some_and(|r| r.contains("no broken axes")), "{:?}", a.w().calib.refusal);
 }
 
 /// X read over a Y that was placed at the shared corner by hand: the corner is not Y's any more.

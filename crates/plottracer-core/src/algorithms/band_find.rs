@@ -109,9 +109,8 @@ fn walk(img: &RasterImage, p: &OnLine, side: usize) -> Walk {
     Walk { colors, flats }
 }
 
-/// The commonest color of the figure where the line runs, over its whole height: a panel's own gray, where it has one.
-/// And the next, where it covers a good part of it: a wide band can cover more than the paper does.
-fn papers_along(img: &RasterImage, line: &[OnLine]) -> Vec<Rgb> {
+/// The colors of the figure where the line runs, over its whole height, the commonest first, with how many px have each.
+fn colors_along(img: &RasterImage, line: &[OnLine]) -> Vec<(usize, Rgb)> {
     let mut x = [f64::INFINITY, f64::NEG_INFINITY];
     let mut y = x;
     for p in line {
@@ -137,6 +136,12 @@ fn papers_along(img: &RasterImage, line: &[OnLine]) -> Vec<Rgb> {
     }
     let mut kinds: Vec<(usize, Rgb)> = count.values().map(|v| (v.0, v.1.map(|s| s / v.0.max(1) as f64))).collect();
     kinds.sort_by_key(|k| std::cmp::Reverse(k.0));
+    kinds
+}
+
+/// The commonest of them: a panel's own gray, where it has one. And the next, where it covers a good part of it: a wide band
+/// can cover more than the paper does.
+fn papers_of(kinds: &[(usize, Rgb)]) -> Vec<Rgb> {
     let Some(&first) = kinds.first() else { return Vec::new() };
     let all: usize = kinds.iter().map(|k| k.0).sum();
     let next = kinds.iter().find(|k| apart(k.1, first.1) >= FAINTEST).filter(|k| k.0 * 5 >= all);
@@ -210,6 +215,17 @@ fn between(w: &Walk, a: &Flat, b: &Flat) -> f64 {
     (a.to + b.from) as f64 / 2.0
 }
 
+/// The same where another line is drawn near the edge: the px on either side of it say by their color whether they are in the
+/// band. None where nothing is drawn there, or where it hides more than a few px.
+fn past_what_is_drawn(w: &Walk, a: &Flat, b: &Flat, over: &Overlaid) -> Option<f64> {
+    if b.from - a.to <= FLAT {
+        return None;
+    }
+    let last = (a.to..b.from).rev().find(|&t| over.within(w.colors[t]) == Some(true))?;
+    let first = (last + 1..=b.from).find(|&t| over.within(w.colors[t]) == Some(false))?;
+    (first - last <= FLAT).then_some((last + first) as f64 / 2.0)
+}
+
 /// How far aside a grid line is looked at where it is clear of the edge, px.
 const ASIDE: usize = 120;
 
@@ -260,7 +276,7 @@ fn frame_at(img: &RasterImage, p: &OnLine, side: usize, t: f64, inside: Rgb, out
 }
 
 /// The places on one side where the band may end, from the line outward.
-fn edges_on(img: &RasterImage, p: &OnLine, side: usize, w: &Walk, tint: &Tint, paper: Rgb) -> Vec<Edge> {
+fn edges_on(img: &RasterImage, p: &OnLine, side: usize, w: &Walk, tint: &Tint, paper: Rgb, over: Option<&Overlaid>) -> Vec<Edge> {
     let s = if side == 0 { 1.0 } else { -1.0 };
     let size = apart(tint.color, paper);
     let whole = minus(tint.color, paper);
@@ -276,8 +292,16 @@ fn edges_on(img: &RasterImage, p: &OnLine, side: usize, w: &Walk, tint: &Tint, p
             here = Flat { to: next.to, ..here };
             continue;
         }
-        if let Some(misfit) = misfit(here.color, next.color, tint, paper) {
-            let t = over_grid(img, p, side, w, &here, next, tint).unwrap_or_else(|| between(w, &here, next));
+        let told = over.and_then(|o| Some((o.within(here.color)?, o.within(next.color)?)));
+        let fits = match told {
+            Some((true, false)) => Some(0.0),
+            Some(_) => None,
+            None => misfit(here.color, next.color, tint, paper),
+        };
+        if let Some(misfit) = fits {
+            let t = over_grid(img, p, side, w, &here, next, tint)
+                .or_else(|| past_what_is_drawn(w, &here, next, over.filter(|_| told.is_some())?))
+                .unwrap_or_else(|| between(w, &here, next));
             let rest = minus(next.color, paper);
             let k = dot(rest, whole) / (size * size);
             out.push(Edge {
@@ -311,17 +335,112 @@ fn beside(img: &RasterImage, p: &OnLine, side: usize, w: &Walk, paper: Rgb) -> O
     (wide(1.0) || wide(-1.0)).then_some(f.color)
 }
 
+/// The colors that bands over each other make of the paper: each set of them its own color, as each lays its ink on what is
+/// under it.
+struct Overlaid {
+    /// Each color, and whether the band asked for is in it.
+    colors: Vec<(Rgb, bool)>,
+}
+
+/// How far a color may be from the one that bands over each other make, with a compressed picture's noise.
+const MADE: f64 = 9.0;
+/// The most bands taken apart.
+const BANDS: usize = 5;
+
+impl Overlaid {
+    /// The strength of the band of each ink, and the order they were drawn in, that explain most of the figure's colors. The
+    /// first ink is the one asked for. With its tint.
+    fn of(kinds: &[(usize, Rgb)], inks: &[Rgb], paper: Rgb) -> Option<(Overlaid, Tint)> {
+        let all: usize = kinds.iter().map(|k| k.0).sum();
+        let common: Vec<(f64, Rgb)> = kinds.iter().filter(|k| k.0 * 1000 >= all && apart(k.1, paper) >= FAINTEST).take(60).map(|k| (k.0 as f64 / all as f64, k.1)).collect();
+        // the shades of an ink that are on the figure
+        let shades = |ink: Rgb| -> Vec<f64> { common.iter().filter_map(|k| Tint::of(k.1, Some(ink), paper).strength).take(4).collect() };
+        let mut present: Vec<(Rgb, Vec<f64>)> = Vec::new();
+        for (i, &ink) in inks.iter().enumerate() {
+            let s = shades(ink);
+            if i == 0 && s.is_empty() {
+                return None;
+            }
+            if !s.is_empty() && present.len() < BANDS && present.iter().all(|p| apart(p.0, ink) > 2.0 * SAME) {
+                present.push((ink, s));
+            }
+        }
+        if present.len() < 2 {
+            return None;
+        }
+        let mut best: Option<(f64, Vec<(usize, f64)>)> = None;
+        // each band laid on next, or none more
+        fn next(done: &mut Vec<(usize, f64)>, present: &[(Rgb, Vec<f64>)], common: &[(f64, Rgb)], paper: Rgb, best: &mut Option<(f64, Vec<(usize, f64)>)>) {
+            if done.iter().any(|d| d.0 == 0) {
+                let made = made_by(done, present, paper);
+                let explained: f64 = common.iter().map(|(n, c)| n * made.iter().map(|m| (1.0 - apart(m.0, *c) / MADE).max(0.0)).fold(0.0, f64::max)).sum();
+                let worth = explained - 0.002 * done.len() as f64;
+                if best.as_ref().is_none_or(|b| worth > b.0) {
+                    *best = Some((worth, done.clone()));
+                }
+            }
+            for i in 0..present.len() {
+                if done.iter().all(|d| d.0 != i) {
+                    for &a in &present[i].1 {
+                        done.push((i, a));
+                        next(done, present, common, paper, best);
+                        done.pop();
+                    }
+                }
+            }
+        }
+        next(&mut Vec::new(), &present, &common, paper, &mut best);
+        let (_, order) = best?;
+        let a = order.iter().find(|o| o.0 == 0)?.1;
+        let tint = Tint { color: laid_on(present[0].0, a, paper), strength: Some(a) };
+        Some((Overlaid { colors: made_by(&order, &present, paper) }, tint))
+    }
+
+    /// Whether a stretch of this color is in the band; None where that cannot be told.
+    fn within(&self, c: Rgb) -> Option<bool> {
+        let nearest = |own: bool| self.colors.iter().filter(|m| m.1 == own).map(|m| apart(m.0, c)).fold(f64::INFINITY, f64::min);
+        let (y, n) = (nearest(true), nearest(false));
+        (y.min(n) <= MADE && y.max(n) >= 1.5 * y.min(n) + 2.0).then_some(y < n)
+    }
+}
+
+fn laid_on(ink: Rgb, a: f64, under: Rgb) -> Rgb {
+    [0, 1, 2].map(|i| a * ink[i] + (1.0 - a) * under[i])
+}
+
+/// The color of each set of these bands, laid on in this order; and whether the first ink's is in it.
+fn made_by(order: &[(usize, f64)], present: &[(Rgb, Vec<f64>)], paper: Rgb) -> Vec<(Rgb, bool)> {
+    let mut made = vec![(paper, false)];
+    for &(i, a) in order {
+        let more: Vec<(Rgb, bool)> = made.iter().map(|m| (laid_on(present[i].0, a, m.0), m.1 || i == 0)).collect();
+        made.extend(more);
+    }
+    made
+}
+
 /// The band around a line, from its points in the line's order. `ink` is the line's own color: where two tints could be
 /// the line's, the one of its hue is.
 pub fn find_band(img: &RasterImage, line: &[OnLine], ink: Option<Rgb>) -> Option<Band> {
+    find_band_among(img, line, ink, &[])
+}
+
+/// The same, where other lines are on the figure, in `others`' colors, that may have bands of their own over this one.
+pub fn find_band_among(img: &RasterImage, line: &[OnLine], ink: Option<Rgb>, others: &[Rgb]) -> Option<Band> {
     if line.len() < 2 || img.width == 0 || img.height == 0 {
         return None;
     }
     let walks: Vec<[Walk; 2]> = line.iter().map(|p| [walk(img, p, 0), walk(img, p, 1)]).collect();
-    papers_along(img, line).into_iter().find_map(|paper| band_on(img, line, &walks, ink, paper))
+    let kinds = colors_along(img, line);
+    papers_of(&kinds).into_iter().find_map(|paper| {
+        let over = ink.filter(|_| !others.is_empty()).and_then(|own| {
+            let inks: Vec<Rgb> = std::iter::once(own).chain(others.iter().copied()).collect();
+            Overlaid::of(&kinds, &inks, paper)
+        });
+        band_on(img, line, &walks, ink, paper, over)
+    })
 }
 
-fn band_on(img: &RasterImage, line: &[OnLine], walks: &[[Walk; 2]], ink: Option<Rgb>, paper: Rgb) -> Option<Band> {
+fn band_on(img: &RasterImage, line: &[OnLine], walks: &[[Walk; 2]], ink: Option<Rgb>, paper: Rgb, over: Option<(Overlaid, Tint)>) -> Option<Band> {
     let near = |p: &OnLine, w: &[Walk; 2]| [beside(img, p, 0, &w[0], paper), beside(img, p, 1, &w[1], paper)];
     let tints: Vec<[Option<Rgb>; 2]> = line.iter().zip(walks).map(|(p, w)| near(p, w)).collect();
 
@@ -343,13 +462,17 @@ fn band_on(img: &RasterImage, line: &[OnLine], walks: &[[Walk; 2]], ink: Option<
     }
     // the line's own color laid on thinly, where one of them is that; else, as a gray band's, the commonest
     let own = kinds.iter().filter(|k| k.1 >= 2 && k.1 * 12 >= line.len() && Tint::of(k.0, ink, paper).strength.is_some()).max_by_key(|k| k.1);
-    let tint = &Tint::of(own.or_else(|| kinds.iter().max_by_key(|k| k.1))?.0, ink, paper);
+    let (over, tint) = match over {
+        Some((over, tint)) => (Some(over), tint),
+        None => (None, Tint::of(own.or_else(|| kinds.iter().max_by_key(|k| k.1))?.0, ink, paper)),
+    };
+    let (over, tint) = (over.as_ref(), &tint);
 
     let read: Vec<[Vec<Edge>; 2]> = line.iter().zip(walks).zip(&tints).map(|((p, w), t)| {
         [0, 1].map(|side| {
-            let mut own = if t[side].is_some() { edges_on(img, p, side, &w[side], tint, paper) } else { Vec::new() };
+            let mut own = if t[side].is_some() { edges_on(img, p, side, &w[side], tint, paper, over) } else { Vec::new() };
             if own.iter().all(|e| e.misfit > 0.3) {
-                own.extend(a_little_aside(img, p, side, tint, paper));
+                own.extend(a_little_aside(img, p, side, tint, paper, over));
             }
             own
         })
@@ -430,11 +553,11 @@ fn smoothest(line: &[OnLine], places: &[&[Edge]]) -> Vec<Option<Edge>> {
 
 /// The nearest edge a few px to either side, and the middle of the two: at the point itself a grid line runs along the
 /// walk, or the band begins or ends. A slope moves the two as far apart as it moves them from the point.
-fn a_little_aside(img: &RasterImage, p: &OnLine, side: usize, tint: &Tint, paper: Rgb) -> Vec<Edge> {
+fn a_little_aside(img: &RasterImage, p: &OnLine, side: usize, tint: &Tint, paper: Rgb, over: Option<&Overlaid>) -> Vec<Edge> {
     let at = |o: f64| -> Vec<Edge> {
         let q = OnLine { at: Point2D { x: p.at.x - p.along.y * o, y: p.at.y + p.along.x * o }, ..*p };
         let w = walk(img, &q, side);
-        let found = beside(img, &q, side, &w, paper).map_or_else(Vec::new, |_| edges_on(img, &q, side, &w, tint, paper));
+        let found = beside(img, &q, side, &w, paper).map_or_else(Vec::new, |_| edges_on(img, &q, side, &w, tint, paper, over));
         found.into_iter().map(|e| Edge { end: Point2D { x: e.end.x + p.along.y * o, y: e.end.y - p.along.x * o }, ..e }).collect()
     };
     let (a, b) = (at(3.0), at(-3.0));

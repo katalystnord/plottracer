@@ -368,6 +368,7 @@ impl TupleAdvisory {
 pub enum GraphType {
     Xy,
     Categorical,
+    Forest,
     Histogram,
     Bar,
     Span,
@@ -908,6 +909,35 @@ fn xy_options() -> Vec<AxesOption> {
     vec![checkbox("isLogX", "Log X", false), checkbox("isLogY", "Log Y", false), checkbox("skipRotation", "Skip rotation", false)]
 }
 
+/// The options of a figure whose axes may leave out a stretch.
+fn xy_options_with_breaks() -> Vec<AxesOption> {
+    let mut o = xy_options();
+    o.extend([checkbox("isBrokenX", "Broken X", false), checkbox("isBrokenY", "Broken Y", false)]);
+    o
+}
+
+/// The three points of a break: where it is, and two numbers past it.
+fn break_steps(axis: &str, key: &str, slot: ValueSlot, color: &'static str) -> [CalibStepInfo; 3] {
+    let label = |one: &str, of: &str| if key == "b" { one.to_string() } else { format!("{} {of}", key.to_uppercase()) };
+    let (at, one, two) = (format!("{key}break"), format!("{key}past1"), format!("{key}past2"));
+    [
+        step(&at, &label("Break", "break"), color, &format!("Click the break: the middle of the mark where {axis} leaves out a stretch"), vec![]),
+        step(&one, &label("Past 1", "past 1"), color, &format!("Click a labeled tick mark PAST the break on {axis} and enter the number printed there"), vec![vf(&one, "value", slot)]),
+        step(&two, &label("Past 2", "past 2"), color, &format!("Click a second labeled tick mark PAST the break on {axis}, with a different number, and enter it"), vec![vf(&two, "value", slot)]),
+    ]
+}
+
+/// The usual steps, and three more for each axis said to be broken; None where none is.
+fn with_breaks(steps: &[CalibStepInfo], options: &StrMap) -> Option<Vec<CalibStepInfo>> {
+    let mut out = steps.to_vec();
+    for (option, axis, key, slot, color) in [("isBrokenX", "the X axis", "x", ValueSlot::Dx, "#c2703d"), ("isBrokenY", "the Y axis", "y", ValueSlot::Dy, "#2f7fae"), ("isBroken", "the value axis", "b", ValueSlot::Dy, "#c2703d")] {
+        if option_bool(options, option) {
+            out.extend(break_steps(axis, key, slot, color));
+        }
+    }
+    (out.len() > steps.len()).then_some(out)
+}
+
 pub fn xy_axes_config() -> AxesTypeConfig {
     AxesTypeConfig {
         supports_curve_fit: Some(true),
@@ -918,7 +948,7 @@ pub fn xy_axes_config() -> AxesTypeConfig {
         log_scale_guards: Some(xy_log_guards()),
         distinct_pixel_steps: Some(vec![vec!["x1", "x2"], vec!["y1", "y2"]]),
         parallel_axis_guard: Some(xy_parallel()),
-        options: Some(xy_options()),
+        options: Some(xy_options_with_breaks()),
         fixed_steps: xy_steps(),
         ..base(GraphType::Xy, "xy", "XY", AxesKind::Xy)
     }
@@ -954,7 +984,7 @@ pub fn histogram_axes_config() -> AxesTypeConfig {
         log_scale_guards: Some(xy_log_guards()),
         distinct_pixel_steps: Some(vec![vec!["x1", "x2"], vec!["y1", "y2"]]),
         parallel_axis_guard: Some(xy_parallel()),
-        options: Some(xy_options()),
+        options: Some(xy_options_with_breaks()),
         derived_tuple_value: Some(DerivedTupleValue { label: "Height" }),
         ..base(GraphType::Histogram, "histogram", "Histogram", AxesKind::Xy)
     }
@@ -1077,8 +1107,12 @@ fn bar_parallel() -> ParallelAxisGuard {
     }
 }
 
+fn broken_axis() -> AxesOption {
+    checkbox("isBroken", "Broken axis", false)
+}
+
 fn bar_options() -> Vec<AxesOption> {
-    vec![checkbox("isLog", "Log scale", false), checkbox("isRotated", "Horizontal bars", false)]
+    vec![checkbox("isLog", "Log scale", false), checkbox("isRotated", "Horizontal bars", false), broken_axis()]
 }
 
 fn categories_stage() -> SecondStage {
@@ -1128,7 +1162,7 @@ pub fn categorical_line_config() -> AxesTypeConfig {
             label: "value and category",
             message: Some("The category axis runs the same way as the value axis, so every reading would be filed by its value instead of its position. Click the two ends of the axis the CATEGORIES run along."),
         }),
-        options: Some(vec![checkbox("isLog", "Log scale (value)", false)]),
+        options: Some(vec![checkbox("isLog", "Log scale (value)", false), broken_axis()]),
         fixed_steps: vec![
             step("v1", "V1", "#e0a458", "Click a labeled tick mark on the Y axis and enter the number printed there", vec![vf("v1", "value", ValueSlot::Dy)]),
             step("v2", "V2", "#5fb4e0", "Click a second labeled tick mark on the Y axis, with a different number, and enter it", vec![vf("v2", "value", ValueSlot::Dy)]),
@@ -1136,6 +1170,32 @@ pub fn categorical_line_config() -> AxesTypeConfig {
             step("c2", "Cat n", "#7c3aed", "Click where the LAST category's tick mark meets the axis line, then enter how many CATEGORIES the figure has", vec![vf("c2n", "Categories", ValueSlot::Dz)]),
         ],
         ..bar_family(GraphType::Categorical, "categorical", "Line")
+    }
+}
+
+/// A forest plot: the Line type lying down, a marker for each row and the ends of its interval as its error.
+pub fn forest_axes_config() -> AxesTypeConfig {
+    AxesTypeConfig {
+        graph_type: GraphType::Forest,
+        id: "forest",
+        label: "Forest plot",
+        tuple_noun: Some("row"),
+        auto_extract_kind: Some(AutoExtractKind::Boxes),
+        auto_extract_refusal: None,
+        parallel_axis_guard: Some(ParallelAxisGuard {
+            v1: ("v1", "v2"),
+            v2: ("c1", "c2"),
+            label: "value and category",
+            message: Some("The rows run the same way as the value axis, so every reading would be filed by its value instead of its row. Click two numbers on the axis along the bottom, then the first and the last row down the side."),
+        }),
+        options: Some(vec![checkbox("isLog", "Log scale (value)", false), broken_axis()]),
+        fixed_steps: vec![
+            step("v1", "V1", "#e0a458", "Click a labeled tick mark on the axis along the bottom and enter the number printed there", vec![vf("v1", "value", ValueSlot::Dy)]),
+            step("v2", "V2", "#5fb4e0", "Click a second labeled tick mark on the axis along the bottom, with a different number, and enter it", vec![vf("v2", "value", ValueSlot::Dy)]),
+            step("c1", "Row 1", "#7c3aed", "Click level with the FIRST row, the one at the top, at the left side of the plot", vec![]),
+            step("c2", "Row n", "#7c3aed", "Click level with the LAST row at the left side of the plot, then enter how many ROWS the figure has", vec![vf("c2n", "Rows", ValueSlot::Dz)]),
+        ],
+        ..categorical_line_config()
     }
 }
 
@@ -1343,6 +1403,7 @@ pub fn all_axes_type_configs() -> Vec<AxesTypeConfig> {
         xy_axes_config(),
         bubble_axes_config(),
         categorical_line_config(),
+        forest_axes_config(),
         histogram_axes_config(),
         bar_axes_config(),
         span_axes_config(),
@@ -1822,6 +1883,7 @@ fn build_bubble(cal: &Calibration, ctx: &BuildAxesContext) -> Result<XYAxes, Str
 
 fn build_xy(cal: &Calibration, ctx: &BuildAxesContext) -> Result<XYAxes, String> {
     let mut axes = XYAxes::new();
+    axes.set_broken(option_bool(ctx.options, "isBrokenX"), option_bool(ctx.options, "isBrokenY"));
     let ok = axes.calibrate(
         cal,
         option_bool(ctx.options, "isLogX"),
@@ -1829,7 +1891,7 @@ fn build_xy(cal: &Calibration, ctx: &BuildAxesContext) -> Result<XYAxes, String>
         option_bool(ctx.options, "skipRotation"),
         ctx.clock,
     );
-    if ok { Ok(axes) } else { Err(CALIBRATION_FAILED.to_string()) }
+    if ok { Ok(axes) } else { Err(axes.break_fault().unwrap_or(CALIBRATION_FAILED).to_string()) }
 }
 
 fn build_heatmap(cal: &Calibration, ctx: &BuildAxesContext) -> Result<XYAxes, String> {
@@ -1872,8 +1934,9 @@ fn build_heatmap(cal: &Calibration, ctx: &BuildAxesContext) -> Result<XYAxes, St
 
 fn build_bar(cal: &Calibration, ctx: &BuildAxesContext, rotated: bool, failed: &str) -> Result<BarAxes, String> {
     let mut axes = BarAxes::new();
+    axes.set_broken(option_bool(ctx.options, "isBroken"));
     let ok = axes.calibrate(cal, option_bool(ctx.options, "isLog"), rotated);
-    if ok { Ok(axes) } else { Err(failed.to_string()) }
+    if ok { Ok(axes) } else { Err(axes.break_fault().unwrap_or(failed).to_string()) }
 }
 
 /// The datum a derived value reads, when the tuple is the axes class the type expects.
@@ -1928,6 +1991,11 @@ fn stacked_compute(points: &[Option<DataPointView>], axes: &BarAxes, ctx: &Tuple
 }
 
 impl AxesTypeConfig {
+    /// One marker to a category, upright (Line) or lying (Forest plot).
+    pub fn marks_categories(&self) -> bool {
+        matches!(self.graph_type, GraphType::Categorical | GraphType::Forest)
+    }
+
     /// The steps the calibration is built from when the type has no repeating group.
     pub fn steps(&self) -> &[CalibStepInfo] {
         &self.fixed_steps
@@ -1944,7 +2012,7 @@ impl AxesTypeConfig {
             GraphType::Contour => contour_check_values(cal, options),
             GraphType::Heatmap => heatmap_check_values(cal, options),
             GraphType::Bubble => bubble_check_values(cal, options),
-            GraphType::Bar | GraphType::Categorical | GraphType::BoxPlot | GraphType::Candlestick | GraphType::Stacked | GraphType::Span => {
+            GraphType::Bar | GraphType::Categorical | GraphType::Forest | GraphType::BoxPlot | GraphType::Candlestick | GraphType::Stacked | GraphType::Span => {
                 bar_calibration_value_check(cal, options)
             }
             GraphType::Polar => polar_check_values(cal, options, clock),
@@ -1962,7 +2030,7 @@ impl AxesTypeConfig {
             GraphType::Heatmap => Some(heatmap_steps_for_options(steps, options)),
             GraphType::Polar => Some(polar_steps_for_options(steps, options)),
             GraphType::Bubble => Some(bubble_steps_for_options(steps, options)),
-            _ => None,
+            _ => with_breaks(steps, options),
         }
     }
 
@@ -1996,9 +2064,9 @@ impl AxesTypeConfig {
                 }
                 Ok(AnyAxes::Bar(axes))
             }
-            GraphType::Categorical => {
-                let mut axes = build_bar(cal, ctx, false, "Calibration failed - check the entered values are valid numbers.")?;
-                set_graph_type(&mut axes, &[(GRAPH_TYPE_METADATA_KEY, "categorical")]);
+            GraphType::Categorical | GraphType::Forest => {
+                let mut axes = build_bar(cal, ctx, self.graph_type == GraphType::Forest, "Calibration failed - check the entered values are valid numbers.")?;
+                set_graph_type(&mut axes, &[(GRAPH_TYPE_METADATA_KEY, self.id)]);
                 Ok(AnyAxes::Bar(axes))
             }
             GraphType::BoxPlot | GraphType::Candlestick | GraphType::Span => {
@@ -2094,7 +2162,19 @@ impl AxesTypeConfig {
     /// not the class this type builds.
     pub fn extract_options(&self, axes: &AnyAxes) -> Option<StrMap> {
         let xy_opts = |a: &XYAxes| {
-            opts(&[("isLogX", bool_str(a.is_log_x())), ("isLogY", bool_str(a.is_log_y())), ("skipRotation", bool_str(a.no_rotation()))])
+            let mut m = opts(&[("isLogX", bool_str(a.is_log_x())), ("isLogY", bool_str(a.is_log_y())), ("skipRotation", bool_str(a.no_rotation()))]);
+            for (k, broken) in ["isBrokenX", "isBrokenY"].into_iter().zip(a.is_broken()) {
+                if broken {
+                    m.insert(k.into(), "true".into());
+                }
+            }
+            m
+        };
+        let bar_opts = |a: &BarAxes, mut m: StrMap| {
+            if a.is_broken() {
+                m.insert("isBroken".into(), "true".into());
+            }
+            Some(m)
         };
         match (self.graph_type, axes) {
             (GraphType::Xy | GraphType::Histogram | GraphType::Mosaic, AnyAxes::XY(a)) => Some(xy_opts(a)),
@@ -2127,9 +2207,9 @@ impl AxesTypeConfig {
                 m.insert("yTicksCentred".into(), bool_str(y_cat && meta_is(&meta, "heatmapYTicks", "centred")));
                 Some(m)
             }
-            (GraphType::Categorical, AnyAxes::Bar(a)) => Some(opts(&[("isLog", bool_str(a.is_log()))])),
+            (GraphType::Categorical | GraphType::Forest, AnyAxes::Bar(a)) => bar_opts(a, opts(&[("isLog", bool_str(a.is_log()))])),
             (GraphType::Bar | GraphType::Stacked | GraphType::BoxPlot | GraphType::Candlestick | GraphType::Span, AnyAxes::Bar(a)) => {
-                Some(opts(&[("isLog", bool_str(a.is_log())), ("isRotated", bool_str(a.is_rotated()))]))
+                bar_opts(a, opts(&[("isLog", bool_str(a.is_log())), ("isRotated", bool_str(a.is_rotated()))]))
             }
             (GraphType::Polar, AnyAxes::Polar(a)) => Some(opts(&[
                 ("isDegrees", bool_str(a.angles_in_degrees())),

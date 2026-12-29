@@ -7,8 +7,8 @@ same commit as the work. Where a line says *suggested*, it is Claude's suggestio
 
 | | |
 |---|---|
-| **PlotTracer 3** (Rust) | 3.5.0 out 2026-12-29 for Linux, Windows and Mac. |
-| **Next** | 3.6, forest plots and broken axes: built, comes out right after 3.5. |
+| **PlotTracer 3** (Rust) | 3.6.0 out 2026-12-29 for Linux, Windows and Mac. |
+| **Next** | 3.7, extraction checked by a second method: built, comes out right after 3.6. |
 | **The web version** | Every release has it as a zip. The address where it opens is not decided yet. |
 | **PlotTracer 2** (TypeScript) | 2.9.8 was its last version. Its code is public in `plottracer-ts`. |
 
@@ -16,20 +16,6 @@ same commit as the work. Where a line says *suggested*, it is Claude's suggestio
 
 The versions and their order are David's (2026-12-28). The old roadmap had only a name for the typed error cells, 3.7 and
 3.9: what they say is Claude's reading of it, for David to correct.
-
-## 3.6: lines and points read better, and forest plots
-
-- [ ] Bands of three lines and more over each other: better told apart
-- [ ] Scatter markers read into two series, where the color tolerance reaches the next entry's shade: 3230 of the 29,315
-      points read on 103 published scatter plots. Tried 2026-12-27: leaving a marker to the entry whose color its middle is
-      nearest took 381 of the double ones away and 193 true points with them, as colors read off a legend are often a little
-      wrong. Not kept (*suggested by Claude, for David to try and correct*)
-- [ ] The marker model where each series has an ink of its own, for "Keep only the markers" (*suggested by Claude, for
-      David to try and correct*)
-- [ ] **Forest plots:** categories down the side, a marker with an interval on each row (`docs/error-bars-design.md`).
-      Skipped on 2026-12-20, placed here by David on 2026-12-28
-- [ ] **Broken axes:** an axis that leaves out a stretch, with a number scale on each side of the break (*suggested by
-      Claude, for David to try and correct*)
 
 ## 3.7: extraction checked by a second method
 
@@ -45,12 +31,14 @@ of what was read is true.
 |---|---|---|---|
 | Vertical bars | 9 of 30 | 12 | 11 |
 | Lines | 6 of 30 | 8 | 5 |
-| Scatter | 4 of 30 | 6 | 2 |
-| Horizontal bars | 0 of 30 | 0 | 29 |
+| Scatter | 4 of 30, with 3.6: 6 | 6, with 3.6: 9 | 2 |
+| Horizontal bars | 0 of 30, with 3.6: 10 | 0, with 3.6: 15 | 29, with 3.6: 5 |
 | Box plots | 0 of 30, with 3.5: 15 | 0, with 3.5: 22 | 4 |
 
-- [ ] Horizontal bars: in 27 of the 30 it sees that they are horizontal, and then asks for a box to be ticked
+- [x] Horizontal bars: it saw that they are horizontal and asked for a box to be ticked; now it ticks the box (done in 3.6)
 - [ ] The axes of vertical bars: 11 of 30 stop there
+- [ ] On a scatter plot with no legend, printed names, underlines and outlines are read as series of their own: most of the
+      14,106 points that are still off (*suggested by Claude, for David to try and correct*)
 - [ ] Error bars and bands recorded without being asked for
 - [ ] Pie, spider, polar and ternary figures, which stop at their axes (*suggested: the center of a pie and the spokes of a
       radar chart first*)
@@ -74,6 +62,11 @@ of what was read is true.
 - An agent working by itself in the app: David starts those sessions himself
 - Speed and memory on a slower computer, a real one: holding the app to two cores gave no trustworthy numbers (2026-12-24)
 - What outside contributors agree to, before the first contribution is accepted (*suggested*)
+- The marker model where each series has an ink of its own, for "Keep only the markers". Tried 2026-12-29 on the lines
+      of 312 published line charts: where today's way names markers too, it finds more of the true points (347 against 226
+      of 522). Where today's way says nothing, the model names some on 85 more lines but all of them on only 15 to 18, and
+      the button would then drop measured points. Not kept; it needs a model taught on colored lines with markers
+      (*suggested by Claude, for David to try and correct*)
 
 ## Done
 
@@ -89,8 +82,26 @@ of what was read is true.
 | 3.3 | 2026-12-28 | Bubble charts, mosaic charts, areas |
 | 3.4 | 2026-12-28 | Bands around a line |
 | 3.5 | 2026-12-29 | Box plots and candlesticks read by themselves, errors typed in the table |
+| 3.6 | 2026-12-29 | Forest plots, broken axes, horizontal bars by themselves, scatter markers and bands over each other read better |
 
 ## Done, in detail
+
+### 3.6: lines and points read better, and forest plots
+
+- [x] Bands of three lines and more over each other told apart: the bands' own strengths and the order they lie in are worked
+      out from the figure's colors, so each color says which bands it is made of. On 200 newly drawn figures, with three
+      bands: 5 of 192 not seen (40 before), 96.9% of the edges found (85.8%), 3.0% of those more than 3 px off (5.2%). With
+      two: 98.0% found (94.2%). With one: as before
+- [x] Scatter markers read as lines: on 29 of 103 published scatter plots an ink with a frame, an outline or names beside
+      its markers was followed as a line, with thousands of points along it. The marker model now says where markers stand
+      by themselves. Points off any marker: 22,734 before, 14,106 now, and no figure lost by it; line charts gained too.
+      This was also most of what stood here before as markers read into two series
+- [x] **Forest plots:** categories down the side, a marker with an interval on each row. A graph type of its own, read
+      whole by itself, names and intervals too (`docs/v3.6-forest-cases.md`). *That it is a type of its own, beside Line,
+      is suggested by Claude, for David to try and correct*
+- [x] **Broken axes:** an axis that leaves out a stretch, with a number scale on each side of the break
+      (`docs/v3.6-broken-axes-cases.md`). Found by automatic axis detection too, where its numbers show it. *How it is
+      asked for is suggested by Claude, for David to try and correct*
 
 ### 3.5: boxes, and errors typed in
 

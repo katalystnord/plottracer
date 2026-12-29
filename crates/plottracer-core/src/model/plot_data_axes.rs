@@ -150,15 +150,23 @@ pub fn axes_type_name(ax: &AnyAxes) -> &'static str {
 pub fn axes_flags(ax: &AnyAxes) -> Vec<(String, Json)> {
     let b = |k: &str, v: bool| (k.to_string(), Json::Bool(v));
     match ax {
-        AnyAxes::XY(a) => vec![b("isLogX", a.is_log_x()), b("isLogY", a.is_log_y()), b("noRotation", a.no_rotation())],
-        AnyAxes::Bar(a) => vec![
+        AnyAxes::XY(a) => {
+            let mut flags = vec![b("isLogX", a.is_log_x()), b("isLogY", a.is_log_y()), b("noRotation", a.no_rotation())];
+            // only where there is one: any other file is as it was
+            flags.extend(["isBrokenX", "isBrokenY"].into_iter().zip(a.is_broken()).filter(|k| k.1).map(|(k, v)| b(k, v)));
+            flags
+        }
+        AnyAxes::Bar(a) => [
             b("isLog", a.is_log()),
             b("isRotated", a.is_rotated()),
             b("hasBaseline", a.has_declared_baseline()),
             ("baselineValue".into(), Json::Num(a.get_baseline_value())),
             b("isStacked", a.is_stacked()),
             b("candlesFlipped", a.candles_flipped()),
-        ],
+        ]
+        .into_iter()
+        .chain(a.is_broken().then(|| b("isBroken", true)))
+        .collect(),
         AnyAxes::Polar(a) => vec![
             b("isDegrees", a.angles_in_degrees()),
             b("isClockwise", a.angles_run_clockwise()),
@@ -271,11 +279,13 @@ pub fn axes_from_entry(e: &Value, clock: &Clock) -> Result<Option<PlotAxes>, Rea
     let axes = match ty {
         "XYAxes" => {
             let mut a = XYAxes::new();
+            a.set_broken(flag("isBrokenX")?, flag("isBrokenY")?);
             a.calibrate(&cal()?, flag("isLogX")?, flag("isLogY")?, flag("noRotation")?, clock);
             AnyAxes::XY(a)
         }
         "BarAxes" => {
             let mut a = BarAxes::new();
+            a.set_broken(flag("isBroken")?);
             a.calibrate(&cal()?, flag("isLog")?, flag("isRotated")?);
             let has = prop(e, "hasBaseline")?;
             let declared = if missing(has) { true } else { js_truthy(has) };

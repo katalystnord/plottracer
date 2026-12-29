@@ -8,13 +8,13 @@ use crate::raster::Raster;
 use crate::workspace::Workspace;
 use plottracer_core::model::banded_axis::TickConvention;
 use plottracer_core::model::math_functions::js;
-use plottracer_engine::axis_detection::{axis_ends, bar_calibration_from_labels, calibration_from_labels, names_beside_axes, DetectedNames};
+use plottracer_engine::axis_detection::{axis_ends, break_points, bar_calibration_from_labels, calibration_from_labels, names_beside_axes, DetectedNames};
 use plottracer_engine::calibration_session::CalibrationClickResult;
 use plottracer_engine::data_area::{drawn_frame, DataArea};
 use plottracer_engine::drawing_placement::PlacedText;
 use plottracer_engine::heatmap_axes::{heatmap_from_labels, HeatmapAxis};
 use plottracer_engine::image_edit::CropRect;
-use plottracer_engine::label_calibration::{read_axes_from_labels, AxesFromLabels};
+use plottracer_engine::label_calibration::{read_axes_from_labels, AxesFromLabels, AxisFromLabels};
 use plottracer_engine::ocr_region::axis_runs_along_x;
 use plottracer_engine::ocr_words_to_ticks::{Along, TickReading};
 use plottracer_engine::picture_axes::Picture;
@@ -270,6 +270,21 @@ impl Workspace {
         }
     }
 
+    /// The break of an axis, where one was read, and the two numbers past it. Where none was, a box the user
+    /// ticked stays, with its points to place.
+    fn place_break(&mut self, option: &str, step: &str, axis: &AxisFromLabels) {
+        if !self.session.get_config().options.iter().flatten().any(|o| o.key == option) {
+            return;
+        }
+        let Some((at, past)) = break_points(axis) else { return };
+        self.session.set_option(option, "true");
+        self.place_read(&format!("{step}break"), at.0, at.1, None);
+        for (key, (px, py, v)) in ["past1", "past2"].into_iter().zip(past) {
+            self.place_read(&format!("{step}{key}"), px, py, Some(js::number_to_string(v)));
+        }
+        self.notice = Some("The numbers leave out a stretch of an axis, so it is read as broken, with a scale on each side. The break is placed halfway between the numbers around it: check that it stands on the figure's own mark.".into());
+    }
+
     /// Place what was read: the data area whatever the labels gave, then every point that could be fixed. One press
     /// is one undo step.
     pub fn place_axes(&mut self, read: &AxesFromLabels) {
@@ -294,6 +309,11 @@ impl Workspace {
             (true, axes) => joined([axes, self.place_key(read)]),
             (false, axes) => axes,
         };
+        let rows = || self.reading_image().is_some_and(|i| self.rows_on(&i) >= 3);
+        let refusal = match refusal {
+            Some(_) if self.config_id == "xy" && read.x.ok() && !read.y.ok() && rows() => Some("The numbers run along the bottom, and each row has a name, with a marker and an interval: this looks like a forest plot. Pick Forest plot as the graph type and press Automatic axis detection again.".into()),
+            r => r,
+        };
         let refusal = match (refusal, read.x.ok() || read.y.ok()) {
             (Some(why), false) => joined([Some(why), self.other_type()]),
             (r, _) => r,
@@ -311,7 +331,7 @@ impl Workspace {
 
     /// Does this graph read a value up the figure's side?
     fn value_axis_upright(&self) -> bool {
-        !self.is_heatmap() && !self.has_key_steps() && crate::graphs::first_value_step(&self.session).is_some() && self.session.get_options().get("isRotated").is_none_or(|v| v != "true")
+        self.config_id != "forest" && !self.is_heatmap() && !self.has_key_steps() && crate::graphs::first_value_step(&self.session).is_some() && self.session.get_options().get("isRotated").is_none_or(|v| v != "true")
     }
 
     /// On a figure with several graphs, an axis another graph stands on is not this one's: the read with the axis at the
@@ -441,6 +461,10 @@ impl Workspace {
     }
 
     fn place_points(&mut self, read: &AxesFromLabels) -> Option<String> {
+        let breaks = self.session.get_config().options.iter().flatten().any(|o| o.key.starts_with("isBroken"));
+        if !breaks && (read.x.past.is_some() || read.y.past.is_some()) {
+            return Some("The numbers leave out a stretch of an axis, and this graph type has no broken axes. Calibrate the part on one side of the break by hand.".into());
+        }
         if self.is_heatmap() {
             return self.place_heatmap(read);
         }
@@ -448,9 +472,22 @@ impl Workspace {
         let has = |k: &str| keys.iter().any(|x| x == k);
         let number = |v: f64| Some(js::number_to_string(v));
         if has("c1") && has("c2") {
-            let rotated = self.session.get_options().get("isRotated").is_some_and(|v| v == "true");
+            let config = self.session.get_config();
+            let turns = config.options.iter().flatten().any(|o| o.key == "isRotated");
+            let forest = config.id == "forest";
+            let mut lying = forest || self.session.get_options().get("isRotated").is_some_and(|v| v == "true");
             let labels = read.tick_labels.clone().unwrap_or_default();
-            let bars = bar_calibration_from_labels(read, &labels, read.data_area.as_ref(), rotated);
+            let mut bars = bar_calibration_from_labels(read, &labels, read.data_area.as_ref(), lying);
+            if turns && bars.as_ref().is_some_and(|b| b.other_way_round) {
+                // where the numbers stand says which way the bars run: the box is ticked for the user, and stays theirs
+                let turned = bar_calibration_from_labels(read, &labels, read.data_area.as_ref(), !lying);
+                if turned.as_ref().is_some_and(|b| !b.value.is_empty()) {
+                    lying = !lying;
+                    self.session.set_option("isRotated", &lying.to_string());
+                    self.notice = Some(if lying { "The numbers run along the bottom, so Horizontal bars is ticked now." } else { "The numbers run up the side, so Horizontal bars is no longer ticked." }.into());
+                    bars = turned;
+                }
+            }
             self.calib.label_row = bars.as_ref().and_then(|b| b.categories.as_ref()).map(|c| {
                 let r = &c.label_row;
                 CropRect { x: r.x, y: r.y, width: r.width, height: r.height }
@@ -458,10 +495,10 @@ impl Workspace {
             let Some(bars) = bars else { return Some(NONE_FIXED.into()) };
             if bars.other_way_round {
                 return Some(
-                    if rotated {
-                        "The numbers run along the bottom, so these bars look upright: untick Horizontal bars and press Automatic axis detection again."
-                    } else {
-                        "The numbers run up the side, so these bars look horizontal: tick Horizontal bars and press Automatic axis detection again."
+                    match (forest, lying) {
+                        (true, _) => "The numbers run up the side, and a forest plot has them along the bottom. With one marker to a category, the graph type is Line.",
+                        (_, true) => "The numbers run up the side, so these bars look upright.",
+                        _ => "The numbers run along the bottom, with the names down the side. With one marker to a row, the graph type is Forest plot.",
                     }
                     .into(),
                 );
@@ -474,11 +511,14 @@ impl Workspace {
             for (k, (px, py, v)) in value_steps.into_iter().zip(&bars.value) {
                 self.place_read(k, *px, *py, number(*v));
             }
+            self.place_break("isBroken", "b", if lying { &read.x } else { &read.y });
             if let Some(c) = &bars.categories {
+                // the first row of a forest plot is the one at the top, as it is read
+                let (first, last) = if forest && c.first.1 > c.last.1 { (c.last, c.first) } else { (c.first, c.last) };
                 // the labels are centered on their categories, so the ticks are too
                 self.session.set_category_tick_convention(TickConvention::Centered);
-                self.place_read("c1", c.first.0, c.first.1, None);
-                self.place_read("c2", c.last.0, c.last.1, number(c.count as f64));
+                self.place_read("c1", first.0, first.1, None);
+                self.place_read("c2", last.0, last.1, number(c.count as f64));
             }
             return None;
         }
@@ -509,6 +549,8 @@ impl Workspace {
         for p in &found.points {
             self.place_read(p.key.as_str(), p.px, p.py, number(p.value));
         }
+        self.place_break("isBrokenX", "x", &read.x);
+        self.place_break("isBrokenY", "y", &read.y);
         None
     }
 }

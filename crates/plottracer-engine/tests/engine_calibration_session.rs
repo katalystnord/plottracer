@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{diff, enc, load, num};
+use common::{diff, enc, load, num, without_breaks};
 use plottracer_core::model::category_axis::{CategoryAxisPoint, TickConvention};
 use plottracer_core::model::date_conversion::{Clock, Utc};
 use plottracer_core::model::plot_data::PlotData;
@@ -163,6 +163,7 @@ fn observe(session: &CalibrationSession) -> Map<String, Value> {
     out.insert("slot".into(), json!(session.get_current_slot_label()));
     out.insert("stage".into(), json!(session.get_exploded_stage().as_str()));
     out.insert("incomplete".into(), json!(session.category_axis_incomplete()));
+    out.values_mut().for_each(without_breaks);
     out
 }
 
@@ -939,6 +940,8 @@ fn seeded_walks_on_the_other_types_match_the_typescript() {
 
 /// What is answered otherwise since 3.5, number by number: the error of a bar counts from the bar's own value, where
 /// PlotTracer 2 counted from whichever corner was placed first, often the baseline.
+/// And since 3.6 the end of an error bar on a chart that lies down is upper or lower (4, 5, or 2, 3 of a bar) by its value,
+/// where a drag by hand made it right or left.
 /// (scripts, case, step, where, PlotTracer 2's answer, the answer now)
 #[rustfmt::skip]
 const SINCE_3_5: &[(&str, usize, usize, &str, f64, f64)] = &[
@@ -958,7 +961,14 @@ const SINCE_3_5: &[(&str, usize, usize, &str, f64, f64)] = &[
     ("engine_calibration_session_guided", 5, 26, "/ret/json/series/0/tuples/0/SD lower delta", -0.62, -3.32),
     ("engine_calibration_session_guided", 5, 28, "/ret/json/series/0/tuples/0/SD upper delta", 0.63, -2.07),
     ("engine_calibration_session_guided", 5, 28, "/ret/json/series/0/tuples/0/SD lower delta", -0.62, -3.32),
+    ("engine_calibration_session_mid", 229, 11, "/obs/state.plotData.datasetColl.0.data.2/group", 5.0, 2.0),
+    ("engine_calibration_session_mid", 229, 11, "/obs/state.plotData.datasetColl.0.data.3/group", 4.0, 3.0),
 ];
+
+/// Two scripts are compared up to here. One names two errors on a lying candlestick chart: an end is upper where it was right,
+/// and the series made for the second error has another name. The other's last step lists the two ends, which now come in
+/// the other order.
+const PARTED_3_6: [(&str, usize, usize); 2] = [("engine_calibration_session_seeded", 15, 31), ("engine_calibration_session_mid", 229, 12)];
 
 fn replay_scripts(name: &str) {
     let name_of_set = name;
@@ -982,6 +992,9 @@ fn replay_scripts(name: &str) {
         let outs = c.output.as_array().unwrap();
         for (si, (op, expected)) in ops.iter().zip(outs).enumerate() {
             steps_total += 1;
+            if PARTED_3_6.contains(&(name_of_set, ci, si)) {
+                continue 'cases;
+            }
             let mut expected = expected.clone();
             for (_, _, _, at, was, is) in SINCE_3_5.iter().filter(|k| (k.0, k.1, k.2) == (name_of_set, ci, si)) {
                 let v = expected.pointer_mut(at).unwrap_or_else(|| panic!("nothing at {at}"));
@@ -990,10 +1003,11 @@ fn replay_scripts(name: &str) {
             }
             let op = op.as_array().unwrap();
             let name = op[0].as_str().unwrap();
-            let Some(ret) = run.call(si, name, &op[1..]) else {
+            let Some(mut ret) = run.call(si, name, &op[1..]) else {
                 failures.push(format!("case {ci} ({ty}) step {si}: {name} not handled"));
                 continue 'cases;
             };
+            without_breaks(&mut ret);
             if let Some(d) = diff(&expected["ret"], &ret, 0.0, "ret") {
                 failures.push(format!("case {ci} ({ty}) step {si} {name}: {d}"));
                 continue 'cases;

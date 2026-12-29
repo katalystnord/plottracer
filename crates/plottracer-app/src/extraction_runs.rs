@@ -51,7 +51,7 @@ use plottracer_engine::heatmap_run::AxisKind;
 use plottracer_engine::image_edit::{with_masks_blanked, CropRect};
 use plottracer_engine::legend_read::{entry_of, legend_pairs, legend_samples, name_of, sample_boxes, read_legend_from_drawing, read_legend_from_pixels, LegendEntry, tell_apart_by_second_ink};
 use plottracer_engine::line_edits::{thin_found_line, FoundRole, THIN_STEP};
-use plottracer_engine::seen_markers::{share_seen_markers, too_few_for_lines, SeenMarker, Shared};
+use plottracer_engine::seen_markers::{loose_markers, share_seen_markers, too_few_for_lines, SeenMarker, Shared};
 use plottracer_engine::marker_series::{self, MarkerSeriesPlan, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
 use plottracer_engine::picture_axes::{legend_from_detections, Detection, DETECTION_AT};
 use plottracer_engine::spider_trace_run::run_spider_trace;
@@ -98,6 +98,14 @@ fn detector_baseline(l: plottracer_engine::calibration_session::DetectLine) -> B
 
 /// The marker reader files through the session's own doors; the trait only names them.
 struct Filing<'a>(&'a mut CalibrationSession);
+
+/// How far past the mark of a break, px, a piece of a bar may end.
+const BREAK_SLACK: f64 = 3.0;
+
+/// Do two pieces of bars stand in one column? Sides from low to high.
+fn one_column(a: (f64, f64), b: (f64, f64)) -> bool {
+    a.1.min(b.1) - a.0.max(b.0) >= 0.8 * (a.1 - a.0).max(b.1 - b.0)
+}
 
 impl MarkerSeriesSession for Filing<'_> {
     fn get_dataset_infos(&self) -> Vec<marker_series::DatasetInfo> {
@@ -279,10 +287,45 @@ impl Workspace {
         )
     }
 
+    /// A bar that goes through the break of its axis is drawn in two pieces: the pieces on either side of it, one over the
+    /// other, are one bar.
+    fn joined_at_break(&self, boxes: &[BarBox]) -> Vec<BarBox> {
+        let Some(at) = self.session.break_pixel_for_detect() else { return boxes.to_vec() };
+        let lying = self.session.is_rotated_bar();
+        // (across, along), each from low to high
+        let sides = |b: &BarBox| {
+            let (x, y) = ((b.start.x.min(b.end.x), b.start.x.max(b.end.x)), (b.start.y.min(b.end.y), b.start.y.max(b.end.y)));
+            if lying { (y, x) } else { (x, y) }
+        };
+        let mut out: Vec<BarBox> = Vec::new();
+        let (mut past, rest): (Vec<BarBox>, Vec<BarBox>) = boxes.iter().partition(|b| sides(b).1 .1 <= at + BREAK_SLACK);
+        for b in rest {
+            let (across, along) = sides(&b);
+            let mate = |o: &BarBox| along.0 >= at - BREAK_SLACK && one_column(sides(o).0, across);
+            // the nearest to the break of those in its column
+            let near = (0..past.len()).filter(|&i| mate(&past[i])).max_by(|&i, &j| sides(&past[i]).1 .1.total_cmp(&sides(&past[j]).1 .1));
+            // and the nearest on this side too: of a stack, only the piece at the break goes through it
+            let nearer = boxes.iter().any(|o| sides(o).1 .0 >= at - BREAK_SLACK && sides(o).1 .0 < along.0 && one_column(sides(o).0, across));
+            let mut b = b;
+            if let (Some(i), false) = (near, nearer) {
+                let o = past.remove(i);
+                let (p, q) = (b.start, b.end);
+                let ends = |a: f64, z: f64, others: [f64; 2]| {
+                    let (lo, hi) = (others[0].min(others[1]).min(a.min(z)), others[0].max(others[1]).max(a.max(z)));
+                    if a <= z { (lo, hi) } else { (hi, lo) }
+                };
+                ((b.start.x, b.end.x), (b.start.y, b.end.y)) = (ends(p.x, q.x, [o.start.x, o.end.x]), ends(p.y, q.y, [o.start.y, o.end.y]));
+            }
+            out.push(b);
+        }
+        out.extend(past);
+        out
+    }
+
     /// Boxes read off the picture as bars. One measured from a baseline lies on one side of it, so a box a few
     /// pixels past it (the axis' own line, a loose edge) ends at it; one that stops short of it stays as it is.
     fn bars_from_baseline(&self, boxes: &[BarBox]) -> Vec<((f64, f64), (f64, f64))> {
-        let mut bars = bars_from_boxes(boxes);
+        let mut bars = bars_from_boxes(&self.joined_at_break(boxes));
         let Some(line) = self.session.baseline_pixel_for_detect() else { return bars };
         let rotated = self.session.is_rotated_bar();
         for (start, end) in &mut bars {
@@ -366,7 +409,8 @@ impl Workspace {
             let drawn = bars_from_drawing(&d.placed, target, self.region_box(img.width, img.height), category_axis, baseline, &self.mask_boxes(0.0));
             if !drawn.boxes.is_empty() {
                 let (file, hold_back) = partition_swatch_suspects(&drawn);
-                let added = self.session.add_bar_detect_boxes(&bars_from_boxes(&file));
+                let bars = bars_from_boxes(&self.joined_at_break(&file));
+                let added = self.session.add_bar_detect_boxes(&bars);
                 self.extraction.said.held_back = hold_back;
                 return Ok((format!("Read from the figure\u{2019}s drawing: placed {added} {noun}{} (one per drawn rectangle).", s(added)), true));
             }
@@ -663,7 +707,7 @@ impl Workspace {
                 let (mut colors, what) = if self.reads_boxes() {
                     let (colors, one) = self.box_colors(&seen);
                     self.extraction.every_bubble = one;
-                    (colors, if self.session.tuple_noun() == "candle" { "candles" } else { "boxes" })
+                    (colors, match self.session.tuple_noun() { "candle" => "candles", "row" => "rows with a marker", _ => "boxes" })
                 } else if self.reads_bubbles() { (crate::bubbles::bubble_colors(&self.bubbles_read(&seen)), "bubbles") } else { (mosaic_colors(&self.tiles_on(&seen)), "tiles") };
                 if colors.is_empty() {
                     return Err(format!("No {what} were found in the data area - pick a color with Color trace, or mark the legend (Legend, 3)."));
@@ -1016,9 +1060,18 @@ impl Workspace {
         }
         let into = self.open_series(run, n, &name, colour);
         let hex = rgb_to_hex(colour);
+        // read as a line, but on the figure its ink is markers that no line joins
+        let loose = if tool == AutoExtractTool::Lines { self.loose_markers(run, entry, colour, &shares) } else { None };
+        let tool = if loose.is_some() { AutoExtractTool::Points } else { tool };
         match tool {
             AutoExtractTool::Lines | AutoExtractTool::Points if self.auto_seen_markers(run, into, entry, colour, &shares, tool == AutoExtractTool::Lines) => {}
             AutoExtractTool::Lines => self.auto_lines(run, n, into, entry, &name, colour, &hex, &shares),
+            AutoExtractTool::Points if shares.is_empty() && loose.is_some() => {
+                self.session.add_segment_fill_points(&loose.unwrap_or_default().iter().map(|p| (p.x, p.y)).collect::<Vec<_>>());
+                let counts = ReadCounts { points: self.points_in(&[into]) as f64, lines: None, gaps: None, shapes: None };
+                run.said[entry] = Some(auto_extract_line(&name, &counts));
+                run.read_any = true;
+            }
             AutoExtractTool::Points if !shares.is_empty() => self.auto_shared_markers(run, into, entry, &name, colour, &hex, &shares),
             _ => {
                 self.extraction.said.info = None;
@@ -1459,6 +1512,30 @@ impl Workspace {
         let names: Vec<String> = group.iter().map(|&e| run.name(e)).collect();
         self.file_markers(run, into, &group, &names, colour, &plan, &plan.per_entry);
         true
+    }
+
+    /// The markers of an ink no line joins, seen by the marker model; None where it is a line, or where there is no telling.
+    fn loose_markers(&mut self, run: &mut AutoRun, entry: usize, colour: Rgb, shares: &[usize]) -> Option<Vec<Point2D>> {
+        if self.drawing().is_some() || !matches!(self.session.get_axes(), Some(AnyAxes::XY(_))) || self.session.get_config().id == "contour" {
+            return None;
+        }
+        let img = run.img.clone();
+        let readers = self.extraction.inputs.readers.clone()?;
+        let seen = run.markers.get_or_insert_with(|| readers.markers(&img)).as_ref().ok()?;
+        let other_inks: Vec<Rgb> = run.entries.iter().enumerate().filter(|(i, _)| *i != entry && !shares.contains(i)).filter_map(|(_, e)| e.colour).collect();
+        let shared = Shared {
+            rgba: &img.rgba,
+            width: img.width,
+            height: img.height,
+            paper: paper_colour(&img.rgba, img.width, img.height),
+            region: self.region_box(img.width, img.height),
+            not_data: &self.mask_boxes(0.0),
+            ink: colour,
+            other_inks: &other_inks,
+            samples: &[],
+            other_samples: &[],
+        };
+        loose_markers(seen, &shared)
     }
 
     /// One ink told apart by marker: each marker goes to the entry whose legend marker it is most like.
