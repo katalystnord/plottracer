@@ -19,6 +19,7 @@ use plottracer_engine::ocr_region::axis_runs_along_x;
 use plottracer_engine::ocr_words_to_ticks::{Along, TickReading};
 use plottracer_engine::picture_axes::Picture;
 use plottracer_engine::spider_read::SpiderRead;
+use plottracer_engine::ternary_read::TernaryRead;
 use std::sync::Arc;
 
 const NONE_FIXED: &str = "No calibration points could be fixed on this figure - place them by hand: click a point\u{2019}s chip, then the figure.";
@@ -45,6 +46,8 @@ pub trait FigureReader {
     fn axes(&self, img: Arc<Raster>, wake: Wake) -> Answer<AxesFromLabels>;
     /// The center and the axes of a spider chart; None where none was found.
     fn spider(&self, img: Arc<Raster>, wake: Wake) -> Answer<Option<SpiderRead>>;
+    /// The triangle of a ternary diagram; None where none was found.
+    fn ternary(&self, img: Arc<Raster>, wake: Wake) -> Answer<Option<TernaryRead>>;
     /// The names along a row, and the angle they were read at, in radians.
     fn names(&self, img: Arc<Raster>, band: LabelBand, wake: Wake) -> Answer<(Vec<TickReading>, f64)>;
 }
@@ -75,12 +78,13 @@ pub struct AutoAxes {
     pub reader: Option<Box<dyn FigureReader>>,
     axes: Option<(Asked, Answer<AxesFromLabels>)>,
     spider: Option<(Asked, Answer<Option<SpiderRead>>)>,
+    ternary: Option<(Asked, Answer<Option<TernaryRead>>)>,
     names: Option<AskedNames>,
 }
 
 impl AutoAxes {
     pub fn busy(&self) -> bool {
-        self.axes.is_some() || self.spider.is_some()
+        self.axes.is_some() || self.spider.is_some() || self.ternary.is_some()
     }
 
     /// A reader is at work on the axes or on the names.
@@ -131,6 +135,15 @@ impl PlotTracerApp {
             };
             let answer = reader.spider(img, Self::wake(ctx));
             self.auto_axes.spider = Some((self.asked(), answer));
+            return;
+        }
+        if self.w.config_id == "ternary" {
+            let Some(reader) = &self.auto_axes.reader else {
+                self.w.calib.refusal = Some(READER_MISSING.into());
+                return;
+            };
+            let answer = reader.ternary(img, Self::wake(ctx));
+            self.auto_axes.ternary = Some((self.asked(), answer));
             return;
         }
         // a drawn figure whose labels are shapes has no text to read: the picture reader reads it instead, and it
@@ -221,6 +234,17 @@ impl PlotTracerApp {
                 self.auto_axes.spider = None;
                 match read {
                     Ok(read) => self.w.place_spider(read.as_ref()),
+                    Err(why) => self.w.calib.refusal = Some(why),
+                }
+            }
+        }
+        if let Some((of, answer)) = &mut self.auto_axes.ternary {
+            if *of != here {
+                self.auto_axes.ternary = None;
+            } else if let Some(read) = answer() {
+                self.auto_axes.ternary = None;
+                match read {
+                    Ok(read) => self.w.place_ternary(read.as_ref()),
                     Err(why) => self.w.calib.refusal = Some(why),
                 }
             }

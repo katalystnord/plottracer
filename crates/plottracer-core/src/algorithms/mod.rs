@@ -44,4 +44,5 @@ pub mod rule_join;
 pub mod sample_pixel;
 pub mod segment_fill;
 pub mod spider_grid;
+pub mod triangle;
 pub mod spider_trace;

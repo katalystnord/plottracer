@@ -4,6 +4,7 @@ use crate::auto_axes::{Answer, FigureReader, LabelBand, Wake};
 use crate::extraction_readers::OTHER;
 use crate::raster::Raster;
 use plottracer_engine::spider_read::SpiderRead;
+use plottracer_engine::ternary_read::TernaryRead;
 use plottracer_engine::label_calibration::AxesFromLabels;
 use plottracer_engine::ocr_words_to_ticks::TickReading;
 use plottracer_models::reader::Band;
@@ -30,6 +31,17 @@ impl FigureReader for ModelReader {
         Box::new(move || {
             Some(pending.poll()?.and_then(|a| match a {
                 Read::Spider(read) => Ok(read),
+                _ => Err(OTHER.into()),
+            }))
+        })
+    }
+
+    fn ternary(&self, img: Arc<Raster>, wake: Wake) -> Answer<Option<TernaryRead>> {
+        let size = (img.width, img.height);
+        let mut pending = self.0.put(Question::Ternary, img, size, wake);
+        Box::new(move || {
+            Some(pending.poll()?.and_then(|a| match a {
+                Read::Ternary(read) => Ok(read),
                 _ => Err(OTHER.into()),
             }))
         })

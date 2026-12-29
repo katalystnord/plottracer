@@ -76,7 +76,7 @@ struct Row {
     step: (f64, f64),
 }
 
-fn middle(b: &IBox) -> (f64, f64) {
+pub(crate) fn middle(b: &IBox) -> (f64, f64) {
     ((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0)
 }
 
@@ -160,7 +160,7 @@ impl Row {
 }
 
 /// The words of the figure that are names: those beside and under each other are one.
-fn names_of(words: &[OcrWord]) -> Vec<(IBox, String)> {
+pub(crate) fn names_of(words: &[OcrWord]) -> Vec<(IBox, String)> {
     let join = |a: &IBox, b: &IBox| IBox { x0: a.x0.min(b.x0), y0: a.y0.min(b.y0), x1: a.x1.max(b.x1), y1: a.y1.max(b.y1) };
     let mut of: Vec<(IBox, f64, Vec<OcrWord>)> = words.iter().filter(|w| w.text.chars().any(char::is_alphabetic)).map(|w| (w.bbox, high(&w.bbox), vec![w.clone()])).collect();
     let one = |a: &(IBox, f64, Vec<OcrWord>), b: &(IBox, f64, Vec<OcrWord>)| {

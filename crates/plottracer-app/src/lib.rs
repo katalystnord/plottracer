@@ -63,6 +63,7 @@ pub mod bubbles;
 pub mod shapes;
 pub mod sidebar;
 mod spider;
+mod ternary;
 pub mod status_ring;
 pub mod suggestion;
 pub mod table_actions;

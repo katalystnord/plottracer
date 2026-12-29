@@ -494,11 +494,11 @@ impl Workspace {
         auto_extract_all_greyed(&self.session.auto_extract_config(), by_hand)
     }
 
-    /// Every automatic tool searches the data area; with none marked, a spider's web, else the whole figure (None).
+    /// Every automatic tool searches the data area; with none marked, a spider's web or a ternary diagram's triangle, else the whole figure (None).
     pub fn search_region(&self) -> Option<FilterRegion> {
         let web = match self.session.get_axes() {
             Some(AnyAxes::Spider(s)) => spider_box_region(Some(s), SpiderTraceOptions::default().overshoot),
-            _ => None,
+            _ => self.ternary_region(),
         };
         let area = self.session.get_data_area().map(|a| FilterRegion { x: a.x, y: a.y, width: a.width, height: a.height });
         search_area(area.as_ref(), web.as_ref())

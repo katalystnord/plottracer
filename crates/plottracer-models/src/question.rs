@@ -10,6 +10,7 @@ use plottracer_engine::legend_read::OcrWord;
 use plottracer_engine::picture_axes::Detection;
 use plottracer_engine::seen_markers::SeenMarker;
 use plottracer_engine::spider_read::SpiderRead;
+use plottracer_engine::ternary_read::TernaryRead;
 use serde::{Deserialize, Serialize};
 
 const NO_PIXELS: &str = "The figure has no pixels to read.";
@@ -20,6 +21,8 @@ pub enum Question {
     Axes,
     /// The center and the axes of a spider chart.
     Spider,
+    /// The triangle of a ternary diagram and what its corners stand for.
+    Ternary,
     Names(Band),
     Elements,
     /// The markers on the figure, the legend's among them.
@@ -34,6 +37,7 @@ pub enum Answer {
     GraphType(Option<String>, f64),
     Axes(Box<AxesFromLabels>),
     Spider(Option<SpiderRead>),
+    Ternary(Option<TernaryRead>),
     Names(BandReading),
     Elements(Vec<Detection>),
     Markers(Vec<SeenMarker>),
@@ -46,7 +50,7 @@ impl Question {
     pub fn about(&self) -> About {
         match self {
             Question::GraphType => About::GraphType,
-            Question::Axes | Question::Spider | Question::Elements | Question::Markers => About::Axes,
+            Question::Axes | Question::Spider | Question::Ternary | Question::Elements | Question::Markers => About::Axes,
             Question::Names(_) | Question::Words { .. } | Question::Label => About::Text,
         }
     }
@@ -60,7 +64,7 @@ impl Question {
             Question::Elements => vec![DETECTOR],
             Question::Markers => vec!["marker-model/markers.onnx"],
             Question::Axes => [&TEXT[..], &[DETECTOR]].concat(),
-            Question::Spider | Question::Names(_) | Question::Words { .. } | Question::Label => TEXT.to_vec(),
+            Question::Spider | Question::Ternary | Question::Names(_) | Question::Words { .. } | Question::Label => TEXT.to_vec(),
         }
     }
 
@@ -73,6 +77,7 @@ impl Question {
             }
             Question::Axes => Answer::Axes(Box::new(reader.read_picture_axes(img, stop)?)),
             Question::Spider => Answer::Spider(reader.read_spider_axes(img, stop)?),
+            Question::Ternary => Answer::Ternary(reader.read_ternary_axes(img, stop)?),
             Question::Names(band) => Answer::Names(reader.read_band(img, band, stop)?),
             Question::Elements => Answer::Elements(reader.detect_elements(img, stop)?),
             Question::Markers => Answer::Markers(reader.see_markers(img, stop)?),

@@ -8,6 +8,7 @@ use crate::{figdet, figtype, markers};
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
 use plottracer_core::algorithms::sample_pixel::PixelSource;
 use plottracer_engine::spider_read::{number_places, read_spider, rescale, SpiderRead};
+use plottracer_engine::ternary_read::{read_ternary, TernaryRead};
 use plottracer_engine::figure_type::{suggest_graph_type, GraphTypeSuggestion, OwnModel, OWN};
 use plottracer_engine::heatmap_axes::{key_crops, key_from_labels, with_key_labels};
 use plottracer_engine::image_edit::CropRect;
@@ -356,6 +357,29 @@ impl Reader {
                 break;
             }
             words.truncate(had);
+        }
+        Ok(Some(read))
+    }
+
+    /// The triangle of a ternary diagram, the names of its corners and what it counts to.
+    pub fn read_ternary_axes(&mut self, img: &Picture, stop: &Stop) -> Result<Option<TernaryRead>, String> {
+        let whole = CropRect { x: 0.0, y: 0.0, width: img.width as f64, height: img.height as f64 };
+        let words = self.read_region_words(img, &whole, false, stop)?;
+        let src = PixelSource { data: img.data, width: img.width, height: img.height };
+        let Some(mut read) = read_ternary(&src, &words) else { return Ok(None) };
+        for part in read.around_unnamed(img.width, img.height) {
+            let words = self.read_region_words(img, &part, false, stop)?;
+            read.name_corners(&words);
+        }
+        let mut along = Vec::new();
+        for strip in read.strips(&src) {
+            let (w, h) = (strip.crop.width, strip.crop.height);
+            let Some(p) = Picture::new(&strip.crop.data, w, h) else { continue };
+            let words = self.read_region_words(&p, &CropRect { x: 0.0, y: 0.0, width: w as f64, height: h as f64 }, false, stop)?;
+            along.push((strip, words));
+        }
+        if !along.is_empty() {
+            read.name_by_sides(&words, &along);
         }
         Ok(Some(read))
     }

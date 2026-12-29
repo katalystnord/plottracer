@@ -13,6 +13,7 @@ use plottracer_core::algorithms::find_lines::ink::Box as IBox;
 use plottracer_core::model::banded_axis::TickConvention;
 use plottracer_core::model::plot_data_axes::AnyAxes;
 use plottracer_engine::spider_read::{SpiderAxis, SpiderRead};
+use plottracer_engine::ternary_read::TernaryRead;
 use plottracer_engine::data_area::DataArea;
 use plottracer_engine::label_calibration::{AxesFromLabels, AxisFromLabels, AxisRead, LabelPair, PastBreak, Side};
 use plottracer_engine::ocr_words_to_ticks::TickReading;
@@ -66,6 +67,10 @@ impl FigureReader for Fake {
     fn axes(&self, _: Arc<Raster>, _: Wake) -> Answer<AxesFromLabels> {
         let (ready, axes) = (self.ready.clone(), self.axes.clone());
         Box::new(move || ready.load(Ordering::Relaxed).then(|| axes.clone()))
+    }
+
+    fn ternary(&self, _: Arc<Raster>, _: Wake) -> Answer<Option<TernaryRead>> {
+        Box::new(|| Some(Ok(None)))
     }
 
     fn spider(&self, _: Arc<Raster>, _: Wake) -> Answer<Option<SpiderRead>> {

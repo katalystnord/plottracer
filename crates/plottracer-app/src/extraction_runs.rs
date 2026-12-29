@@ -761,9 +761,9 @@ impl Workspace {
                 }
                 return Ok(bare(entries));
             }
-            // the inks inside the data area; a spider's own web says where it is
+            // the inks inside the data area; a spider's own web says where it is, and so does a triangle
             let area = self.session.get_data_area().or_else(|| {
-                let web = self.search_region().filter(|_| matches!(self.session.get_axes(), Some(AnyAxes::Spider(_))))?;
+                let web = self.search_region().filter(|_| matches!(self.session.get_axes(), Some(AnyAxes::Spider(_) | AnyAxes::Ternary(_))))?;
                 Some(DataArea { x: web.x, y: web.y, width: web.width, height: web.height })
             });
             let area = area.ok_or("Mark the data area or the legend first (Calibration) - with no legend, Auto-extract reads the inks inside the data area.")?;
@@ -817,6 +817,9 @@ impl Workspace {
 
     /// The picture without the gridlines of its plot, where it has any and lines are looked for on it.
     fn without_the_grid(&self) -> Option<Arc<Raster>> {
+        if let Some(alone) = self.image.as_ref().filter(|_| self.drawing().is_none()).and_then(|i| self.triangle_alone(i)) {
+            return Some(Arc::new(alone));
+        }
         if self.drawing().is_some() || !matches!(self.session.get_config().id, "xy" | "categorical") {
             return None;
         }
