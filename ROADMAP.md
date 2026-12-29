@@ -7,8 +7,8 @@ same commit as the work. Where a line says *suggested*, it is Claude's suggestio
 
 | | |
 |---|---|
-| **PlotTracer 3** (Rust) | 3.6.0 out 2026-12-29 for Linux, Windows and Mac. |
-| **Next** | 3.7, extraction checked by a second method: built, comes out right after 3.6. |
+| **PlotTracer 3** (Rust) | 3.7.0 out 2026-12-29 for Linux, Windows and Mac. |
+| **Next** | 3.8, a completely automatic run: under way. |
 | **The web version** | Every release has it as a zip. The address where it opens is not decided yet. |
 | **PlotTracer 2** (TypeScript) | 2.9.8 was its last version. Its code is public in `plottracer-ts`. |
 
@@ -16,14 +16,6 @@ same commit as the work. Where a line says *suggested*, it is Claude's suggestio
 
 The versions and their order are David's (2026-12-28). The old roadmap had only a name for the typed error cells, 3.7 and
 3.9: what they say is Claude's reading of it, for David to correct.
-
-## 3.7: extraction checked by a second method
-
-- [x] What was read is checked by another way of reading it, and what disagrees is shown: **Check against figure** lays
-      the record back over the picture, and asks the model that sees markers. By itself after Auto-extract, or by its button
-      after any other way of recording. XY and Line. Cases and measurements: `docs/v3.7-check-cases.md` (*suggested by
-      Claude, for David to try and correct*)
-- [ ] The same for bars and boxes (*suggested by Claude*)
 
 ## 3.8: autotrace
 
@@ -72,6 +64,7 @@ of what was read is true.
       of 522). Where today's way says nothing, the model names some on 85 more lines but all of them on only 15 to 18, and
       the button would then drop measured points. Not kept; it needs a model taught on colored lines with markers
       (*suggested by Claude, for David to try and correct*)
+- Check against figure for bars and boxes too (*suggested by Claude*)
 
 ## Done
 
@@ -88,8 +81,16 @@ of what was read is true.
 | 3.4 | 2026-12-28 | Bands around a line |
 | 3.5 | 2026-12-29 | Box plots and candlesticks read by themselves, errors typed in the table |
 | 3.6 | 2026-12-29 | Forest plots, broken axes, horizontal bars by themselves, scatter markers and bands over each other read better |
+| 3.7 | 2026-12-29 | What was read is checked against the figure by a second method |
 
 ## Done, in detail
+
+### 3.7: extraction checked by a second method
+
+- [x] What was read is checked by another way of reading it, and what disagrees is shown: **Check against figure** lays
+      the record back over the picture, and asks the model that sees markers. By itself after Auto-extract, or by its button
+      after any other way of recording. XY and Line. Cases and measurements: `docs/v3.7-check-cases.md` (*suggested by
+      Claude, for David to try and correct*)
 
 ### 3.6: lines and points read better, and forest plots
 
