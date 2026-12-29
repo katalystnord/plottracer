@@ -53,3 +53,18 @@ fn run(c: &Case) -> Option<Value> {
 fn calibration_preview_matches_the_typescript() {
     replay("engine_calibration_preview", 0.0, run);
 }
+
+/// 3.8: the outline drawn over a tilted pie is the ellipse through its points, and the cross is where its slices meet.
+#[test]
+fn a_tilted_pies_outline_is_an_ellipse() {
+    let on = |k: i32| {
+        let t = f64::from(k) / 8.0 * std::f64::consts::TAU;
+        [300.0 + 200.0 * t.cos(), 250.0 + 120.0 * t.sin()]
+    };
+    let points: Vec<[f64; 2]> = (0..8).map(on).collect();
+    let got = tilted_outline(&points, (0.0, -0.25));
+    let [a, b] = got[0].half_axes.expect("an ellipse");
+    assert!((a.0.hypot(a.1) - 200.0).abs() < 1e-6 && (b.0.hypot(b.1) - 120.0).abs() < 1e-6, "{a:?} {b:?}");
+    assert!((got[1].cx - 300.0).abs() < 1e-6 && (got[1].cy - 220.0).abs() < 1e-6, "{:?}", got[1]);
+    assert!(tilted_outline(&points[..4], (0.0, 0.0)).is_empty(), "four points fix none");
+}

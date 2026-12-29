@@ -727,7 +727,7 @@ fn bands_over_each_other_are_no_series() {
 #[test]
 fn pies_are_read_with_the_names_of_their_slices() {
     let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/pies/pies.json"))).unwrap();
-    for figure in ["plain", "legend", "donut", "pulled-out", "one-half"] {
+    for figure in ["plain", "legend", "donut", "pulled-out", "one-half", "all-pulled-out"] {
         let out = folder("pies").join(format!("{figure}.csv"));
         let said = run(&["read", at(&repo().join(format!("fixtures/pies/{figure}.png"))), "--to", "csv", "--out", at(&out)]);
         let csv = read(&out);
@@ -739,6 +739,36 @@ fn pies_are_read_with_the_names_of_their_slices() {
             assert!((g.1 - w[1].as_f64().unwrap()).abs() < 0.3, "{figure}: {g:?}, not {w}");
         }
     }
+}
+
+/// 3.8: tilted pies, half ones and gauges, by their shares, through the axes that are saved with the project.
+#[test]
+fn tilted_and_half_pies_are_read() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/pies/pies.json"))).unwrap();
+    for figure in ["tilted", "perspective", "half", "gauge"] {
+        let out = folder("pies-tilted");
+        let project = out.join(format!("{figure}.plottracer"));
+        let csv = out.join(format!("{figure}.csv"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/pies/{figure}.png"))), "--type", "pie", "--to", "project", "--out", at(&project)]);
+        assert!(project.exists(), "{figure}: {}", said.err);
+        let said = run(&["export", at(&project), "--to", "csv", "--out", at(&csv)]);
+        let got: Vec<f64> = read(&csv).lines().skip(1).map(|l| l.rsplit(',').next().unwrap().parse().unwrap()).collect();
+        let want = truth[figure]["slices"].as_array().unwrap();
+        assert_eq!(got.len(), want.len(), "{figure}: {got:?} {}", said.err);
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w[1].as_f64().unwrap()).abs() < 0.5, "{figure}: {got:?}, not {want:?}");
+        }
+    }
+}
+
+/// 3.8: each pie of a figure in a graph of its own.
+#[test]
+fn several_pies_are_each_a_graph() {
+    let out = folder("pies-several").join("several.csv");
+    let said = run(&["read", at(&repo().join("fixtures/pies/several.png")), "--type", "pie", "--to", "csv", "--out", at(&out)]);
+    let csv = read(&out);
+    let of = |graph: &str| csv.split("Graph ").find(|g| g.starts_with(graph)).map_or(0, |g| g.lines().filter(|l| l.starts_with(',')).count());
+    assert_eq!((of("1"), of("2")), (4, 5), "{csv} {}", said.err);
 }
 
 /// 3.8: a point is recorded once and only once: where each has a color of its own, and where one has two shades.

@@ -535,13 +535,14 @@ impl PlotTracerApp {
 
     /// What the whole figure has one of: a pie's total, a recorder's start time.
     fn global_fields(&mut self, ui: &mut Ui) {
-        let fields = self.w.session.get_config().global_fields.clone();
+        let mut fields = self.w.session.get_config().global_fields.clone();
+        fields.retain(|f| f.only_when.is_none_or(|k| option_bool(self.w.session.get_options(), k)));
         ui.horizontal_wrapped(|ui| {
             for f in fields {
                 let mut text = self.w.session.get_global_field_values().get(f.key).cloned().unwrap_or_default();
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.label(secondary(format!("{}:", f.label)));
-                let r = ui.add(TextEdit::singleline(&mut text).font(theme::font(TEXT)).desired_width(130.0).margin(vec2(3.0, 2.0)));
+                let r = ui.add(TextEdit::singleline(&mut text).font(theme::font(TEXT)).desired_width(if f.default_value.is_some() { 56.0 } else { 130.0 }).margin(vec2(3.0, 2.0)));
                 name(ui, &r, f.label);
                 if r.changed() {
                     self.w.set_global_field(f.key, &text);

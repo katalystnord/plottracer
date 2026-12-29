@@ -1,5 +1,5 @@
 //! What is printed on a pie chart, given to its slices: a name beside a slice or on it, and the percentage. New in 3.8.
-//! Cases: docs/v3.8-autotrace-cases.md.
+//! Cases: docs/v3.8-pie-cases.md.
 
 use crate::legend_read::{lines_of, OcrWord, TextLine};
 use plottracer_core::algorithms::pie_read::PieRead;
@@ -49,14 +49,14 @@ pub fn slice_texts(pie: &PieRead, words: &[OcrWord]) -> Vec<SliceText> {
         let b = line.r#box;
         let on = (b.x0 + b.x1) / 2.0;
         let up = (b.y0 + b.y1) / 2.0;
-        let inside = (on - pie.x).hypot(up - pie.y) < pie.r;
+        let inside = pie.place_of(on, up).1 < 1.0;
         // beside the pie a name is told by its nearest corner, on it by its middle
         let (x, y) = if inside { (on, up) } else { (pie.x.clamp(b.x0, b.x1), pie.y.clamp(b.y0, b.y1)) };
-        let away = ((x - pie.x).hypot(y - pie.y) / pie.r - 1.0).max(0.0);
+        let (turn, out_at) = pie.place_of(x, y);
+        let away = (out_at - 1.0).max(0.0);
         if away > FAR {
             continue;
         }
-        let turn = (y - pie.y).atan2(x - pie.x);
         let Some(s) = pie.slices.iter().position(|s| (turn - s.from).rem_euclid(TAU) < s.to - s.from) else { continue };
         let (name, percent) = parts(&line.text);
         if let Some(p) = percent {
@@ -125,8 +125,8 @@ mod tests {
     fn pie() -> PieRead {
         // from twelve o'clock: a half, a quarter, a quarter
         let at = |t: f64| (t - 0.25) * TAU;
-        let slice = |a: f64, b: f64, c: f64| PieSlice { from: at(a), to: at(b), color: [c, 0.0, 0.0], pulled_out: false };
-        PieRead { x: 200.0, y: 200.0, r: 100.0, slices: vec![slice(0.0, 0.5, 0.0), slice(0.5, 0.75, 100.0), slice(0.75, 1.0, 200.0)] }
+        let slice = |a: f64, b: f64, c: f64| PieSlice { from: at(a), to: at(b), rim: [(0.0, 0.0); 2], color: [c, 0.0, 0.0], pulled_out: 0.0 };
+        PieRead { x: 200.0, y: 200.0, r: 100.0, b: 100.0, tip: (200.0, 200.0), sweep: TAU, slices: vec![slice(0.0, 0.5, 0.0), slice(0.5, 0.75, 100.0), slice(0.75, 1.0, 200.0)] }
     }
 
     fn word(text: &str, x: f64, y: f64) -> OcrWord {

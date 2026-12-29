@@ -182,6 +182,30 @@ fn pie() -> App {
     a
 }
 
+/// 3.8: a tilted pie in perspective, by the two buttons. What was measured of it stands in the card, to be seen and changed.
+#[test]
+fn a_tilted_pie_is_read_by_two_buttons() {
+    let mut a = App::opened("Pie / Donut", &repo().join("fixtures/pies/perspective.png"));
+    let asked = "Slices meet above the middle (%)";
+    assert!(!a.has(asked), "asked of a tilted pie only");
+    a.press("Automatic outline detection");
+    a.0.run_steps(4);
+    assert!(a.has(asked));
+    a.shot("pie-perspective-card");
+    let meets: f64 = a.w().session.get_global_field_values()["meets"].parse().unwrap();
+    close(meets, 20.0, 2.0);
+    a.calibrate();
+    a.press("Data extraction");
+    a.press("Auto-extract all slices");
+    a.until("the slices are read", |a| !a.w().extraction.busy());
+    a.shot("pie-perspective");
+    let v: Vec<f64> = a.w().session.get_tuple_rows(None).iter().map(|r| r.derived.expect("a whole slice")).collect();
+    assert_eq!(v.len(), 4);
+    for (got, want) in v.iter().zip([12.0, 33.0, 40.0, 15.0]) {
+        close(*got, want, 0.5);
+    }
+}
+
 #[test]
 fn a_press_on_the_first_edge_closes_the_ring() {
     let mut a = pie();

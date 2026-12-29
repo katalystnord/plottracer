@@ -278,5 +278,161 @@
     15.0
    ]
   ]
+ },
+ "tilted": {
+  "sweep": 360,
+  "meets": 0,
+  "slices": [
+   [
+    "Hydro",
+    41.0
+   ],
+   [
+    "Nuclear",
+    30.0
+   ],
+   [
+    "Wind",
+    20.0
+   ],
+   [
+    "Solar",
+    2.0
+   ],
+   [
+    "Biomass",
+    7.0
+   ]
+  ]
+ },
+ "perspective": {
+  "sweep": 360,
+  "meets": 20.0,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "half": {
+  "sweep": 180,
+  "meets": 0,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "gauge": {
+  "sweep": 240,
+  "meets": 0,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "several": {
+  "sweep": 360,
+  "meets": 0,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ],
+  "pies": [
+   [
+    [
+     "Clay",
+     12.0
+    ],
+    [
+     "Silt",
+     33.0
+    ],
+    [
+     "Sand",
+     40.0
+    ],
+    [
+     "Gravel",
+     15.0
+    ]
+   ],
+   [
+    [
+     "Hydro",
+     41.0
+    ],
+    [
+     "Nuclear",
+     30.0
+    ],
+    [
+     "Wind",
+     20.0
+    ],
+    [
+     "Solar",
+     2.0
+    ],
+    [
+     "Biomass",
+     7.0
+    ]
+   ]
+  ]
  }
 }

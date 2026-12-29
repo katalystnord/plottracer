@@ -1008,7 +1008,7 @@ fn replay_scripts(name: &str) {
                 continue 'cases;
             };
             without_breaks(&mut ret);
-            if let Some(d) = diff(&expected["ret"], &ret, 0.0, "ret") {
+            if let Some(d) = diff(&expected["ret"], &common::without_meets(ret.clone()), 0.0, "ret") {
                 failures.push(format!("case {ci} ({ty}) step {si} {name}: {d}"));
                 continue 'cases;
             }
@@ -1035,7 +1035,7 @@ fn replay_scripts(name: &str) {
                     }
                 }
             }
-            if let Some(d) = diff(&expected["obs"], &Value::Object(delta), 0.0, "obs") {
+            if let Some(d) = diff(&expected["obs"], &common::without_meets(Value::Object(delta)), 0.0, "obs") {
                 failures.push(format!("case {ci} ({ty}) step {si} {name} {}: {d}", Value::Array(op[1..].to_vec())));
                 continue 'cases;
             }

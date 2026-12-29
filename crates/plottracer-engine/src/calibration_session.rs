@@ -2575,7 +2575,7 @@ impl CalibrationSession {
         let Some(AnyAxes::Pie(pie)) = self.axes_any() else { return (px, py) };
         let apex = self.pending_apex;
         let target = pie.snap_to_rim(px, py, apex);
-        let origin = apex.unwrap_or_else(|| pie.get_centre());
+        let origin = apex.unwrap_or_else(|| pie.get_meeting());
         let radius = pie.get_radius();
         if !(radius > 0.0) {
             return (px, py);
@@ -3451,6 +3451,14 @@ impl CalibrationSession {
             *k = KeyBubble { x, y, diameter: across(k.x, k.y, k.diameter), value: k.value };
         }
         self.pending_apex = self.pending_apex.map(|(x, y)| map(x, y));
+        // where the slices of a tilted pie meet turns with the picture
+        if let Some((right, down)) = self.global_values.get("meets").and_then(|t| plottracer_core::model::axes::pie::meeting_from_text(t.as_str())).filter(|t| *t != (0.0, 0.0)) {
+            let ((x0, y0), (x1, y1)) = (map(0.0, 0.0), map(right * 100.0, down * 100.0));
+            let (x, y) = (x1 - x0, y1 - y0);
+            let share = right.abs().max(down.abs());
+            let turned = if x.abs() > y.abs() { (share * x.signum(), 0.0) } else { (0.0, share * y.signum()) };
+            self.global_values.insert("meets".into(), plottracer_core::model::axes::pie::meeting_text(turned));
+        }
         for d in self.datasets.iter_mut() {
             let pts: Vec<(f64, f64)> = d.all_points().iter().map(|p| (p.x, p.y)).collect();
             for (i, (x, y)) in pts.into_iter().enumerate() {
@@ -5515,7 +5523,13 @@ impl CalibrationSession {
             Some(i) if i >= 0 => Some(format!("spoke{}", i + 1)),
             _ => self.live_spoke_step_key(),
         };
-        crate::calibration_preview::calibration_preview(self.config.axes_kind, &steps, &placed, emphasis.as_deref())
+        let mut preview = crate::calibration_preview::calibration_preview(self.config.axes_kind, &steps, &placed, emphasis.as_deref());
+        if self.config.axes_kind.as_str() == "pie" && crate::axes_type_configs::option_bool(self.get_options(), "isTilted") {
+            let points: Vec<[f64; 2]> = steps.iter().filter_map(|(k, _)| placed(k)).map(|(x, y)| [x, y]).collect();
+            let meets = self.global_values.get("meets").and_then(|t| plottracer_core::model::axes::pie::meeting_from_text(t)).unwrap_or_default();
+            preview.circles = crate::calibration_preview::tilted_outline(&points, meets);
+        }
+        preview
     }
 
     fn live_spoke_step_key(&self) -> Option<String> {

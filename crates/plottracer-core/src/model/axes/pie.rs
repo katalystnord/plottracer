@@ -12,6 +12,9 @@
 //!   apex (`angle_at` takes the apex).
 //! * The frame is an ellipse with the circle as its degenerate case: a tilted pie is an affine image of a circle,
 //!   and measuring in the (a, b) basis undoes that map for both.
+//! * In perspective the slices of a tilted pie do not meet in the middle of its outline. Where they do (`meeting`) fixes
+//!   the projection: the outline stays an ellipse, straight lines stay straight, and the inverse of it is applied to each
+//!   edge before its angle is taken.
 //! * No error number: boundaries are shared between neighbors, so a second click measures the user's aim.
 
 use super::axes_shared::copy_metadata;
@@ -32,6 +35,54 @@ fn normalize_angle(a: f64) -> f64 {
     if TWO_PI - positive < 1e-9 { 0.0 } else { positive }
 }
 
+/// A place on a disc of radius 1 seen from straight above, on the same disc seen in perspective with its middle at `tip`:
+/// the outline stays, straight lines stay straight, and those from the middle run from the tip.
+pub fn in_perspective(p: (f64, f64), tip: (f64, f64)) -> (f64, f64) {
+    projected(p, tip, 1.0)
+}
+
+/// The other way: a place on the disc seen in perspective, on the one seen from straight above.
+pub fn from_above(p: (f64, f64), tip: (f64, f64)) -> (f64, f64) {
+    projected(p, tip, -1.0)
+}
+
+fn projected(p: (f64, f64), tip: (f64, f64), way: f64) -> (f64, f64) {
+    let m = tip.0.hypot(tip.1);
+    if m < 1e-9 || m >= 1.0 {
+        return p;
+    }
+    let (ex, ey) = (tip.0 / m, tip.1 / m);
+    let (along, beside, m) = (p.0 * ex + p.1 * ey, p.1 * ex - p.0 * ey, way * m);
+    // far outside there is no such place: what is looked at there is little farther than the outline
+    let by = (1.0 + m * along).max(0.2);
+    let (along, beside) = ((along + m) / by, beside * (1.0 - m * m).sqrt() / by);
+    (along * ex - beside * ey, along * ey + beside * ex)
+}
+
+/// Where the slices of a tilted pie meet, as it is typed: percent of the half height above the middle of the outline, below
+/// it where negative, or of the half width beside it with the word `left` or `right`. As shares to the right and down.
+pub fn meeting_from_text(text: &str) -> Option<(f64, f64)> {
+    let mut words = text.split_whitespace();
+    let (number, side) = (words.next().unwrap_or("0"), words.next().unwrap_or("above"));
+    let share = number.trim_end_matches('%').replace(',', ".").parse::<f64>().ok().filter(|v| v.abs() <= 90.0)? / 100.0;
+    match (side, words.next()) {
+        ("above", None) => Some((0.0, -share)),
+        ("below", None) => Some((0.0, share)),
+        ("left", None) => Some((-share, 0.0)),
+        ("right", None) => Some((share, 0.0)),
+        _ => None,
+    }
+}
+
+pub fn meeting_text((right, down): (f64, f64)) -> String {
+    let percent = |v: f64| js::number_to_string((v * 1000.0).round() / 10.0);
+    match right {
+        r if r.abs() <= down.abs() => percent(if down == 0.0 { 0.0 } else { -down }),
+        r if r < 0.0 => format!("{} left", percent(-r)),
+        r => format!("{} right", percent(r)),
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct PieAxes {
     pub calibration: Option<Calibration>,
@@ -47,6 +98,8 @@ pub struct PieAxes {
     /// a tilted pie.
     bx: f64,
     by: f64,
+    /// Where the slices of a tilted pie in perspective meet, in the frame about the outline's middle; (0, 0) in all others.
+    tip: (f64, f64),
     /// How much of a turn the figure draws (2pi full, pi half). Transcribed on the rim step, never derived from a
     /// slice click, which would mix calibration with sampling and break on a donut's rings.
     sweep: f64,
@@ -69,6 +122,7 @@ impl Default for PieAxes {
             ay: 0.0,
             bx: 0.0,
             by: 0.0,
+            tip: (0.0, 0.0),
             sweep: TWO_PI,
             default_total: 100.0,
             residual: 0.0,
@@ -92,6 +146,7 @@ impl PieAxes {
     pub fn calibrate(&mut self, calibration: &Calibration, default_total: f64, sweep_degrees: f64, tilted: bool) -> bool {
         self.calibration = Some(calibration.clone());
         self.is_calibrated = false;
+        self.tip = (0.0, 0.0);
 
         let pts: Vec<Vec2> =
             (0..calibration.get_count() as i64).filter_map(|i| calibration.get_point(i)).map(|p| [p.px, p.py]).collect();
@@ -133,6 +188,40 @@ impl PieAxes {
         self.by = self.ax;
         self.is_calibrated = true;
         true
+    }
+
+    /// Where the slices of a tilted pie meet: `right` and `down` of the middle of its outline, as shares of its half width
+    /// and half height. After `calibrate`.
+    pub fn set_meeting(&mut self, (right, down): (f64, f64)) {
+        let (wide, high) = (js::hypot(self.ax, self.bx), js::hypot(self.ay, self.by));
+        self.tip = (0.0, 0.0);
+        if let Some((u, v, ..)) = self.frame_coords(self.cx + right * wide, self.cy + down * high, None) {
+            self.tip = (u, v);
+        }
+    }
+
+    /// The place an ordinary slice is measured about, in pixels: the middle of the outline, but in perspective.
+    pub fn get_meeting(&self) -> (f64, f64) {
+        self.pixel_of(self.tip)
+    }
+
+    fn pixel_of(&self, (u, v): (f64, f64)) -> (f64, f64) {
+        (self.cx + self.ax * u + self.bx * v, self.cy + self.ay * u + self.by * v)
+    }
+
+    fn is_in_perspective(&self) -> bool {
+        self.tip != (0.0, 0.0)
+    }
+
+    /// The direction of a pixel from `apex` on the pie seen from straight above, and where the apex is on it.
+    fn above(&self, px: f64, py: f64, apex: Option<(f64, f64)>) -> Option<((f64, f64), (f64, f64))> {
+        let at = |x: f64, y: f64| self.frame_coords(x, y, None).map(|(u, v, ..)| from_above((u, v), self.tip));
+        let origin = match apex {
+            Some((x, y)) => at(x, y)?,
+            None => (0.0, 0.0),
+        };
+        let p = at(px, py)?;
+        Some(((p.0 - origin.0, p.1 - origin.1), origin))
     }
 
     /// The drawn extent of the whole, in radians.
@@ -185,6 +274,9 @@ impl PieAxes {
     /// The angle of a pixel about `apex` (default: the calibrated center), in the pie's own frame, radians in
     /// [0, 2pi). 0 for a degenerate frame, which the guards refuse before it ships a number.
     pub fn angle_at(&self, px: f64, py: f64, apex: Option<(f64, f64)>) -> f64 {
+        if self.is_in_perspective() {
+            return self.above(px, py, apex).map_or(0.0, |((u, v), _)| normalize_angle(js::atan2(v, u)));
+        }
         match self.frame_coords(px, py, apex) {
             None => 0.0,
             Some((u, v, ..)) => normalize_angle(js::atan2(v, u)),
@@ -195,6 +287,15 @@ impl PieAxes {
     /// positive factor, which does not move atan2. Normalized in the (a, b) frame, not by nearest-point geometry,
     /// which on a tilted pie would turn the boundary. Dead center has no angle to keep and is returned as is.
     pub fn snap_to_rim(&self, px: f64, py: f64, apex: Option<(f64, f64)>) -> (f64, f64) {
+        if self.is_in_perspective() {
+            return match self.above(px, py, apex) {
+                Some(((u, v), o)) if js::hypot(u, v) > 0.0 => {
+                    let len = js::hypot(u, v);
+                    self.pixel_of(in_perspective((o.0 + u / len, o.1 + v / len), self.tip))
+                }
+                _ => (px, py),
+            };
+        }
         let Some((u, v, ox, oy)) = self.frame_coords(px, py, apex) else { return (px, py) };
         let len = js::hypot(u, v);
         if len == 0.0 {

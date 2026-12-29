@@ -340,6 +340,9 @@ pub fn axes_from_entry(e: &Value, clock: &Clock) -> Result<Option<PlotAxes>, Rea
             let sweep = js::parse_float(&or(meta_of("pieSweep"), "360"));
             let tilted = or(meta_of("pieTilted"), "false") == "true";
             a.calibrate(&cal()?, total, sweep, tilted);
+            if let Some(tip) = crate::model::axes::pie::meeting_from_text(&or(meta_of("pieMeets"), "0")).filter(|_| tilted) {
+                a.set_meeting(tip);
+            }
             AnyAxes::Pie(a)
         }
         "ImageAxes" => {

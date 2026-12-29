@@ -115,7 +115,12 @@ of what was read is true.
       names of the figure settle it: all of 60 drawn at random are recognized (51 before), and of 80 published ones 5 more
 - [x] The numbers of a spider with three or four axes were not found on 10 of those 60, now on 2. Of their 572 values 519 are
       read (447 before), all within 5% of the range
-- [ ] Polar and ternary figures, which stop at their axes, and tilted pies
+- [x] Every kind of pie, not only a round one: tilted, also in perspective; half pies and gauges; all slices apart; several
+      on one figure, each in a graph of its own. The model has where the slices of a tilted pie meet. Of pies drawn at random
+      and not looked at while building: 219 of 240 ordinary ones have every share within 0.7 of a percent (5 more cannot be
+      told apart), 54 of 60 tilted, 55 of 60 half ones and gauges, 59 of 60 apart, and 204 of 219 where there are several
+- [ ] Polar and ternary figures, which stop at their axes
+- [ ] A donut of several rings (*suggested by Claude*)
 - [x] It says which figures it doubts: after several pictures `plottracer read` names those that have something to check. Of 145
       published figures, 78% of those with nothing to check were read right, and 32% of the others
 - [ ] Lines on figures never measured before. A second set of 150 (`SET=2`), from papers without a figure in the first,

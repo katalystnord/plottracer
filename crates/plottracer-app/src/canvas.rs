@@ -636,6 +636,9 @@ fn engine_marks(w: &Workspace, i: &Inputs) -> Vec<Mark> {
                 let line = |d: egui::Vec2| Shape::line_segment([q - d, q + d], Stroke::new(2.0, color));
                 vec![line(vec2(arm, 0.0)), line(vec2(0.0, arm)), crate::overlays::circle_line(q, r, Stroke::new(2.5, color))]
             })));
+        } else if let Some([a, b]) = c.half_axes {
+            let outline = (0..=180).map(|k| (f64::from(k) / 180.0 * std::f64::consts::TAU).sin_cos()).map(|(s, t)| (c.cx + a.0 * t + b.0 * s, c.cy + a.1 * t + b.1 * s));
+            o.push(Mark::Line(LineMark::new(outline.collect()).color(alpha(color, 0.75)).width(1.5).dashed()));
         } else {
             o.push(Mark::Circle { at, radius: Radius::Image(c.r), stroke: Stroke::new(1.5, alpha(color, 0.75)), dashed: true, fill: None });
         }

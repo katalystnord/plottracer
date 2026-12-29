@@ -38,6 +38,7 @@ pub mod marker_fit;
 pub mod marker_shape;
 pub mod mosaic_read;
 pub mod nonlinear_fit;
+pub mod pie_outline;
 pub mod pie_read;
 pub mod plot_grid;
 pub mod rule_join;

@@ -380,6 +380,26 @@ impl Run<'_> {
                 Right::NotTold => said.push(RIGHT_UNREAD.into()),
             }
         }
+        // each pie of a figure in a graph of its own
+        let pies = if app.w.is_pie() { app.w.image.clone().and_then(|i| app.w.pies_on(&i).ok()).map_or(1, |p| p.len()) } else { 1 };
+        if pies > 1 {
+            said.retain(|s| !s.starts_with("This is pie "));
+            said.insert(0, format!("Pie 1 of {pies}, each in a graph of its own:"));
+        }
+        for i in 1..pies {
+            let new = crate::graphs::NewGraph { kind: "pie".into(), shared: plottracer_engine::graphs::SharedAxes::None };
+            app.w.add_graph(&new)?;
+            let refused = axes(&mut app);
+            said.push(format!("Pie {} of {pies}:", i + 1));
+            said.extend(refused);
+            if app.w.session.is_calibrated() {
+                app.w.commit();
+                said.extend(self.series_of(&mut app).into_iter().filter(|s| !s.starts_with("This is pie ")));
+                places.extend(place_texts(&app));
+                app.w.commit();
+            }
+        }
+        app.w.switch_to_graph(0);
         said.extend(places);
         let doubt = |s: &String| s.starts_with("check: ") || s.contains(", see Places to check") || s.contains("they disagree at");
         if said.iter().any(doubt) || !picked {

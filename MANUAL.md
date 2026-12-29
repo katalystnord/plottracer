@@ -171,11 +171,13 @@ printed, such as `12°30'W`, and are recorded as decimal degrees. Log and date a
 are options on the card.
 When every reference is placed, press **Calibrate**. The card shows **Calibrated ✓**.
 
-**Pie and donut charts** are read by two buttons. **Automatic outline detection** places three points on the rim; press
+**Pie and donut charts** are read by two buttons. **Automatic outline detection** places points on the rim; press
 **Calibrate**, and **Auto-extract all slices** finds the edges of every slice, names the slices from the legend or from
 what is printed beside them, and compares each with the percentage printed on it. One slice pulled out of the pie is
-measured between the edges of its two neighbors. A tilted pie, half a pie, or one whose slices all stand apart is read by
-hand, as follows, and so is anything you want to correct.
+measured between the edges of its two neighbors. Tilted pies, half pies, gauges and pies whose slices all stand apart are
+read the same way: the options and numbers below are filled in from what was measured. Where a figure has several pies, add
+a graph for each; the button takes the next one that has none. A donut of several rings is read by hand, as follows, and so
+is anything you want to correct.
 
 By hand a pie is calibrated from the **outline**, not from the center.
 Click three or more points around the rim - three fit a circle exactly, five or more
@@ -198,7 +200,10 @@ Then two numbers, both prefilled with the answer for an ordinary pie:
 Tick **Tilted / 3D pie** for a chart drawn in perspective. The top face of a 3D pie
 is a complete ellipse - the extrusion hides none of it - so it is fully recoverable,
 and it matters: read flat, a tilted 7% slice can read 13%, *and the slices still sum
-to 100*, so nothing looks wrong.
+to 100*, so nothing looks wrong. In true perspective the slices meet a little above
+the middle of that ellipse. **Slices meet above the middle (%)** says how far, in
+percent of its half height; it is measured for you, and `0` is a pie drawn without
+perspective.
 
 Capture one click per boundary. Slices share their edges, so the click that closes
 one sector opens the next - a ten-slice pie is ten clicks, not twenty, and no line
