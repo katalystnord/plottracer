@@ -14,6 +14,7 @@
 //! few marks and symbols with the Other_Alphabetic property (combining vowel signs, circled letters).
 
 use crate::picture_axes::{Detection, DETECTION_AT};
+use crate::data_area::DataArea;
 use crate::drawing_placement::PlacedText;
 use plottracer_core::algorithms::find_lines::from_drawing::PlacedDrawing;
 use plottracer_core::algorithms::find_lines::geom::js;
@@ -186,7 +187,35 @@ fn rgb_at(rgba: &[u8], i: i64) -> Option<[f64; 3]> {
     Some([rgba[i] as f64, rgba[i + 1] as f64, rgba[i + 2] as f64])
 }
 
-/// The legend of a picture, inside `bx`: the words joined into lines, a sample strip just left of each.
+/// Words on one row this many text heights apart are one name, where only paper lies between them.
+const WIDE_SPACE: f64 = 2.5;
+
+/// The pieces of one name with a wide space in it, joined: between two entries stands a sample, and here only paper.
+fn join_wide_spaces(mut lines: Vec<TextLine>, bare: impl Fn(&IBox) -> bool) -> Vec<TextLine> {
+    let mut i = 0;
+    while i < lines.len() {
+        let a = lines[i].r#box;
+        let next = (0..lines.len()).find(|&k| {
+            let b = lines[k].r#box;
+            let (low, tall) = (js::min(a.y1 - a.y0, b.y1 - b.y0), js::max(a.y1 - a.y0, b.y1 - b.y0));
+            let one_row = js::min(a.y1, b.y1) - js::max(a.y0, b.y0) >= 0.5 * low;
+            k != i && one_row && low >= 0.6 * tall && b.x0 > a.x1 && b.x0 - a.x1 <= WIDE_SPACE * tall && bare(&IBox { x0: a.x1 + 2.0, x1: b.x0 - 2.0, y0: js::min(a.y0, b.y0), y1: js::max(a.y1, b.y1) })
+        });
+        let Some(k) = next else {
+            i += 1;
+            continue;
+        };
+        let b = lines.remove(k);
+        i -= usize::from(k < i);
+        let l = &mut lines[i];
+        l.text = format!("{} {}", l.text, b.text);
+        l.r#box = IBox { x0: a.x0, x1: b.r#box.x1, y0: js::min(a.y0, b.r#box.y0), y1: js::max(a.y1, b.r#box.y1) };
+    }
+    lines
+}
+
+/// The legend of a picture, inside `bx`: the words joined into lines, a sample strip just left of each, or right of
+/// them where the samples stand there.
 pub fn read_legend_from_pixels(words: &[OcrWord], rgba: &[u8], width: usize, height: usize, bx: &IBox) -> Vec<LegendEntry> {
     let (wf, hf) = (width as f64, height as f64);
     // a "word" with no letter or digit is a sample read as text ("=", "-"), not a name
@@ -231,6 +260,7 @@ pub fn read_legend_from_pixels(words: &[OcrWord], rgba: &[u8], width: usize, hei
         }
         n
     };
+    let all = join_wide_spaces(all, |b| b.x1 < b.x0 || ink_rows(b) == 0.0);
     let near = |a: Option<Rgb>, b: Option<Rgb>| match (a, b) {
         (Some(a), Some(b)) => js::max_of([(a[0] - b[0]).abs(), (a[1] - b[1]).abs(), (a[2] - b[2]).abs()]) <= 60.0,
         _ => false,
@@ -258,9 +288,20 @@ pub fn read_legend_from_pixels(words: &[OcrWord], rgba: &[u8], width: usize, hei
         })
         .map(|(_, l)| l)
         .collect();
+    // past the longest of the names that begin where this one does, or end there
+    let right_strip_of = |l: &TextLine| {
+        let h = l.r#box.y1 - l.r#box.y0;
+        let column = lines.iter().filter(|o| (o.r#box.x0 - l.r#box.x0).abs() <= h || (o.r#box.x1 - l.r#box.x1).abs() <= h);
+        let end = js::max_of(column.map(|o| o.r#box.x1).collect::<Vec<_>>());
+        IBox { x0: js::min((end + 0.5 * h).floor(), wf - 1.0), x1: js::min(js::min(bx.x1.ceil(), (end + 4.0 * h).ceil()), wf - 1.0), ..strip_of(l) }
+    };
+    let ink_in = |b: &IBox| if b.x1 > b.x0 { fill_of(rgba, width, height, b).or_else(|| sample_ink(rgba, width, height, b)) } else { None };
+    let with_ink = |strip: &dyn Fn(&TextLine) -> IBox| lines.iter().filter(|l| ink_in(&strip(l)).is_some()).count();
+    // the usual side, unless it is empty at every name
+    let on_the_right = !lines.is_empty() && with_ink(&strip_of) == 0 && with_ink(&right_strip_of) * 2 > lines.len();
     let mut out = Vec::new();
-    for l in lines {
-        let strip = strip_of(l);
+    for l in &lines {
+        let strip = if on_the_right { right_strip_of(l) } else { strip_of(l) };
         let colour = fill_of(rgba, width, height, &strip).or_else(|| sample_ink(rgba, width, height, &strip));
         let kind = colour.and_then(|c| sample_kind(rgba, width, &strip, c, l.r#box.y1 - l.r#box.y0));
         out.push(LegendEntry {
@@ -502,6 +543,48 @@ pub fn legend_pairs(parts: &[Detection], legend: &IBox, rgba: &[u8], width: usiz
         if same_row { a.0.x0 - b.0.x0 } else { a.0.y0 - b.0.y0 }
     });
     Some(pairs)
+}
+
+/// A frame this certain is the legend's where the names seen for certain all lie in it.
+const LIKELY_AT: f64 = 0.2;
+
+/// The detector's frame of the legend, grown where its own names and samples stick out of it: to each name with its
+/// sample that it holds a part of, and to those that stand in line with one, a row or so away. Where only names were
+/// certain, the likeliest frame that holds them all.
+pub fn whole_legend(parts: &[Detection], found: DataArea) -> DataArea {
+    let mut names: Vec<IBox> = Vec::new();
+    for d in parts.iter().filter(|d| d.cls == "legend_label" && d.score >= DETECTION_AT) {
+        if !names.iter().any(|n| holds(n, &d.r#box) || holds(&d.r#box, n)) {
+            names.push(d.r#box);
+        }
+    }
+    let samples = sample_boxes(parts);
+    let mut entries: Vec<(IBox, IBox)> = names.iter().zip(pair_off(&names, &samples)).filter_map(|(n, k)| Some((*n, samples[k?]))).collect();
+    // a sample further off than this is another's
+    entries.retain(|(n, s)| js::max(n.x0 - s.x1, s.x0 - n.x1) <= 4.0 * (n.y1 - n.y0));
+    let mut area = IBox { x0: found.x, y0: found.y, x1: found.x + found.width, y1: found.y + found.height };
+    let frames = || parts.iter().filter(|d| d.cls == "legend_area");
+    if !frames().any(|d| d.score >= DETECTION_AT) {
+        let mut likely: Vec<&Detection> = frames().filter(|d| d.score >= LIKELY_AT && names.iter().all(|n| inside(n, &d.r#box))).collect();
+        js::sort_by(&mut likely, |a, b| b.score - a.score);
+        area = likely.first().map_or(area, |d| d.r#box);
+    }
+    let mut held: Vec<(IBox, IBox)> = Vec::new();
+    while let Some(k) = entries.iter().position(|(n, s)| {
+        let h = n.y1 - n.y0;
+        let in_line = |o: &(IBox, IBox)| {
+            let apart = js::max(o.0.y0 - n.y1, n.y0 - o.0.y1);
+            apart <= 1.5 * h && ((o.0.x0 - n.x0).abs() <= 0.5 * h || (o.0.x1 - n.x1).abs() <= 0.5 * h) && (o.1.x0 - s.x0).abs() <= h
+        };
+        holds(&area, n) || holds(&area, s) || held.iter().any(in_line)
+    }) {
+        let e = entries.remove(k);
+        held.push(e);
+        for b in [e.0, e.1] {
+            area = IBox { x0: js::min(area.x0, b.x0), y0: js::min(area.y0, b.y0), x1: js::max(area.x1, b.x1), y1: js::max(area.y1, b.y1) };
+        }
+    }
+    DataArea { x: area.x0, y: area.y0, width: area.x1 - area.x0, height: area.y1 - area.y0 }
 }
 
 /// The words of one name, on one line or more.

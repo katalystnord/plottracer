@@ -3072,6 +3072,7 @@ dependencies = [
  "plottracer-pdf",
  "resvg",
  "rfd",
+ "serde",
  "serde_json",
  "smithay-clipboard",
  "wasm-bindgen",

@@ -50,7 +50,7 @@ use plottracer_engine::contour_label::LabelRead;
 use plottracer_engine::data_area::DataArea;
 use plottracer_engine::heatmap_run::AxisKind;
 use plottracer_engine::image_edit::{with_masks_blanked, CropRect};
-use plottracer_engine::legend_read::{entry_of, legend_pairs, legend_samples, name_of, sample_boxes, read_legend_from_drawing, read_legend_from_pixels, LegendEntry, tell_apart_by_second_ink};
+use plottracer_engine::legend_read::{entry_of, legend_pairs, legend_samples, name_of, sample_boxes, read_legend_from_drawing, read_legend_from_pixels, LegendEntry, tell_apart_by_second_ink, whole_legend};
 use plottracer_engine::line_edits::{thin_found_line, FoundRole, THIN_STEP};
 use plottracer_engine::seen_markers::{a_scatter_plot, loose_markers, marker_inks, may_be_markers, share_in_markers, share_seen_markers, too_few_for_lines, SeenMarker, Shared};
 use plottracer_engine::marker_series::{self, MarkerSeriesPlan, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
@@ -691,7 +691,7 @@ impl Workspace {
             None => Err(NO_READER.into()),
             Some(r) => r.elements(&img),
         };
-        match found.map(|d| legend_from_detections(&d)) {
+        match found.map(|d| legend_from_detections(&d).map(|frame| whole_legend(&d, frame))) {
             Err(e) => self.extraction.said.refusal = Some(e),
             Ok(None) => self.extraction.said.refusal = Some("No legend could be found on this figure - mark it with Mark legend.".into()),
             Ok(Some(rect)) => {

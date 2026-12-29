@@ -91,6 +91,8 @@ of what was read is true.
 - [x] Gridlines were read as series, in the color of a dark one or of their own: they are taken out while the figure is read.
       Hairlines in compressed pictures were read as a few markers, or not at all. Of 312 published line charts whose axes were
       set by hand, 134 are read right, from 115
+- [x] Legends found only in part, names with a wide space in them, and samples right of their names. The frame of the plot,
+      in pieces between its ticks, was recorded as markers of a gray or pale series
 - [ ] With no legend, the mixed shades of bands over each other are read as series (`fixtures/bands/three.png`)
 - [ ] Error bars and bands recorded without being asked for
 - [x] Pies and donuts, which stopped at their axes: the outline, every slice and its name are read in one go, in the window

@@ -22,6 +22,26 @@ const MIN_MATCHED_PIXELS: usize = 3;
 pub const NO_MATCH: &str = "No pixels matched that color. Repick the marker color, or raise the tolerance.";
 pub const NO_MARKERS: &str = "No markers of that size were found. Lower the minimum marker size, or adjust the color / tolerance.";
 
+/// The plot's frame is no further than this from the edge of the plot.
+const FRAME: f64 = 3.0;
+/// A piece of it is at least this long, or this many times as long as thick.
+const LONG: f64 = 12.0;
+const STRIP: f64 = 4.0;
+
+/// Whether a blob is a piece of the plot's frame, as between two ticks or at a corner: long, and all of it at the edge
+/// of the plot. A marker that stands there reaches into the plot.
+fn of_the_frame(b: &Blob, width: usize, r: &FilterRegion) -> bool {
+    let q = &b.bbox;
+    let at_edge = |v: f64, from: f64, long: f64| (v - from).abs() <= FRAME || (v - from - long).abs() <= FRAME;
+    let (across, tall) = (q.max_x - q.min_x + 1.0, q.max_y - q.min_y + 1.0);
+    let long = js::max(across, tall);
+    (long >= LONG || long >= STRIP * js::min(across, tall))
+        && b.members.as_deref().unwrap_or(&[]).iter().all(|&i| {
+            let i = i as usize;
+            at_edge((i % width) as f64, r.x, r.width) || at_edge((i / width) as f64, r.y, r.height)
+        })
+}
+
 /// A blob as `marker_fit` reads it, with its index among the detected blobs.
 struct Indexed(usize, BlobPixels);
 impl AsBlobPixels for Indexed {
@@ -53,6 +73,7 @@ pub fn run_blob_detect(
         return Err(NO_MATCH.to_string());
     }
     let blobs: Vec<Blob> = detect_blobs(&f.mask, width, height, BlobDetectOptions { track_membership: true, ..opts });
+    let blobs: Vec<Blob> = blobs.into_iter().filter(|b| !region.is_some_and(|r| of_the_frame(b, width, r))).collect();
     if blobs.is_empty() {
         return Err(NO_MARKERS.to_string());
     }
