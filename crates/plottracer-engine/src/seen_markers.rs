@@ -449,6 +449,11 @@ pub fn a_scatter_plot(seen: &[SeenMarker], s: &Shared) -> bool {
     all.len() >= MANY && stand_free(&all, s)
 }
 
+/// How many markers of `s.ink` are seen in the plot.
+pub fn own_markers(seen: &[SeenMarker], s: &Shared) -> usize {
+    in_the_plot(seen, s).into_iter().filter(|(_, ink)| is_ink(*ink, s.ink, s.paper) || is_paler(*ink, s.ink, s.paper)).count()
+}
+
 /// The colors of a scatter plot's markers that are none of `known`, the most markers first, each with the box round its
 /// markers: a color of one marker, or of a few close together, is no less a series. Nothing where it is no scatter plot.
 /// New in 3.8.

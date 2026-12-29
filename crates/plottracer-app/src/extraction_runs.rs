@@ -51,7 +51,7 @@ use plottracer_engine::heatmap_run::AxisKind;
 use plottracer_engine::image_edit::{with_masks_blanked, CropRect};
 use plottracer_engine::legend_read::{entry_of, legend_pairs, legend_samples, name_of, sample_boxes, read_legend_from_drawing, read_legend_from_pixels, LegendEntry, tell_apart_by_second_ink};
 use plottracer_engine::line_edits::{thin_found_line, FoundRole, THIN_STEP};
-use plottracer_engine::seen_markers::{a_scatter_plot, loose_markers, marker_inks, may_be_markers, share_seen_markers, too_few_for_lines, SeenMarker, Shared};
+use plottracer_engine::seen_markers::{a_scatter_plot, loose_markers, marker_inks, may_be_markers, own_markers, share_seen_markers, too_few_for_lines, SeenMarker, Shared};
 use plottracer_engine::marker_series::{self, MarkerSeriesPlan, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
 use plottracer_engine::picture_axes::{legend_from_detections, Detection, DETECTION_AT};
 use plottracer_engine::spider_trace_run::run_spider_trace;
@@ -817,6 +817,7 @@ impl Workspace {
         let mut markers = None;
         let by_markers = entries.len();
         if legend.is_none() {
+            self.lines_in_pieces(&img, &mut entries, &error_bars, &mut markers);
             for (colour, b) in self.colors_of_the_markers(&img, &entries, &mut markers) {
                 entries.push(LegendEntry { name: String::new(), colour: Some(colour), sample: Some(plottracer_engine::legend_read::SampleKind::Marker), text_box: b, sample_box: None });
                 error_bars.push(None);
@@ -924,8 +925,14 @@ impl Workspace {
         if self.drawing().is_some() || self.session.get_config().id != "xy" {
             return Vec::new();
         }
-        let Some(readers) = self.extraction.inputs.readers.clone() else { return Vec::new() };
-        let Ok(seen) = markers.get_or_insert_with(|| readers.markers(img)) else { return Vec::new() };
+        let known: Vec<Rgb> = entries.iter().filter_map(|e| e.colour).collect();
+        self.with_the_markers(img, markers, |seen, shared| marker_inks(seen, shared, &known)).unwrap_or_default()
+    }
+
+    /// What `ask` finds in the markers seen on the picture; None where they cannot be looked for.
+    fn with_the_markers<T>(&mut self, img: &Raster, markers: &mut Option<Result<Vec<SeenMarker>, String>>, ask: impl FnOnce(&[SeenMarker], &Shared) -> T) -> Option<T> {
+        let readers = self.extraction.inputs.readers.clone()?;
+        let seen = markers.get_or_insert_with(|| readers.markers(img)).as_ref().ok()?;
         let shared = Shared {
             rgba: &img.rgba,
             width: img.width,
@@ -938,7 +945,22 @@ impl Workspace {
             samples: &[],
             other_samples: &[],
         };
-        marker_inks(seen, &shared, &entries.iter().filter_map(|e| e.colour).collect::<Vec<_>>())
+        Some(ask(seen, &shared))
+    }
+
+    /// A thin line falls to pieces in a compressed picture, and its pieces are as small as markers: where no marker of its
+    /// color is seen, it is looked for as a line.
+    fn lines_in_pieces(&mut self, img: &Raster, entries: &mut [LegendEntry], bars: &[Option<ErrorBarsSeen>], markers: &mut Option<Result<Vec<SeenMarker>, String>>) {
+        use plottracer_engine::legend_read::SampleKind;
+        if self.drawing().is_some() || self.session.get_config().id != "xy" {
+            return;
+        }
+        for (e, _) in entries.iter_mut().zip(bars).filter(|(e, b)| e.sample == Some(SampleKind::Marker) && b.is_none()) {
+            let Some(ink) = e.colour else { continue };
+            if self.with_the_markers(img, markers, |seen, shared| own_markers(seen, &Shared { ink, ..*shared })) == Some(0) {
+                e.sample = Some(SampleKind::Line);
+            }
+        }
     }
 
     /// Markers in two shades of a color, a rim and a middle, are read once for each: of two series nobody named that stand
