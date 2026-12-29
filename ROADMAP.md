@@ -58,7 +58,11 @@ The versions and their order are David's (2026-12-28). The old roadmap had only 
 
 ## 3.7: extraction checked by a second method
 
-- [ ] What was read is checked by another way of reading it, and what disagrees is shown
+- [x] What was read is checked by another way of reading it, and what disagrees is shown: **Check against figure** lays
+      the record back over the picture, and asks the model that sees markers. By itself after Auto-extract, or by its button
+      after any other way of recording. XY and Line. Cases and measurements: `docs/v3.7-check-cases.md` (*suggested by
+      Claude, for David to try and correct*)
+- [ ] The same for bars and boxes (*suggested by Claude*)
 
 ## 3.8: autotrace
 
@@ -78,6 +82,7 @@ of what was read is true.
 - [ ] The axes of vertical bars: 11 of 30 stop there
 - [ ] On a scatter plot with no legend, printed names, underlines and outlines are read as series of their own: most of the
       14,106 points that are still off (*suggested by Claude, for David to try and correct*)
+- [ ] With no legend, the mixed shades of bands over each other are read as series (`fixtures/bands/three.png`)
 - [ ] Error bars and bands recorded without being asked for
 - [ ] Pie, spider, polar and ternary figures, which stop at their axes (*suggested: the center of a pie and the spokes of a
       radar chart first*)

@@ -274,10 +274,10 @@ mod tests {
 
     #[test]
     fn looking_and_undoing_are_no_steps() {
-        for n in ["get_state", "view_figure", "point_out", "list_folder", "open_figure", "list_points", "select_points", "export", "undo"] {
+        for n in ["check_extraction", "get_state", "view_figure", "point_out", "list_folder", "open_figure", "list_points", "select_points", "export", "undo"] {
             assert!(!is_step(n), "{n}");
         }
         let all = crate::mcp::bridge::tools().as_array().unwrap().len();
-        assert_eq!(STEPS.len() + 10, all, "every tool is one or the other");
+        assert_eq!(STEPS.len() + 11, all, "every tool is one or the other");
     }
 }

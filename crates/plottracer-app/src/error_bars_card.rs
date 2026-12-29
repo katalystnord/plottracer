@@ -181,7 +181,7 @@ impl Workspace {
         self.extraction.places.retain(|p| match &p.from {
             Some(ListedBy::FindErrorBars) => false,
             Some(ListedBy::ErrorBarsSeen(series)) => !done.contains(&series),
-            None => true,
+            None | Some(ListedBy::Check) => true,
         });
         append_places(&mut self.extraction.places, places);
         let none_at_all = !r.expected && r.series.iter().all(|sr| sr.refusal.is_none() && listed(sr).is_empty());

@@ -73,6 +73,7 @@ pub mod project_container;
 pub mod project_file;
 pub mod project_save_inputs;
 pub mod region_handles;
+pub mod second_look;
 pub mod seen_markers;
 pub mod segment_fill_run;
 pub mod series_line;

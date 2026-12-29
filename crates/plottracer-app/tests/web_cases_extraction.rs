@@ -176,8 +176,8 @@ fn a_guide_is_placed_under_the_card_s_empty_part() {
     let mut a = App::web("XY");
     a.calibrate_standard();
     a.tool("Follow guide points");
-    let split = a.0.get_by_role_and_label(Role::Button, "Split a line").rect();
-    a.press_at(egui::pos2(split.right() + 60.0, split.center().y), 1);
+    let place = a.0.get_by_role_and_label(Role::Button, "Place points").rect();
+    a.press_at(egui::pos2(place.right() + 60.0, place.center().y), 1);
     assert!(!a.points().is_empty(), "the card swallowed the click");
 }
 

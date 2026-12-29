@@ -25,12 +25,16 @@ pub enum PlaceSort {
     /// A line its line style, or bars their fill, could not give to a series.
     Style,
     Shape,
+    /// Where the figure and the record disagree.
+    Check,
 }
 
 /// The control that listed a place, where pressing it again replaces its own entries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListedBy {
     FindErrorBars,
+    /// Check against the figure.
+    Check,
     /// Auto-extract's "press Find error bars" for this series, taken away once that series' error bars are recorded.
     ErrorBarsSeen(String),
 }
