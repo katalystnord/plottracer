@@ -1,14 +1,14 @@
 # PlotTracer roadmap
 
-Updated 2026-12-28. What is open comes first, what is done after it. It lives beside the code so that it changes in the
+Updated 2026-12-29. What is open comes first, what is done after it. It lives beside the code so that it changes in the
 same commit as the work. Where a line says *suggested*, it is Claude's suggestion and David has not decided it.
 
 ## Where things stand
 
 | | |
 |---|---|
-| **PlotTracer 3** (Rust) | 3.4.0 out 2026-12-28 for Linux, Windows and Mac. |
-| **Next** | 3.5, boxes read automatically and errors typed in: built, waits for David to try it. |
+| **PlotTracer 3** (Rust) | 3.5.0 out 2026-12-29 for Linux, Windows and Mac. |
+| **Next** | 3.6, forest plots and broken axes: built, comes out right after 3.5. |
 | **The web version** | Every release has it as a zip. The address where it opens is not decided yet. |
 | **PlotTracer 2** (TypeScript) | 2.9.8 was its last version. Its code is public in `plottracer-ts`. |
 
@@ -16,23 +16,6 @@ same commit as the work. Where a line says *suggested*, it is Claude's suggestio
 
 The versions and their order are David's (2026-12-28). The old roadmap had only a name for the typed error cells, 3.7 and
 3.9: what they say is Claude's reading of it, for David to correct.
-
-## 3.5: boxes, and errors typed in
-
-- [x] **Box plots read automatically:** the two whisker ends, the quartiles and the median of every box, upright and
-      sideways, filled and not, several to a category. On 629 boxes of 88 published figures: 592 found, 476 with all five
-      marks within 3 pixels, 17 found that are none. With nobody helping (`plottracer read`): 15 of 30 figures right,
-      where 3.4 had none
-- [x] **Candlesticks** by the same method: they are boxes with whiskers too
-- [x] **Categories take their names** in `plottracer read`, for bars, boxes and candles
-- [x] **Outliers:** the points drawn beyond a box's whiskers, in a series beside the boxes. On 300 figures drawn at random:
-      877 of 1120 found within 2 pixels, 27 found that are none; what is missed lies mostly over another. That they are a
-      series of their own is *suggested by Claude, for David to try and correct*
-- [x] **`plottracer read` recognizes** bubble and mosaic charts without `--type`, by their marks. Stacked bars and
-      candlesticks the same way (*suggested by Claude, for David to try and correct*). On 150 published figures none is
-      taken for one of these wrongly
-- [x] **Error cells that can be typed in:** an error's value typed in the table moves its cap on the figure. Found on the
-      way: the error of a bar drawn from its baseline up was exported as a difference from the baseline. Corrected
 
 ## 3.6: lines and points read better, and forest plots
 
@@ -105,8 +88,26 @@ of what was read is true.
 | 3.2 | 2026-12-28 | Several graphs on one figure, keys drawn in bands, the command line |
 | 3.3 | 2026-12-28 | Bubble charts, mosaic charts, areas |
 | 3.4 | 2026-12-28 | Bands around a line |
+| 3.5 | 2026-12-29 | Box plots and candlesticks read by themselves, errors typed in the table |
 
 ## Done, in detail
+
+### 3.5: boxes, and errors typed in
+
+- [x] **Box plots read automatically:** the two whisker ends, the quartiles and the median of every box, upright and
+      sideways, filled and not, several to a category. On 629 boxes of 88 published figures: 592 found, 476 with all five
+      marks within 3 pixels, 17 found that are none. With nobody helping (`plottracer read`): 15 of 30 figures right,
+      where 3.4 had none
+- [x] **Candlesticks** by the same method: they are boxes with whiskers too
+- [x] **Categories take their names** in `plottracer read`, for bars, boxes and candles
+- [x] **Outliers:** the points drawn beyond a box's whiskers, in a series beside the boxes. On 300 figures drawn at random:
+      877 of 1120 found within 2 pixels, 27 found that are none; what is missed lies mostly over another. That they are a
+      series of their own is *suggested by Claude, for David to try and correct*
+- [x] **`plottracer read` recognizes** bubble and mosaic charts without `--type`, by their marks. Stacked bars and
+      candlesticks the same way (*suggested by Claude, for David to try and correct*). On 150 published figures none is
+      taken for one of these wrongly
+- [x] **Error cells that can be typed in:** an error's value typed in the table moves its cap on the figure. Found on the
+      way: the error of a bar drawn from its baseline up was exported as a difference from the baseline. Corrected
 
 ### 3.4: bands around a line
 
