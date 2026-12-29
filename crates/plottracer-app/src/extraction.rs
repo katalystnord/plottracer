@@ -117,6 +117,8 @@ pub struct Said {
     pub fill_notice: Option<String>,
     /// Auto-extract's report, a line per series.
     pub auto: Option<Vec<String>>,
+    /// Check against the figure's last word: its own press, or the end of Auto-extract.
+    pub check: Option<String>,
     /// Why nothing was read: a run's own word for the bottom bar, handed on to it at once.
     pub refusal: Option<String>,
     /// Bars that look like legend swatches: not recorded, and offered back.
@@ -130,6 +132,8 @@ pub enum RunKind {
     /// Only the line through this pixel.
     FindOne([f64; 2]),
     AutoExtract,
+    /// The record laid back over the figure; it changes nothing and lists where they disagree.
+    Check,
     DetectLegend,
     /// A bubble chart's size key, in this box: x, y, width, height.
     ReadSizeKey([f64; 4]),
@@ -195,6 +199,8 @@ pub struct Extraction {
     pub run: Option<Running>,
     /// The state of the document the last run left, when it changed it (`Workspace::stamp`).
     pub(crate) applied: Option<u64>,
+    /// The record `said.check` is about: after an edit it says nothing any more.
+    pub(crate) checked: Option<u64>,
     /// A run's thread talks through this; only a run's own copy of the document has one.
     pub(crate) line: Option<Line>,
 }
@@ -310,8 +316,9 @@ impl Workspace {
                 self.extraction.said.fill_notice = None;
             }
             RunKind::AutoExtract => self.extraction.said.auto = None,
-            RunKind::DetectLegend | RunKind::ReadSizeKey(_) => {}
+            RunKind::Check | RunKind::DetectLegend | RunKind::ReadSizeKey(_) => {}
         }
+        self.extraction.said.check = None;
         self.calib.refusal = None;
         self.extraction.asked = Some(kind);
     }
@@ -422,18 +429,24 @@ impl Workspace {
             RunKind::AutoExtract if self.is_heatmap() => self.auto_extract_cells(),
             RunKind::AutoExtract => self.auto_extract(),
             RunKind::DetectLegend => self.detect_legend(),
+            RunKind::Check => {
+                self.check_figure();
+                false
+            }
             &RunKind::ReadSizeKey([x, y, width, height]) => self.read_key_box(DataArea { x, y, width, height }),
         }
     }
 
     fn take_over(&mut self, kind: &RunKind, f: Finished, session: u64, image: u64) {
         self.extraction.inputs.parts_seen = f.parts_seen;
-        if f.changed && (self.session.revision(), self.image_revision) != (session, image) {
+        if (f.changed || *kind == RunKind::Check) && (self.session.revision(), self.image_revision) != (session, image) {
             return self.refuse_run(kind, format!("The figure changed while {} ran, so its result was dropped.", what_ran(kind)));
         }
         self.extraction.said = f.said;
         self.calib.refusal = self.extraction.said.refusal.take();
-        if f.changed {
+        if *kind == RunKind::Check {
+            self.extraction.places = f.places;
+        } else if f.changed {
             self.extraction.places = f.places;
             self.session.restore_state(&f.session);
             if self.is_heatmap() {
@@ -443,13 +456,14 @@ impl Workspace {
             self.commit();
             self.extraction.applied = Some(self.stamp());
         }
+        self.extraction.checked = self.extraction.said.check.is_some().then(|| self.session.revision());
     }
 
     fn refuse_run(&mut self, kind: &RunKind, why: String) {
         match kind {
             RunKind::Trace => self.extraction.said.info = Some(why),
             RunKind::FindLines | RunKind::FindOne(_) => self.extraction.said.summary = Some(why),
-            RunKind::AutoExtract | RunKind::DetectLegend | RunKind::ReadSizeKey(_) => self.calib.refusal = Some(why),
+            RunKind::AutoExtract | RunKind::Check | RunKind::DetectLegend | RunKind::ReadSizeKey(_) => self.calib.refusal = Some(why),
         }
     }
 
@@ -731,6 +745,7 @@ fn what_ran(kind: &RunKind) -> &'static str {
         RunKind::Trace => "Color trace",
         RunKind::FindLines | RunKind::FindOne(_) => "Find lines",
         RunKind::AutoExtract => "Auto-extract",
+        RunKind::Check => "Check against figure",
         RunKind::DetectLegend => "Auto detect legend",
         RunKind::ReadSizeKey(_) => "Mark size key",
     }

@@ -517,6 +517,14 @@ you calibrated, not longitude and latitude.
 ## 6. Correct
 
 **After Find lines** (a first version - it will sometimes get a line wrong):
+- **Check against figure** (beside Split a line, on XY and Line charts) lays
+  what is recorded back over the figure and lists where the two disagree: a line that
+  goes on without points, a marker without a point, points that are on no marker, and
+  points where nothing is drawn. Markers are looked for by their shape, by a model of
+  its own, where the reading went by color. Nothing is changed. **Auto-extract all
+  series** ends with it; press it yourself after placing or tracing points by hand.
+  Points placed some way apart on a line are fine: only what lies before the first and
+  after the last is asked about.
 - **Places to check** (right panel) lists every place it was unsure - lines
   meeting, pieces left apart, merged ink it could not separate, labels not used.
   Click one to go there; tick it once it is right.

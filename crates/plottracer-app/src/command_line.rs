@@ -339,6 +339,8 @@ impl Run<'_> {
         let found = &app.w.extraction;
         // its last words are about the window: where the places are listed, and Undo
         let mut said: Vec<String> = found.said.auto.iter().flatten().filter(|s| !s.contains("Undo ")).cloned().collect();
+        // where they disagree is in the places below
+        said.extend(found.said.check.iter().map(|t| t.replace(", listed under Places to check", "")));
         said.extend(found.said.refusal.clone().or_else(|| app.w.calib.refusal.clone()));
         said.extend(second_axis.then(|| "check: there is a second Y axis at the right, and its series were read on the numbers of the left one. Open the project, add a graph for that axis and read them on it.".to_string()));
         said.extend(found.places.iter().map(|p| format!("check: {}", app.w.place_text(p))));

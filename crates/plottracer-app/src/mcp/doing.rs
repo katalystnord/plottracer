@@ -40,16 +40,16 @@ const NEEDS_REGION: &str = "Give the rectangle as region: { x, y, width, height 
 /// The longest series name an agent may give, in characters.
 const MAX_NAME: usize = 200;
 
-const NEEDS_CALIBRATION: [&str; 28] = [
-    "find_error_bars", "add_series", "rename_series", "remove_series", "place_points", "place_guide_points", "move_point", "select_points", "delete_points", "split_line", "keep_markers", "join_lines", "move_to_line", "set_level", "set_shape",
+const NEEDS_CALIBRATION: [&str; 29] = [
+    "check_extraction", "find_error_bars", "add_series", "rename_series", "remove_series", "place_points", "place_guide_points", "move_point", "select_points", "delete_points", "split_line", "keep_markers", "join_lines", "move_to_line", "set_level", "set_shape",
     "use_label_read", "find_lines", "mask_area", "export", "auto_extract", "curve_fit", "clear_curve_fit", "geometry", "clear_geometry", "colour_trace", "fill_region", "erase", "use_category_names",
 ];
 const BEFORE_CALIBRATE: [&str; 4] = ["capture_figure", "set_graph_type", "detect_axes", "calibrate"];
 const DURING_CHALLENGE: [&str; 5] = ["list_folder", "list_points", "select_points", "export", "undo"];
 
 /// Every tool of this file, so that a name that is none of them is told apart before anything else is said.
-const TOOLS: [&str; 42] = [
-    "find_error_bars", "add_graph", "go_to_graph", "list_folder", "open_figure", "capture_figure", "set_graph_type", "mark_data_area", "detect_axes", "calibrate", "detect_legend", "mark_legend", "mark_size_key", "auto_extract", "colour_trace", "fill_region", "erase",
+const TOOLS: [&str; 43] = [
+    "check_extraction", "find_error_bars", "add_graph", "go_to_graph", "list_folder", "open_figure", "capture_figure", "set_graph_type", "mark_data_area", "detect_axes", "calibrate", "detect_legend", "mark_legend", "mark_size_key", "auto_extract", "colour_trace", "fill_region", "erase",
     "use_category_names", "add_series", "rename_series", "remove_series", "list_points", "place_points", "place_guide_points", "move_point", "select_points", "delete_points", "split_line", "keep_markers", "join_lines",
     "move_to_line", "set_level", "set_shape", "use_label_read", "find_lines", "mask_area", "curve_fit", "clear_curve_fit", "geometry", "clear_geometry", "measure", "set_scale",
 ];
@@ -345,6 +345,8 @@ impl PlotTracerApp {
         // refused with the card's own reason, before anything runs
         let greyed = match card_tool(name) {
             _ if name == "auto_extract" => self.w.auto_extract_greyed().map(str::to_string),
+            _ if name == "check_extraction" && !self.w.can_check() => Some("Only points and lines can be checked against the figure so far: XY and Line.".into()),
+            _ if name == "check_extraction" => self.w.check_greyed().map(str::to_string),
             Some(m) => data_extraction_tool_greyed(m, &self.w.session.tool_mode_config(), by_hand),
             None => None,
         };
@@ -397,6 +399,7 @@ impl PlotTracerApp {
             "calibrate" => c.card(Card::Calibrate),
             "detect_legend" => c.card(Card::DetectLegend),
             "auto_extract" => c.card(Card::AutoExtract),
+            "check_extraction" => c.card(Card::Check),
             "find_error_bars" => c.find_error_bars(),
             "use_category_names" => c.card(Card::UseCategoryNames),
             "colour_trace" => {

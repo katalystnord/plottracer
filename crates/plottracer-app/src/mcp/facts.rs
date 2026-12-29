@@ -76,6 +76,7 @@ pub fn place_word(p: PlaceSort) -> &'static str {
         PlaceSort::Legend => "legend",
         PlaceSort::Style => "style",
         PlaceSort::Shape => "shape",
+        PlaceSort::Check => "check",
     }
 }
 

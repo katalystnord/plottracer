@@ -845,6 +845,15 @@ impl Workspace {
             said.push(format!("The markers were not looked at ({}): what has one color was told apart without them.", why.trim_end_matches('.')));
         }
         said.push(auto_extract_footer(run.any_places));
+        // a figure read from its own drawing was not read off its colors
+        if run.read_any && self.can_check() && self.drawing().is_none() {
+            let img = run.img.clone();
+            let seen = match run.markers.take() {
+                Some(seen) => seen.ok(),
+                None => self.extraction.inputs.readers.clone().and_then(|r| r.markers(&img).ok()),
+            };
+            self.extraction.said.check = Some(self.check_against(&img, seen.as_deref()));
+        }
         self.extraction.other_bubbles.clear();
         self.extraction.every_bubble = false;
         if self.has_names_axis() {

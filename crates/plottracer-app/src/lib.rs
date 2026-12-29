@@ -8,6 +8,7 @@ pub mod background;
 pub mod calibration;
 pub mod calibration_card;
 pub mod calibration_marks;
+pub mod check;
 pub mod canvas;
 pub mod canvas_cards;
 pub mod canvas_ui;

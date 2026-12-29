@@ -23,6 +23,7 @@ pub enum Card {
     /// Its box, and the values of its circles from the smallest, where they were given.
     MarkSizeKey(Region, Vec<f64>),
     AutoExtract,
+    Check,
     ColorTrace { color: String, scattered: bool },
     Erase(Region),
     UseCategoryNames,
@@ -166,7 +167,13 @@ impl PlotTracerApp {
                     0 => String::new(),
                     n => format!("\nPlaces to check ({n}): get_state lists them."),
                 };
-                text(format!("{}{places}", said.join("\n"))).into()
+                let check = app.w.extraction.said.check.clone().map(|t| format!("\n{t}")).unwrap_or_default();
+                text(format!("{}{check}{places}", said.join("\n"))).into()
+            }),
+            Card::Check => self.agent_run(|app| app.w.set_mode(ToolMode::Extract), RunKind::Check, "Checked against the figure".into(), |app, _| {
+                let Some(said) = app.w.extraction.said.check.clone() else { return app.said_or("Nothing was checked.") };
+                let places: Vec<String> = app.w.extraction.places.iter().filter(|p| p.from == Some(crate::places::ListedBy::Check)).map(|p| format!("\n  - at ({}, {}): {}", num(p.at[0].round()), num(p.at[1].round()), app.w.place_text(p))).collect();
+                text(format!("{said}{}", places.concat())).into()
             }),
             Card::ColorTrace { color, scattered } => {
                 // the shape is this call's own: the card keeps what the person set

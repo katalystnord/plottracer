@@ -183,9 +183,39 @@ impl PlotTracerApp {
             ui.label(small("Trace by hand"));
             self.by_hand_row(ui);
             card::divider(ui);
-            self.tool_row(ui, &[ToolMode::Cut]);
+            self.correct_row(ui);
             self.picked_tool_part(ui);
         });
+    }
+
+    /// Split a line, and beside it the record compared with the figure, for what every tool above recorded.
+    fn correct_row(&mut self, ui: &mut Ui) {
+        if !self.w.can_check() {
+            return self.tool_row(ui, &[ToolMode::Cut]);
+        }
+        let half = (ui.available_width() - 4.0) / 2.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().button_padding.x = 2.0;
+            self.tool_button(ui, half, ToolMode::Cut);
+            let checking = self.w.extraction.run.as_ref().is_some_and(|r| r.kind == RunKind::Check);
+            let greyed = self.w.check_greyed().or(self.w.extraction.busy().then_some("A reading is under way."));
+            let tip = "Lays what is recorded back over the figure, and lists where they disagree. Nothing is changed.";
+            if pick_button(ui, half, if checking { "Checking\u{2026}" } else { "Check against figure" }, false, greyed).on_hover_text(tip).clicked() {
+                self.w.ask_run(RunKind::Check);
+            }
+        });
+        let now = self.w.session.revision();
+        if let Some(said) = self.w.extraction.said.check.as_ref().filter(|_| self.w.extraction.checked == Some(now)) {
+            wrapped(ui, said);
+        }
+    }
+
+    fn tool_button(&mut self, ui: &mut Ui, width: f32, m: ToolMode) {
+        let greyed = data_extraction_tool_greyed(m, &self.w.session.tool_mode_config(), self.w.challenge.by_hand());
+        if pick_button(ui, width, data_extraction_label(m).unwrap_or_default(), self.w.mode == m, greyed.as_deref()).clicked() {
+            self.w.pick_extraction_tool(m);
+        }
     }
 
     /// Place points, and on a box plot Place outliers beside it: the points beyond the whiskers go to a series of their
@@ -301,17 +331,11 @@ impl PlotTracerApp {
     }
 
     fn tool_row(&mut self, ui: &mut Ui, tools: &[ToolMode]) {
-        let config = self.w.session.tool_mode_config();
         let half = (ui.available_width() - 4.0) / 2.0;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.spacing_mut().button_padding.x = 2.0;
-            for &m in tools {
-                let greyed = data_extraction_tool_greyed(m, &config, self.w.challenge.by_hand());
-                if pick_button(ui, half, data_extraction_label(m).unwrap_or_default(), self.w.mode == m, greyed.as_deref()).clicked() {
-                    self.w.pick_extraction_tool(m);
-                }
-            }
+            tools.iter().for_each(|&m| self.tool_button(ui, half, m));
         });
     }
 
