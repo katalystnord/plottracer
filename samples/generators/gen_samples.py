@@ -904,6 +904,50 @@ def gen_bar_broken():
     })
 
 
+def gen_two_y_axes():
+    """A batch fermentation: biomass on the left axis, dissolved oxygen on the right one,
+    over the same hours. Each axis is in the color of its line, as such figures are made,
+    so the figure itself says which series is read on which axis."""
+    name = "xy-two-y-axes-fermentation"
+    hours = np.arange(0, 25, 2)
+    mass = [0.4, 0.5, 0.8, 1.3, 2.2, 3.6, 5.3, 7.0, 8.3, 9.1, 9.5, 9.6, 9.5]
+    oxygen = [96, 95, 92, 86, 76, 61, 43, 29, 21, 18, 24, 38, 52]
+    left, right = "#1b7a5a", "#b4472e"
+    fig, ax = plt.subplots(figsize=(9, 7), dpi=100)
+    fig.patch.set_facecolor("white")
+    two = ax.twinx()
+    a, = ax.plot(hours, mass, "o-", color=left, lw=2, ms=8, clip_on=False, label="Biomass")
+    b, = two.plot(hours, oxygen, "s-", color=right, lw=2, ms=7, clip_on=False, label="Dissolved oxygen")
+    ax.set_xlim(0, 25)
+    ax.set_ylim(0, 12)
+    two.set_ylim(0, 100)
+    ax.set_xlabel("Time (h)", fontsize=13)
+    ax.set_ylabel("Biomass (g/L)", fontsize=13, color=left)
+    two.set_ylabel("Dissolved oxygen (%)", fontsize=13, color=right)
+    ax.tick_params(labelsize=12)
+    ax.tick_params(axis="y", colors=left)
+    two.tick_params(axis="y", labelsize=12, colors=right)
+    ax.set_title("Growth and oxygen in a batch fermentation", fontsize=15)
+    ax.legend(handles=[a, b], loc="center left", bbox_to_anchor=(0.02, 0.5), fontsize=12)
+    fig.tight_layout()
+    calib = _xy_calibration(fig, ax, 0, 25, 0, 12)
+    h = fig.get_figheight() * fig.dpi
+    for key, v in (("y1", 0), ("y2", 100)):
+        px, py = two.transData.transform((25, v))
+        calib.setdefault("right", {})[key] = {"px": round(float(px), 2), "py": round(float(h - py), 2), "value": v}
+    _save(fig, name)
+    points = lambda ys: [{"x": float(x), "y": float(y)} for x, y in zip(hours, ys)]
+    _write_truth(name, {
+        "source": {"imagePath": name + ".png", "note": "Synthetic ground truth - two series over one X axis, each on a Y axis of its own. `axis` says which."},
+        "graphType": "xy",
+        "axes": {"x": {"label": "Time (h)", "min": 0, "max": 25}, "y": {"label": "Biomass (g/L)", "min": 0, "max": 12},
+                 "right": {"label": "Dissolved oxygen (%)", "min": 0, "max": 100}},
+        "calibration": calib,
+        "series": [{"name": "Biomass", "axis": "y", "points": points(mass)},
+                   {"name": "Dissolved oxygen", "axis": "right", "points": points(oxygen)}],
+    })
+
+
 def gen_candlestick():
     """Eight trading days as candlesticks, with the dates at 45 degrees.
 
@@ -2086,6 +2130,7 @@ if __name__ == "__main__":
     gen_histogram()
     gen_categorical()
     gen_stress_strain()
+    gen_two_y_axes()
     gen_errorbar()
     gen_errorbar_asymmetric()
     gen_band()

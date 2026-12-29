@@ -27,11 +27,12 @@ macro_rules! sample {
     };
 }
 
-pub static EXAMPLES: [Example; 36] = [
+pub static EXAMPLES: [Example; 37] = [
     image("xy", "Stress-strain curve", "xy", sample!("xy-stress-strain.png")),
     image("xy-multi", "Multiseries - 4 curves", "xy", sample!("xy-multiseries-modulus.png")),
     image("scatter", "Scatter - modulus vs. crosslinker", "xy", sample!("scatter-crosslink-modulus.png")),
     image("dashed", "Dashed curves - dash-coded release", "xy", sample!("xy-dashed-release.png")),
+    image("xy-two-y", "Fermentation - two Y axes", "xy", sample!("xy-two-y-axes-fermentation.png")),
     image("errorbar", "Error bars - tensile strength ± SD", "xy", sample!("errorbar-tensile-cure.png")),
     image("errorbar-asym", "Error bars - asymmetric 95% CI", "xy", sample!("errorbar-failure-time-asymmetric.png")),
     image("band", "Lines with a band - stress relaxation, 95% CI", "xy", sample!("band-stress-relaxation.png")),

@@ -106,6 +106,9 @@ of what was read is true.
 - [x] Spider charts, which stopped at their axes: the center, every axis with its name and numbers, and every series, in the
       window by two buttons. Of 120 drawn at random, 104 are read; every third of them measured gives 92% of the values it
       reads within 2% of the range. Of 34 published ones the number of axes is right on 30 and the numbers are read on 23
+- [ ] A second Y axis: `plottracer read` says that it is there and reads its series on the left one. The colors of the axes
+      often say which series is whose, as in the example *Fermentation - two Y axes*
+- [ ] A thick line with round markers sheds short pieces at the edges of its markers, as in that example (*suggested by Claude*)
 - [ ] A spider with three or four axes is often not recognized as one (*suggested by Claude*)
 - [ ] Polar and ternary figures, which stop at their axes, and tilted pies
 - [x] It says which figures it doubts: after several pictures `plottracer read` names those that have something to check. Of 145

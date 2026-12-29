@@ -853,3 +853,32 @@ fn a_pie_is_read_by_two_buttons() {
         assert!((got - want).abs() < 0.2, "{read:?}");
     }
 }
+
+/// The example of Help from start to finish: each series on its own Y axis, as its truth has it.
+#[test]
+fn the_example_with_two_y_axes_is_read_on_both() {
+    let t = truth("xy-two-y-axes-fermentation");
+    let mut a = with_models("XY", "xy-two-y-axes-fermentation");
+    let ends = |c: &serde_json::Value| serde_json::json!([[c["y1"]["py"], c["y1"]["value"]], [c["y2"]["py"], c["y2"]["value"]]]);
+    let anchors = &t["calibration"];
+    detect(&mut a);
+    assert!(a.w().second_axis, "the axis at the right is told of");
+    stands_on(&mut a, &ends(&anchors["anchors"]), false);
+    a.press("+ Add a graph");
+    a.press("Add graph");
+    detect(&mut a);
+    assert_eq!(a.w().calib.refusal, None);
+    stands_on(&mut a, &ends(&anchors["right"]), false);
+    for p in t["series"][1]["points"].as_array().unwrap() {
+        let (x1, x2) = (&anchors["anchors"]["x1"], &anchors["anchors"]["x2"]);
+        let (y1, y2) = (&anchors["right"]["y1"], &anchors["right"]["y2"]);
+        let on = |a: &serde_json::Value, b: &serde_json::Value, k: &str, v: f64| {
+            let n = |j: &serde_json::Value| j.as_f64().unwrap();
+            n(&a[k]) + (v - n(&a["value"])) / (n(&b["value"]) - n(&a["value"])) * (n(&b[k]) - n(&a[k]))
+        };
+        let (x, y) = (p["x"].as_f64().unwrap(), p["y"].as_f64().unwrap());
+        let read = a.reads(on(x1, x2, "px", x), on(y1, y2, "py", y));
+        close(read[0], x, 0.15);
+        close(read[1], y, 0.7);
+    }
+}
