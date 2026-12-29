@@ -1,0 +1,73 @@
+{
+ "lines-crossing": {
+  "names": [
+   "Acetone",
+   "Ethyl acetate",
+   "Tetrahydrofuran",
+   "Methanol",
+   "Dichloromethane",
+   "Toluene",
+   "Diethyl ether"
+  ],
+  "series": {
+   "Fresh": [
+    22,
+    35,
+    61,
+    48,
+    40,
+    55,
+    30
+   ],
+   "Aged": [
+    58,
+    41,
+    33,
+    52,
+    63,
+    28,
+    44
+   ],
+   "Washed": [
+    12,
+    18,
+    25,
+    21,
+    30,
+    38,
+    52
+   ]
+  }
+ },
+ "bars-slanted-names": {
+  "names": [
+   "Acetone",
+   "Ethyl acetate",
+   "Tetrahydrofuran",
+   "Methanol",
+   "Dichloromethane",
+   "Toluene",
+   "Diethyl ether"
+  ],
+  "series": {
+   "Fresh": [
+    22,
+    35,
+    61,
+    48,
+    40,
+    55,
+    30
+   ],
+   "Aged": [
+    58,
+    41,
+    33,
+    52,
+    63,
+    28,
+    44
+   ]
+  }
+ }
+}

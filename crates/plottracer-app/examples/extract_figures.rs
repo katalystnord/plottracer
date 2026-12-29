@@ -99,5 +99,6 @@ fn read(job: &Value, models: &Models) -> Result<Value, String> {
     let (of, look) = w.disagreements(&img, markers.as_deref());
     let check: Vec<Value> = look.odd.iter().map(|d| json!({ "series": of[d.series], "odd": format!("{:?}", d.odd), "at": d.at, "count": d.count })).collect();
     let places: Vec<String> = w.extraction.places.iter().map(|p| w.place_text(p)).collect();
-    Ok(json!({ "series": series, "said": w.extraction.said.auto, "refused": w.calib.refusal, "places": places, "check": check, "unknown": look.unknown.len() }))
+    let seen: Vec<[f64; 4]> = markers.unwrap_or_default().iter().map(|m| [m.x, m.y, m.width, m.score]).collect();
+    Ok(json!({ "seen": seen, "series": series, "said": w.extraction.said.auto, "refused": w.calib.refusal, "places": places, "check": check, "unknown": look.unknown.len() }))
 }

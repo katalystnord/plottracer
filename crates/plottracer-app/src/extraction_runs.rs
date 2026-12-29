@@ -137,6 +137,26 @@ impl MarkerSeriesSession for Filing<'_> {
     }
 }
 
+/// How far from a name a line may end and still stand at it, as a part of the distance between two names.
+const AT_A_NAME: f64 = 0.15;
+
+/// The last this many px of a line say which way it was going where it ends.
+const LAST_STRETCH: f64 = 10.0;
+
+/// The height of a line where it passes `at`; where it ends just short of there, no further off than `near`, the way it
+/// was going carried on.
+fn height_at(line: &[(f64, f64)], at: f64, near: f64) -> Option<f64> {
+    let crossed = line.windows(2).find(|w| (w[0].0 - at) * (w[1].0 - at) <= 0.0).map(|w| {
+        let (a, b) = (w[0], w[1]);
+        if a.0 == b.0 { (a.1 + b.1) / 2.0 } else { a.1 + (b.1 - a.1) * (at - a.0) / (b.0 - a.0) }
+    });
+    crossed.or_else(|| {
+        let end = line.iter().min_by(|a, b| (a.0 - at).abs().total_cmp(&(b.0 - at).abs())).filter(|p| (p.0 - at).abs() <= near)?;
+        let back = line.iter().filter(|p| (LAST_STRETCH / 2.0..=LAST_STRETCH).contains(&(p.0 - end.0).abs())).max_by(|a, b| (a.0 - end.0).abs().total_cmp(&(b.0 - end.0).abs()));
+        Some(back.map_or(end.1, |b| end.1 + (end.1 - b.1) / (end.0 - b.0) * (at - end.0)))
+    })
+}
+
 /// Series followed through removals: the TypeScript holds the series itself, here an index is moved with every change.
 fn after_removal(followed: &mut [Option<usize>], removed: usize) {
     for f in followed {
@@ -197,7 +217,8 @@ impl Workspace {
     /// happened is in `said.info`. `detected`: the detector's bars, asked for here when not given.
     pub(crate) fn trace_color(&mut self, hex: &str, scattered: bool, detected: Option<&[DetectedBarProposal]>) -> bool {
         let img = self.reading_image();
-        let kind = self.session.get_config().auto_extract_kind;
+        // markers over categories are plain points
+        let kind = if self.config_id == "categorical" { None } else { self.session.get_config().auto_extract_kind };
         if let Some(why) = color_trace_refusal(self.session.get_axes().is_some(), kind, self.session.has_slots(), img.is_some()) {
             self.extraction.said.info = Some(why.into());
             return false;
@@ -478,7 +499,8 @@ impl Workspace {
     }
 
     fn find_lines_in(&mut self, hex: Option<&str>, o: &FindOptions) -> Result<(String, FoundLines), String> {
-        let kind = find_lines_kind(&self.config_id);
+        // lines over categories are traced for their height at each name (`at_the_names`)
+        let kind = if self.config_id == "categorical" { Some(FindLinesKind::Curves) } else { find_lines_kind(&self.config_id) };
         let (Some(kind), Some(img), true) = (kind, self.reading_image(), self.session.get_axes().is_some()) else {
             return Err("Calibrate the axes first - Find lines gives the lines their values from the calibration.".into());
         };
@@ -837,6 +859,7 @@ impl Workspace {
             _ => (0..run.plan.len()).for_each(|n| self.auto_step(&mut run, n)),
         }
         self.leave_out_floating(&mut run);
+        self.at_the_names(&mut run);
         self.name_tiles();
         self.say_bands(&mut run, &there_before);
         append_places(&mut self.extraction.places, std::mem::take(&mut run.places));
@@ -869,6 +892,46 @@ impl Workspace {
             self.extraction.said.refusal = Some("No series could be read: none of the legend\u{2019}s colors was found inside the data area.".into());
         }
         Ok(())
+    }
+
+    /// Lines over categories: what the figure gives is where each stands at each name, so that is what is kept of a
+    /// line that was traced.
+    fn at_the_names(&mut self, run: &mut AutoRun) {
+        if self.session.get_config().id != "categorical" {
+            return;
+        }
+        let Some((dividers, along, _)) = self.label_frame(LabelTarget::Category) else { return };
+        let x = along == plottracer_engine::ocr_words_to_ticks::Along::X;
+        let on_axis = |p: (f64, f64)| if x { p } else { (p.1, p.0) };
+        let mut places: Vec<f64> = dividers.windows(2).map(|w| (on_axis(w[0]).0 + on_axis(w[1]).0) / 2.0).collect();
+        places.sort_by(f64::total_cmp);
+        let Some(band) = places.windows(2).map(|w| w[1] - w[0]).reduce(f64::min) else { return };
+        let active = self.session.get_active_dataset_index();
+        for entry in 0..run.entries.len() {
+            let name = run.name(entry);
+            let mine = |of: &str| of == name || of.strip_prefix(name.as_str()).and_then(|r| r.strip_prefix(' ')).is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()));
+            let of: Vec<usize> = (0..self.session.series_count()).filter(|&i| mine(&self.session.all_series()[i].name)).collect();
+            if run.said[entry].is_none() || !of.iter().any(|&i| self.session.found_line_id(i as i64).is_some()) {
+                continue;
+            }
+            let mut lines: Vec<Vec<(f64, f64)>> = of.iter().map(|&i| self.session.all_series()[i].all_points().iter().map(|p| on_axis((p.x, p.y))).collect()).collect();
+            // where the line is in pieces, the longest that has the place says it
+            lines.sort_by_key(|l| std::cmp::Reverse(l.len()));
+            let at: Vec<(f64, f64)> = places.iter().filter_map(|&c| Some(on_axis((c, lines.iter().find_map(|l| height_at(l, c, band * AT_A_NAME))?)))).collect();
+            let Some(&into) = of.first().filter(|_| !at.is_empty()) else { continue };
+            self.session.set_active_dataset(into as i64);
+            self.session.clear_points();
+            self.session.add_segment_fill_points(&at);
+            for &i in of[1..].iter().rev() {
+                self.session.remove_dataset(i as i64);
+                after_removal(&mut run.into_of, i);
+            }
+            run.said[entry] = Some(format!("{name}: {} of {} categories", at.len(), places.len()));
+            // where its pieces met is no question any more
+            self.extraction.places.clear();
+        }
+        let last = self.session.series_count() - 1;
+        self.session.set_active_dataset(active.min(last) as i64);
     }
 
     /// What was read as a bar and stands neither on the baseline nor in a stack is taken out again, and listed.

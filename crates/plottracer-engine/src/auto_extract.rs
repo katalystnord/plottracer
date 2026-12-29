@@ -69,6 +69,11 @@ pub fn auto_extract_tools(config: &AutoExtractConfig) -> Vec<AutoExtractTool> {
     if config.id == "heatmap" {
         return Vec::new();
     }
+    // no tool of the card reads one, as each category is one click; read whole, a line is traced and its height is
+    // recorded at each name (new in 3.8)
+    if config.id == "categorical" {
+        return vec![Lines, Points];
+    }
     let kind = config.auto_extract_kind.unwrap_or(AutoExtractKind::Curve);
     if kind == AutoExtractKind::None {
         return Vec::new();

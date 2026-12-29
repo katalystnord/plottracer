@@ -34,6 +34,28 @@ fn slanted_names_whose_boxes_lie_over_each_other_are_a_category_each() {
 }
 
 #[test]
+fn slanted_names_stay_apart_where_joining_them_would_come_out_even() {
+    // three clumps of two and three names, their middles 200 px apart
+    let names = [[40, 326, 101, 380], [95, 326, 201, 400], [250, 326, 302, 380], [290, 326, 403, 410], [440, 326, 504, 385]];
+    let c = found(&names, &[], false).expect("categories");
+    assert_eq!(c.count, 5, "{c:?}");
+    // and two of them are always even
+    let names = [[60, 326, 121, 380], [115, 326, 201, 400], [195, 326, 281, 380], [330, 326, 361, 410], [355, 326, 441, 385]];
+    assert_eq!(found(&names, &[], false).expect("categories").count, 5);
+}
+
+#[test]
+fn the_box_round_the_names_leaves_out_the_number_beside_it() {
+    // the 0 of the value axis stands level with the axis line, just over the first name
+    let names = [[66, 332, 121, 380], [115, 332, 201, 400], [195, 332, 281, 380], [280, 332, 361, 410]];
+    let zero = [[80, 313, 90, 327]];
+    let all: Vec<[i32; 4]> = names.iter().chain(&zero).copied().collect();
+    let box_of = |labels: &[[i32; 4]]| found(labels, &[], false).unwrap().names.unwrap();
+    assert!(box_of(&names).y < 325.0, "the margin reaches there");
+    assert_eq!(box_of(&all).y, 327.0);
+}
+
+#[test]
 fn close_rows_of_a_lying_chart_are_a_category_each() {
     let names: Vec<[i32; 4]> = (0..12).map(|k| [20 + 3 * k, 30 + 16 * k, 95, 44 + 16 * k]).collect();
     let c = found(&names, &[], true).expect("categories");

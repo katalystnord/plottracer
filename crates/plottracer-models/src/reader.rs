@@ -162,6 +162,15 @@ fn rect_of(b: &IBox) -> CropRect {
     CropRect { x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 }
 }
 
+/// A word read with at least this confidence says that the names were read at that angle.
+const SURE_WORD: f64 = 80.0;
+
+/// How many different characters a word has. At a wrong angle a row of names is a comb of strokes, read as "1111111":
+/// long, sure, and one character.
+fn unlike_characters(text: &str) -> f64 {
+    text.chars().filter(|c| !c.is_whitespace()).collect::<std::collections::BTreeSet<char>>().len() as f64
+}
+
 impl Reader {
     pub fn new(dirs: ModelDirs, gpu: Gpu) -> Reader {
         Reader::sharing(dirs, gpu, LastSeen::default())
@@ -333,38 +342,54 @@ impl Reader {
     /// comparable, because the number of words changes with the angle.
     pub fn read_band(&mut self, img: &Picture, band: &Band, stop: &Stop) -> Result<BandReading, String> {
         let crop = crop_for_ocr(img.data, img.width, img.height, &band.rect, 0).ok_or("That box is not on the figure.")?;
-        let straightened = |radians: f64| {
+        let straightened = |radians: f64, larger: usize| {
             let s = deskew_band(&crop.data, crop.width, crop.height, radians);
             let up = upscale_for_ocr(&OcrCrop { data: s.data.clone(), width: s.width, height: s.height }, OCR_MIN_HEIGHT);
+            let up = if up.height == s.height { upscale_by(&up, larger) } else { up };
             (s, up)
         };
+        let mut larger = 1;
         let angle = match band.angle_radians {
             Some(a) => a,
             None => {
                 let mut ended = None;
-                let found = find_band_angle(
-                    |radians| {
-                        if ended.is_some() {
-                            return 0.0;
-                        }
-                        match unless_ended(self.read_crop(&straightened(radians).1, false, stop), stop) {
-                            Ok(r) => r.map_or(0.0, |r| r.words.iter().map(|w| w.confidence * js_len(&w.text)).sum()),
-                            Err(e) => {
-                                ended = Some(e);
-                                0.0
+                let mut look = |larger: usize, sure: &mut bool| {
+                    find_band_angle(
+                        |radians| {
+                            if ended.is_some() {
+                                return 0.0;
                             }
-                        }
-                    },
-                    15.0,
-                    5.0,
-                );
+                            match unless_ended(self.read_crop(&straightened(radians, larger).1, false, stop), stop) {
+                                Ok(r) => r.map_or(0.0, |r| {
+                                    *sure |= r.words.iter().any(|w| w.confidence >= SURE_WORD && unlike_characters(&w.text) >= 2.0);
+                                    r.words.iter().map(|w| w.confidence * unlike_characters(&w.text)).sum()
+                                }),
+                                Err(e) => {
+                                    ended = Some(e);
+                                    0.0
+                                }
+                            }
+                        },
+                        15.0,
+                        5.0,
+                    )
+                };
+                let mut sure = false;
+                let mut found = look(1, &mut sure);
+                // small print is overlooked at its own size, and strokes are read for it at a wrong angle
+                if !sure {
+                    if let Some(again) = look(2, &mut sure).filter(|_| sure) {
+                        found = Some(again);
+                        larger = 2;
+                    }
+                }
                 if let Some(e) = ended {
                     return Err(e);
                 }
                 found.ok_or(EMPTY_AT_ANY_ANGLE)?.radians
             }
         };
-        let (straight, scaled) = straightened(angle);
+        let (straight, scaled) = straightened(angle, larger);
         let factor = if straight.height == 0 { 1.0 } else { scaled.height as f64 / straight.height as f64 };
         let words: Vec<OcrWord> = self
             .read_crop(&scaled, false, stop)?
@@ -408,11 +433,6 @@ fn unless_ended<T>(r: Result<T, String>, stop: &Stop) -> Result<Option<T>, Strin
 
 fn ibox(b: &WordBox) -> IBox {
     IBox { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }
-}
-
-/// A trimmed string's length as JavaScript counts it.
-fn js_len(s: &str) -> f64 {
-    plottracer_core::model::math_functions::js::trim(s).encode_utf16().count() as f64
 }
 
 /// The recognizer's characters, held as code points; 0 is the blank between two of the same letter.

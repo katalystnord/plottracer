@@ -1153,7 +1153,7 @@ pub fn bar_axes_config() -> AxesTypeConfig {
 pub fn categorical_line_config() -> AxesTypeConfig {
     AxesTypeConfig {
         auto_extract_kind: Some(AutoExtractKind::None),
-        auto_extract_refusal: Some("Auto-extract has nothing to trace here - each category is one click, not a curve or a blob. Place points by hand."),
+        auto_extract_refusal: Some("A line over categories is one value at each name, not a curve. Auto-extract all series reads the lines there; or place points by hand."),
         value_labels: vec!["Value"],
         distinct_pixel_steps: Some(vec![vec!["v1", "v2"], vec!["c1", "c2"]]),
         parallel_axis_guard: Some(ParallelAxisGuard {

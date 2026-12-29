@@ -344,8 +344,15 @@ its row shows a dash until you place the other.
 **Color trace also works on Bar, Histogram and Span chart**, for the
 same reason: the blob's own *bounding box* is its two ends, so nothing is
 averaged or centroided away. It is grayed out for **Heatmap**, **Line**
-(categorical X) and **Pie / Donut** - a matrix, a categorical point and a slice
-are none of them a bounding box - so those are placed by hand with the loupe.
+(categorical X) and **Pie / Donut**: a matrix, a categorical point and a slice
+are none of them a bounding box. A pie and a heatmap have readers of their own, and a
+Line is read whole:
+
+**A line over names is read at each name.** On a **Line** figure, whose bottom axis
+carries names instead of numbers, **Auto-extract all series** follows each line and
+records its height at every name, one point to a name. Lines may cross, and names
+may be printed at a slant; each keeps its own words. One point by itself is placed
+with one click, as before.
 
 **The rows of a forest plot are read whole.** On a **Forest plot**, Auto-extract and
 Color trace find the marker of every row and both ends of its interval. The marker is

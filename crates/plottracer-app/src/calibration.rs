@@ -70,6 +70,8 @@ pub struct Calibration {
     pub tick_notice: Option<Notice>,
     /// The names automatic axis detection read, offered until used or withdrawn.
     pub name_offer: Option<NamesRead>,
+    /// On a graph of numbers both ways, names were found along the bottom and numbers up the side.
+    pub names_along_the_bottom: bool,
     /// The names being checked before they are written.
     pub checking: Option<NamesRead>,
     /// The box to drag round printed labels, armed.

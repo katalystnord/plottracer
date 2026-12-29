@@ -72,15 +72,18 @@ of what was read is true.
 
 | | Right | At least 80% and 80% | Axes not read |
 |---|---|---|---|
-| Vertical bars | 9 of 30, now 12 | 12, now 19 | 11, now 1 |
-| Lines | 6 of 30 | 8 | 5 |
-| Scatter | 4 of 30, with 3.6: 6 | 6, with 3.6: 9 | 2 |
-| Horizontal bars | 0 of 30, with 3.6: 10, now 11 | 0, with 3.6: 15, now 17 | 29, with 3.6: 5, now 2 |
-| Box plots | 0 of 30, with 3.5: 15 | 0, with 3.5: 22 | 4 |
+| Vertical bars | 9 of 30, now 13 | 12, now 20 | 11, now 1 |
+| Lines | 6 of 30, now 8 | 8, now 10 | 5, now 1 |
+| Scatter | 4 of 30, with 3.6: 6, now 8 | 6, with 3.6: 9, now 11 | 2, now 0 |
+| Horizontal bars | 0 of 30, with 3.6: 10, now 12 | 0, with 3.6: 15, now 18 | 29, with 3.6: 5, now 0 |
+| Box plots | 0 of 30, with 3.5: 15 | 0, with 3.5: 22, now 23 | 4, now 2 |
 
 - [x] Horizontal bars: it saw that they are horizontal and asked for a box to be ticked; now it ticks the box (done in 3.6)
 - [x] The axes of vertical bars: slanted names, whose boxes lie over each other, were taken for one name, and close rows of
       names too. Each is a category now, and where no names are found the bars themselves say where the categories are
+- [x] A line over names: taken for a Line chart, and recorded at each name (`docs/v3.8-autotrace-cases.md`)
+- [x] The words of slanted names, numbers close under the plot or along its top, "50 000", and numbers printed beside their
+      ticks by a constant step
 - [ ] On a scatter plot with no legend, printed names, underlines and outlines are read as series of their own: most of the
       14,106 points that are still off (*suggested by Claude, for David to try and correct*)
 - [ ] With no legend, the mixed shades of bands over each other are read as series (`fixtures/bands/three.png`)

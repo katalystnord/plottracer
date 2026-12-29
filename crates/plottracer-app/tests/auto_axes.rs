@@ -767,3 +767,22 @@ fn a_minus_sign_drawn_as_a_shape_is_read() {
     assert_eq!(placed("all-negative.pdf"), [-60.0, -10.0, -0.6, -0.2]);
     assert_eq!(placed("both-signs-right.pdf"), [-20.0, 20.0, -1.0, 1.0]);
 }
+
+/// A line over names, taken for an XY graph: its X axis has no numbers to read, and what to pick instead is said.
+#[test]
+fn names_along_the_bottom_of_an_xy_graph_say_to_pick_line() {
+    let mut a = with_models("XY", "categorical-fibre-modulus");
+    a.press(DETECT);
+    a.0.run_steps(2);
+    wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());
+    let said = a.w().calib.refusal.clone().unwrap_or_default();
+    assert!(said.contains("Pick Line as the graph type and press Automatic axis detection again."), "{said}");
+    assert!(a.has(&said));
+    // and what it says to do reads them
+    let mut a = with_models("Line", "categorical-fibre-modulus");
+    a.press(DETECT);
+    a.0.run_steps(2);
+    wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());
+    assert_eq!(a.w().calib.refusal, None);
+    a.calibrate();
+}

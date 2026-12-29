@@ -196,11 +196,19 @@ fn named_categories(labels: &[IBox], frame: &DataArea, side: CategorySide) -> Op
     let centres = category_centres_from_labels(labels, frame, side);
     let joined = || (centres.len() >= 2).then(|| (centres[0], centres[centres.len() - 1], centres.len()));
     match evenly_named(labels, frame, side) {
-        // "Day 1", "Day 2": words in pairs, evenly spaced once they are joined
-        Some(each) if centres.len() < each.2 && centres.len() >= 2 && evenly_apart(&centres) => joined().or(Some(each)),
+        // "Day 1", "Day 2": words in pairs, evenly spaced once they are joined; words of one name never lie over each other
+        Some(each) if centres.len() < each.2 && centres.len() >= 3 && evenly_apart(&centres) && !lie_over(labels, frame, side) => joined(),
         Some(each) => Some(each),
         None => joined(),
     }
+}
+
+/// Whether names in the row lie over each other along the axis, as slanted ones do.
+fn lie_over(labels: &[IBox], frame: &DataArea, side: CategorySide) -> bool {
+    let Some((row, _)) = category_row(labels, frame, side) else { return false };
+    let mut at: Vec<(f64, f64)> = row.iter().map(|b| along(b, side)).collect();
+    js::sort_by(&mut at, |a, b| a.0 - b.0);
+    at.windows(2).any(|w| w[1].0 < w[0].1)
 }
 
 fn evenly_apart(at: &[f64]) -> bool {
@@ -302,6 +310,20 @@ pub fn category_label_row(labels: &[IBox], frame: &DataArea, side: CategorySide)
     let y0 = js::min_of(row.iter().map(|b| b.y0)) - m;
     let x1 = js::max_of(row.iter().map(|b| b.x1)) + m;
     let y1 = js::max_of(row.iter().map(|b| b.y1)) + m;
+    // the margin stops at other print, such as the first number of the value axis
+    let mut b = IBox { x0, y0, x1, y1 };
+    for o in labels.iter().filter(|o| !row.contains(o) && o.x0 < x1 && o.x1 > x0 && o.y0 < y1 && o.y1 > y0) {
+        if o.y1 <= y0 + 2.0 * m {
+            b.y0 = js::max(b.y0, js::min(o.y1, y0 + m));
+        } else if o.y0 >= y1 - 2.0 * m {
+            b.y1 = js::min(b.y1, js::max(o.y0, y1 - m));
+        } else if o.x1 <= x0 + 2.0 * m {
+            b.x0 = js::max(b.x0, js::min(o.x1, x0 + m));
+        } else if o.x0 >= x1 - 2.0 * m {
+            b.x1 = js::min(b.x1, js::max(o.x0, x1 - m));
+        }
+    }
+    let IBox { x0, y0, x1, y1 } = b;
     Some(DataArea { x: x0, y: y0, width: x1 - x0, height: y1 - y0 })
 }
 

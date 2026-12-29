@@ -67,7 +67,7 @@ def score(t,n,truth):
             if x not in names: names.append(x)
         fix=lambda x:names.index(x)+1
     else: fix=lambda x:x
-    V=[[(p.get('X',p.get('position')),p.get('Y',p.get('Value'))) for p in s.get('points',s.get('tuples',[]))] for s in ser]
+    V=[[(p.get('X',p.get('position',p.get('Position'))),p.get('Y',p.get('Value'))) for p in s.get('points',s.get('tuples',[]))] for s in ser]
     V=[[p for p in s if num(p[0]) and num(p[1])] for s in V]
     TS=[[(fix(p['x']),p['y']) for p in s['data'] if num(p.get('y'))] for s in truth]
     al=[p for s in TS for p in s]

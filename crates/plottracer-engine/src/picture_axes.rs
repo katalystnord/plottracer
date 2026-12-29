@@ -271,34 +271,63 @@ pub fn label_texts(crops: &[LabelCrop], crop_reads: &[Vec<CropRead>], bands: &[L
     texts
 }
 
+/// Numbers along the top of the plot are an axis from this many on: a title has one or two.
+const ALONG_THE_TOP: usize = 3;
+
 /// LABELS LEAD: a printed label is centered on its value, so each numeric label's center, placed on the plot area's
 /// edge, is where its value sits; no tick mark is used. Each becomes a short stroke across the plot's edge, 2 pt
-/// each way. Tick marks are for category axes.
+/// each way, or a little further in where the labels stand so close that the stroke would reach over them. Tick marks
+/// are for category axes.
 pub fn label_ticks(texts: &[PlacedText], dets: &[Detection], px_per_pt: f64) -> Vec<PlacedShape> {
     let Some(pa) = plot_area(dets) else { return Vec::new() };
     let h = 2.0 * px_per_pt;
-    let mut out = Vec::new();
-    for t in texts {
-        if !t.str.chars().any(|c| c.is_ascii_digit()) {
-            continue;
-        }
-        let cx = (t.r#box.x0 + t.r#box.x1) / 2.0;
-        let cy = (t.r#box.y0 + t.r#box.y1) / 2.0;
-        let seg = if t.r#box.y0 >= pa.y1 - 4.0 && cx >= pa.x0 - 20.0 && cx <= pa.x1 + 20.0 {
-            Some([[cx, pa.y1 - h], [cx, pa.y1 + h]])
-        } else if t.r#box.x1 <= pa.x0 + 4.0 && cy >= pa.y0 - 20.0 && cy <= pa.y1 + 20.0 {
-            Some([[pa.x0 - h, cy], [pa.x0 + h, cy]])
-        } else {
-            None
-        };
-        if let Some(seg) = seg {
-            out.push(stroke(seg[0], seg[1]));
+    let high = |t: &PlacedText| t.r#box.y1 - t.r#box.y0;
+    // how far a label may reach over the plot's edge
+    let over = |t: &PlacedText| js::max(4.0, 0.6 * high(t));
+    let (mut below, mut beside, mut above) = (Vec::new(), Vec::new(), Vec::new());
+    for (i, t) in texts.iter().enumerate().filter(|(_, t)| t.str.chars().any(|c| c.is_ascii_digit())) {
+        let b = &t.r#box;
+        let (cx, cy) = ((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0);
+        let (level, upright) = (cx >= pa.x0 - 20.0 && cx <= pa.x1 + 20.0, cy >= pa.y0 - 20.0 && cy <= pa.y1 + 20.0);
+        // clear of the plot first: a number at the corner, near both edges, belongs to the one it is clear of
+        if b.y0 >= pa.y1 - 4.0 && level {
+            below.push((i, t, cx));
+        } else if b.x1 <= pa.x0 + 4.0 && upright {
+            beside.push((i, t, cy));
+        } else if b.y0 >= pa.y1 - over(t) && level {
+            below.push((i, t, cx));
+        } else if b.x1 <= pa.x0 + over(t) && upright {
+            beside.push((i, t, cy));
+        } else if b.y1 <= pa.y0 + over(t) && level && is_numeric(&t.str) {
+            above.push((i, t, cx));
         }
     }
-    out
+    // the edge as the detector has it, unless the stroke there would lie over the labels
+    let edge = |labels: &[(usize, &PlacedText, f64)], at: f64, room: &dyn Fn(&PlacedText) -> f64| {
+        let least: Vec<f64> = labels.iter().map(|(_, t, _)| room(t)).collect();
+        let size: Vec<f64> = labels.iter().map(|(_, t, _)| high(t)).collect();
+        let short = h - median(&least);
+        if short > 0.1 * median(&size) { at - short } else { at }
+    };
+    let mut out = Vec::new();
+    if !below.is_empty() {
+        let y = edge(&below, pa.y1, &|t| t.r#box.y0 - pa.y1);
+        out.extend(below.iter().map(|(i, _, x)| (*i, stroke([*x, y - h], [*x, y + h]))));
+    }
+    if !beside.is_empty() {
+        // measured outward, so the edge moves the other way
+        let x = -edge(&beside, -pa.x0, &|t| pa.x0 - t.r#box.x1);
+        out.extend(beside.iter().map(|(i, _, y)| (*i, stroke([x - h, *y], [x + h, *y]))));
+    }
+    if above.len() >= ALONG_THE_TOP {
+        let y = -edge(&above, -pa.y0, &|t| pa.y0 - t.r#box.y1);
+        out.extend(above.iter().map(|(i, _, x)| (*i, stroke([*x, y - h], [*x, y + h]))));
+    }
+    // in the order of the texts
+    out.sort_by_key(|(i, _)| *i);
+    out.into_iter().map(|(_, s)| s).collect()
 }
 
-/// A short stroke, as a drawn tick mark is placed.
 pub(crate) fn stroke(from: [f64; 2], to: [f64; 2]) -> PlacedShape {
     PlacedShape {
         subs: vec![vec![from, to]],
@@ -405,8 +434,14 @@ pub fn picture_axes(dets: &[Detection], crop_reads: &[Vec<CropRead>], band_words
     // range at them, from its labels
     let lines = axis_lines_near(p, dets);
     let corners = IBox { x0: lines.y.unwrap_or(pa.x0), y0: lines.top.unwrap_or(pa.y0), x1: lines.right.unwrap_or(pa.x1), y1: lines.x.unwrap_or(pa.y1) };
-    let right = right.map(|r| across(r, lines.right));
-    with_right(AxesFromLabels { data_area: Some(area(&corners)), tick_labels: Some(tick_labels), ..with_second_axes(at_corners(&on_axis_lines(&read, &lines), &corners), dets, &pa) }, right, dets, &pa)
+    let mut right = right.map(|r| across(r, lines.right));
+    let mut read = on_axis_lines(&read, &lines);
+    onto_their_ticks(&mut read.x, p, &corners, [0.0, 1.0]);
+    onto_their_ticks(&mut read.y, p, &corners, [-1.0, 0.0]);
+    if let Some(r) = &mut right {
+        onto_their_ticks(r, p, &corners, [1.0, 0.0]);
+    }
+    with_right(AxesFromLabels { data_area: Some(area(&corners)), tick_labels: Some(tick_labels), ..with_second_axes(at_corners(&read, &corners), dets, &pa) }, right, dets, &pa)
 }
 
 /// The Y axis along the plot's right edge, from the labels the detector found there; None when it does not read.
@@ -563,6 +598,50 @@ pub fn on_axis_lines(read: &AxesFromLabels, lines: &AxisLines) -> AxesFromLabels
             .collect()
     });
     AxesFromLabels { x: mv(&read.x), y: mv(&read.y), points, data_area: None, tick_labels: None, bars: read.bars.clone(), key: None, right: read.right.clone() }
+}
+
+/// Labels further off their ticks than this were moved, px.
+const MOVED: f64 = 3.0;
+/// The offsets of moved labels are the same to within this, px.
+const TOGETHER: f64 = 4.0;
+
+/// LABELS SET ANEW BESIDE THEIR TICKS: a journal that prints a figure's numbers over again may put every one of them
+/// the same way off its tick, by half a label. Where the axis draws one tick for each label and no other, and all of
+/// them stand off their labels by one and the same step, within the label's own size and nearer to it than to the next,
+/// the ticks are the places. The step is the labels' middles', or that of the ends they are lined up by: a minus sign
+/// makes one longer than another. In any other case the labels lead. `outward` points from the plot to the labels.
+fn onto_their_ticks(a: &mut AxisFromLabels, src: Picture, corners: &IBox, outward: [f64; 2]) {
+    use plottracer_core::algorithms::axis_ticks::{find_axis_ticks, DetectTicksOptions, Point2D};
+    use plottracer_core::algorithms::sample_pixel::PixelSource;
+    if !a.ok() || a.past.is_some() || a.pairs.len() < 3 {
+        return;
+    }
+    let k = usize::from(outward[0] != 0.0);
+    let line = a.pairs[0].tick[1 - k];
+    let at: Vec<f64> = a.pairs.iter().map(|p| p.tick[k]).collect();
+    let gap = at.windows(2).map(|w| (w[1] - w[0]).abs()).fold(f64::INFINITY, f64::min);
+    let along = |b: &IBox| if k == 0 { b.x1 - b.x0 } else { b.y1 - b.y0 };
+    let reach = (median(&a.pairs.iter().map(|p| along(&p.label_box)).collect::<Vec<_>>()) / 2.0 + 2.0).min(gap / 4.0);
+    let point = |t: f64| if k == 0 { Point2D { x: t, y: line } } else { Point2D { x: line, y: t } };
+    let (from, to) = if k == 0 { (corners.x0, corners.x1) } else { (corners.y0, corners.y1) };
+    let pixels = PixelSource { data: src.data, width: src.width, height: src.height };
+    let ticks: Vec<f64> = find_axis_ticks(&pixels, point(from), point(to), Point2D { x: outward[0], y: outward[1] }, &DetectTicksOptions::default()).result.candidates.iter().map(|c| if k == 0 { c.pixel.x } else { c.pixel.y }).collect();
+    if ticks.len() != at.len() {
+        return;
+    }
+    let own: Vec<f64> = at.iter().map(|&p| ticks.iter().copied().min_by(|a, b| (a - p).abs().total_cmp(&(b - p).abs())).unwrap()).collect();
+    let mean = own.iter().zip(&at).map(|(t, p)| t - p).sum::<f64>() / at.len() as f64;
+    let in_step = |end: f64| {
+        let off = own.iter().zip(&a.pairs).map(|(t, p)| t - p.tick[k] - end * along(&p.label_box) / 2.0);
+        let (least, most) = off.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, m), o| (l.min(o), m.max(o)));
+        most - least <= TOGETHER
+    };
+    if ![0.0, -1.0, 1.0].into_iter().any(in_step) || mean.abs() <= MOVED || mean.abs() > reach {
+        return;
+    }
+    for (p, t) in a.pairs.iter_mut().zip(own) {
+        p.tick[k] = t;
+    }
 }
 
 fn is_log(a: &AxisFromLabels) -> bool {

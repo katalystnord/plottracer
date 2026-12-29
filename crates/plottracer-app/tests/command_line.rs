@@ -410,6 +410,7 @@ fn a_figure_s_marks_say_what_type_it_is() {
         ("bar-hatched-extraction-yield", "Bar"),
         ("bar-box-plot-lap-shear", "Box Plot"),
         ("forest-curing-additive", "Forest plot"),
+        ("categorical-fibre-modulus", "Line"),
     ] {
         let said = run(&["read", at(&repo().join(format!("samples/{figure}.png"))), "--to", "json", "--out", at(&d.join(format!("{figure}.json")))]);
         assert!(said.err.contains(&format!("read as {want}\n")), "{figure}: {}", said.err);
@@ -422,6 +423,29 @@ fn a_figure_s_marks_say_what_type_it_is() {
     // and a type that is named is taken
     let said = run(&["read", at(&repo().join("samples/bubble-catalyst-screening.png")), "--type", "xy", "--to", "json", "--out", at(&d.join("named.json"))]);
     assert!(said.err.contains("read as XY\n"), "{}", said.err);
+}
+
+/// 3.8: names along the bottom, printed at a slant so that they lie over each other. A line over them is recorded at each
+/// name, and each bar in its own category.
+#[test]
+fn lines_and_bars_over_slanted_names_are_read_whole_with_nobody_helping() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/names/names.json"))).unwrap();
+    for (figure, kind, points, category) in [("lines-crossing", "Line", "points", "Category"), ("bars-slanted-names", "Bar", "tuples", "category")] {
+        let out = folder("names").join(format!("{figure}.json"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/names/{figure}.png"))), "--to", "json", "--out", at(&out)]);
+        assert!(said.err.contains(&format!("read as {kind}\n")), "{figure}: {}", said.err);
+        let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+        let (names, want) = (truth[figure]["names"].as_array().unwrap(), truth[figure]["series"].as_object().unwrap());
+        assert_eq!(got["series"].as_array().unwrap().len(), want.len(), "{figure}");
+        for s in got["series"].as_array().unwrap() {
+            let (values, rows) = (want[s["name"].as_str().unwrap()].as_array().unwrap(), s[points].as_array().unwrap());
+            assert_eq!(rows.len(), names.len(), "{s}");
+            for (i, r) in rows.iter().enumerate() {
+                assert_eq!(r[category], names[i], "{r}");
+                assert!((r["Value"].as_f64().unwrap() - values[i].as_f64().unwrap()).abs() < 0.8, "{figure} {}: {r}, not {}", s["name"], values[i]);
+            }
+        }
+    }
 }
 
 /// 3.6: a forest plot, whose rows end in a year that is no number of an axis.

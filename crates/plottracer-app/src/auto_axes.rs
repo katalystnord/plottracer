@@ -314,6 +314,13 @@ impl Workspace {
             Some(_) if self.config_id == "xy" && read.x.ok() && !read.y.ok() && rows() => Some("The numbers run along the bottom, and each row has a name, with a marker and an interval: this looks like a forest plot. Pick Forest plot as the graph type and press Automatic axis detection again.".into()),
             r => r,
         };
+        // the first and the last alone would be two words of anything
+        self.calib.names_along_the_bottom = self.config_id == "xy" && !read.x.ok() && read.y.ok() && names_beside_axes(read)[0].is_some_and(|n| n.count >= 3);
+        let refusal = match refusal {
+            // Y may be placed without a word about X
+            _ if self.calib.names_along_the_bottom => Some("The numbers run up the side, and names along the bottom: this looks like a line over categories. Pick Line as the graph type and press Automatic axis detection again.".into()),
+            r => r,
+        };
         let refusal = match (refusal, read.x.ok() || read.y.ok()) {
             (Some(why), false) => joined([Some(why), self.other_type()]),
             (r, _) => r,
