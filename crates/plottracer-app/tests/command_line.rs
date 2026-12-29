@@ -240,6 +240,27 @@ fn case_9_10_and_11_pictures_are_read_into_projects_to_check() {
     assert_eq!(opened(&d.join("bar-grouped-viability.zip")).w.config_id, "bar");
 }
 
+#[test]
+fn case_17_a_record_says_how_a_figure_was_read_and_changes_nothing() {
+    let (with, without) = (folder("record"), folder("no-record"));
+    let (lines, pie) = (repo().join("samples/xy-multiseries-modulus.png"), repo().join("samples/pie-tilted-market-segments.png"));
+    run(&["read", at(&lines), "--to", "csv", "--out", at(&without)]);
+    assert!(!without.join("xy-multiseries-modulus.reading.json").exists(), "only where it is asked for");
+    run(&["read", at(&lines), at(&pie), "--to", "csv", "--out", at(&with), "--record"]);
+    assert_eq!(read(&with.join("xy-multiseries-modulus.csv")), read(&without.join("xy-multiseries-modulus.csv")));
+    let record = |n: &str| serde_json::from_str::<Value>(&read(&with.join(format!("{n}.reading.json")))).unwrap();
+    let r = record("xy-multiseries-modulus");
+    let step = |n: &str| r["steps"].as_array().unwrap().iter().filter(|s| s["step"] == n).map(|s| s["what"].clone()).collect::<Vec<_>>();
+    assert!(step("axes")[0]["x"]["pairs"].as_array().unwrap().len() >= 2);
+    let named: Vec<Value> = step("series to read")[0]["entries"].as_array().unwrap().iter().map(|e| e["name"].clone()).collect();
+    assert_eq!(named, ["Blend A", "Blend B", "Blend C", "Blend D"]);
+    assert!(step("pieces").len() >= 4 && step("line").iter().any(|l| l["said"] == "kept"));
+    assert_eq!(step("recorded")[0].as_array().unwrap().len(), 4);
+    // the figure that could not be read is the one whose record is wanted most
+    assert!(record("pie-tilted-market-segments")["refused"].as_str().unwrap().contains("not read, as Pie"));
+    assert_eq!(run(&["export", at(&lines), "--to", "csv", "--record"]).code, 2);
+}
+
 /// The shell of Windows hands the star on as it is.
 #[test]
 fn a_star_stands_for_every_such_file() {

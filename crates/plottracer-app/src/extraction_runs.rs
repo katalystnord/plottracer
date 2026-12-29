@@ -2,6 +2,8 @@
 //! (`colorTraceWith`, `findLinesWith` and `autoExtractAll` in `Workspace.tsx`). Nothing here commits: `extraction.rs`
 //! takes a finished run over as one undo step.
 
+use plottracer_core::reading_record::note;
+use serde_json::json;
 use crate::extraction::{as_box, bars_from_boxes, FigureDrawing};
 use crate::calibration::LabelTarget;
 use crate::format::rgb_to_hex;
@@ -201,6 +203,7 @@ impl Workspace {
             }
         }
         let parts = Arc::new(self.extraction.inputs.readers.clone()?.elements(&img).ok()?);
+        note("parts of the figure", || json!(*parts));
         self.extraction.inputs.parts_seen = Some((img, parts.clone()));
         Some(parts)
     }
@@ -825,6 +828,7 @@ impl Workspace {
         let area = Area { x0: r.x0.max(0.0) as usize, y0: r.y0.max(0.0) as usize, x1: r.x1.max(0.0).ceil() as usize, y1: r.y1.max(0.0).ceil() as usize };
         let paper = paper_colour(&img.rgba, img.width, img.height);
         let grid = find_plot_grid(&img.rgba, img.width, img.height, paper, area);
+        note("gridlines taken out", || json!({ "level": grid.level, "upright": grid.upright }));
         if grid == PlotGrid::default() {
             return None;
         }
@@ -868,6 +872,10 @@ impl Workspace {
                 error_bars.push(None);
             }
         }
+        note("series to read", || {
+            let of = |e: &LegendEntry| json!({ "name": e.name, "color": e.colour, "sample": e.sample.map(|s| s.as_str()), "name box": e.text_box, "sample box": e.sample_box });
+            json!({ "legend": legend.map(|l| [l.x, l.y, l.width, l.height]), "entries": entries.iter().map(of).collect::<Vec<_>>() })
+        });
         let elsewhere = self.on_the_other_axis(&img, legend, &mut entries, &mut error_bars)?;
         self.extraction.other_bubbles = if self.reads_bubbles() || self.reads_mosaic() || self.reads_boxes() { entries.iter().filter_map(|e| e.colour).collect() } else { Vec::new() };
         self.extraction.every_bubble |= self.session.color_is_value();
@@ -882,6 +890,7 @@ impl Workspace {
         let told_apart = |(i, e): (usize, &LegendEntry)| LegendEntry { colour: Some([1000.0 * i as f64, 0.0, 0.0]), ..e.clone() };
         let planned = if by_fill.is_some() || boxes.is_some() { entries.iter().enumerate().map(told_apart).collect() } else { entries.clone() };
         let plan = plan_auto_extract(&self.session.auto_extract_config(), &planned, &self.session.plan_series());
+        note("plan", || json!(plan.iter().map(|s| format!("{s:?}")).collect::<Vec<_>>()));
         if plan.is_empty() {
             return Err("No series could be read from the legend - check the legend is marked round its entries, or use the tools below one series at a time.".into());
         }
@@ -949,6 +958,7 @@ impl Workspace {
             };
             self.extraction.said.check = Some(self.check_against(&img, seen.as_deref()));
         }
+        note("markers seen", || json!(run.markers.as_ref().and_then(|m| m.as_ref().ok()).map(|m| m.iter().map(|m| [m.x, m.y, m.width, m.score]).collect::<Vec<_>>())));
         self.extraction.other_bubbles.clear();
         self.extraction.every_bubble = false;
         if self.has_names_axis() {
@@ -1861,6 +1871,7 @@ impl Workspace {
             (scatter_plot, loose_markers(seen, s, scatter_plot))
         })?;
         run.scatter_plot = Some(scatter_plot);
+        note("line or markers", || json!({ "color": colour, "a scatter plot": scatter_plot, "markers no line joins": own.as_ref().map(Vec::len) }));
         own
     }
 

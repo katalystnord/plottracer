@@ -18,6 +18,8 @@
 //! interpolation and recorded as one line, but only with confidence. Where the pairing is unsure, SPLIT: the
 //! pieces stay separate lines and the place is reported (`places`). Nothing is guessed silently.
 
+use crate::reading_record::note;
+use serde_json::json;
 use super::dots::{chain_dots, chain_to_line, find_dots};
 use super::geom::{
     centroid, cross, dot, hermite, hermite_default, js, nearest_distances, net_turn, norm, path_length, polyfit, polyval, prefix_within,
@@ -392,6 +394,7 @@ pub fn find_lines(rgba: &[u8], w: usize, h: usize, colour: Rgb, b: Box, opts: &F
     }
     let (cw, ch) = ((x1 - x0 + 1.0) as usize, (y1 - y0 + 1.0) as usize);
     let (x0u, y0u, x1u) = (x0 as usize, y0 as usize, x1 as usize);
+    note("lines looked for", || json!({ "color": colour, "from": [x0, y0] }));
     let mut crop = vec![0u8; cw * ch * 4];
     for y in 0..ch {
         let src = &rgba[((y0u + y) * w + x0u) * 4..((y0u + y) * w + x1u + 1) * 4];
@@ -814,6 +817,7 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
         let c_swap = turn(0, 1) + turn(1, 0);
         // Some(true) keep, Some(false) swap
         let mut choice: Option<bool> = None;
+        let mut foretold: Option<[f64; 2]> = None;
         if contour {
             let d = unit(sub(pc.pts[pc.pts.len() - 1], pc.pts[0]));
             let side = |b: End| -> f64 {
@@ -839,6 +843,7 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
             let (pkp, psp) = ([pe(0, 0), pe(1, 1)], [pe(0, 1), pe(1, 0)]);
             if pkp.iter().chain(psp.iter()).all(|v| v.is_some()) {
                 let (kk, ss) = (pkp[0].unwrap() + pkp[1].unwrap(), psp[0].unwrap() + psp[1].unwrap());
+                foretold = Some([kk, ss]);
                 if js::min(kk, ss) < Opts::PREDICT_RATIO * js::max(kk, ss) {
                     choice = Some(kk < ss);
                 }
@@ -914,6 +919,7 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
                 }
             }
         }
+        note("shared stretch", || json!({ "at": [pc.end(0), pc.end(1)], "piece": ei, "one side": o1, "other side": o2, "turns": [c_keep, c_swap], "foretold": foretold, "as listed": choice }));
         let Some(keep) = choice else { continue };
         let pairs: [(usize, usize); 2] = if keep { [(0, 0), (1, 1)] } else { [(0, 1), (1, 0)] };
         let mut twin = Piece::new(pc.pts.clone());
@@ -1059,6 +1065,7 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
             continue;
         }
         if br.len() > Opts::MAX_BRANCHES {
+            note("meeting", || json!({ "at": centroid(&br.iter().map(|&(i, k)| pcs[i].end(k)).collect::<Vec<_>>()), "ends": br, "said": "too many ends" }));
             places.push((PlaceKind::Split, centroid(&br.iter().map(|&(i, k)| pcs[i].end(k)).collect::<Vec<_>>())));
             continue;
         }
@@ -1089,6 +1096,10 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
             cost.push(row);
         }
         let (pairs, best, runner) = best_matching(n, &cost, contour, &ang);
+        note("meeting", || {
+            let joined: Vec<_> = pairs.iter().map(|&(i, j)| json!({ "ends": [br[i], br[j]], "cost": cost[i][j], "too sharp": cost[i][j] > Opts::MAX_TURN })).collect();
+            json!({ "at": c, "ends": br, "pairs": joined, "best": best, "next best": runner.is_finite().then_some(runner), "said": if runner - best < Opts::MARGIN { "unsure" } else { "joined" } })
+        });
         if runner - best < Opts::MARGIN {
             // unsure: every branch stays its own line, and the place is reported
             places.push((PlaceKind::Split, c));
@@ -1316,6 +1327,7 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
         }
     }
     for c in &cand {
+        note("gap", || json!({ "from": c.pe, "to": c.pf, "ends": [c.a, c.b], "cost": c.cost, "said": if lk.has(c.a) || lk.has(c.b) { "taken by a nearer end" } else { "joined" } }));
         if lk.has(c.a) || lk.has(c.b) {
             continue;
         }
@@ -1331,6 +1343,7 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
     // pixels, the first version SPLITS and reports the stretch.
 
     // --- assemble lines by walking partners
+    note("pieces", || json!({ "line width": lw, "pieces": pcs.iter().map(|p| json!({ "points": p.pts, "shared": p.shared })).collect::<Vec<_>>() }));
     let mut used: HashSet<usize> = HashSet::new();
     let mut lines: Vec<FoundLine> = Vec::new();
     let mut label_ink: Vec<Vec<Pt>> = Vec::new();
@@ -1394,7 +1407,9 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
         let l = path_length(&pts);
         let ext = bbox_ext(&pts);
         let isolated = ids.len() == 1 && !(on_frame(pts[0]) || on_frame(pts[pts.len() - 1]));
-        if l < js::max(Opts::MIN_LEN, 4.0 * lw) || (isolated && ext < Opts::LABEL_EXT) {
+        let small = l < js::max(Opts::MIN_LEN, 4.0 * lw) || (isolated && ext < Opts::LABEL_EXT);
+        note("line", || json!({ "pieces": ids, "length": l, "said": if small { "too small" } else { "kept" } }));
+        if small {
             label_ink.push(pts); // too small and alone to be a line: shown as label ink, never dropped
             continue;
         }

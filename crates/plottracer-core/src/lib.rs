@@ -8,3 +8,4 @@
 pub mod algorithms;
 pub mod given_up;
 pub mod model;
+pub mod reading_record;

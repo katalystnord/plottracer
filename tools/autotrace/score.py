@@ -2,7 +2,7 @@
 
 FIGURES is the unpacked CHART-Info 2022 PMC test set (for testing only, never for training); OUT keeps what was read, so
 give each version a new folder. ONLY=box scores one kind. SET=2 takes 150 others, from papers that have
-no figure in the first 150. The same 150 figures every time, 30 of each kind. A value counts as found within 2% of the
+no figure in the first 150; SET=all takes every figure there is. The same 150 figures every time, 30 of each kind. A value counts as found within 2% of the
 range of the data; whether an axis is logarithmic is read from the numbers at its ticks. The starting point, 3.4, is in ROADMAP.md under 3.8.
 """
 import json,glob,random,re,os,sys,math,subprocess,collections,itertools
@@ -35,6 +35,7 @@ first={t:r.sample(sorted(by[t]),30) for t in sorted(by)}; pick=first
 if os.environ.get('SET')=='2':
     paper=lambda n:n.split('___')[0]; seen={paper(n) for v in first.values() for n in v}
     pick={t:r.sample([n for n in sorted(by[t]) if paper(n) not in seen],30) for t in sorted(by)}
+if os.environ.get('SET')=='all': pick={t:sorted(by[t]) for t in by}
 for t in sorted(by): jobs+=[(t,n)+by[t][n] for n in pick[t]]
 if ONLY: jobs=[j for j in jobs if ONLY in j[0]]; by={t:by[t] for t in by if ONLY in t}
 def run(j):
@@ -43,7 +44,7 @@ def run(j):
     try: p=subprocess.run([A,'read',img,'--to','json','--out',out,'--overwrite'],capture_output=True,text=True,timeout=100); s=p.stdout+p.stderr+f'\nexit {p.returncode}'
     except subprocess.TimeoutExpired: s='exit timeout'
     open(S+n+'.log','w').write(s)
-with ThreadPoolExecutor(4) as e: list(e.map(run,jobs))
+with ThreadPoolExecutor(int(os.environ.get('AT_ONCE',4))) as e: list(e.map(run,jobs))
 num=lambda v:isinstance(v,(int,float)) and not isinstance(v,bool)
 def scale(vs,log=None):   # log: what the axis is, None to go by the values
     vs=[v for v in vs if num(v)]
