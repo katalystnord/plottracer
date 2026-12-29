@@ -35,11 +35,18 @@ def pair(T,V):   # one to one, nearest first; coordinates already in shares of t
     for _,i,k in c:
         if i not in I and k not in K: I.add(i);K.add(k)
     return len(I)
+def on_the_left(graphs,truth):   # the truth has every point on both value axes, y and y2: what was read on the right one, in values of the left one
+    both=[(p['y2'],p['y']) for s in truth for p in s['data'] if num(p.get('y')) and num(p.get('y2'))]; out=[]
+    lo,hi=(min(both),max(both)) if both else ((0,0),(1,1)); k=(hi[1]-lo[1])/((hi[0]-lo[0]) or 1)
+    for i,g in enumerate(graphs):
+        for s in g['data'].get('series') or []:
+            out.append(s if i==0 else {**s,**{w:[{**p,**{y:lo[1]+k*(p[y]-lo[0]) for y in ('Y','Value') if num(p.get(y))}} for p in s[w]] for w in ('points','tuples') if w in s}})
+    return out
 def score(t,n,truth):
     log=open(S+n+'.log').read(); kind=next((l.split('read as ')[1].strip(' .') for l in log.splitlines() if 'read as ' in l and 'not recogn' not in l),None)
     if 'not read, as' in log: return 'axes not read',0,0,log
     if not os.path.exists(S+n+'.json'): return 'nothing written',0,0,log
-    v=json.load(open(S+n+'.json')); ser=v.get('series') or []
+    v=json.load(open(S+n+'.json')); ser=v.get('series') or on_the_left(v.get('graphs') or [],truth)
     if t=='vertical box':
         # every one of the five values to a box, within 2% of the range of them all
         low=lambda q:{re.sub('[^a-z0-9]','',k.lower()):x for k,x in q.items()}

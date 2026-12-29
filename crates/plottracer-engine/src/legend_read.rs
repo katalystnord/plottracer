@@ -545,6 +545,22 @@ pub fn legend_pairs(parts: &[Detection], legend: &IBox, rgba: &[u8], width: usiz
     Some(pairs)
 }
 
+/// Is there print in the legend beside these names and samples? Then the detector has missed an entry.
+pub fn more_in_legend(pairs: &[(IBox, IBox)], legend: &IBox, rgba: &[u8], width: usize, height: usize) -> bool {
+    let paper = paper_colour(rgba, width, height);
+    let tall = pairs.iter().map(|(n, _)| n.y1 - n.y0).fold(0.0, js::max);
+    // the frame of the legend is no print
+    let (x0, y0) = ((legend.x0 + 4.0).max(0.0) as usize, (legend.y0 + 4.0).max(0.0) as usize);
+    let (x1, y1) = (((legend.x1 - 4.0).max(0.0) as usize).min(width), ((legend.y1 - 4.0).max(0.0) as usize).min(height));
+    let held = |x: f64, y: f64| pairs.iter().flat_map(|(n, s)| [n, s]).any(|b| x >= b.x0 - 5.0 && x <= b.x1 + 5.0 && y >= b.y0 - 4.0 && y <= b.y1 + 4.0);
+    let print = |x: usize, y: usize| (0..3).any(|k| (f64::from(rgba[(y * width + x) * 4 + k]) - paper[k]).abs() > 80.0) && !held(x as f64, y as f64);
+    // so many columns with print in one row of names
+    pairs.iter().map(|p| (p.0.y0, p.0.y1)).any(|(top, bottom)| {
+        let rows = (top.max(0.0) as usize).max(y0)..(bottom.ceil().max(0.0) as usize).min(y1);
+        (x0..x1).filter(|x| rows.clone().any(|y| print(*x, y))).count() as f64 > 2.0 * tall
+    })
+}
+
 /// A frame this certain is the legend's where the names seen for certain all lie in it.
 const LIKELY_AT: f64 = 0.2;
 

@@ -106,8 +106,10 @@ of what was read is true.
 - [x] Spider charts, which stopped at their axes: the center, every axis with its name and numbers, and every series, in the
       window by two buttons. Of 120 drawn at random, 104 are read; every third of them measured gives 92% of the values it
       reads within 2% of the range. Of 34 published ones the number of axes is right on 30 and the numbers are read on 23
-- [ ] A second Y axis: `plottracer read` says that it is there and reads its series on the left one. The colors of the axes
-      often say which series is whose, as in the example *Fermentation - two Y axes*
+- [x] A second Y axis: a series in the color of the axis at the right is read on it, in a graph of its own, by `plottracer
+      read`; in the window Auto-extract leaves it to that graph. Of 60 figures drawn at random, 49 say by color which series
+      is whose: on 39 both are read right, on 9 only the one at the left, and one has no legend and is read badly. Where no color says it, all are read on the left
+      axis and it says so, as before
 - [x] A thick line with round markers shed short pieces at the edges of its markers, as in that example
 - [ ] A spider with three or four axes is often not recognized as one (*suggested by Claude*)
 - [ ] Polar and ternary figures, which stop at their axes, and tilted pies

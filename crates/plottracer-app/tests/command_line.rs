@@ -584,9 +584,58 @@ fn a_thick_line_through_round_markers_is_one_line() {
     let out = folder("rims").join("rims.json");
     let said = run(&["read", at(&repo().join("samples/xy-two-y-axes-fermentation.png")), "--to", "json", "--out", at(&out)]);
     let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
-    let names: Vec<&str> = got["series"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()).collect();
+    let names: Vec<&str> = got["graphs"].as_array().unwrap().iter().flat_map(|g| g["data"]["series"].as_array().unwrap()).map(|s| s["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["Biomass", "Dissolved oxygen"], "{}", said.err);
     assert!(!said.err.contains("left apart") && !said.out.contains("left apart"), "{}{}", said.out, said.err);
+}
+
+/// 3.8: the colors of the axes say which series is on which, and each is read on its own.
+#[test]
+fn a_series_in_the_color_of_the_right_axis_is_read_on_it() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("samples/xy-two-y-axes-fermentation.truth.json"))).unwrap();
+    let out = folder("right").join("right.json");
+    let said = run(&["read", at(&repo().join("samples/xy-two-y-axes-fermentation.png")), "--to", "json", "--out", at(&out)]);
+    let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    let graphs = got["graphs"].as_array().unwrap_or_else(|| panic!("one graph only. {}", said.err));
+    assert_eq!(graphs.len(), 2);
+    for ((g, t), near) in graphs.iter().zip(truth["series"].as_array().unwrap()).zip([0.25, 2.0]) {
+        let series = g["data"]["series"].as_array().unwrap();
+        assert_eq!((series.len(), &series[0]["name"]), (1, &t["name"]), "{}", said.err);
+        for w in t["points"].as_array().unwrap() {
+            let (x, y) = (w["x"].as_f64().unwrap(), w["y"].as_f64().unwrap());
+            let p = series[0]["points"].as_array().unwrap().iter().min_by(|a, b| (a["X"].as_f64().unwrap() - x).abs().total_cmp(&(b["X"].as_f64().unwrap() - x).abs())).unwrap();
+            assert!((p["Y"].as_f64().unwrap() - y).abs() < near, "{} at {x}: {p}", t["name"]);
+        }
+    }
+    assert!(!said.err.contains("were read on the numbers of the left one"), "{}", said.err);
+}
+
+/// Both axes carry the same numbers: every series is read on the left one, and none is lost.
+#[test]
+fn an_axis_drawn_again_at_the_right_loses_no_series() {
+    let out = folder("twice").join("twice.json");
+    let said = run(&["read", at(&repo().join("fixtures/two-axes/same-numbers.png")), "--to", "json", "--out", at(&out)]);
+    let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    let names: Vec<&str> = got["series"].as_array().unwrap_or_else(|| panic!("{}", said.err)).iter().map(|s| s["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Yield", "Purity"], "{}", said.err);
+    assert!(!said.err.contains("second Y axis"), "{}", said.err);
+}
+
+/// A purple line across a black one, with no legend: their mix where they cross is no ink the purple is the edge of.
+#[test]
+fn a_line_across_a_darker_one_is_a_series() {
+    let out = folder("across").join("across.json");
+    let said = run(&["read", at(&repo().join("fixtures/two-axes/across.png")), "--to", "json", "--out", at(&out)]);
+    let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    assert_eq!(got["graphs"].as_array().map(Vec::len), Some(2), "{}", said.err);
+}
+
+/// Of a legend in one row the detector saw one entry only: the other is read all the same.
+#[test]
+fn a_legend_entry_the_detector_missed_is_read() {
+    let out = folder("missed").join("missed.json");
+    let said = run(&["read", at(&repo().join("fixtures/two-axes/one-row.png")), "--to", "json", "--out", at(&out)]);
+    assert!(said.err.contains("eld: 1 line") && said.err.contains("Purity: "), "{}", said.err);
 }
 
 /// Every axis of the sample has a scale of its own, and one of its numbers lies under a line.

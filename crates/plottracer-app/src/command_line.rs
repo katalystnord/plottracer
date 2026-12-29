@@ -269,6 +269,24 @@ pub fn run(args: &[String], models: impl FnOnce() -> Models, out: &mut dyn Write
     i32::from(failed > 0)
 }
 
+const RIGHT_UNREAD: &str = "check: there is a second Y axis at the right, and its series were read on the numbers of the left one. Open the project, add a graph for that axis and read them on it.";
+
+/// What came of the axis at the right.
+enum Right {
+    /// Its series, and the places to check about them.
+    Read(Vec<String>, Vec<String>),
+    /// It has the numbers of the left one: the same axis, drawn twice.
+    SameNumbers,
+    /// The figure says by color whose it is, but the axis or its series could not be read.
+    NotRead,
+    /// No color says whose it is.
+    NotTold,
+}
+
+fn place_texts(app: &PlotTracerApp) -> Vec<String> {
+    app.w.extraction.places.iter().map(|p| format!("check: {}", app.w.place_text(p))).collect()
+}
+
 impl Run<'_> {
     fn say(&mut self, file: &Path, what: &str) {
         let _ = writeln!(self.err, "{}: {what}", file.display());
@@ -335,7 +353,7 @@ impl Run<'_> {
             return Err(format!("not read, as {kind}. {why}"));
         }
         // the window says there what to press; here it is one of the places to check
-        let second_axis = std::mem::take(&mut app.w.second_axis);
+        let second_axis = app.w.second_axis;
         for said in refused.into_iter().chain(app.w.notice.take().filter(|_| !second_axis)) {
             self.say(file, &said);
         }
@@ -345,24 +363,26 @@ impl Run<'_> {
         if let Some(names) = app.w.calib.name_offer.clone() {
             app.w.use_names(&names);
         }
-        if !app.w.is_heatmap() {
-            // a figure without a legend is an ordinary one: that none was found is no news here
-            app.w.run_now(RunKind::DetectLegend);
-            app.w.extraction.said.refusal = None;
+        let picked = self.wish.kind.is_some() || app.w.suggestion.shown.is_some();
+        let mut said = self.series_of(&mut app);
+        let mut places = place_texts(&app);
+        if second_axis {
+            match self.at_the_right(&mut app) {
+                Right::Read(more, their_places) => {
+                    said.extend(more);
+                    places.extend(their_places);
+                }
+                Right::SameNumbers => (said, places) = self.all_on_the_left(&mut app),
+                Right::NotRead => {
+                    (said, places) = self.all_on_the_left(&mut app);
+                    said.push(RIGHT_UNREAD.into());
+                }
+                Right::NotTold => said.push(RIGHT_UNREAD.into()),
+            }
         }
-        app.w.run_now(RunKind::AutoExtract);
-        let errors = self.error_bars_seen(&mut app);
-        let found = &app.w.extraction;
-        // its last words are about the window: where the places are listed, and Undo
-        let mut said: Vec<String> = found.said.auto.iter().flatten().filter(|s| !s.contains("Undo ")).cloned().collect();
-        // where they disagree is in the places below
-        said.extend(found.said.check.iter().map(|t| t.replace(", listed under Places to check", "")));
-        said.extend(errors);
-        said.extend(found.said.refusal.clone().or_else(|| app.w.calib.refusal.clone()));
-        said.extend(second_axis.then(|| "check: there is a second Y axis at the right, and its series were read on the numbers of the left one. Open the project, add a graph for that axis and read them on it.".to_string()));
-        said.extend(found.places.iter().map(|p| format!("check: {}", app.w.place_text(p))));
+        said.extend(places);
         let doubt = |s: &String| s.starts_with("check: ") || s.contains(", see Places to check") || s.contains("they disagree at");
-        if said.iter().any(doubt) || (self.wish.kind.is_none() && app.w.suggestion.shown.is_none()) {
+        if said.iter().any(doubt) || !picked {
             self.to_check.push(file.to_path_buf());
         }
         self.say(file, &format!("read as {kind}"));
@@ -378,6 +398,69 @@ impl Run<'_> {
             made.extend(self.make(&mut app, file, to)?);
         }
         self.put(file, made)
+    }
+
+    /// The series the axis at the right has the color of, read on it in a graph of their own.
+    fn at_the_right(&self, app: &mut PlotTracerApp) -> Right {
+        let told = |w: &crate::workspace::Workspace| w.extraction.said.auto.iter().flatten().any(|s| s.contains("read on the axis at the right"));
+        if !told(&app.w) {
+            return Right::NotTold;
+        }
+        // over bars, what is on the other axis is a line
+        let kind = if app.w.config_id == "bar" { "categorical".to_string() } else { app.w.config_id.clone() };
+        let new = crate::graphs::NewGraph { kind, shared: plottracer_engine::graphs::SharedAxes::Along };
+        if app.w.add_graph(&new).is_err() {
+            return Right::NotRead;
+        }
+        app.detect_axes(&egui::Context::default());
+        app.wait_for_the_readers();
+        let refused = app.w.calib.refusal.take();
+        app.w.notice = None;
+        app.w.run_calibration();
+        let last = app.w.graphs.list.len() - 1;
+        let mut said = Vec::new();
+        if refused.is_none() && app.w.session.is_calibrated() {
+            app.w.commit();
+            said = self.series_of(app);
+        }
+        if app.w.graph_points(last) == 0 {
+            app.w.delete_graph(last);
+            // the axis at the right with the numbers of the left one is the same axis drawn twice
+            return if refused.is_some_and(|r| r.starts_with("The axes found are those of")) { Right::SameNumbers } else { Right::NotRead };
+        }
+        let places = place_texts(app);
+        app.w.commit();
+        app.w.switch_to_graph(0);
+        // what the first said of these series is done
+        said.retain(|s| !s.contains("read on the axis at the left"));
+        said.insert(0, "On the axis at the right, in a graph of their own:".into());
+        Right::Read(said, places)
+    }
+
+    /// Every series on the axis at the left, whatever its color says.
+    fn all_on_the_left(&self, app: &mut PlotTracerApp) -> (Vec<String>, Vec<String>) {
+        app.w.second_axis = false;
+        let said = self.series_of(app);
+        (said, place_texts(app))
+    }
+
+    /// The series of the graph in hand, by its legend, and what was said of them.
+    fn series_of(&self, app: &mut PlotTracerApp) -> Vec<String> {
+        if !app.w.is_heatmap() {
+            // a figure without a legend is an ordinary one: that none was found is no news here
+            app.w.run_now(RunKind::DetectLegend);
+            app.w.extraction.said.refusal = None;
+        }
+        app.w.run_now(RunKind::AutoExtract);
+        let errors = self.error_bars_seen(app);
+        let found = &app.w.extraction;
+        // its last words are about the window: where the places are listed, and Undo
+        let mut said: Vec<String> = found.said.auto.iter().flatten().filter(|s| !s.contains("Undo ")).cloned().collect();
+        // where they disagree is in the places below
+        said.extend(found.said.check.iter().map(|t| t.replace(", listed under Places to check", "")));
+        said.extend(errors);
+        said.extend(found.said.refusal.clone().or_else(|| app.w.calib.refusal.clone()));
+        said
     }
 
     /// The error bars and bands the figure has are recorded too; the window asks for their name first. What was

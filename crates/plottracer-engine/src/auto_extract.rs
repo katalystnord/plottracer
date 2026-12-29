@@ -570,20 +570,22 @@ fn inks_in(data: &[u8], width: usize, height: usize, data_area: AreaRect, spread
             n * 5 >= w.min(h) && ((bx1 - bx0) as f64 >= w as f64 / 5.0 || (by1 - by0) as f64 >= h as f64 / 5.0)
         })
         .collect();
-    let strong: Vec<&Ink> = inks
-        .iter()
-        .enumerate()
-        .filter(|(ci, c)| {
-            !inks.iter().enumerate().any(|(ki, k)| ki != *ci && spreads[ki] && dist(&k.colour, &paper) > dist(&c.colour, &paper) + 30.0 && towards(&c.colour, &k.colour) < SAME_INK)
-        })
-        .map(|(_, c)| c)
-        .collect();
     // where two lines cross their colors mix
     let between = |c: &Rgb, a: &Rgb, b: &Rgb| -> bool {
         let d: Rgb = std::array::from_fn(|k| b[k] - a[k]);
         let t = (0..3).map(|k| (c[k] - a[k]) * d[k]).sum::<f64>() / d.iter().map(|q| q * q).sum::<f64>().max(1e-9);
         (0.0..=1.0).contains(&t) && dist(c, &[0, 1, 2].map(|k| a[k] + t * d[k])) < MIX
     };
+    // a few dark pixels where a line crosses a darker one of another ink, too few to run across the plot, are no ink that the line could be the edge of
+    let crossed = |c: &Ink, k: &Ink| (k.n as usize) * 5 < w.min(h) && c.n as usize * 5 >= w.min(h) && c.n >= CROSSED * k.n && inks.iter().any(|j| j.n >= CROSSED * k.n && dist(&j.colour, &paper) > dist(&k.colour, &paper) && towards(&c.colour, &j.colour) >= SAME_INK && between(&k.colour, &c.colour, &j.colour));
+    let strong: Vec<&Ink> = inks
+        .iter()
+        .enumerate()
+        .filter(|(ci, c)| {
+            !inks.iter().enumerate().any(|(ki, k)| ki != *ci && spreads[ki] && dist(&k.colour, &paper) > dist(&c.colour, &paper) + 30.0 && towards(&c.colour, &k.colour) < SAME_INK && !crossed(c, k))
+        })
+        .map(|(_, c)| c)
+        .collect();
     // a color that fills an area is the shade of a band, or of two where they overlap: no line is this thick
     let fills = |mine: &[u8]| {
         let (mut all, mut inner) = (0usize, 0usize);

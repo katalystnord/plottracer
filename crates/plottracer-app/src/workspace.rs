@@ -404,6 +404,7 @@ impl Workspace {
     }
 
     fn start_document(&mut self, raster: Option<Arc<Raster>>, name: String) {
+        self.second_axis = false;
         self.figures_opened += 1;
         // another figure's step means nothing here
         self.export_x = Default::default();

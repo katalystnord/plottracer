@@ -8,6 +8,7 @@ use crate::format::rgb_to_hex;
 use crate::places::{append_places, LinePlace, ListedBy, PlaceSort};
 use crate::raster::Raster;
 use crate::workspace::Workspace;
+use plottracer_core::algorithms::axis_ink::{axis_in_the_ink_of, AxisSide};
 use plottracer_core::algorithms::box_find::FoundBox;
 use plottracer_core::algorithms::blob_detect::BlobDetectOptions;
 use plottracer_core::algorithms::category_extent::CategoryAxis;
@@ -50,7 +51,7 @@ use plottracer_engine::contour_label::LabelRead;
 use plottracer_engine::data_area::DataArea;
 use plottracer_engine::heatmap_run::AxisKind;
 use plottracer_engine::image_edit::{with_masks_blanked, CropRect};
-use plottracer_engine::legend_read::{entry_of, legend_pairs, legend_samples, name_of, sample_boxes, read_legend_from_drawing, read_legend_from_pixels, LegendEntry, tell_apart_by_second_ink, whole_legend};
+use plottracer_engine::legend_read::{entry_of, legend_pairs, more_in_legend, legend_samples, name_of, sample_boxes, read_legend_from_drawing, read_legend_from_pixels, LegendEntry, tell_apart_by_second_ink, whole_legend};
 use plottracer_engine::line_edits::{thin_found_line, FoundRole, THIN_STEP};
 use plottracer_engine::seen_markers::{a_scatter_plot, loose_markers, marker_inks, may_be_markers, share_in_markers, share_seen_markers, too_few_for_lines, SeenMarker, Shared};
 use plottracer_engine::marker_series::{self, MarkerSeriesPlan, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
@@ -787,13 +788,19 @@ impl Workspace {
         let parts = self.parts_on_figure();
         let readers = self.extraction.inputs.readers.clone().ok_or(NO_READER)?;
         let grown = |b: &Box, by: f64| CropRect { x: b.x0 - by, y: b.y0 - by, width: b.x1 - b.x0 + 2.0 * by, height: b.y1 - b.y0 + 2.0 * by };
+        let mut seen_alone: Option<Vec<LegendEntry>> = None;
         // the detector sees each name and its sample: each name is read alone, so two are never run together
         if let Some(pairs) = parts.as_ref().and_then(|p| legend_pairs(p, &bx, &img.rgba, img.width, img.height)) {
             // all of them asked before the first is judged: a browser answers what one go has asked together
             let read: Vec<_> = pairs.iter().map(|(name, _)| readers.words(img, &grown(name, 2.0), false)).collect();
             let names: Vec<String> = read.into_iter().map(|w| w.map(|w| name_of(&w))).collect::<Result<_, _>>()?;
             if names.iter().all(|n| !n.is_empty()) {
-                return Ok(names.into_iter().zip(pairs).map(|(n, (name, sample))| entry_of(n, name, sample, &img.rgba, img.width, img.height)).collect());
+                let missed = more_in_legend(&pairs, &bx, &img.rgba, img.width, img.height);
+                let entries: Vec<LegendEntry> = names.into_iter().zip(pairs).map(|(n, (name, sample))| entry_of(n, name, sample, &img.rgba, img.width, img.height)).collect();
+                if !missed {
+                    return Ok(entries);
+                }
+                seen_alone = Some(entries);
             }
         }
         // a sample is not text: left in, a swatch is read as a letter of the name beside it
@@ -802,7 +809,10 @@ impl Workspace {
         let words = readers.words(&bare_names, &grown(&bx, 0.0), true)?;
         // a read word's box can reach a pixel past the legend it was read in
         let around = as_box(&DataArea { x: bx.x0 - 3.0, y: bx.y0 - 3.0, width: bx.x1 - bx.x0 + 6.0, height: bx.y1 - bx.y0 + 6.0 });
-        Ok(read_legend_from_pixels(&words, &img.rgba, img.width, img.height, &around))
+        let whole = read_legend_from_pixels(&words, &img.rgba, img.width, img.height, &around);
+        // an entry the detector missed: the legend read as a whole has it, or it is as good as it was
+        let colored = |e: &[LegendEntry]| e.iter().filter(|e| e.colour.is_some()).count();
+        Ok(seen_alone.filter(|s| colored(s) >= colored(&whole)).unwrap_or(whole))
     }
 
     /// The picture without the gridlines of its plot, where it has any and lines are looked for on it.
@@ -858,6 +868,7 @@ impl Workspace {
                 error_bars.push(None);
             }
         }
+        let elsewhere = self.on_the_other_axis(&img, legend, &mut entries, &mut error_bars)?;
         self.extraction.other_bubbles = if self.reads_bubbles() || self.reads_mosaic() || self.reads_boxes() { entries.iter().filter_map(|e| e.colour).collect() } else { Vec::new() };
         self.extraction.every_bubble |= self.session.color_is_value();
         let key_said = self.key_from_legend();
@@ -902,6 +913,7 @@ impl Workspace {
             plan,
             bars,
             img,
+            elsewhere: elsewhere.0,
         };
         let there_before: Vec<String> = self.session.get_dataset_infos().into_iter().filter(|d| d.point_count > 0).map(|d| d.name).collect();
         // what an earlier reading left to check was about series that are read again now
@@ -918,7 +930,7 @@ impl Workspace {
         self.name_tiles();
         self.say_bands(&mut run, &there_before);
         append_places(&mut self.extraction.places, std::mem::take(&mut run.places));
-        let mut said: Vec<String> = run.said.into_iter().flatten().collect();
+        let mut said: Vec<String> = run.said.into_iter().flatten().chain(elsewhere.1).collect();
         match run.no_data {
             0 => {}
             1 => said.push("One more color is drawn in the plot, with no markers and no line across it. It was taken for names or outlines, not data; Find lines or Color trace reads it all the same.".into()),
@@ -952,6 +964,27 @@ impl Workspace {
             self.extraction.said.refusal = Some("No series could be read: none of the legend\u{2019}s colors was found inside the data area.".into());
         }
         Ok(())
+    }
+
+    /// On a figure with a value axis on either side, the series drawn in the ink of the other one are left out: their
+    /// colors, and what is said of them. A series whose axis the figure does not tell by color stays.
+    fn on_the_other_axis(&self, img: &Raster, legend: Option<DataArea>, entries: &mut Vec<LegendEntry>, bars: &mut Vec<Option<ErrorBarsSeen>>) -> Result<(Vec<Rgb>, Vec<String>), String> {
+        let (Some(side), Some(plot)) = (self.extraction.inputs.value_side, self.session.get_data_area()) else { return Ok(Default::default()) };
+        let colors: Vec<Rgb> = entries.iter().filter_map(|e| e.colour).collect();
+        let sides = axis_in_the_ink_of(&img.rgba, img.width, img.height, as_box(&plot), legend.map(|l| as_box(&l)), &colors);
+        let mut of = sides.into_iter();
+        let other: Vec<bool> = entries.iter().map(|e| e.colour.and_then(|_| of.next().flatten()).is_some_and(|s| s != side)).collect();
+        let there = if side == AxisSide::Left { "right" } else { "left" };
+        let gone: Vec<&LegendEntry> = entries.iter().zip(&other).filter(|(_, o)| **o).map(|(e, _)| e).collect();
+        let inks = gone.iter().filter_map(|e| e.colour).collect();
+        let said = gone.iter().map(|e| format!("{}: read on the axis at the {there}, which has its color.", if e.name.is_empty() { "One series" } else { &e.name })).collect();
+        if gone.len() == entries.len() {
+            return Err(format!("Every series here has the color of the axis at the {there}, so none is read on this one."));
+        }
+        let (mut a, mut b) = (other.iter(), other.iter());
+        entries.retain(|_| !a.next().unwrap_or(&false));
+        bars.retain(|_| !b.next().unwrap_or(&false));
+        Ok((inks, said))
     }
 
     /// The colors of a scatter plot's markers that no entry has: one marker does not spread over the plot, as an ink must to
@@ -1557,6 +1590,7 @@ impl Workspace {
                 AutoExtractStep::Read { colour, .. } if k != n => Some(*colour),
                 _ => None,
             })
+            .chain(run.elsewhere.iter().copied())
             .collect();
         // the first lines' places replace those listed; each after adds to them
         let res = self.find_lines(Some(hex), &FindOptions { at: None, add_places: run.lines_read, other_inks });
@@ -1991,6 +2025,8 @@ fn beside_line(p: (f64, f64), line: &[(f64, f64)]) -> bool {
 }
 
 struct AutoRun {
+    /// The inks of the series on the figure's other value axis.
+    elsewhere: Vec<Rgb>,
     plan: Vec<AutoExtractStep>,
     entries: Vec<LegendEntry>,
     error_bars: Vec<Option<ErrorBarsSeen>>,
