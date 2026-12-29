@@ -32,6 +32,8 @@ pub const HELP: &str = "PlotTracer reads the data out of the figures of papers.
   --overwrite       replace files that are there already
   --type TYPE       for read: the graph type, instead of the one recognized. One of
                     TYPES
+  --errors NAME     for read: what the caption calls the error bars or the band, such as SD. Without it their
+                    columns are called Error
   --x-values every  one table with every series' Y at the X values of all of them
   --x-values STEP   one table at even steps of X; on a log axis so many a decade, on a date axis every so many days
   --full-precision  every digit, not those the figure's pixels support
@@ -84,6 +86,7 @@ struct Wish {
     out: Option<String>,
     overwrite: bool,
     kind: Option<String>,
+    errors: Option<String>,
     x_values: XValues,
     full_precision: bool,
     decimal_comma: bool,
@@ -122,6 +125,7 @@ fn understood(args: &[String]) -> Result<Wish, String> {
                 w.to = Some(To::from_text(&v).ok_or(format!("There is no format \"{v}\". The formats are csv, tsv, json, ods, xlsx, latex, matlab, python, r and project."))?);
             }
             "--out" => w.out = Some(value("a file or a folder")?),
+            "--errors" => w.errors = Some(value("a name, such as SD")?.trim().to_string()).filter(|n| !n.is_empty()),
             "--type" => {
                 let v = value("a graph type")?;
                 // as the window calls it; projects keep the name the type had before it held areas
@@ -347,11 +351,13 @@ impl Run<'_> {
             app.w.extraction.said.refusal = None;
         }
         app.w.run_now(RunKind::AutoExtract);
+        let errors = self.error_bars_seen(&mut app);
         let found = &app.w.extraction;
         // its last words are about the window: where the places are listed, and Undo
         let mut said: Vec<String> = found.said.auto.iter().flatten().filter(|s| !s.contains("Undo ")).cloned().collect();
         // where they disagree is in the places below
         said.extend(found.said.check.iter().map(|t| t.replace(", listed under Places to check", "")));
+        said.extend(errors);
         said.extend(found.said.refusal.clone().or_else(|| app.w.calib.refusal.clone()));
         said.extend(second_axis.then(|| "check: there is a second Y axis at the right, and its series were read on the numbers of the left one. Open the project, add a graph for that axis and read them on it.".to_string()));
         said.extend(found.places.iter().map(|p| format!("check: {}", app.w.place_text(p))));
@@ -372,6 +378,21 @@ impl Run<'_> {
             made.extend(self.make(&mut app, file, to)?);
         }
         self.put(file, made)
+    }
+
+    /// The error bars and bands the figure has are recorded too; the window asks for their name first. What was
+    /// said of them.
+    fn error_bars_seen(&self, app: &mut PlotTracerApp) -> Vec<String> {
+        app.w.error_bars.base_name = self.wish.errors.clone().unwrap_or_else(|| "Error".into());
+        if !app.w.record_error_bars_seen() {
+            return Vec::new();
+        }
+        let mut said: Vec<String> = app.w.error_bars.found.iter().flatten().map(|(t, _)| t.replace(", listed in Places to check", "")).collect();
+        said.extend(app.w.error_bars.notice.take());
+        if self.wish.errors.is_none() && !said.is_empty() {
+            said.push("The picture does not say what the error bars are, so their columns are called Error. --errors SD, or what the caption calls them, names them.".into());
+        }
+        said
     }
 
     fn make(&mut self, app: &mut PlotTracerApp, file: &Path, to: To) -> Result<Vec<Made>, String> {

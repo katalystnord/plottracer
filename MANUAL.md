@@ -1129,6 +1129,9 @@ plottracer read figures/*.png --out read --to xlsx   read each picture, save a p
 plottracer --help                                    every option
 ```
 
+Error bars and bands are recorded with the values. A picture does not say whether they are a standard deviation or
+something else, so their columns are called Error; `--errors SD` gives them the name the caption uses.
+
 **export** writes the same file as the Export menu set to every series, with the digits and the decimal point the menu has
 from the start, one for each figure of a project. The formats are
 csv, tsv, json, ods, xlsx, latex, matlab, python and r. `--out` names a folder, or the file when there is one; `--out -`

@@ -493,6 +493,63 @@ fn gridlines_are_no_series_and_a_hairline_is_one() {
     }
 }
 
+/// 3.8: error bars are recorded without being asked for, under a neutral name or the one the caption gives.
+#[test]
+fn error_bars_are_recorded_with_nobody_asking() {
+    for (figure, name) in [("errorbar-failure-time-asymmetric", None), ("errorbar-tensile-cure", Some("SD"))] {
+        let truth: serde_json::Value = serde_json::from_str(&read(&repo().join(format!("samples/{figure}.truth.json")))).unwrap();
+        let out = folder("error-bars").join(format!("{figure}.csv"));
+        let picture = repo().join(format!("samples/{figure}.png"));
+        let mut args = vec!["read", at(&picture), "--to", "csv", "--out", at(&out)];
+        args.extend(name.iter().flat_map(|n| ["--errors", n]));
+        let said = run(&args);
+        let csv = read(&out);
+        let rows: Vec<Vec<&str>> = csv.lines().map(|l| l.split(',').collect()).collect();
+        let called = name.unwrap_or("Error");
+        let column = |side: &str| rows[0].iter().position(|h| h.contains(called) && h.contains(side)).unwrap_or_else(|| panic!("{figure}: no {side} {called} in {}. {}", rows[0].join(","), said.err));
+        let (upper, lower) = (column("upper"), column("lower"));
+        let want = truth["series"][0]["points"].as_array().unwrap();
+        assert_eq!(rows.len() - 1, want.len(), "{csv}");
+        let range = want.iter().map(|p| p["yUpper"].as_f64().unwrap()).fold(0.0, f64::max);
+        for (row, p) in rows[1..].iter().zip(want) {
+            let n = |k: usize| row[k].parse::<f64>().unwrap_or_else(|_| panic!("{csv}"));
+            for (got, want) in [(n(upper), p["yUpper"].as_f64().unwrap()), (n(lower), p["yLower"].as_f64().unwrap())] {
+                assert!((got - want).abs() < 0.012 * range, "{figure}: {got}, not {want}. {csv}");
+            }
+        }
+        assert!(!said.err.contains("not read as data"), "{}", said.err);
+        assert_eq!(said.err.contains("--errors"), name.is_none(), "{}", said.err);
+    }
+}
+
+/// 3.8: on bar charts too, and none where the figure has none: outlined bars beside each other draw lines like stems.
+#[test]
+fn error_bars_on_bars_are_recorded_and_outlines_are_none() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/error-bars/error-bars.json"))).unwrap();
+    for figure in ["bars", "bars-grouped", "bars-outlined"] {
+        let out = folder("error-bars-on-bars").join(format!("{figure}.csv"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/error-bars/{figure}.png"))), "--to", "csv", "--out", at(&out)]);
+        let csv = read(&out);
+        let tables: Vec<Vec<Vec<&str>>> = csv.split("\n\n").map(|t| t.lines().map(|l| l.split(',').collect::<Vec<_>>()).filter(|l| l.len() > 1).collect()).collect();
+        for (table, (name, want)) in tables.iter().zip(truth[figure].as_object().unwrap()) {
+            let column = |h: &str| table[0].iter().position(|c| *c == h);
+            assert_eq!(table.len(), 5, "{figure} {name}: {csv} {}", said.err);
+            for side in ["upper", "lower"] {
+                let Some(ends) = want[side].as_array() else {
+                    assert_eq!(column(&format!("Error {side}")), None, "{figure}: {csv}");
+                    continue;
+                };
+                let c = column(&format!("Error {side}")).unwrap_or_else(|| panic!("{figure} {name}: no {side}. {csv} {}", said.err));
+                for (row, end) in table[1..].iter().zip(ends) {
+                    let got: f64 = row[c].parse().unwrap_or_else(|_| panic!("{figure} {name}: {csv}"));
+                    assert!((got - end.as_f64().unwrap()).abs() < 0.8, "{figure} {name}: {got}, not {end}. {csv}");
+                }
+            }
+        }
+        assert_eq!(tables.len(), truth[figure].as_object().unwrap().len(), "{csv}");
+    }
+}
+
 /// 3.8: every slice of a pie or a donut with its share and its name, from beside it or from the legend.
 #[test]
 fn pies_are_read_with_the_names_of_their_slices() {

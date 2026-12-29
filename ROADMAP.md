@@ -90,11 +90,14 @@ of what was read is true.
 - [x] A scatter plot whose points have a color each: every one is recorded. Markers in two shades are recorded once
 - [x] Gridlines were read as series, in the color of a dark one or of their own: they are taken out while the figure is read.
       Hairlines in compressed pictures were read as a few markers, or not at all. Of 312 published line charts whose axes were
-      set by hand, 134 are read right, from 115
+      set by hand, 133 are read right, from 115
 - [x] Legends found only in part, names with a wide space in them, and samples right of their names. The frame of the plot,
       in pieces between its ticks, was recorded as markers of a gray or pale series
 - [ ] With no legend, the mixed shades of bands over each other are read as series (`fixtures/bands/three.png`)
-- [ ] Error bars and bands recorded without being asked for
+- [x] Error bars and bands recorded without being asked for: by `plottracer read`, wherever Auto-extract sees some, and on
+      bar charts where a stem stands free on a quarter of the bars or more. The columns are called Error, or what
+      `--errors` says
+- [ ] Error bars on the markers of a line chart (*suggested by Claude*)
 - [x] Pies and donuts, which stopped at their axes: the outline, every slice and its name are read in one go, in the window
       by two buttons. Of 240 drawn at random (2 to 10 slices, half of them compressed or small), 202 are read with every
       share within 0.7 of a percent, and 90% of their names; about ten cannot be read, as two slices beside each other have
