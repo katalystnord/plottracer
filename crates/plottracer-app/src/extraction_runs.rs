@@ -20,6 +20,7 @@ use plottracer_core::algorithms::find_lines::ink::{inside_box, masked, Box, Rgb}
 use plottracer_core::algorithms::find_lines::labels::{label_slots, read_slots, slot_crop, LabelSlot, RawRead};
 use plottracer_core::algorithms::find_lines::lines::{find_lines, FindLinesOptions, Place, PlaceKind, PointRole};
 use plottracer_core::algorithms::grid_removal::hex_to_rgb;
+use plottracer_core::algorithms::plot_grid::{find_plot_grid, without_plot_grid, Area, PlotGrid};
 use plottracer_core::algorithms::line_markers::{in_order, line_under, markers_on_lines, LinePicture};
 use plottracer_core::algorithms::line_style::{ink_test, paper_colour, style_along, style_of_sample, LineStyle, SampleBox as StyleBox};
 use plottracer_core::algorithms::rule_join::SeveringRule;
@@ -706,7 +707,14 @@ impl Workspace {
     /// Read every series the legend names, each with the tool that suits it, into a series of its name.
     pub(crate) fn auto_extract(&mut self) -> bool {
         self.extraction.said.auto = None;
-        match self.auto_extract_in() {
+        // the figure's gridlines are no series: they are taken out for as long as this runs
+        let whole = self.image.clone();
+        if let Some(bare) = self.without_the_grid() {
+            self.image = Some(bare);
+        }
+        let done = self.auto_extract_in();
+        self.image = whole;
+        match done {
             Ok(()) => true,
             Err(why) => {
                 self.extraction.other_bubbles.clear();
@@ -794,6 +802,22 @@ impl Workspace {
         // a read word's box can reach a pixel past the legend it was read in
         let around = as_box(&DataArea { x: bx.x0 - 3.0, y: bx.y0 - 3.0, width: bx.x1 - bx.x0 + 6.0, height: bx.y1 - bx.y0 + 6.0 });
         Ok(read_legend_from_pixels(&words, &img.rgba, img.width, img.height, &around))
+    }
+
+    /// The picture without the gridlines of its plot, where it has any and lines are looked for on it.
+    fn without_the_grid(&self) -> Option<Arc<Raster>> {
+        if self.drawing().is_some() || !matches!(self.session.get_config().id, "xy" | "categorical") {
+            return None;
+        }
+        let img = self.image.clone()?;
+        let r = self.region_box(img.width, img.height);
+        let area = Area { x0: r.x0.max(0.0) as usize, y0: r.y0.max(0.0) as usize, x1: r.x1.max(0.0).ceil() as usize, y1: r.y1.max(0.0).ceil() as usize };
+        let paper = paper_colour(&img.rgba, img.width, img.height);
+        let grid = find_plot_grid(&img.rgba, img.width, img.height, paper, area);
+        if grid == PlotGrid::default() {
+            return None;
+        }
+        Some(Arc::new(Raster { rgba: without_plot_grid(&img.rgba, img.width, img.height, paper, area, &grid), width: img.width, height: img.height }))
     }
 
     fn auto_extract_in(&mut self) -> Result<(), String> {
