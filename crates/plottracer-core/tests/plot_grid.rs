@@ -78,3 +78,23 @@ fn level_lines_at_no_even_space_are_no_grid() {
     [30, 77, 146].iter().for_each(|y| p.level(*y, BLACK, 0));
     assert!(p.found().is_empty());
 }
+
+#[test]
+fn an_error_bar_that_stands_on_a_gridline_stays() {
+    for bar in [[31, 78, 121], BLACK] {
+        let bars = |p: &mut Picture| {
+            for x in [60, 120, 180, 240] {
+                (50..120).for_each(|y| (x - 1..=x).for_each(|x| p.dot(x, y, bar)));
+            }
+        };
+        let (mut p, mut want) = (Picture::new(), Picture::new());
+        for x in [60, 120, 180, 240] {
+            (0..H).for_each(|y| p.dot(x, y, [220, 220, 220]));
+        }
+        bars(&mut p);
+        bars(&mut want);
+        let grid = find_plot_grid(&p.0, W, H, PAPER, WHOLE);
+        assert_eq!(grid.upright, [60, 120, 180, 240]);
+        assert_eq!(without_plot_grid(&p.0, W, H, PAPER, WHOLE, &grid), want.0);
+    }
+}

@@ -73,7 +73,7 @@ of what was read is true.
 | | Right | At least 80% and 80% | Axes not read |
 |---|---|---|---|
 | Vertical bars | 9 of 30, now 13 | 12, now 20 | 11, now 1 |
-| Lines | 6 of 30, now 8 | 8, now 10 | 5, now 1 |
+| Lines | 6 of 30, now 9 | 8, now 11 | 5, now 1 |
 | Scatter | 4 of 30, with 3.6: 6, now 9 | 6, with 3.6: 9, now 14 | 2, now 0 |
 | Horizontal bars | 0 of 30, with 3.6: 10, now 12 | 0, with 3.6: 15, now 18 | 29, with 3.6: 5, now 0 |
 | Box plots | 0 of 30, with 3.5: 15 | 0, with 3.5: 22, now 23 | 4, now 2 |
@@ -88,6 +88,9 @@ of what was read is true.
       markers together say it is a scatter plot, and a color without markers is then data only where it draws a line across the
       plot. Of 103 published scatter plots whose axes were set by hand, 52 are read right, from 45; of 312 line charts 115, from 114
 - [x] A scatter plot whose points have a color each: every one is recorded. Markers in two shades are recorded once
+- [x] Gridlines were read as series, in the color of a dark one or of their own: they are taken out while the figure is read.
+      Hairlines in compressed pictures were read as a few markers, or not at all. Of 312 published line charts whose axes were
+      set by hand, 134 are read right, from 115
 - [ ] With no legend, the mixed shades of bands over each other are read as series (`fixtures/bands/three.png`)
 - [ ] Error bars and bands recorded without being asked for
 - [x] Pies and donuts, which stopped at their axes: the outline, every slice and its name are read in one go, in the window

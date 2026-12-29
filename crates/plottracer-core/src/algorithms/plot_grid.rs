@@ -35,6 +35,13 @@ fn far(a: [f64; 3], b: [f64; 3]) -> f64 {
     (0..3).map(|k| (a[k] - b[k]).abs()).fold(0.0, f64::max)
 }
 
+/// Whether a color is a line's own or one between it and the paper, as its edges are.
+fn mixed(c: [f64; 3], line: [f64; 3], paper: [f64; 3]) -> bool {
+    let (d, e): ([f64; 3], [f64; 3]) = (std::array::from_fn(|k| line[k] - paper[k]), std::array::from_fn(|k| c[k] - paper[k]));
+    let t = ((0..3).map(|k| d[k] * e[k]).sum::<f64>() / d.iter().map(|q| q * q).sum::<f64>().max(1e-9)).clamp(0.0, 1.4);
+    far(e, std::array::from_fn(|k| t * d[k])) <= 22.0
+}
+
 struct Plot<'a> {
     rgba: &'a [u8],
     width: usize,
@@ -84,12 +91,13 @@ impl Plot<'_> {
         if open * 2 < long || (covered.min(open) as f64) < ACROSS * open as f64 || colors.len() * 5 < open {
             return None;
         }
-        let middle: [f64; 3] = std::array::from_fn(|k| {
-            let mut v: Vec<f64> = colors.iter().map(|p| p[k]).collect();
-            v.sort_by(f64::total_cmp);
-            v[v.len() / 2]
-        });
-        (colors.iter().filter(|p| far(**p, middle) <= ONE_COLOR).count() * 10 >= colors.len() * 7).then_some(middle)
+        // dots and thin lines fade into the paper, so each short stretch gives its strongest color. The line's is the
+        // middle one of those: an error bar on a gridline is stronger still, and stands on less than half of it
+        let strength = |p: &[f64; 3]| far(*p, self.paper);
+        let mut strongest: Vec<[f64; 3]> = colors.chunks(DASH).filter_map(|c| c.iter().copied().max_by(|p, q| strength(p).total_cmp(&strength(q)))).collect();
+        strongest.sort_by(|p, q| strength(p).total_cmp(&strength(q)));
+        let color = strongest[strongest.len() / 2];
+        (colors.iter().filter(|p| mixed(**p, color, self.paper)).count() * 10 >= colors.len() * 5).then_some(color)
     }
 
     fn lines(&self) -> Vec<usize> {
@@ -159,16 +167,10 @@ pub fn without_plot_grid(rgba: &[u8], width: usize, height: usize, paper: [f64; 
         let p = Plot { rgba, width, paper, along, across, level };
         for &c in lines {
             let Some(color) = p.line_at(c) else { continue };
-            // what the line is mixed with paper: its edges
-            let own = |v: [f64; 3]| {
-                let (d, e): ([f64; 3], [f64; 3]) = (std::array::from_fn(|k| color[k] - paper[k]), std::array::from_fn(|k| v[k] - paper[k]));
-                let t = ((0..3).map(|k| d[k] * e[k]).sum::<f64>() / d.iter().map(|q| q * q).sum::<f64>().max(1e-9)).clamp(0.0, 1.4);
-                far(e, std::array::from_fn(|k| t * d[k])) <= 22.0
-            };
             for a in along.0..along.1 {
                 let crossed = p.ink(a, c - THICK) && p.ink(a, c + THICK);
                 for q in c + 1 - THICK..c + THICK {
-                    if !crossed && own(p.at(a, q)) {
+                    if !crossed && mixed(p.at(a, q), color, paper) {
                         let i = p.index(a, q);
                         (0..3).for_each(|k| out[i + k] = paper[k] as u8);
                     }

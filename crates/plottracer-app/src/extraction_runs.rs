@@ -52,7 +52,7 @@ use plottracer_engine::heatmap_run::AxisKind;
 use plottracer_engine::image_edit::{with_masks_blanked, CropRect};
 use plottracer_engine::legend_read::{entry_of, legend_pairs, legend_samples, name_of, sample_boxes, read_legend_from_drawing, read_legend_from_pixels, LegendEntry, tell_apart_by_second_ink};
 use plottracer_engine::line_edits::{thin_found_line, FoundRole, THIN_STEP};
-use plottracer_engine::seen_markers::{a_scatter_plot, loose_markers, marker_inks, may_be_markers, own_markers, share_seen_markers, too_few_for_lines, SeenMarker, Shared};
+use plottracer_engine::seen_markers::{a_scatter_plot, loose_markers, marker_inks, may_be_markers, share_in_markers, share_seen_markers, too_few_for_lines, SeenMarker, Shared};
 use plottracer_engine::marker_series::{self, MarkerSeriesPlan, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
 use plottracer_engine::picture_axes::{legend_from_detections, Detection, DETECTION_AT};
 use plottracer_engine::spider_trace_run::run_spider_trace;
@@ -972,16 +972,18 @@ impl Workspace {
         Some(ask(seen, &shared))
     }
 
-    /// A thin line falls to pieces in a compressed picture, and its pieces are as small as markers: where no marker of its
-    /// color is seen, it is looked for as a line.
+    /// A thin line falls to pieces in a compressed picture, and its pieces are as small as markers: where no marker
+    /// of its color is seen, it is looked for as a line; the color with the most ink also where most of it is in none, as a
+    /// letter in the plot can pass for one. Never on a scatter plot, where such an ink is names and outlines.
     fn lines_in_pieces(&mut self, img: &Raster, entries: &mut [LegendEntry], bars: &[Option<ErrorBarsSeen>], markers: &mut Option<Result<Vec<SeenMarker>, String>>) {
         use plottracer_engine::legend_read::SampleKind;
         if self.drawing().is_some() || self.session.get_config().id != "xy" {
             return;
         }
-        for (e, _) in entries.iter_mut().zip(bars).filter(|(e, b)| e.sample == Some(SampleKind::Marker) && b.is_none()) {
+        for (n, (e, _)) in entries.iter_mut().zip(bars).enumerate().filter(|(_, (e, b))| e.sample == Some(SampleKind::Marker) && b.is_none()) {
             let Some(ink) = e.colour else { continue };
-            if self.with_the_markers(img, markers, |seen, shared| own_markers(seen, &Shared { ink, ..*shared })) == Some(0) {
+            let share = self.with_the_markers(img, markers, |seen, shared| (share_in_markers(seen, &Shared { ink, ..*shared }), a_scatter_plot(seen, shared)));
+            if share.is_some_and(|(s, scatter_plot)| !scatter_plot && s <= if n > 0 { 0.0 } else { MOSTLY_LINE }) {
                 e.sample = Some(SampleKind::Line);
             }
         }
@@ -1997,6 +1999,9 @@ struct AutoRun {
     bars: Vec<DetectedBarProposal>,
     img: Arc<Raster>,
 }
+
+/// Of a line with markers on it, more than this is in the markers; of one the markers are only letters near, less.
+const MOSTLY_LINE: f64 = 0.3;
 
 impl AutoRun {
     fn name(&self, entry: usize) -> String {

@@ -449,9 +449,31 @@ pub fn a_scatter_plot(seen: &[SeenMarker], s: &Shared) -> bool {
     all.len() >= MANY && stand_free(&all, s)
 }
 
-/// How many markers of `s.ink` are seen in the plot.
-pub fn own_markers(seen: &[SeenMarker], s: &Shared) -> usize {
-    in_the_plot(seen, s).into_iter().filter(|(_, ink)| is_ink(*ink, s.ink, s.paper) || is_paler(*ink, s.ink, s.paper)).count()
+/// How much of `s.ink` lies in the markers seen of it, 0 to 1: nearly all of a series of markers, and little of a line.
+pub fn share_in_markers(seen: &[SeenMarker], s: &Shared) -> f64 {
+    let own: Vec<IBox> = in_the_plot(seen, s)
+        .into_iter()
+        .filter(|(_, ink)| is_ink(*ink, s.ink, s.paper) || is_paler(*ink, s.ink, s.paper))
+        .map(|(m, _)| {
+            let r = m.width / 2.0 + 2.0;
+            IBox { x0: m.x - r, y0: m.y - r, x1: m.x + r, y1: m.y + r }
+        })
+        .collect();
+    let holds = |b: &IBox, x: f64, y: f64| x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
+    let (mut all, mut inside) = (0usize, 0usize);
+    // clear of the frame of the plot
+    for y in (s.region.y0.max(0.0) as usize + 3)..(s.region.y1 as usize).min(s.height).saturating_sub(3) {
+        for x in (s.region.x0.max(0.0) as usize + 3)..(s.region.x1 as usize).min(s.width).saturating_sub(3) {
+            let i = (y * s.width + x) * 4;
+            let (p, at) = ([0, 1, 2].map(|k| f64::from(s.rgba[i + k])), (x as f64, y as f64));
+            if apart(p, s.ink) >= crate::auto_extract::SAME_INK || s.not_data.iter().any(|b| holds(b, at.0, at.1)) {
+                continue;
+            }
+            all += 1;
+            inside += usize::from(own.iter().any(|b| holds(b, at.0, at.1)));
+        }
+    }
+    inside as f64 / all.max(1) as f64
 }
 
 /// The colors of a scatter plot's markers that are none of `known`, the most markers first, each with the box round its

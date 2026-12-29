@@ -473,6 +473,26 @@ fn names_and_outlines_on_a_scatter_plot_are_no_series() {
     }
 }
 
+/// 3.8: the gridlines of a figure are no series of it, and a hairline in a compressed picture is a line.
+#[test]
+fn gridlines_are_no_series_and_a_hairline_is_one() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/lines/lines.json"))).unwrap();
+    for (figure, ext) in [("grid", "png"), ("grid-dotted", "png"), ("hairline", "jpg"), ("faint", "jpg")] {
+        let out = folder("lines").join(format!("{figure}.json"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/lines/{figure}.{ext}"))), "--to", "json", "--out", at(&out)]);
+        let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+        for (name, want) in truth[figure].as_object().unwrap() {
+            let mine = got["series"].as_array().unwrap().iter().filter(|s| s["name"].as_str().unwrap().starts_with(name.as_str()));
+            let points: Vec<(f64, f64)> = mine.flat_map(|s| s["points"].as_array().unwrap()).map(|p| (p["X"].as_f64().unwrap(), p["Y"].as_f64().unwrap())).collect();
+            assert!((100..400).contains(&points.len()), "{figure}, {name}: {} points. {}", points.len(), said.err);
+            for w in want.as_array().unwrap() {
+                let (x, y) = (w[0].as_f64().unwrap(), w[1].as_f64().unwrap());
+                assert!(points.iter().any(|p| (p.0 - x).abs() < 0.15 && (p.1 - y).abs() < 1.5), "{figure}, {name}: nothing at {x}, {y}");
+            }
+        }
+    }
+}
+
 /// 3.8: every slice of a pie or a donut with its share and its name, from beside it or from the legend.
 #[test]
 fn pies_are_read_with_the_names_of_their_slices() {

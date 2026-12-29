@@ -483,7 +483,15 @@ fn marker_on_bar(own: &[usize], w: usize, across: usize, tall: usize, px0: usize
 ///   and no other long piece, is markers, and its bars are counted to be said, not read.
 /// - Otherwise an ink with one long piece (a fifth of the larger side) is a line; one in small compact pieces at least
 ///   4 px across is markers; anything else (dashes, dots) a line.
+///
+/// A thin line may leave no ink by that: its shades are each the edge of a darker one, and the darkest is a few pixels
+/// that spread nowhere. Then only an ink that spreads itself counts as the darker one.
 pub fn entries_from_inks(data: &[u8], width: usize, height: usize, data_area: AreaRect) -> Vec<InkEntry> {
+    let found = inks_in(data, width, height, data_area, false);
+    if found.is_empty() { inks_in(data, width, height, data_area, true) } else { found }
+}
+
+fn inks_in(data: &[u8], width: usize, height: usize, data_area: AreaRect, spread_alone: bool) -> Vec<InkEntry> {
     let paper = paper_colour(data, width, height);
     let x0 = v8::max(0.0, v8::round(data_area.x) + 3.0);
     let y0 = v8::max(0.0, v8::round(data_area.y) + 3.0);
@@ -530,11 +538,28 @@ pub fn entries_from_inks(data: &[u8], width: usize, height: usize, data_area: Ar
         let t = v8::max(0.0, v8::min(1.0, ((c[0] - paper[0]) * d[0] + (c[1] - paper[1]) * d[1] + (c[2] - paper[2]) * d[2]) / len2));
         dist(c, &[paper[0] + t * d[0], paper[1] + t * d[1], paper[2] + t * d[2]])
     };
+    let spreads: Vec<bool> = inks
+        .iter()
+        .map(|ink| {
+            if !spread_alone {
+                return true;
+            }
+            let (mut bx0, mut by0, mut bx1, mut by1, mut n) = (usize::MAX, usize::MAX, 0usize, 0usize, 0usize);
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    if dist(&rgb_at(x, y), &ink.colour) < SAME_INK {
+                        (bx0, bx1, by0, by1, n) = (bx0.min(x), bx1.max(x), by0.min(y), by1.max(y), n + 1);
+                    }
+                }
+            }
+            n * 5 >= w.min(h) && ((bx1 - bx0) as f64 >= w as f64 / 5.0 || (by1 - by0) as f64 >= h as f64 / 5.0)
+        })
+        .collect();
     let strong: Vec<&Ink> = inks
         .iter()
         .enumerate()
         .filter(|(ci, c)| {
-            !inks.iter().enumerate().any(|(ki, k)| ki != *ci && dist(&k.colour, &paper) > dist(&c.colour, &paper) + 30.0 && towards(&c.colour, &k.colour) < SAME_INK)
+            !inks.iter().enumerate().any(|(ki, k)| ki != *ci && spreads[ki] && dist(&k.colour, &paper) > dist(&c.colour, &paper) + 30.0 && towards(&c.colour, &k.colour) < SAME_INK)
         })
         .map(|(_, c)| c)
         .collect();
