@@ -1449,15 +1449,25 @@ impl Workspace {
         let series = self.session.all_series();
         let is_edge = |j: usize| -> Option<usize> {
             let points: Vec<(f64, f64)> = series[j].all_points().iter().map(|p| (p.x, p.y)).collect();
-            if points.len() < 2 || named.contains(&series[j].name) {
+            if points.len() < 2 {
                 return None;
             }
-            edges_of.iter().position(|(i, edges)| *i != j && edges.iter().any(|e| points.iter().filter(|p| beside_line(**p, e)).count() * 10 >= points.len() * 9))
+            // of an entry's lines the first has its name, and that can be an edge: the line in the band takes it over
+            let (name, is_named) = (&series[j].name, named.contains(&series[j].name));
+            let hands_over = |i: usize| series[i].name.strip_prefix(name.as_str()).is_some_and(|n| n.starts_with(' ')) && !named.contains(&series[i].name);
+            edges_of.iter().position(|(i, edges)| *i != j && (!is_named || hands_over(*i)) && edges.iter().any(|e| points.iter().filter(|p| beside_line(**p, e)).count() * 10 >= points.len() * 9))
         };
         let gone: Vec<(usize, usize)> = (0..series.len()).filter_map(|j| Some((j, is_edge(j)?))).collect();
         let lines: Vec<f64> = gone.iter().filter_map(|(j, _)| self.session.found_line_id(*j as i64)).collect();
+        let heirs: Vec<(String, String)> = gone.iter().filter(|(j, _)| named.contains(&series[*j].name)).map(|(j, k)| (series[edges_of[*k].0].name.clone(), series[*j].name.clone())).collect();
         for (j, _) in gone.iter().rev() {
             self.session.remove_dataset(*j as i64);
+        }
+        for (was, name) in heirs {
+            if let Some(i) = self.session.all_series().iter().position(|d| d.name == was) {
+                self.session.rename_dataset(i, &name);
+            }
+            seen.iter_mut().filter(|s| s.0 == was).for_each(|s| s.0.clone_from(&name));
         }
         run.places.retain(|p| p.line_ids.is_empty() || p.line_ids.iter().any(|id| !lines.contains(id)));
         let gone_names: Vec<usize> = edges_of.iter().enumerate().filter(|(_, (i, _))| gone.iter().any(|(j, _)| j == i)).map(|(k, _)| k).collect();
