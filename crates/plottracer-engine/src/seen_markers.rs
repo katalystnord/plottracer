@@ -407,3 +407,74 @@ mod tests {
         assert!(!few(&[30, 150]), "a line of two points, both seen");
     }
 }
+
+/// So many markers of an ink, at least, before it is markers and no line.
+const ENOUGH: usize = 3;
+/// Smaller than this, px, they are the dots of a dotted line or of a grid.
+const DOT: f64 = 3.0;
+/// Fewer than `MANY` and smaller than `DASH`, px, can be a few dashes of a dashed line.
+const MANY: usize = 5;
+const DASH: f64 = 5.0;
+/// The part of them that stands free is larger than the part with ink leaving on two sides by this much, at least. A line
+/// goes in and out of its markers; in a crowd they touch, mostly on one side.
+const FREER: f64 = 0.1;
+/// More of them than this evenly spaced in a row, close together, is a dotted line.
+const IN_A_ROW: f64 = 0.5;
+
+/// The markers of `s.ink`, where they are no line's: a scatter plot's, whatever else is drawn in that ink. None where a line
+/// goes through them, where they are the dots of one, and where there are too few to say.
+pub fn loose_markers(seen: &[SeenMarker], s: &Shared) -> Option<Vec<Point2D>> {
+    let within = |m: &SeenMarker, b: &IBox, by: f64| m.x >= b.x0 - by && m.x <= b.x1 + by && m.y >= b.y0 - by && m.y <= b.y1 + by;
+    let mine: Vec<(&SeenMarker, Rgb)> = seen
+        .iter()
+        .filter(|m| m.score >= SURE && within(m, &s.region, m.width / 2.0) && !s.not_data.iter().any(|b| within(m, b, 0.0)))
+        .filter_map(|m| Some((m, ink_of(m, s.rgba, s.width, s.height, s.paper)?)))
+        .filter(|(_, ink)| is_ink(*ink, s.ink, s.paper) || is_paler(*ink, s.ink, s.paper))
+        .filter(|(_, ink)| !s.other_inks.iter().any(|&o| apart(*ink, o) < apart(*ink, s.ink)))
+        .collect();
+    if mine.len() < ENOUGH {
+        return None;
+    }
+    let mut widths: Vec<f64> = mine.iter().map(|(m, _)| m.width).collect();
+    widths.sort_by(f64::total_cmp);
+    let part = |n: usize| n as f64 / mine.len() as f64;
+    let ways: Vec<usize> = mine.iter().map(|(m, ink)| ways_out(m, *ink, s)).collect();
+    let free = part(ways.iter().filter(|w| **w == 0).count()) - part(ways.iter().filter(|w| **w >= 2).count());
+    if widths[widths.len() / 2] < if mine.len() < MANY { DASH } else { DOT } || free < FREER || part(mine.iter().filter(|(m, _)| in_a_row(m, &mine)).count()) > IN_A_ROW {
+        return None;
+    }
+    let mut at: Vec<Point2D> = mine.iter().map(|(m, _)| Point2D { x: m.x, y: m.y }).collect();
+    at.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    Some(at)
+}
+
+/// In how many places a frame one pixel wide round the marker is crossed by something drawn, in any color as strong as half
+/// its own: 0 for a marker by itself, 2 for one a line goes through. How wide the marker is, is known to a pixel or two, so
+/// several frames are tried and the least crossed one counts.
+fn ways_out(m: &SeenMarker, ink: Rgb, s: &Shared) -> usize {
+    let strong = 0.5 * apart(ink, s.paper);
+    let drawn = |x: i64, y: i64| {
+        if x < 0 || y < 0 || x >= s.width as i64 || y >= s.height as i64 {
+            return false;
+        }
+        let i = (y as usize * s.width + x as usize) * 4;
+        apart([s.rgba[i] as f64, s.rgba[i + 1] as f64, s.rgba[i + 2] as f64], s.paper) > strong
+    };
+    let crossed = |by: i64| {
+        let r = m.width / 2.0 + by as f64;
+        let (x0, x1, y0, y1) = ((m.x - r).floor() as i64, (m.x + r).floor() as i64, (m.y - r).floor() as i64, (m.y + r).floor() as i64);
+        let round = (x0..x1).map(|x| (x, y0)).chain((y0..y1).map(|y| (x1, y))).chain((x0 + 1..=x1).rev().map(|x| (x, y1))).chain((y0 + 1..=y1).rev().map(|y| (x0, y)));
+        let on: Vec<bool> = round.map(|(x, y)| drawn(x, y)).collect();
+        // drawn all round is a marker wider than was thought
+        if on.iter().all(|o| *o) { usize::MAX } else { (0..on.len()).filter(|&i| on[i] && !on[(i + on.len() - 1) % on.len()]).count() }
+    };
+    (1..=5).map(crossed).min().unwrap_or(0)
+}
+
+/// Whether the marker has one on each side of it, close by and as far away.
+fn in_a_row(m: &SeenMarker, all: &[(&SeenMarker, Rgb)]) -> bool {
+    let mut near: Vec<(f64, f64, f64)> = all.iter().map(|(o, _)| (o.x - m.x, o.y - m.y)).map(|(x, y)| (js::hypot(x, y), x, y)).filter(|d| d.0 > 0.0 && d.0 < 3.0 * m.width).collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    near.truncate(4);
+    near.iter().enumerate().any(|(i, a)| near[..i].iter().any(|b| (a.0 - b.0).abs() < 0.25 * a.0.max(b.0) && a.1 * b.1 + a.2 * b.2 < -0.8 * a.0 * b.0))
+}

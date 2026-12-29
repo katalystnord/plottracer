@@ -51,7 +51,7 @@ use plottracer_engine::heatmap_run::AxisKind;
 use plottracer_engine::image_edit::{with_masks_blanked, CropRect};
 use plottracer_engine::legend_read::{entry_of, legend_pairs, legend_samples, name_of, sample_boxes, read_legend_from_drawing, read_legend_from_pixels, LegendEntry, tell_apart_by_second_ink};
 use plottracer_engine::line_edits::{thin_found_line, FoundRole, THIN_STEP};
-use plottracer_engine::seen_markers::{share_seen_markers, too_few_for_lines, SeenMarker, Shared};
+use plottracer_engine::seen_markers::{loose_markers, share_seen_markers, too_few_for_lines, SeenMarker, Shared};
 use plottracer_engine::marker_series::{self, MarkerSeriesPlan, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
 use plottracer_engine::picture_axes::{legend_from_detections, Detection, DETECTION_AT};
 use plottracer_engine::spider_trace_run::run_spider_trace;
@@ -1060,9 +1060,18 @@ impl Workspace {
         }
         let into = self.open_series(run, n, &name, colour);
         let hex = rgb_to_hex(colour);
+        // read as a line, but on the figure its ink is markers that no line joins
+        let loose = if tool == AutoExtractTool::Lines { self.loose_markers(run, entry, colour, &shares) } else { None };
+        let tool = if loose.is_some() { AutoExtractTool::Points } else { tool };
         match tool {
             AutoExtractTool::Lines | AutoExtractTool::Points if self.auto_seen_markers(run, into, entry, colour, &shares, tool == AutoExtractTool::Lines) => {}
             AutoExtractTool::Lines => self.auto_lines(run, n, into, entry, &name, colour, &hex, &shares),
+            AutoExtractTool::Points if shares.is_empty() && loose.is_some() => {
+                self.session.add_segment_fill_points(&loose.unwrap_or_default().iter().map(|p| (p.x, p.y)).collect::<Vec<_>>());
+                let counts = ReadCounts { points: self.points_in(&[into]) as f64, lines: None, gaps: None, shapes: None };
+                run.said[entry] = Some(auto_extract_line(&name, &counts));
+                run.read_any = true;
+            }
             AutoExtractTool::Points if !shares.is_empty() => self.auto_shared_markers(run, into, entry, &name, colour, &hex, &shares),
             _ => {
                 self.extraction.said.info = None;
@@ -1503,6 +1512,30 @@ impl Workspace {
         let names: Vec<String> = group.iter().map(|&e| run.name(e)).collect();
         self.file_markers(run, into, &group, &names, colour, &plan, &plan.per_entry);
         true
+    }
+
+    /// The markers of an ink no line joins, seen by the marker model; None where it is a line, or where there is no telling.
+    fn loose_markers(&mut self, run: &mut AutoRun, entry: usize, colour: Rgb, shares: &[usize]) -> Option<Vec<Point2D>> {
+        if self.drawing().is_some() || !matches!(self.session.get_axes(), Some(AnyAxes::XY(_))) || self.session.get_config().id == "contour" {
+            return None;
+        }
+        let img = run.img.clone();
+        let readers = self.extraction.inputs.readers.clone()?;
+        let seen = run.markers.get_or_insert_with(|| readers.markers(&img)).as_ref().ok()?;
+        let other_inks: Vec<Rgb> = run.entries.iter().enumerate().filter(|(i, _)| *i != entry && !shares.contains(i)).filter_map(|(_, e)| e.colour).collect();
+        let shared = Shared {
+            rgba: &img.rgba,
+            width: img.width,
+            height: img.height,
+            paper: paper_colour(&img.rgba, img.width, img.height),
+            region: self.region_box(img.width, img.height),
+            not_data: &self.mask_boxes(0.0),
+            ink: colour,
+            other_inks: &other_inks,
+            samples: &[],
+            other_samples: &[],
+        };
+        loose_markers(seen, &shared)
     }
 
     /// One ink told apart by marker: each marker goes to the entry whose legend marker it is most like.

@@ -37,10 +37,10 @@ The versions and their order are David's (2026-12-28). The old roadmap had only 
 ## 3.6: lines and points read better, and forest plots
 
 - [ ] Bands of three lines and more over each other: better told apart
-- [ ] Scatter markers read into two series, where the color tolerance reaches the next entry's shade: 3230 of the 29,315
-      points read on 103 published scatter plots. Tried 2026-12-27: leaving a marker to the entry whose color its middle is
-      nearest took 381 of the double ones away and 193 true points with them, as colors read off a legend are often a little
-      wrong. Not kept (*suggested by Claude, for David to try and correct*)
+- [x] Scatter markers read as lines: on 29 of 103 published scatter plots an ink with a frame, an outline or names beside
+      its markers was followed as a line, with thousands of points along it. The marker model now says where markers stand
+      by themselves. Points off any marker: 22,734 before, 14,106 now, and no figure lost by it; line charts gained too.
+      This was also most of what stood here before as markers read into two series
 - [ ] The marker model where each series has an ink of its own, for "Keep only the markers" (*suggested by Claude, for
       David to try and correct*)
 - [x] **Forest plots:** categories down the side, a marker with an interval on each row. A graph type of its own, read
@@ -64,12 +64,14 @@ of what was read is true.
 |---|---|---|---|
 | Vertical bars | 9 of 30 | 12 | 11 |
 | Lines | 6 of 30 | 8 | 5 |
-| Scatter | 4 of 30 | 6 | 2 |
+| Scatter | 4 of 30, with 3.6: 6 | 6, with 3.6: 9 | 2 |
 | Horizontal bars | 0 of 30, with 3.6: 10 | 0, with 3.6: 15 | 29, with 3.6: 5 |
 | Box plots | 0 of 30, with 3.5: 15 | 0, with 3.5: 22 | 4 |
 
 - [x] Horizontal bars: it saw that they are horizontal and asked for a box to be ticked; now it ticks the box (done in 3.6)
 - [ ] The axes of vertical bars: 11 of 30 stop there
+- [ ] On a scatter plot with no legend, printed names, underlines and outlines are read as series of their own: most of the
+      14,106 points that are still off (*suggested by Claude, for David to try and correct*)
 - [ ] Error bars and bands recorded without being asked for
 - [ ] Pie, spider, polar and ternary figures, which stop at their axes (*suggested: the center of a pie and the spokes of a
       radar chart first*)

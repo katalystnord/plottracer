@@ -288,7 +288,7 @@ the graph type is grayed).
   **With no legend marked**, the series are what the figure draws inside the data
   area: on a bar chart, each bar color; on a line or scatter chart, each ink,
   read as a line where it runs in one long piece and as points where it is many
-  small markers, into Series 1, Series 2 and on, the most ink first. An ink's
+  small markers, also where a frame or an outline is drawn in the same ink, into Series 1, Series 2 and on, the most ink first. An ink's
   lighter edge pixels are part of it, and ink that stays in one small corner (a
   legend inside the plot, an annotation) is not a series. Series drawn in one ink
   come out as one series; mark the legend to have them told apart. On a **Spider**
