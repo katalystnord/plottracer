@@ -458,3 +458,25 @@ fn bars_through_a_broken_axis_are_read_whole_with_nobody_helping() {
         assert!((g / w - 1.0).abs() < 0.015, "{g} is not {w}");
     }
 }
+
+/// Case 10 of `docs/v3.6-forest-cases.md`: two series to a row, told apart by the legend.
+#[test]
+fn a_forest_plot_with_two_series_to_a_row_gives_both_with_nobody_helping() {
+    let dry = [(0.8, 0.55, 1.1), (0.6, 0.4, 0.9), (1.1, 0.8, 1.5), (0.9, 0.7, 1.2), (0.7, 0.5, 1.0), (0.85, 0.6, 1.2)];
+    let wet = [(1.3, 1.0, 1.7), (1.0, 0.7, 1.4), (1.6, 1.2, 2.1), (1.2, 0.9, 1.6), (1.1, 0.8, 1.5), (1.4, 1.1, 1.8)];
+    let out = folder("forest-two").join("read.json");
+    let said = run(&["read", at(&repo().join("fixtures/forest/two-series.png")), "--to", "json", "--out", at(&out)]);
+    let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    for (i, (name, want)) in [("Dry", dry), ("Wet", wet)].into_iter().enumerate() {
+        let s = &got["series"][i];
+        assert_eq!(s["name"], name, "{}", said.err);
+        let rows = s["points"].as_array().unwrap();
+        assert_eq!(rows.len(), want.len(), "{name}: {rows:?}");
+        for (r, w) in rows.iter().zip(want) {
+            for (k, w) in [("Value", w.0), ("Interval lower", w.1), ("Interval upper", w.2)] {
+                let g = r[k].as_f64().unwrap();
+                assert!((g - w).abs() < 0.02, "{name} {} {k}: {g} is not {w}", r["Category"]);
+            }
+        }
+    }
+}
