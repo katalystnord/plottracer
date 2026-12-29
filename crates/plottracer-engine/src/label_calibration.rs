@@ -247,6 +247,19 @@ fn grouped(c: &[char], i: usize, sep: char) -> Option<(usize, usize)> {
     Some((j, groups))
 }
 
+/// "80 000", with a space between its thousands as SI writes them, is one number: it without the spaces. New in 3.8.
+pub(crate) fn spaced_thousands(t: &str) -> Option<String> {
+    let c: Vec<char> = t.trim().chars().map(|c| if c.is_whitespace() { ' ' } else { c }).collect();
+    let (mut j, groups) = grouped(&c, skip_sign(&c, true), ' ')?;
+    if groups == 0 {
+        return None;
+    }
+    if matches!(at(&c, j), Some('.' | ',')) && digit_run(&c, j + 1) > 0 {
+        j += 1 + digit_run(&c, j + 1);
+    }
+    (j == c.len()).then(|| c.into_iter().filter(|c| *c != ' ').collect())
+}
+
 /// `/^[+\-\u2212]?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/`
 fn is_dot_thousands(t: &str) -> bool {
     let c: Vec<char> = t.chars().collect();

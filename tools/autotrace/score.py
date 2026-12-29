@@ -57,6 +57,7 @@ def score(t,n,truth):
         T=[p['y'] for s in truth for p in s['data'] if num(p.get('y'))]
         V=[p['Value'] for s in ser for p in s.get('tuples',[]) if num(p.get('Value'))]
         if not T: return 'no truth',None,None,log
+        if max(map(abs,T))<=1.1 and max(map(abs,V),default=0)>2.2: V=[v/100 for v in V]   # the truth has 26% as 0.26
         f,_=scale(T) ; w=max(map(abs,T)) if f(10)==10 else scale(T)[1]
         k=pair([(f(a)/w,) for a in T],[(f(a)/w,) for a in V]); return f'as {kind}',k/len(T),k/max(1,len(V)),log
     P=[(p.get('x'),p.get('y')) for s in truth for p in s['data']]

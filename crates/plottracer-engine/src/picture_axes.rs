@@ -15,7 +15,7 @@
 
 use crate::data_area::DataArea;
 use crate::drawing_placement::PlacedText;
-use crate::label_calibration::{read_axes_from_labels, read_right_axis, AxesFromLabels, AxisFromLabels, CalPoint, Side, LABEL_GAP};
+use crate::label_calibration::{read_axes_from_labels, read_right_axis, AxesFromLabels, AxisFromLabels, CalPoint, Side, LABEL_GAP, spaced_thousands};
 use crate::printed_power::powers_in_line;
 use plottracer_core::algorithms::color_bar::Point2D;
 use plottracer_core::algorithms::find_lines::from_drawing::{PlacedDrawing, PlacedShape};
@@ -214,6 +214,12 @@ pub struct BandWord {
     pub bbox: IBox,
 }
 
+/// A word that is one of several in a label already read whole: the "80" of "80 000".
+fn a_word_of(w: &PlacedText, label: &PlacedText) -> bool {
+    let (cx, cy, b) = ((w.r#box.x0 + w.r#box.x1) / 2.0, (w.r#box.y0 + w.r#box.y1) / 2.0, &label.r#box);
+    b.x0 <= cx && cx <= b.x1 && b.y0 <= cy && cy <= b.y1 && w.str != label.str && label.str.split_whitespace().any(|part| part == w.str)
+}
+
 /// The labels' text: each crop's read leads; the strip's read of the same label is a second opinion (agreeing, it
 /// raises the confidence; differing, it is an alternative the vetting can try); a word the strip found where the
 /// detector boxed no label is a label too.
@@ -248,13 +254,17 @@ pub fn label_texts(crops: &[LabelCrop], crop_reads: &[Vec<CropRead>], bands: &[L
                     continue;
                 }
                 used[k] = true;
+                if a_word_of(w, &c) {
+                    continue;
+                }
                 if w.str == c.str {
                     confidence = js::max(confidence, w.confidence.unwrap_or(0.0));
                 } else if !alternatives.contains(&w.str) {
                     alternatives.push(w.str.clone());
                 }
             }
-            PlacedText { confidence: Some(confidence), alternatives: Some(alternatives), ..c }
+            words.iter().enumerate().filter(|(_, w)| a_word_of(w, &c)).for_each(|(k, _)| used[k] = true);
+            PlacedText { str: spaced_thousands(&c.str).unwrap_or_else(|| c.str.clone()), confidence: Some(confidence), alternatives: Some(alternatives), ..c }
         })
         .collect();
     texts.extend(words.into_iter().zip(used).filter(|(_, u)| !u).map(|(w, _)| w));
