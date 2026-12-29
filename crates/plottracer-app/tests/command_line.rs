@@ -586,6 +586,32 @@ fn a_spider_with_three_axes_is_recognized() {
     assert!(said.err.contains("read as Spider") && !said.err.contains("not recognized"), "{}", said.err);
 }
 
+/// 3.8: numbers in a slanted row (slanted.png), numbers that lost their point and read 15, 2, 25 (halves.png), and rings
+/// closer than the numbers are high (close.jpg). What is read is right; no scale is a ring or ten times off.
+#[test]
+fn the_numbers_of_a_spider_are_looked_for_ring_by_ring() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/spiders/numbers.json"))).unwrap();
+    for (figure, t) in truth.as_object().unwrap() {
+        let out = folder("numbers").join(format!("{figure}.json"));
+        let said = run(&["read", at(&repo().join("fixtures/spiders").join(figure)), "--to", "json", "--out", at(&out)]);
+        assert!(out.exists(), "{figure}: {}", said.err);
+        let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+        let range = t["hi"].as_f64().unwrap() - t["lo"].as_f64().unwrap();
+        // the values of each axis, whatever the series are called
+        let (mut values, mut all) = (0, 0);
+        for (i, _) in t["names"].as_array().unwrap().iter().enumerate() {
+            let want: Vec<f64> = t["series"].as_object().unwrap().values().map(|v| v[i].as_f64().unwrap()).collect();
+            all += want.len();
+            for p in got["series"].as_array().unwrap().iter().flat_map(|s| s["points"].as_array().unwrap()).filter(|p| p["Axis"] == i as u64 + 1) {
+                let Some(v) = p["Value"].as_f64() else { continue };
+                values += 1;
+                assert!(want.iter().any(|w| (w - v).abs() < 0.05 * range), "{figure}, axis {i}: {v} is none of {want:?}");
+            }
+        }
+        assert!(values * 10 >= all * 8, "{figure}: {values} of {all}. {}", said.err);
+    }
+}
+
 /// 3.8: the rim of a filled marker is no piece of a line, and pieces that were joined are not said to be apart.
 #[test]
 fn a_thick_line_through_round_markers_is_one_line() {

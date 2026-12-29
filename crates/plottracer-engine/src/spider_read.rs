@@ -233,8 +233,28 @@ fn names_at_ends(names: &[(IBox, String)], x: f64, y: f64, n: usize, first: f64,
     (2.0 * fit / (n + around.max(used)) as f64, of)
 }
 
+/// A number may stand off its ring by so many times its height.
+const OFF_ITS_RING: f64 = 1.3;
+
+/// 15, 2, 25, 3 in even steps are 1.5, 2, 2.5, 3: a point is easily lost, and the numbers without one tell.
+fn with_its_point(numbers: Vec<(f64, IBox)>) -> Vec<(f64, IBox)> {
+    let Some(row) = Row::find(&numbers) else { return numbers };
+    let (v0, b0) = row.numbers[0];
+    let there = |v: f64, b: &IBox| {
+        let ((x, y), (x0, y0)) = (middle(b), middle(&b0));
+        (x - x0 - row.step.0 * (v - v0)).abs() < high(b) && (y - y0 - row.step.1 * (v - v0)).abs() < 0.35 * high(b) + 1.0
+    };
+    let on = |n: &(f64, IBox)| row.numbers.iter().any(|r| r == n);
+    let without = numbers.iter().filter(|n| !on(n) && n.0 != 0.0 && there(10.0 * n.0, &n.1)).map(|n| n.0.to_bits()).collect::<BTreeSet<_>>().len();
+    // one alone may be a number that lost a zero
+    if without < 2 || row.numbers.iter().any(|n| n.0.fract() != 0.0 || (n.0 != 0.0 && n.0.abs() < 10.0)) {
+        return numbers;
+    }
+    numbers.iter().map(|n| if on(n) { (n.0 / 10.0, n.1) } else { *n }).collect()
+}
+
 /// The rings under the numbers of a row: how far each value is from the center, as `at + value * one`.
-fn scale_on_rings(rings: &[f64], row: &[(f64, f64)], size: f64) -> Option<(f64, f64)> {
+fn scale_on_rings(rings: &[f64], row: &[(f64, f64)], size: f64, off: f64) -> Option<(f64, f64)> {
     let (low, high) = (row.iter().min_by(|a, b| a.0.total_cmp(&b.0))?, row.iter().max_by(|a, b| a.0.total_cmp(&b.0))?);
     let there = |r: f64| {
         let i = r.round();
@@ -245,7 +265,7 @@ fn scale_on_rings(rings: &[f64], row: &[(f64, f64)], size: f64) -> Option<(f64, 
     let mut best: Option<(f64, f64, f64)> = None;
     // by less than half the way to the next ring
     let apart = (high.1 - low.1) / (high.0 - low.0) * step_of(row.iter().map(|n| n.0));
-    let steps = ((1.3 * size).min(0.4 * apart) / 0.5).ceil() as i64;
+    let steps = (off.min(0.4 * apart) / 0.5).ceil() as i64;
     for i in -steps..=steps {
         for j in -steps..=steps {
             let (a, b) = (low.1 + 0.5 * i as f64, high.1 + 0.5 * j as f64);
@@ -281,23 +301,12 @@ fn step_of(values: impl Iterator<Item = f64>) -> f64 {
     v.windows(2).map(|w| w[1] - w[0]).filter(|d| *d > 0.0).fold(f64::INFINITY, f64::min)
 }
 
-/// Where the numbers beside the upright axis stand if each ring has one, to be read one by one: a number that touches its
-/// ring is not found as text. Left of the axis first, then right of it; the center has one too. What is no stronger than the grid is
-/// taken away, and each is cut to the ink left.
-pub fn number_places(src: &PixelSource, read: &SpiderRead, words: &[OcrWord]) -> Vec<Vec<(IBox, OcrCrop)>> {
-    if read.axes[0].turn != 0.0 {
-        return Vec::new();
-    }
-    let (_, free) = with_its_number(words);
-    let numbers = numbers_of(&free);
-    let sized = |b: Vec<f64>| (!b.is_empty()).then(|| median(b));
-    let Some(high) = sized(numbers.iter().map(|n| high(&n.1)).collect()).or_else(|| sized(words.iter().map(|w| 0.85 * high(&w.bbox)).collect())) else { return Vec::new() };
-    let grid = SpiderGrid::of(src);
+/// How far from the center the rings of the web are, and whether they have corners. Two are farther apart than `near`.
+fn web_rings(grid: &SpiderGrid, read: &SpiderRead, near: usize) -> (Vec<usize>, bool) {
     let longest = read.axes.iter().map(|a| a.at).fold(0.0, f64::max) * 1.25;
     let rings = [Some((read.axes.len(), 0.0)), None]
         .map(|c| {
             let v = grid.rings(read.x, read.y, c);
-            let near = (0.6 * high).max(2.0) as usize;
             let mut at: Vec<usize> = Vec::new();
             for r in near.max(4)..v.len().min(longest as usize) {
                 if v[r] > 0.3 && (r - near..=(r + near).min(v.len() - 1)).all(|q| v[q] < v[r] || (v[q] == v[r] && q >= r)) {
@@ -306,13 +315,55 @@ pub fn number_places(src: &PixelSource, read: &SpiderRead, words: &[OcrWord]) ->
             }
             (at.iter().map(|r| v[*r]).sum::<f64>(), at)
         });
-    let (at, corners) = if rings[0].0 >= rings[1].0 { (&rings[0].1, true) } else { (&rings[1].1, false) };
+    let [(cornered, with), (round, without)] = rings;
+    if cornered >= round { (with, true) } else { (without, false) }
+}
+
+/// Where a number is looked for, and which side of it is fixed: its digits end at the axis, or begin there, or stand
+/// around the middle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NumberPlace {
+    pub r#box: IBox,
+    /// 1 at its right side, 0 at its left, a half in the middle.
+    pub fixed: f64,
+}
+
+impl NumberPlace {
+    /// The number read here, with the box of its digits. A speck beside it may come out as a line of its own.
+    pub fn number(&self, text: &str) -> Option<OcrWord> {
+        let lines = || text.lines().map(str::trim);
+        let one = lines().filter(|l| numbers_of(&[OcrWord { text: (*l).into(), bbox: self.r#box }]).len() == 1).max_by_key(|l| l.len())?;
+        let b = self.r#box;
+        // the place is 1.4 times as high as its digits, and a digit is 0.6 times as wide as it is high
+        let digits = (b.y1 - b.y0) / 1.4;
+        let wide = (0.6 * digits * one.chars().count() as f64).min(b.x1 - b.x0);
+        let x0 = b.x0 + self.fixed * (b.x1 - b.x0 - wide);
+        Some(OcrWord { text: one.into(), bbox: IBox { x0, x1: x0 + wide, ..b } })
+    }
+}
+
+/// Where the numbers beside the upright axis stand if each ring has one, to be read one by one: a number that touches its
+/// ring is not found as text. Left of the axis first, then right of it; the center has one too. What is no stronger than the grid is
+/// taken away, and each is cut to the ink left.
+pub fn number_places(src: &PixelSource, read: &SpiderRead, words: &[OcrWord]) -> Vec<Vec<(NumberPlace, OcrCrop)>> {
+    let (_, free) = with_its_number(words);
+    let numbers = numbers_of(&free);
+    let sized = |b: Vec<f64>| (!b.is_empty()).then(|| median(b));
+    let Some(high) = sized(numbers.iter().map(|n| high(&n.1)).collect()).or_else(|| sized(words.iter().map(|w| 0.85 * high(&w.bbox)).collect())) else { return Vec::new() };
+    // a number with something of the web read into it is too high: numbers are no larger than the names
+    let names: Vec<f64> = words.iter().filter(|w| w.text.chars().any(char::is_alphabetic)).map(|w| w.bbox.y1 - w.bbox.y0).collect();
+    let high = sized(names).map_or(high, |n| high.min(n));
+    let grid = SpiderGrid::of(src);
+    let (at, corners) = web_rings(&grid, read, (0.6 * high).max(2.0) as usize);
     if at.len() < 2 {
         return Vec::new();
     }
+    // nor do they reach from one ring to the next
+    let apart = median(at.windows(2).map(|w| (w[1] - w[0]) as f64).collect());
+    let high = high.min(0.85 * apart);
     let wide = 3.2 * high;
     let paper = paper_colour(src.data, src.width, src.height);
-    let over = 1.25 * strength_of_rings(src, read, at, corners, paper) + 10.0;
+    let over = 1.25 * strength_of_rings(src, read, &at, corners, paper) + 10.0;
     let text = text_color(src, if free.is_empty() { words } else { &free }, paper);
     let is_text = |x: usize, y: usize| {
         // between the paper and the text's color: a series drawn across a number is not
@@ -321,18 +372,36 @@ pub fn number_places(src: &PixelSource, read: &SpiderRead, words: &[OcrWord]) ->
         let t = (0..3).map(|k| to[k] * here[k]).sum::<f64>() / to.iter().map(|v| v * v).sum::<f64>().max(1.0);
         strength(src, x, y, paper) > over && (0..3).all(|k| (here[k] - t * to[k]).abs() < 24.0)
     };
-    [read.x - 0.15 * high - wide, read.x + 0.15 * high]
-        .map(|x0| {
+    let upright = read.axes[0].turn == 0.0;
+    // the way of each row, how far beside the axis it stands, how far off its rings, and the side that is fixed
+    let mut rows: Vec<((f64, f64), f64, f64, f64)> = Vec::new();
+    if upright {
+        rows.extend([((0.0, -1.0), -0.15 * high - wide / 2.0, 0.0, 1.0), ((0.0, -1.0), 0.15 * high + wide / 2.0, 0.0, 0.0)]);
+    }
+    // the way of a number that was read, where that is not up: the others stand on it too
+    let far = at.last().map_or(0.0, |r| *r as f64);
+    for (_, b) in &numbers {
+        let (dx, dy) = (middle(b).0 - read.x, middle(b).1 - read.y);
+        let long = dx.hypot(dy);
+        let share = if corners { between_axes(dx.atan2(-dy) - read.axes[0].turn, read.axes.len()) } else { 1.0 };
+        let off = at.iter().map(|r| long - *r as f64 * share).min_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or(0.0);
+        if (0.3 * far..1.2 * far).contains(&(long / share)) && (dy > 0.0 || dx.abs() > 0.17 * long) {
+            rows.push(((dx / long * share, dy / long * share), 0.0, off / share, 0.5));
+        }
+    }
+    rows.into_iter()
+        .map(|(way, aside, off, fixed)| {
             std::iter::once(0.0)
                 .chain(at.iter().map(|r| *r as f64))
                 .filter_map(|r| {
-                    let place = IBox { x0: x0.max(0.0), y0: (read.y - r - 0.7 * high).max(0.0), x1: (x0 + wide).min(src.width as f64), y1: (read.y - r + 0.7 * high).min(src.height as f64) };
+                    let (x, y) = (read.x + (r + off) * way.0 + aside, read.y + (r + off) * way.1);
+                    let place = IBox { x0: (x - wide / 2.0).max(0.0), y0: (y - 0.7 * high).max(0.0), x1: (x + wide / 2.0).min(src.width as f64), y1: (y + 0.7 * high).min(src.height as f64) };
                     // the number stands level with its ring, wherever its ink begins and ends
-                    ink_alone(src, &place, paper, &is_text).map(|crop| (place, crop))
+                    ink_alone(src, &place, paper, &is_text).map(|crop| (NumberPlace { r#box: place, fixed }, crop))
                 })
                 .collect()
         })
-        .to_vec()
+        .collect()
 }
 
 fn strength(src: &PixelSource, x: usize, y: usize, paper: [f64; 3]) -> f64 {
@@ -401,7 +470,14 @@ fn ink_alone(src: &PixelSource, b: &IBox, paper: [f64; 3], is_text: &dyn Fn(usiz
 /// The scale again, with what was read at those places among the words.
 pub fn rescale(src: &PixelSource, read: &mut SpiderRead, words: &[OcrWord]) {
     let numbers = numbers_of(&with_its_number(words).1);
-    set_scale(read, &SpiderGrid::of(src), Row::find(&numbers).as_ref(), &numbers);
+    let numbers = with_its_point(numbers);
+    let grid = SpiderGrid::of(src);
+    let row = Row::find(&numbers);
+    // every ring was looked at, so the next one is no answer
+    let size = row.as_ref().map_or(0.0, Row::size);
+    let (at, _) = web_rings(&grid, read, (0.4 * size).max(2.0) as usize);
+    let apart = median(at.windows(2).map(|w| (w[1] - w[0]) as f64).collect());
+    set_scale(read, &grid, row.as_ref(), &numbers, (0.4 * apart).min(OFF_ITS_RING * size));
 }
 
 /// The axes of the spider chart on this picture, from its pixels and the words read on it; None where there is none.
@@ -469,7 +545,7 @@ pub fn read_spider(src: &PixelSource, words: &[OcrWord]) -> Option<SpiderRead> {
     let start = (0..n).min_by(|a, b| up(axes[*a].turn).total_cmp(&up(axes[*b].turn))).unwrap_or(0);
     axes.rotate_left(start);
     let mut out = SpiderRead { x, y, center: None, axes, web: turns, at_ends };
-    set_scale(&mut out, &grid, row.as_ref(), &numbers);
+    set_scale(&mut out, &grid, row.as_ref(), &numbers, OFF_ITS_RING * row.as_ref().map_or(0.0, Row::size));
     Some(out)
 }
 
@@ -478,16 +554,33 @@ fn up(turn: f64) -> f64 {
     turn.min(TAU - turn + 1e-6)
 }
 
-fn set_scale(out: &mut SpiderRead, grid: &SpiderGrid, row: Option<&Row>, numbers: &[(f64, IBox)]) {
+/// A ring with corners runs closer to the center between two axes than at them: by this share, in this direction from the
+/// first axis. Beside an axis it is that axis's own: its numbers stand a little aside.
+fn between_axes(turn: f64, n: usize) -> f64 {
+    let one = TAU / n as f64;
+    let t = turn.rem_euclid(one);
+    if t.min(one - t) < BESIDE_AXIS { 1.0 } else { (one / 2.0).cos() / (t - one / 2.0).cos() }
+}
+/// Radians: some ten degrees.
+const BESIDE_AXIS: f64 = 0.17;
+
+fn set_scale(out: &mut SpiderRead, grid: &SpiderGrid, row: Option<&Row>, numbers: &[(f64, IBox)], off: f64) {
     let (x, y, n) = (out.x, out.y, out.axes.len());
     if let Some(r) = row.filter(|r| r.leads_from(x, y) > 0.2) {
         let u = r.way();
         let at: Vec<(f64, f64)> = r.numbers.iter().map(|(v, b)| (*v, (middle(b).0 - x) * u.0 + (middle(b).1 - y) * u.1)).collect();
         // the rings go through the numbers' places, whichever shape they have
         let first = out.axes[0].turn;
+        // a round web has no share to take: which of the two it is, the whole of its rings tells
+        let turn = r.numbers.iter().map(|q| (middle(&q.1).0 - x, middle(&q.1).1 - y)).max_by(|a, b| a.0.hypot(a.1).total_cmp(&b.0.hypot(b.1))).map_or(0.0, |(dx, dy)| dx.atan2(-dy));
+        let share = match between_axes(turn - first, n) {
+            s if s < 1.0 && !web_rings(grid, out, (0.6 * r.size()).max(2.0) as usize).1 => 1.0,
+            s => s,
+        };
         let fits = [Some((n, first)), None].map(|c| {
             let rings = grid.rings(x, y, c);
-            let s = scale_on_rings(&rings, &at, r.size());
+            let at: Vec<(f64, f64)> = at.iter().map(|(v, r)| (*v, if c.is_some() { r / share } else { *r })).collect();
+            let s = scale_on_rings(&rings, &at, r.size(), off);
             let fit = s.map_or(0.0, |(a, one)| at.iter().map(|n| rings.get((a + one * n.0).max(0.0).round() as usize).copied().unwrap_or(0.0)).sum::<f64>());
             (fit, s)
         });

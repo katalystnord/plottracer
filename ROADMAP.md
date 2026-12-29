@@ -113,7 +113,8 @@ of what was read is true.
 - [x] A thick line with round markers shed short pieces at the edges of its markers, as in that example
 - [x] A spider with three or four axes was often not recognized as one. Where the classifiers are unsure, the web and the
       names of the figure settle it: all of 60 drawn at random are recognized (51 before), and of 80 published ones 5 more
-- [ ] The numbers of a spider with three or four axes: on 10 of those 60 they are not found (*suggested by Claude*)
+- [x] The numbers of a spider with three or four axes were not found on 10 of those 60, now on 2. Of their 572 values 519 are
+      read (447 before), all within 5% of the range
 - [ ] Polar and ternary figures, which stop at their axes, and tilted pies
 - [x] It says which figures it doubts: after several pictures `plottracer read` names those that have something to check. Of 145
       published figures, 78% of those with nothing to check were read right, and 32% of the others

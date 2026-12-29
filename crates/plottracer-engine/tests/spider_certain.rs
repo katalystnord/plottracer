@@ -1,7 +1,8 @@
-//! When the web and the names of a figure settle that it is a spider chart, after classifiers that were unsure. The
-//! numbers are those of published figures (2026-12-29).
+//! When the web and the names of a figure settle that it is a spider chart, after classifiers that were unsure (the
+//! numbers are those of published figures, 2026-12-29), and the numbers looked for ring by ring.
 
-use plottracer_engine::spider_read::{SpiderAxis, SpiderRead};
+use plottracer_core::algorithms::find_lines::ink::Box as IBox;
+use plottracer_engine::spider_read::{NumberPlace, SpiderAxis, SpiderRead};
 
 fn read(axes: usize, named: usize, web: f64, at_ends: f64) -> SpiderRead {
     let axis = |i| SpiderAxis { turn: 0.0, name: (i < named).then(|| "a name".to_string()), at: 100.0, value: None };
@@ -30,4 +31,28 @@ fn names_or_a_web_alone_are_no_spider() {
     assert!(!read(5, 5, 19.7, 0.74).is_certain(0.0));
     assert!(!read(5, 5, 2.4, 0.80).is_certain(0.0));
     assert!(!read(28, 23, 30.4, 0.53).is_certain(0.02));
+}
+
+fn place(fixed: f64) -> NumberPlace {
+    NumberPlace { r#box: IBox { x0: 100.0, y0: 50.0, x1: 145.0, y1: 64.0 }, fixed }
+}
+
+#[test]
+fn a_speck_beside_a_number_is_no_part_of_it() {
+    let read = |t| place(1.0).number(t).map(|w| w.text);
+    assert_eq!(read("A
+25").as_deref(), Some("25"));
+    assert_eq!(read("120
+nns").as_deref(), Some("120"));
+    assert_eq!(read("jc"), None);
+    assert_eq!(read(""), None);
+}
+
+#[test]
+fn a_number_has_the_box_of_its_digits_at_the_side_that_is_fixed() {
+    // two digits of ten high are twelve wide
+    let across = |fixed| place(fixed).number("25").map(|w| (w.bbox.x0.round(), w.bbox.x1.round())).unwrap();
+    assert_eq!(across(1.0), (133.0, 145.0));
+    assert_eq!(across(0.0), (100.0, 112.0));
+    assert_eq!(across(0.5), (117.0, 129.0));
 }

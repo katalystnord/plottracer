@@ -345,13 +345,11 @@ impl Reader {
         }
         for side in number_places(&src, &read, &words) {
             let had = words.len();
-            for (b, crop) in side {
+            for (place, crop) in side {
                 let crop = upscale_for_ocr(&crop, OCR_MIN_HEIGHT);
                 let Some(crop) = Picture::new(&crop.data, crop.width, crop.height) else { continue };
                 let text = self.read_text(&crop, true, stop)?.text;
-                if text.bytes().any(|b| b.is_ascii_digit()) {
-                    words.push(plottracer_engine::legend_read::OcrWord { text, bbox: b });
-                }
+                words.extend(place.number(&text));
             }
             rescale(&src, &mut read, &words);
             if read.center.is_some() {

@@ -1,6 +1,7 @@
 # make.py FOLDER SEED N : random spider charts with their truth (round ones as matplotlib draws them, and cornered ones as
 # spreadsheets do). The figures beside this file are of `make.py FOLDER 1 120`: two is s001, raised s078, thin s048 and
-# round s090; three is s052 of `make.py FOLDER 34 60` with n drawn from [3, 4] only. score.py counts how well a whole folder is read.
+# round s090; three is s052 of `make.py FOLDER 34 60` with n drawn from [3, 4] only, as are slanted
+# (s026), halves (s037) and close (s059), whose truth is in numbers.json. score.py counts how well a whole folder is read.
 import json,os,random,sys,math
 import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt, numpy as np
 O=sys.argv[1]; os.makedirs(O,exist_ok=True); random.seed(int(sys.argv[2])); T={}
