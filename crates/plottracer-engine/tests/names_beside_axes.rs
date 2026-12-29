@@ -8,7 +8,7 @@ use plottracer_engine::label_calibration::{AxesFromLabels, AxisFromLabels};
 fn along_x(labels: &[(f64, f64, f64)]) -> Option<(usize, f64, f64)> {
     let none = |axis| AxisFromLabels { axis, outcome: Err("names".into()), pairs: vec![], unused: vec![], past: None };
     let labels = labels.iter().map(|&(x0, x1, h)| IBox { x0, y0: 310.0, x1, y1: 310.0 + h }).collect();
-    let read = AxesFromLabels { x: none('x'), y: none('y'), points: None, data_area: Some(DataArea { x: 100.0, y: 50.0, width: 400.0, height: 250.0 }), tick_labels: Some(labels), key: None, right: None };
+    let read = AxesFromLabels { x: none('x'), y: none('y'), points: None, data_area: Some(DataArea { x: 100.0, y: 50.0, width: 400.0, height: 250.0 }), tick_labels: Some(labels), bars: vec![], key: None, right: None };
     names_beside_axes(&read)[0].as_ref().map(|n| (n.count, n.first.0, n.last.0))
 }
 
@@ -35,7 +35,7 @@ fn level_names_stand_at_their_middles_and_words_far_from_even_are_joined() {
 fn up_y(at: &[f64], height: f64) -> Option<(usize, f64, f64)> {
     let none = |axis| AxisFromLabels { axis, outcome: Err("names".into()), pairs: vec![], unused: vec![], past: None };
     let labels = at.iter().enumerate().map(|(i, y)| IBox { x0: 20.0 + (i % 3) as f64, y0: y - height / 2.0, x1: 95.0, y1: y + height / 2.0 }).collect();
-    let read = AxesFromLabels { x: none('x'), y: none('y'), points: None, data_area: Some(DataArea { x: 100.0, y: 0.0, width: 400.0, height: 300.0 }), tick_labels: Some(labels), key: None, right: None };
+    let read = AxesFromLabels { x: none('x'), y: none('y'), points: None, data_area: Some(DataArea { x: 100.0, y: 0.0, width: 400.0, height: 300.0 }), tick_labels: Some(labels), bars: vec![], key: None, right: None };
     names_beside_axes(&read)[1].as_ref().map(|n| (n.count, n.first.1, n.last.1))
 }
 

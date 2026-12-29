@@ -380,7 +380,8 @@ pub fn picture_axes(dets: &[Detection], crop_reads: &[Vec<CropRead>], band_words
     let heights: Vec<f64> = text.iter().filter(|t| is_numeric(&t.str)).map(|t| t.size).collect();
     let px_per_pt = if heights.is_empty() { 1.2 } else { median(&heights) / 9.0 };
     let drawing = PlacedDrawing { shapes: label_ticks(&text, dets, px_per_pt), text: text.iter().map(|t| t.r#box).collect(), px_per_pt };
-    let read = pictures_own_words(read_axes_from_labels(&drawing, &text, width, height));
+    let bars = dets.iter().filter(|d| d.cls == "bar" && d.score >= DETECTION_AT).map(|d| d.r#box).collect();
+    let read = AxesFromLabels { bars, ..pictures_own_words(read_axes_from_labels(&drawing, &text, width, height)) };
     let tick_labels: Vec<IBox> = dets.iter().filter(|d| is_label_class(&d.cls) && d.score >= DETECTION_AT).map(|d| d.r#box).collect();
     let Some(pa) = plot_area(dets) else {
         return AxesFromLabels { tick_labels: Some(tick_labels), ..read };
@@ -551,7 +552,7 @@ pub fn on_axis_lines(read: &AxesFromLabels, lines: &AxisLines) -> AxesFromLabels
             })
             .collect()
     });
-    AxesFromLabels { x: mv(&read.x), y: mv(&read.y), points, data_area: None, tick_labels: None, key: None, right: read.right.clone() }
+    AxesFromLabels { x: mv(&read.x), y: mv(&read.y), points, data_area: None, tick_labels: None, bars: read.bars.clone(), key: None, right: read.right.clone() }
 }
 
 fn is_log(a: &AxisFromLabels) -> bool {

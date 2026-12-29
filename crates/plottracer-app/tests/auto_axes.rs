@@ -293,7 +293,7 @@ fn where_no_axis_is_found_the_graph_type_is_asked_about() {
     wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());
     assert!(a.has("If the figure is not of type XY, pick its own under Graph type in the top bar."), "{:?}", a.w().calib.refusal);
     a.shot("auto-other-type");
-    let nothing = || AxesFromLabels { x: no_axis('x'), y: no_axis('y'), points: None, data_area: None, tick_labels: None, key: None, right: None };
+    let nothing = || AxesFromLabels { x: no_axis('x'), y: no_axis('y'), points: None, data_area: None, tick_labels: None, bars: vec![], key: None, right: None };
     let w = &mut a.0.state_mut().w;
     w.suggestion.shown = Some("pie".into());
     w.place_axes(&nothing());
@@ -324,7 +324,7 @@ fn an_answer_about_another_figure_is_dropped() {
 /// The graph type suggested for a figure can come while its axes are being read: they are placed on the new type.
 #[test]
 fn a_suggested_type_that_comes_while_the_axes_are_read_gets_them() {
-    let fake = Fake { axes: Ok(AxesFromLabels { x: no_axis('x'), y: axis('y', false, &[(60.0, 660.0, 0.0), (60.0, 39.0, 70.0)]), points: None, data_area: None, tick_labels: None, key: None, right: None }), ..Fake::new() };
+    let fake = Fake { axes: Ok(AxesFromLabels { x: no_axis('x'), y: axis('y', false, &[(60.0, 660.0, 0.0), (60.0, 39.0, 70.0)]), points: None, data_area: None, tick_labels: None, bars: vec![], key: None, right: None }), ..Fake::new() };
     fake.ready.store(false, Ordering::Relaxed);
     let mut a = with_models("XY", "bar-grouped-viability");
     fake.give(&mut a);
@@ -452,7 +452,7 @@ fn a_bar_figure_s_scale_and_ticks_are_as_they_were_read() {
         points: None,
         data_area: Some(DataArea { x: 77.5, y: 39.3, width: 807.5, height: 621.0 }),
         tick_labels: Some(labels.to_vec()),
-        key: None,
+        bars: vec![], key: None,
         right: None,
     });
     *fake.names.lock().unwrap() = Ok(vec!["Flax", "Hemp", "Jute"]);
@@ -481,7 +481,7 @@ fn bars_that_lie_tick_their_box_by_themselves() {
     let area = Some(DataArea { x: 77.5, y: 39.3, width: 807.5, height: 621.0 });
     let beside = [150.0, 300.0, 450.0].map(|y| IBox { x0: 20.0, y0: y - 7.0, x1: 70.0, y1: y + 7.0 });
     let below = [150.0, 300.0, 450.0].map(|x| IBox { x0: x - 20.0, y0: 668.0, x1: x + 20.0, y1: 682.0 });
-    let along = AxesFromLabels { x: axis('x', false, &[(100.0, 660.0, 0.0), (800.0, 660.0, 70.0)]), y: no_axis('y'), points: None, data_area: area, tick_labels: Some(beside.to_vec()), key: None, right: None };
+    let along = AxesFromLabels { x: axis('x', false, &[(100.0, 660.0, 0.0), (800.0, 660.0, 70.0)]), y: no_axis('y'), points: None, data_area: area, tick_labels: Some(beside.to_vec()), bars: vec![], key: None, right: None };
     let up = AxesFromLabels { x: no_axis('x'), y: axis('y', false, &[(77.5, 600.0, 0.0), (77.5, 100.0, 50.0)]), tick_labels: Some(below.to_vec()), ..along.clone() };
     for (read, ticked, at, value) in [(along, "false", (450.0, 300.0), 35.0), (up, "true", (300.0, 350.0), 25.0)] {
         let mut fake = Fake::new();
@@ -506,7 +506,7 @@ fn a_break_the_numbers_show_is_placed_with_the_axis() {
     let mut y = axis('y', false, &[(68.0, 637.0, 0.0), (68.0, 437.0, 20.0)]);
     let plain = y.clone();
     y.past = Some(PastBreak { at: [68.0, 337.0], pairs: axis('y', false, &[(68.0, 237.0, 200.0), (68.0, 39.0, 299.0)]).pairs });
-    let of = |y| AxesFromLabels { x: axis('x', false, &[(68.0, 637.0, 0.0), (885.0, 637.0, 15.0)]), y, points: None, data_area: None, tick_labels: None, key: None, right: None };
+    let of = |y| AxesFromLabels { x: axis('x', false, &[(68.0, 637.0, 0.0), (885.0, 637.0, 15.0)]), y, points: None, data_area: None, tick_labels: None, bars: vec![], key: None, right: None };
     let detected = |kind: &str, y| {
         let mut fake = Fake::new();
         fake.axes = Ok(of(y));
@@ -540,7 +540,7 @@ fn a_break_the_numbers_show_is_placed_with_the_axis() {
 #[test]
 fn axes_read_apart_give_up_the_shared_corner() {
     let mut fake = Fake::new();
-    fake.axes = Ok(AxesFromLabels { x: axis('x', false, &[(200.0, 640.0, 5.0), (600.0, 640.0, 10.0)]), y: no_axis('y'), points: None, data_area: None, tick_labels: None, key: None, right: None });
+    fake.axes = Ok(AxesFromLabels { x: axis('x', false, &[(200.0, 640.0, 5.0), (600.0, 640.0, 10.0)]), y: no_axis('y'), points: None, data_area: None, tick_labels: None, bars: vec![], key: None, right: None });
     let mut a = App::over("XY", "xy-stress-strain");
     fake.give(&mut a);
     a.mark((68.0, 39.0), (885.0, 637.0));
@@ -730,7 +730,7 @@ fn the_right_axis_is_taken_also_where_the_first_graph_has_other_units() {
 #[test]
 fn an_answer_about_another_graph_is_dropped() {
     let mut fake = Fake::new();
-    fake.axes = Ok(AxesFromLabels { x: axis('x', false, &[(200.0, 640.0, 5.0), (600.0, 640.0, 10.0)]), y: axis('y', false, &[(60.0, 660.0, 0.0), (60.0, 39.0, 70.0)]), points: None, data_area: None, tick_labels: None, key: None, right: None });
+    fake.axes = Ok(AxesFromLabels { x: axis('x', false, &[(200.0, 640.0, 5.0), (600.0, 640.0, 10.0)]), y: axis('y', false, &[(60.0, 660.0, 0.0), (60.0, 39.0, 70.0)]), points: None, data_area: None, tick_labels: None, bars: vec![], key: None, right: None });
     let mut a = App::over("XY", "xy-stress-strain");
     a.0.state_mut().auto_axes.reader = Some(Box::new(fake.clone()));
     a.press(DETECT);

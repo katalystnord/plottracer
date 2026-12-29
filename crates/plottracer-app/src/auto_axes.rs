@@ -488,10 +488,7 @@ impl Workspace {
                     bars = turned;
                 }
             }
-            self.calib.label_row = bars.as_ref().and_then(|b| b.categories.as_ref()).map(|c| {
-                let r = &c.label_row;
-                CropRect { x: r.x, y: r.y, width: r.width, height: r.height }
-            });
+            self.calib.label_row = bars.as_ref().and_then(|b| b.categories.as_ref()?.names).map(|r| CropRect { x: r.x, y: r.y, width: r.width, height: r.height });
             let Some(bars) = bars else { return Some(NONE_FIXED.into()) };
             if bars.other_way_round {
                 return Some(
@@ -513,6 +510,9 @@ impl Workspace {
             }
             self.place_break("isBroken", "b", if lying { &read.x } else { &read.y });
             if let Some(c) = &bars.categories {
+                if c.names.is_none() {
+                    self.notice = Some("No names were found along the bars, so the categories are placed where the bars themselves stand. Check that they are right.".into());
+                }
                 // the first row of a forest plot is the one at the top, as it is read
                 let (first, last) = if forest && c.first.1 > c.last.1 { (c.last, c.first) } else { (c.first, c.last) };
                 // the labels are centered on their categories, so the ticks are too

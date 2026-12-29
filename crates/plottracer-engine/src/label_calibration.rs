@@ -137,6 +137,9 @@ pub struct AxesFromLabels {
     pub data_area: Option<DataArea>,
     /// The boxes of every tick label the picture reader's detector found, numbers or not.
     pub tick_labels: Option<Vec<IBox>>,
+    /// The bars the picture reader's detector found. New in 3.8.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bars: Vec<IBox>,
     /// The color key, when the picture reader's detector found one's numbers; Err says why it could not be read.
     #[serde(default)]
     pub key: Option<Result<crate::heatmap_axes::KeyFromLabels, String>>,
@@ -1185,7 +1188,7 @@ fn read_axes(d: &PlacedDrawing, text: &[PlacedText], width: f64, height: f64, co
     } else {
         None
     };
-    let mut read = AxesFromLabels { x, y, points, data_area: None, tick_labels: None, key: None, right: None };
+    let mut read = AxesFromLabels { x, y, points, data_area: None, tick_labels: None, bars: Vec::new(), key: None, right: None };
     read.right = right.filter(|r| drawn_frame(d, &read).is_none_or(|plot| beside(r, &plot)));
     read
 }
