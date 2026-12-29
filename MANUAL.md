@@ -1133,7 +1133,8 @@ such as `--x-values 0.5`, gives one table at common X values.
 **read** does what the automatic buttons do: it recognizes the graph type (or takes yours from `--type`; bubbles, mosaics,
 stacked bars, candlesticks and forest plots are told by their marks), detects the axes
 and the legend, takes the names printed along a category axis, and extracts the series. It saves a project for each picture, to open and check, and prints what is
-worth checking in it, such as a second Y axis whose series it read on the first one. With `--out -` or a file for `--out`
+worth checking in it, such as a second Y axis whose series it read on the first one. After several pictures it names
+those that have something to check, which are the ones to open first. With `--out -` or a file for `--out`
 you get the data alone. A picture whose axes it cannot read is named, with the reason, and gets no file.
 
 On Windows, `start /wait plottracer ...` makes the command prompt wait until it is done.

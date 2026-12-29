@@ -51,7 +51,7 @@ use plottracer_engine::heatmap_run::AxisKind;
 use plottracer_engine::image_edit::{with_masks_blanked, CropRect};
 use plottracer_engine::legend_read::{entry_of, legend_pairs, legend_samples, name_of, sample_boxes, read_legend_from_drawing, read_legend_from_pixels, LegendEntry, tell_apart_by_second_ink};
 use plottracer_engine::line_edits::{thin_found_line, FoundRole, THIN_STEP};
-use plottracer_engine::seen_markers::{a_scatter_plot, loose_markers, may_be_markers, share_seen_markers, too_few_for_lines, SeenMarker, Shared};
+use plottracer_engine::seen_markers::{a_scatter_plot, loose_markers, marker_inks, may_be_markers, share_seen_markers, too_few_for_lines, SeenMarker, Shared};
 use plottracer_engine::marker_series::{self, MarkerSeriesPlan, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
 use plottracer_engine::picture_axes::{legend_from_detections, Detection, DETECTION_AT};
 use plottracer_engine::spider_trace_run::run_spider_trace;
@@ -808,6 +808,14 @@ impl Workspace {
                 (entries, error_bars) = self.entries_to_read(&img, None)?;
             }
         }
+        let mut markers = None;
+        let by_markers = entries.len();
+        if legend.is_none() {
+            for (colour, b) in self.colors_of_the_markers(&img, &entries, &mut markers) {
+                entries.push(LegendEntry { name: String::new(), colour: Some(colour), sample: Some(plottracer_engine::legend_read::SampleKind::Marker), text_box: b, sample_box: None });
+                error_bars.push(None);
+            }
+        }
         self.extraction.other_bubbles = if self.reads_bubbles() || self.reads_mosaic() || self.reads_boxes() { entries.iter().filter_map(|e| e.colour).collect() } else { Vec::new() };
         self.extraction.every_bubble |= self.session.color_is_value();
         let key_said = self.key_from_legend();
@@ -843,7 +851,8 @@ impl Workspace {
             read_any: false,
             lines_read: false,
             any_places: false,
-            markers: None,
+            markers,
+            by_markers,
             scatter_plot: None,
             no_data: 0,
             entries,
@@ -861,6 +870,7 @@ impl Workspace {
             _ => (0..run.plan.len()).for_each(|n| self.auto_step(&mut run, n)),
         }
         self.leave_out_floating(&mut run);
+        self.once_only(&mut run);
         self.clear_left_out(&mut run);
         self.at_the_names(&mut run);
         self.name_tiles();
@@ -900,6 +910,59 @@ impl Workspace {
             self.extraction.said.refusal = Some("No series could be read: none of the legend\u{2019}s colors was found inside the data area.".into());
         }
         Ok(())
+    }
+
+    /// The colors of a scatter plot's markers that no entry has: one marker does not spread over the plot, as an ink must to
+    /// be found by itself.
+    fn colors_of_the_markers(&mut self, img: &Raster, entries: &[LegendEntry], markers: &mut Option<Result<Vec<SeenMarker>, String>>) -> Vec<(Rgb, Box)> {
+        if self.drawing().is_some() || self.session.get_config().id != "xy" {
+            return Vec::new();
+        }
+        let Some(readers) = self.extraction.inputs.readers.clone() else { return Vec::new() };
+        let Ok(seen) = markers.get_or_insert_with(|| readers.markers(img)) else { return Vec::new() };
+        let shared = Shared {
+            rgba: &img.rgba,
+            width: img.width,
+            height: img.height,
+            paper: paper_colour(&img.rgba, img.width, img.height),
+            region: self.region_box(img.width, img.height),
+            not_data: &self.mask_boxes(0.0),
+            ink: [0.0; 3],
+            other_inks: &[],
+            samples: &[],
+            other_samples: &[],
+        };
+        marker_inks(seen, &shared, &entries.iter().filter_map(|e| e.colour).collect::<Vec<_>>())
+    }
+
+    /// Markers in two shades of a color, a rim and a middle, are read once for each: of two series nobody named that stand
+    /// on the same places, the one with fewer points goes.
+    fn once_only(&mut self, run: &mut AutoRun) {
+        if run.scatter_plot != Some(true) {
+            return;
+        }
+        let unnamed: Vec<usize> = (0..run.entries.len()).filter(|&e| run.entries[e].name.is_empty() && run.said[e].is_some()).collect();
+        for (k, &entry) in unnamed.iter().enumerate() {
+            let of = |s: &Self, e: usize| {
+                let name = run.name(e);
+                let i = s.session.all_series().iter().position(|d| d.name == name)?;
+                (s.session.found_line_id(i as i64).is_none()).then(|| (i, s.session.all_series()[i].all_points().iter().map(|p| (p.x, p.y)).collect::<Vec<_>>()))
+            };
+            let Some((i, mine)) = of(self, entry).filter(|m| !m.1.is_empty()) else { continue };
+            let again = unnamed.iter().enumerate().filter(|(o, _)| *o != k).filter_map(|(o, &e)| Some((o, of(self, e)?.1))).any(|(o, other)| {
+                let on = mine.iter().filter(|p| other.iter().any(|q| (p.0 - q.0).hypot(p.1 - q.1) <= 3.0)).count();
+                on * 5 >= mine.len() * 4 && (other.len() > mine.len() || (other.len() == mine.len() && o < k))
+            });
+            if again {
+                self.session.set_active_dataset(i as i64);
+                self.session.clear_points();
+                run.said[entry] = None;
+                if self.session.series_count() > 1 {
+                    self.session.remove_dataset(i as i64);
+                    after_removal(&mut run.into_of, i);
+                }
+            }
+        }
     }
 
     /// The only series there is cannot be removed when its color turns out to be no data: once others are read, it is.
@@ -1156,7 +1219,7 @@ impl Workspace {
         let into = self.open_series(run, n, &name, colour);
         let hex = rgb_to_hex(colour);
         // read as a line, but on the figure its ink is markers that no line joins
-        let loose = if tool == AutoExtractTool::Lines { self.loose_markers(run, entry, colour, &shares) } else { None };
+        let loose = if tool == AutoExtractTool::Lines || entry >= run.by_markers { self.loose_markers(run, entry, colour, &shares) } else { None };
         let read_as_line = tool == AutoExtractTool::Lines && loose.is_none();
         let tool = if loose.is_some() { AutoExtractTool::Points } else { tool };
         match tool {
@@ -1174,9 +1237,7 @@ impl Workspace {
                 let bars = std::mem::take(&mut run.bars);
                 self.trace_color(&hex, tool == AutoExtractTool::Points, Some(&bars));
                 run.bars = bars;
-                if tool == AutoExtractTool::Points {
-                    self.names_are_no_markers(run, into, entry, colour, &shares);
-                }
+                let edges = tool == AutoExtractTool::Points && self.names_are_no_markers(run, into, entry, colour, &shares);
                 let points = self.points_in(&[into]);
                 let along_axes = self.session.get_config().auto_extract_kind == Some(AutoExtractKind::AlongAxes);
                 if points == 0 && along_axes && run.into_of[n].is_none() && run.entries[entry].name.is_empty() {
@@ -1187,7 +1248,7 @@ impl Workspace {
                 if points == 0 && tool == AutoExtractTool::Points && run.scatter_plot == Some(true) && run.entries[entry].name.is_empty() {
                     self.session.remove_dataset(into as i64);
                     after_removal(&mut run.into_of, into);
-                    run.no_data += 1;
+                    run.no_data += usize::from(!edges);
                     return;
                 }
                 if points == 0 {
@@ -1215,22 +1276,24 @@ impl Workspace {
 
     /// Markers read by their color, on a scatter plot, that mostly are none: letters of the same color, or the edges of
     /// another color's markers. The markers seen take their place; where none is seen of a color nobody named, nothing.
-    fn names_are_no_markers(&mut self, run: &mut AutoRun, into: usize, entry: usize, colour: Rgb, shares: &[usize]) {
+    /// True where they are another's edges.
+    fn names_are_no_markers(&mut self, run: &mut AutoRun, into: usize, entry: usize, colour: Rgb, shares: &[usize]) -> bool {
         let own = self.loose_markers(run, entry, colour, shares).unwrap_or_default();
         if run.scatter_plot != Some(true) {
-            return;
+            return false;
         }
         let places: Vec<Point2D> = self.session.all_series()[into].all_points().iter().map(|p| Point2D { x: p.x, y: p.y }).collect();
-        let Some((may, others)) = self.of_the_markers(run, entry, colour, shares, |seen, s| may_be_markers(&places, seen, s)) else { return };
+        let Some((may, others)) = self.of_the_markers(run, entry, colour, shares, |seen, s| may_be_markers(&places, seen, s)) else { return false };
         let some = may.iter().filter(|m| **m).count() * 2 >= places.len();
         let anothers = own.is_empty() && others * 2 >= places.len();
         let named = !run.entries[entry].name.is_empty();
         if (some && !anothers) || (own.is_empty() && named) {
-            return;
+            return false;
         }
         self.session.set_active_dataset(into as i64);
         self.session.clear_points();
         self.session.add_segment_fill_points(&own.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>());
+        anothers
     }
 
     /// What was read as lines on a scatter plot, in an ink nobody named and without a marker: a line across at least half
@@ -1872,6 +1935,8 @@ struct AutoRun {
     lines_read: bool,
     /// What the marker model saw, asked once.
     markers: Option<Result<Vec<SeenMarker>, String>>,
+    /// The entries from this one on were found by their markers, not by their ink.
+    by_markers: usize,
     /// Whether the figure is a scatter plot by its markers, asked once.
     scatter_plot: Option<bool>,
     /// The colors nobody named that were left out: they have no markers and draw no line across such a figure.

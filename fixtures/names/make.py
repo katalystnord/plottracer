@@ -59,6 +59,32 @@ def scatter(name, points, trend=None):
 ALLOYS = [("PbTe", 2.4, 22), ("ZnSb", 3.6, 36), ("Filled ones", 5.8, 48), ("Bi2Te3", 7.4, 31), ("AgPbSbTe", 9.1, 66), ("SiGe", 10.3, 44), ("Quantum dots", 11.6, 84), ("CoSb3", 12.9, 58)]
 scatter("scatter-names", ALLOYS)
 scatter("scatter-names-trend", ALLOYS, trend=(18, 4.2))
+def own_colors(name, points):
+    """Every point in a color of its own, its name in black beside it, no legend."""
+    fig, ax = plt.subplots(figsize=(7.5, 5), dpi=100)
+    for (label, x, y), c in zip(points, ["#00c000", "#0000e0", "#ff8c1a", "#e00000", "#c000c0", "#00b8b8", "#8c564b", "#d8c000"]):
+        ax.plot([x], [y], "o", color=c, ms=8)
+        ax.annotate(label, (x, y), xytext=(9, -4), textcoords="offset points", fontsize=11)
+    ax.set(xlim=(0, 16), ylim=(0, 100), xlabel="Time (h)", ylabel="Yield (%)")
+    fig.tight_layout()
+    fig.savefig(os.path.join(HERE, name + ".png"), metadata={"Software": None})
+    plt.close(fig)
+    truth[name] = {"points": [[x, y] for _, x, y in points]}
+
+
+def two_shades(name, points):
+    """Markers with a rim in a grayer shade of their color."""
+    fig, ax = plt.subplots(figsize=(7.5, 5), dpi=100)
+    ax.plot([p[1] for p in points], [p[2] for p in points], "o", mfc="#4474fc", mec="#55689a", mew=1.8, ms=11)
+    ax.set(xlim=(0, 16), ylim=(0, 100), xlabel="Time (h)", ylabel="Yield (%)")
+    fig.tight_layout()
+    fig.savefig(os.path.join(HERE, name + ".png"), metadata={"Software": None})
+    plt.close(fig)
+    truth[name] = {"points": [[x, y] for _, x, y in points]}
+
+
+own_colors("scatter-own-colors", ALLOYS)
+two_shades("scatter-two-shades", ALLOYS)
 SOLVENTS = ["Acetone", "Ethyl acetate", "Tetrahydrofuran", "Methanol", "Dichloromethane", "Toluene", "Diethyl ether"]
 lines("lines-crossing", SOLVENTS, {"Fresh": [22, 35, 61, 48, 40, 55, 30], "Aged": [58, 41, 33, 52, 63, 28, 44], "Washed": [12, 18, 25, 21, 30, 38, 52]})
 bars("bars-slanted-names", SOLVENTS, {"Fresh": [22, 35, 61, 48, 40, 55, 30], "Aged": [58, 41, 33, 52, 63, 28, 44]})

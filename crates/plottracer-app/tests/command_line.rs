@@ -226,6 +226,10 @@ fn case_9_10_and_11_pictures_are_read_into_projects_to_check() {
     let r = run(&["read", at(&lines), at(&pie), at(&bars), "--to", "csv", "--out", at(&d)]);
     assert_eq!(r.code, 1);
     assert!(r.err.contains("pie-filler-composition.png: not read, as Pie") && r.err.contains("2 of 3 done"), "{}", r.err);
+    // the figure whose lines have markers is one to look at, the bars are not, and the pie was not read
+    let last = r.err.split("2 of 3 done.").nth(1).unwrap();
+    assert!(last.contains("Read with nothing to check: 1. Look first at this one:\n  ") && last.contains("xy-multiseries-modulus.png"), "{last}");
+    assert!(!last.contains("bar-grouped") && !last.contains("pie-filler"), "{last}");
     assert!(!d.join("pie-filler-composition.zip").exists());
     assert!(!r.err.contains("capturing"), "nothing is said of a window there is not: {}", r.err);
     assert!(r.err.contains("check: Blend A has 9 markers") && !r.err.contains("Undo"), "{}", r.err);
@@ -464,6 +468,26 @@ fn names_and_outlines_on_a_scatter_plot_are_no_series() {
         let points = got.iter().map(|s| s["points"].as_array().unwrap()).find(|p| p.len() == want.len()).unwrap_or_else(|| panic!("{figure}: {}", said.err));
         for w in want {
             let near = |p: &serde_json::Value| (p["X"].as_f64().unwrap() - w[0].as_f64().unwrap()).abs() < 0.1 && (p["Y"].as_f64().unwrap() - w[1].as_f64().unwrap()).abs() < 0.8;
+            assert!(points.iter().any(near), "{figure}: {w} in {points:?}");
+        }
+    }
+}
+
+/// 3.8: a point is recorded once and only once: where each has a color of its own, and where one has two shades.
+#[test]
+fn every_point_of_a_scatter_plot_is_recorded_once() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/names/names.json"))).unwrap();
+    for (figure, series) in [("scatter-own-colors", 8), ("scatter-two-shades", 1)] {
+        let out = folder("scatter-once").join(format!("{figure}.json"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/names/{figure}.png"))), "--to", "json", "--out", at(&out)]);
+        let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+        let got = got["series"].as_array().unwrap();
+        assert_eq!(got.len(), series, "{figure}: {}", said.err);
+        let points: Vec<&serde_json::Value> = got.iter().flat_map(|s| s["points"].as_array().unwrap()).collect();
+        let want = truth[figure]["points"].as_array().unwrap();
+        assert_eq!(points.len(), want.len(), "{figure}: {}", said.err);
+        for w in want {
+            let near = |p: &&serde_json::Value| (p["X"].as_f64().unwrap() - w[0].as_f64().unwrap()).abs() < 0.1 && (p["Y"].as_f64().unwrap() - w[1].as_f64().unwrap()).abs() < 0.8;
             assert!(points.iter().any(near), "{figure}: {w} in {points:?}");
         }
     }

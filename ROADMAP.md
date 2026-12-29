@@ -74,7 +74,7 @@ of what was read is true.
 |---|---|---|---|
 | Vertical bars | 9 of 30, now 13 | 12, now 20 | 11, now 1 |
 | Lines | 6 of 30, now 8 | 8, now 10 | 5, now 1 |
-| Scatter | 4 of 30, with 3.6: 6, now 8 | 6, with 3.6: 9, now 11 | 2, now 0 |
+| Scatter | 4 of 30, with 3.6: 6, now 9 | 6, with 3.6: 9, now 14 | 2, now 0 |
 | Horizontal bars | 0 of 30, with 3.6: 10, now 12 | 0, with 3.6: 15, now 18 | 29, with 3.6: 5, now 0 |
 | Box plots | 0 of 30, with 3.5: 15 | 0, with 3.5: 22, now 23 | 4, now 2 |
 
@@ -86,12 +86,14 @@ of what was read is true.
       ticks by a constant step
 - [x] On a scatter plot with no legend, printed names, underlines and outlines were read as series of their own. The figure's
       markers together say it is a scatter plot, and a color without markers is then data only where it draws a line across the
-      plot. Of 103 published scatter plots whose axes were set by hand, 51 are read right, from 45; of 312 line charts 115, from 114
+      plot. Of 103 published scatter plots whose axes were set by hand, 52 are read right, from 45; of 312 line charts 115, from 114
+- [x] A scatter plot whose points have a color each: every one is recorded. Markers in two shades are recorded once
 - [ ] With no legend, the mixed shades of bands over each other are read as series (`fixtures/bands/three.png`)
 - [ ] Error bars and bands recorded without being asked for
 - [ ] Pie, spider, polar and ternary figures, which stop at their axes (*suggested: the center of a pie and the spokes of a
       radar chart first*)
-- [ ] It says which figures it doubts, with the second check of 3.7
+- [x] It says which figures it doubts: after several pictures `plottracer read` names those that have something to check. Of 145
+      published figures, 78% of those with nothing to check were read right, and 32% of the others
 - [ ] The same 150 figures measured again after each release
 
 ## 3.9: the data and plot model reviewed

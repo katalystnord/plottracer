@@ -415,6 +415,8 @@ const DOT: f64 = 3.0;
 /// Fewer than `MANY` and smaller than `DASH`, px, can be a few dashes of a dashed line.
 const MANY: usize = 5;
 const DASH: f64 = 5.0;
+/// Two markers' colors this far apart are two series' colors, not one's shades.
+const OWN_COLOR: f64 = 60.0;
 /// The part of them that stands free is larger than the part with ink leaving on two sides by this much, at least. A line
 /// goes in and out of its markers; in a crowd they touch, mostly on one side.
 const FREER: f64 = 0.1;
@@ -445,6 +447,32 @@ fn stand_free(mine: &[(&SeenMarker, Rgb)], s: &Shared) -> bool {
 pub fn a_scatter_plot(seen: &[SeenMarker], s: &Shared) -> bool {
     let all = in_the_plot(seen, s);
     all.len() >= MANY && stand_free(&all, s)
+}
+
+/// The colors of a scatter plot's markers that are none of `known`, the most markers first, each with the box round its
+/// markers: a color of one marker, or of a few close together, is no less a series. Nothing where it is no scatter plot.
+/// New in 3.8.
+pub fn marker_inks(seen: &[SeenMarker], s: &Shared, known: &[Rgb]) -> Vec<(Rgb, IBox)> {
+    let mut found: Vec<(Rgb, IBox, usize)> = Vec::new();
+    if !a_scatter_plot(seen, s) {
+        return Vec::new();
+    }
+    for (m, ink) in in_the_plot(seen, s) {
+        if known.iter().any(|&k| apart(ink, k) < OWN_COLOR) {
+            continue;
+        }
+        let r = m.width / 2.0;
+        let b = IBox { x0: m.x - r, y0: m.y - r, x1: m.x + r, y1: m.y + r };
+        match found.iter_mut().find(|f| apart(ink, f.0) < OWN_COLOR) {
+            Some(f) => {
+                f.1 = IBox { x0: f.1.x0.min(b.x0), y0: f.1.y0.min(b.y0), x1: f.1.x1.max(b.x1), y1: f.1.y1.max(b.y1) };
+                f.2 += 1;
+            }
+            None => found.push((ink, b, 1)),
+        }
+    }
+    found.sort_by_key(|f| std::cmp::Reverse(f.2));
+    found.into_iter().map(|f| (f.0, f.1)).collect()
 }
 
 /// The markers of `s.ink`, where they are no line's: a scatter plot's, whatever else is drawn in that ink. None where a line

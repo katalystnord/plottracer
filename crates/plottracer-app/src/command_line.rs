@@ -207,6 +207,8 @@ struct Run<'a> {
     out: &'a mut dyn Write,
     err: &'a mut dyn Write,
     written: HashSet<PathBuf>,
+    /// The figures read with something to check.
+    to_check: Vec<PathBuf>,
 }
 
 /// Do as the arguments say. `models` is asked for only when a picture is to be read. Gives the exit code.
@@ -236,7 +238,7 @@ pub fn run(args: &[String], models: impl FnOnce() -> Models, out: &mut dyn Write
     }
     let models = wish.read.then(models);
     let wish = Wish { files: files.clone(), ..wish };
-    let mut run = Run { wish, out, err, written: HashSet::new() };
+    let mut run = Run { wish, out, err, written: HashSet::new(), to_check: Vec::new() };
     let mut failed = 0;
     for f in &files {
         let done = match &models {
@@ -250,6 +252,15 @@ pub fn run(args: &[String], models: impl FnOnce() -> Models, out: &mut dyn Write
     }
     if files.len() > 1 {
         let _ = writeln!(run.err, "{} of {} done.", files.len() - failed, files.len());
+        // of 145 published figures, 78% of those with nothing to check were read right, and 32% of the others
+        if models.is_some() {
+            let sure = files.len() - failed - run.to_check.len();
+            let look = match run.to_check.len() { 0 => ".".into(), 1 => ". Look first at this one:".into(), n => format!(". Look first at these {n}:") };
+            let _ = writeln!(run.err, "Read with nothing to check: {sure}{look}");
+            for f in &run.to_check {
+                let _ = writeln!(run.err, "  {}", f.display());
+            }
+        }
     }
     i32::from(failed > 0)
 }
@@ -344,6 +355,10 @@ impl Run<'_> {
         said.extend(found.said.refusal.clone().or_else(|| app.w.calib.refusal.clone()));
         said.extend(second_axis.then(|| "check: there is a second Y axis at the right, and its series were read on the numbers of the left one. Open the project, add a graph for that axis and read them on it.".to_string()));
         said.extend(found.places.iter().map(|p| format!("check: {}", app.w.place_text(p))));
+        let doubt = |s: &String| s.starts_with("check: ") || s.contains(", see Places to check") || s.contains("they disagree at");
+        if said.iter().any(doubt) || (self.wish.kind.is_none() && app.w.suggestion.shown.is_none()) {
+            self.to_check.push(file.to_path_buf());
+        }
         self.say(file, &format!("read as {kind}"));
         for s in said {
             let _ = writeln!(self.err, "  {s}");
