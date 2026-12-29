@@ -9,7 +9,7 @@ umask 022
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 cd "$root"
-version=${1:-3.6.0-dev$(date +%Y%m%d.%H%M)}
+version=${1:-3.7.0-dev$(date +%Y%m%d.%H%M)}
 export PLOTTRACER_VERSION=$version
 
 # the part of an AppImage that opens it: the AppImage project's own (MIT), which needs no libfuse2
