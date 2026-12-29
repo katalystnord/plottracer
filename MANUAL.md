@@ -647,7 +647,7 @@ section is the same by hand.
 **Bands.** The same press reads a shaded band around a line: a confidence interval, a standard
 deviation, a range. At every point of the line both edges are recorded, in the same columns an
 error bar has, and drawn on the figure as two lines. Bands of several lines may lie over each
-other; each line gets its own. A band inside a wider one gives both, the wider one as
+other; each line gets its own. Give every such line its points first: its color tells its band from the others. A band inside a wider one gives both, the wider one as
 series of their own named "outer", which are exported with **All series**. Where the band runs out of the figure, or its edge cannot be told, nothing is recorded
 there and the place is listed in **Places to check**. Put the points on the line first, by hand
 or with **Auto-extract**, which says when a band lies around a line.

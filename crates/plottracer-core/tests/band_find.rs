@@ -1,7 +1,7 @@
 //! `docs/v3.4-bands-cases.md`: the edges of a band around a line, against where matplotlib put them.
 mod common;
 use common::{read_png, repo_root};
-use plottracer_core::algorithms::band_find::{find_band, Band, OnLine};
+use plottracer_core::algorithms::band_find::{find_band, find_band_among, Band, OnLine};
 use plottracer_core::algorithms::error_bar_find::{ErrorEnd, Point2D, RasterImage};
 use serde_json::Value;
 
@@ -14,6 +14,15 @@ fn figure(name: &str) -> Value {
     all[name].clone()
 }
 
+fn ink(s: &Value) -> [f64; 3] {
+    [0, 1, 2].map(|i| s["color"][i].as_f64().unwrap())
+}
+
+/// The colors of the other lines on the figure.
+fn others(f: &Value, but: &str) -> Vec<[f64; 3]> {
+    f["series"].as_object().unwrap().iter().filter(|o| o.0 != but).map(|o| ink(o.1)).collect()
+}
+
 fn read(name: &str, series: &str) -> (Option<Band>, Value) {
     let f = figure(name);
     let s = f["series"][series].clone();
@@ -23,9 +32,7 @@ fn read(name: &str, series: &str) -> (Option<Band>, Value) {
         along: Point2D { x: 0.0, y: -1.0 },
         reach: [p[1], img.height as f64 - p[1]],
     }).collect();
-    let c = &s["color"];
-    let ink = [0, 1, 2].map(|i| c[i].as_f64().unwrap());
-    (find_band(&RasterImage { data: &img.data, width: img.width, height: img.height }, &line, Some(ink)), s)
+    (find_band_among(&RasterImage { data: &img.data, width: img.width, height: img.height }, &line, Some(ink(&s)), &others(&f, series)), s)
 }
 
 /// How far each edge is from where it was drawn, px; None where none was found.
@@ -57,6 +64,12 @@ fn both_edges_of_a_band_are_found_over_a_grid() {
 fn bands_lying_over_each_other_are_told_apart() {
     check("two", "A", 0.9);
     check("two", "B", 0.9);
+}
+#[test]
+fn three_bands_that_hardly_lie_alone_anywhere_are_told_apart() {
+    for name in ["A", "B", "C"] {
+        check("three", name, 0.9);
+    }
 }
 #[test]
 fn a_gray_band_on_a_gray_panel_is_not_the_panel() {
@@ -154,8 +167,7 @@ fn many_figures() {
         let (width, height) = (i.width as usize, i.height as usize);
         for (n, s) in f["series"].as_object().unwrap() {
             let line: Vec<OnLine> = points(&s["line"]).iter().map(|p| OnLine { at: Point2D { x: p[0], y: p[1] }, along: Point2D { x: 0.0, y: -1.0 }, reach: [p[1], height as f64 - p[1]] }).collect();
-            let ink = [0, 1, 2].map(|i| s["color"][i].as_f64().unwrap());
-            let Some(b) = find_band(&RasterImage { data: &data, width, height }, &line, Some(ink)) else {
+            let Some(b) = find_band_among(&RasterImage { data: &data, width, height }, &line, Some(ink(s)), &others(f, n)) else {
                 missed += 1;
                 println!("{name} {n}: none ({})", f["style"]);
                 continue;

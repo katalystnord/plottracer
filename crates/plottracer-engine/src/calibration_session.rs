@@ -4392,7 +4392,7 @@ impl CalibrationSession {
 
     /// The shaded band the figure draws around a series, if any, and the series' points in the order of its line.
     pub fn band_around(&self, index: usize, image: &plottracer_core::algorithms::error_bar_find::RasterImage) -> Option<(Vec<(f64, f64)>, plottracer_core::algorithms::band_find::Band)> {
-        use plottracer_core::algorithms::band_find::{find_band, OnLine};
+        use plottracer_core::algorithms::band_find::{find_band_among, OnLine};
         use plottracer_core::algorithms::error_capture::cap_free_direction;
         let axes = self.axes_any()?;
         let ds = self.datasets.get(index)?;
@@ -4424,7 +4424,9 @@ impl CalibrationSession {
         let way = line.first()?.1.along;
         line.sort_by(|a, b| (a.0.1 * way.x - a.0.0 * way.y).total_cmp(&(b.0.1 * way.x - b.0.0 * way.y)));
         let on: Vec<OnLine> = line.iter().map(|l| l.1).collect();
-        let band = find_band(image, &on, Some(rgb_of(&ds.color_rgb)))?;
+        // the other lines on the figure, whose bands may lie over this one
+        let others: Vec<_> = self.datasets.iter().enumerate().filter(|(i, d)| *i != index && d.get_count() > 1 && crate::error_relation::get_error_relation(d).is_none()).map(|(_, d)| rgb_of(&d.color_rgb)).collect();
+        let band = find_band_among(image, &on, Some(rgb_of(&ds.color_rgb)), &others)?;
         Some((line.into_iter().map(|l| l.0).collect(), band))
     }
 

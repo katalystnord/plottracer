@@ -50,6 +50,13 @@ for y, w, c in ((y1, w1, "tab:orange"), (y2, w2, "tab:green")):
     a.plot(x, y, color=c); a.fill_between(x, y - w, y + w, color=c, alpha=0.3, lw=0)
 keep("two", fig, a, {"A": ("tab:orange", y1, [(y1 - w1, y1 + w1)]), "B": ("tab:green", y2, [(y2 - w2, y2 + w2)])})
 
+# three over each other along the whole way: hardly a point where one lies alone
+fig, a = new(); a.grid(True); of = {}
+for n, y, w, c in (("A", 26 + 1.2 * x + 3 * np.sin(x), 9 + 0.3 * x, "tab:blue"), ("B", 34 + 0.3 * x + 2 * np.cos(x), 12 - 0.2 * x, "tab:orange"), ("C", 30 + 2 * np.sin(0.7 * x + 2), 10 + 0.2 * x, "tab:green")):
+    a.fill_between(x, y - w, y + 1.2 * w, color=c, alpha=0.3, lw=0); a.plot(x, y, color=c)
+    of[n] = (c, y, [(y - w, y + 1.2 * w)])
+keep("three", fig, a, of)
+
 fig, a = new(); a.set_facecolor("#ebebeb"); a.grid(True, color="white"); a.set_axisbelow(True)
 for s in a.spines.values():
     s.set_visible(False)

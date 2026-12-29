@@ -36,13 +36,19 @@ The versions and their order are David's (2026-12-28). The old roadmap had only 
 
 ## 3.6: lines and points read better, and forest plots
 
-- [ ] Bands of three lines and more over each other: better told apart
+- [x] Bands of three lines and more over each other told apart: the bands' own strengths and the order they lie in are worked
+      out from the figure's colors, so each color says which bands it is made of. On 200 newly drawn figures, with three
+      bands: 5 of 192 not seen (40 before), 96.9% of the edges found (85.8%), 3.0% of those more than 3 px off (5.2%). With
+      two: 98.0% found (94.2%). With one: as before
 - [x] Scatter markers read as lines: on 29 of 103 published scatter plots an ink with a frame, an outline or names beside
       its markers was followed as a line, with thousands of points along it. The marker model now says where markers stand
       by themselves. Points off any marker: 22,734 before, 14,106 now, and no figure lost by it; line charts gained too.
       This was also most of what stood here before as markers read into two series
-- [ ] The marker model where each series has an ink of its own, for "Keep only the markers" (*suggested by Claude, for
-      David to try and correct*)
+- [ ] The marker model where each series has an ink of its own, for "Keep only the markers". Tried 2026-12-29 on the lines
+      of 312 published line charts: where today's way names markers too, it finds more of the true points (347 against 226
+      of 522). Where today's way says nothing, the model names some on 85 more lines but all of them on only 15 to 18, and
+      the button would then drop measured points. Not kept; it needs a model taught on colored lines with markers
+      (*suggested by Claude, for David to try and correct*)
 - [x] **Forest plots:** categories down the side, a marker with an interval on each row. A graph type of its own, read
       whole by itself, names and intervals too (`docs/v3.6-forest-cases.md`). *That it is a type of its own, beside Line,
       is suggested by Claude, for David to try and correct*
