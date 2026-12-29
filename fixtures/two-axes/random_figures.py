@@ -1,7 +1,7 @@
 """random_figures.py FOLDER SEED N: figures with a value axis on either side, and the truth of every series.
 How the figure says which series is whose is one of: both (numbers and titles in color), titles, right (only that axis in
 color, the left series black), none (only words say it).
-same-numbers.png, across.png and one-row.png beside this file are t008, t045 and t023 of `random_figures.py FOLDER 1 60`."""
+same-numbers.png, across.png, one-row.png and compressed.png beside this file are t008, t045, t023 and t003 of `random_figures.py FOLDER 1 60`."""
 import json, os, random, sys
 import matplotlib
 matplotlib.use("Agg")

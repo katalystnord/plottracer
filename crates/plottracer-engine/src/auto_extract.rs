@@ -493,6 +493,8 @@ pub fn entries_from_inks(data: &[u8], width: usize, height: usize, data_area: Ar
     if found.is_empty() { inks_in(data, width, height, data_area, true) } else { found }
 }
 
+/// An edge is this near its ink.
+const BESIDE: usize = 2;
 /// A line is no more than twice this thick.
 const THICK_LINE: usize = 4;
 /// This much of a shaded area lies deeper than that inside it.
@@ -578,14 +580,6 @@ fn inks_in(data: &[u8], width: usize, height: usize, data_area: AreaRect, spread
     };
     // a few dark pixels where a line crosses a darker one of another ink, too few to run across the plot, are no ink that the line could be the edge of
     let crossed = |c: &Ink, k: &Ink| (k.n as usize) * 5 < w.min(h) && c.n as usize * 5 >= w.min(h) && c.n >= CROSSED * k.n && inks.iter().any(|j| j.n >= CROSSED * k.n && dist(&j.colour, &paper) > dist(&k.colour, &paper) && towards(&c.colour, &j.colour) >= SAME_INK && between(&k.colour, &c.colour, &j.colour));
-    let strong: Vec<&Ink> = inks
-        .iter()
-        .enumerate()
-        .filter(|(ci, c)| {
-            !inks.iter().enumerate().any(|(ki, k)| ki != *ci && spreads[ki] && dist(&k.colour, &paper) > dist(&c.colour, &paper) + 30.0 && towards(&c.colour, &k.colour) < SAME_INK && !crossed(c, k))
-        })
-        .map(|(_, c)| c)
-        .collect();
     // a color that fills an area is the shade of a band, or of two where they overlap: no line is this thick
     let fills = |mine: &[u8]| {
         let (mut all, mut inner) = (0usize, 0usize);
@@ -597,6 +591,49 @@ fn inks_in(data: &[u8], width: usize, height: usize, data_area: AreaRect, spread
         }
         inner as f64 >= SHADED * all as f64
     };
+    let edge_by_color = |c: &Ink, k: &Ink| dist(&k.colour, &paper) > dist(&c.colour, &paper) + 30.0 && towards(&c.colour, &k.colour) < SAME_INK;
+    // an edge lies against its ink: this much of the first ink's pixels does, to one of the others
+    let against = |c: &Rgb, others: &[Rgb]| -> f64 {
+        let (mut all, mut near) = (0usize, 0usize);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                if dist(&rgb_at(x, y), c) >= SAME_INK {
+                    continue;
+                }
+                all += 1;
+                let around = |r: usize| (y.saturating_sub(r).max(y0)..=(y + r).min(y1)).flat_map(move |v| (x.saturating_sub(r).max(x0)..=(x + r).min(x1)).map(move |u| (u, v)));
+                near += usize::from(around(BESIDE).any(|(u, v)| {
+                    let q = rgb_at(u, v);
+                    others.iter().any(|o| dist(&q, o) < SAME_INK && dist(&q, o) < dist(&q, c))
+                }));
+            }
+        }
+        near as f64 / all.max(1) as f64
+    };
+    // An ink that could be the edge of a darker one, yet is no paler shade of the most of them, has more pixels, lies mostly
+    // by itself and fills no area, is one of its own.
+    let own: Vec<bool> = inks
+        .iter()
+        .map(|c| {
+            let over: Vec<&Ink> = inks.iter().filter(|k| edge_by_color(c, k)).collect();
+            let main = over.iter().max_by_key(|k| k.n);
+            // nothing is the edge of an ink with so few pixels
+            let colors: Vec<Rgb> = over.iter().filter(|k| k.n * CROSSED > c.n).map(|k| k.colour).collect();
+            let pixels = || -> Vec<u8> { (0..w * h).map(|p| u8::from(dist(&rgb_at(x0 + p % w, y0 + p / w), &c.colour) < SAME_INK)).collect() };
+            c.n as usize * 2 >= w.min(h) && main.is_some_and(|k| c.n >= k.n && towards(&c.colour, &k.colour) >= MIX) && against(&c.colour, &colors) < 0.5 && !fills(&pixels())
+        })
+        .collect();
+    let strong: Vec<&Ink> = inks
+        .iter()
+        .enumerate()
+        .filter(|(ci, c)| {
+            let edge = !own[*ci] && inks.iter().enumerate().any(|(ki, k)| ki != *ci && spreads[ki] && edge_by_color(c, k) && !crossed(c, k));
+            // and the few darkest pixels of such an ink are no other
+            let core = inks.iter().enumerate().any(|(ki, k)| own[ki] && k.n >= CROSSED * c.n && edge_by_color(k, c) && against(&c.colour, &[k.colour]) >= 0.5);
+            !edge && !core
+        })
+        .map(|(_, c)| c)
+        .collect();
     struct Piece {
         across: usize,
         tall: usize,

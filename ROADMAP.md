@@ -108,7 +108,7 @@ of what was read is true.
       reads within 2% of the range. Of 34 published ones the number of axes is right on 30 and the numbers are read on 23
 - [x] A second Y axis: a series in the color of the axis at the right is read on it, in a graph of its own, by `plottracer
       read`; in the window Auto-extract leaves it to that graph. Of 60 figures drawn at random, 49 say by color which series
-      is whose: on 39 both are read right, on 9 only the one at the left, and one has no legend and is read badly. Where no color says it, all are read on the left
+      is whose: on 39 both are read right, on 10 only the one at the left. Where no color says it, all are read on the left
       axis and it says so, as before
 - [x] A thick line with round markers shed short pieces at the edges of its markers, as in that example
 - [ ] A spider with three or four axes is often not recognized as one (*suggested by Claude*)
