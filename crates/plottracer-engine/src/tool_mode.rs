@@ -74,6 +74,7 @@ pub enum AutoExtractKind {
     Curve,
     AlongAxes,
     BoundingBox,
+    Boxes,
     None,
 }
 
@@ -83,6 +84,7 @@ impl AutoExtractKind {
             "curve" => Some(Self::Curve),
             "along-axes" => Some(Self::AlongAxes),
             "bounding-box" => Some(Self::BoundingBox),
+            "boxes" => Some(Self::Boxes),
             "none" => Some(Self::None),
             _ => None,
         }
@@ -163,6 +165,9 @@ pub fn data_extraction_tool_greyed(m: ToolMode, config: &ToolModeConfig, by_hand
     Some(match config.auto_extract_kind.unwrap_or(AutoExtractKind::Curve) {
         AutoExtractKind::BoundingBox => format!(
             "A {noun} is recorded by its ends, and a fill or a guide curve gives a shape\u{2019}s middle. Color trace reads every {noun} of one color whole; Place points marks one by hand."
+        ),
+        AutoExtractKind::Boxes => format!(
+            "A {noun} is recorded by the marks it is drawn with, and a fill or a guide curve gives a shape\u{2019}s middle. Color trace reads every {noun} of one color whole; Place points marks one by hand."
         ),
         AutoExtractKind::AlongAxes => format!(
             "A {noun} is read where it crosses each spoke, and a fill or a guide curve does not follow the spokes. Color trace reads a color once per spoke; Place points marks the crossings by hand."

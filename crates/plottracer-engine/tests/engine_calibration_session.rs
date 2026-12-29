@@ -12,7 +12,7 @@ use plottracer_core::model::plot_data::PlotData;
 use plottracer_core::model::dataset::PixelMetadata;
 use plottracer_core::model::plot_data_layers::read_heatmap_layer;
 use plottracer_core::model::plot_data_format::NotDataRegion;
-use plottracer_engine::axes_type_configs::{config_by_id, step_json, StrMap};
+use plottracer_engine::axes_type_configs::{config_by_id, step_json, AutoExtractKind, StrMap};
 use plottracer_core::algorithms::error_bar::{ErrorBarPoint, ErrorRole};
 use plottracer_core::algorithms::error_bar_find::RasterImage;
 use plottracer_core::model::export_precision::PrecisionMode;
@@ -937,14 +937,43 @@ fn seeded_walks_on_the_other_types_match_the_typescript() {
     replay_scripts("engine_calibration_session_seeded2");
 }
 
+/// What is answered otherwise since 3.5, number by number: the error of a bar counts from the bar's own value, where
+/// PlotTracer 2 counted from whichever corner was placed first, often the baseline.
+/// (scripts, case, step, where, PlotTracer 2's answer, the answer now)
+#[rustfmt::skip]
+const SINCE_3_5: &[(&str, usize, usize, &str, f64, f64)] = &[
+    ("engine_calibration_session_mid", 29, 20, "/ret/0/y", 0.0, 6.0),
+    ("engine_calibration_session_mid", 155, 14, "/ret/0/y", 0.0, 6.0),
+    ("engine_calibration_session_mid", 203, 13, "/ret/0/y", 0.0, 6.0),
+    ("engine_calibration_session_mid", 205, 13, "/ret/0/y", 0.0, 6.0),
+    ("engine_calibration_session_guided", 5, 21, "/ret/json/series/0/tuples/0/SD upper delta", 0.63, -2.07),
+    ("engine_calibration_session_guided", 5, 21, "/ret/json/series/0/tuples/0/SD lower delta", -0.62, -3.32),
+    ("engine_calibration_session_mid", 29, 21, "/ret/0/y", 0.0, 4.0),
+    ("engine_calibration_session_mid", 155, 14, "/ret/1/y", 0.0, 4.0),
+    ("engine_calibration_session_mid", 203, 13, "/ret/1/y", 0.0, 4.0),
+    ("engine_calibration_session_mid", 205, 13, "/ret/1/y", 0.0, 2.0),
+    ("engine_calibration_session_guided", 5, 23, "/ret/json/series/0/tuples/0/SD upper delta", 0.63, -2.07),
+    ("engine_calibration_session_guided", 5, 23, "/ret/json/series/0/tuples/0/SD lower delta", -0.62, -3.32),
+    ("engine_calibration_session_guided", 5, 26, "/ret/json/series/0/tuples/0/SD upper delta", 0.63, -2.07),
+    ("engine_calibration_session_guided", 5, 26, "/ret/json/series/0/tuples/0/SD lower delta", -0.62, -3.32),
+    ("engine_calibration_session_guided", 5, 28, "/ret/json/series/0/tuples/0/SD upper delta", 0.63, -2.07),
+    ("engine_calibration_session_guided", 5, 28, "/ret/json/series/0/tuples/0/SD lower delta", -0.62, -3.32),
+];
+
 fn replay_scripts(name: &str) {
+    let name_of_set = name;
     let cases = load(name);
     assert!(!cases.is_empty());
     let mut failures = Vec::new();
     let mut steps_total = 0;
     'cases: for (ci, c) in cases.iter().enumerate() {
         let ty = c.input["type"].as_str().unwrap();
-        let config = config_by_id(ty).unwrap_or_else(|| panic!("no config {ty}"));
+        let mut config = config_by_id(ty).unwrap_or_else(|| panic!("no config {ty}"));
+        // boxes and candles are read from the picture since 3.5; all else about them is as it was
+        if config.auto_extract_kind == Some(AutoExtractKind::Boxes) {
+            config.auto_extract_kind = Some(AutoExtractKind::None);
+            config.auto_extract_refusal = Some(if ty == "boxplot" { "Auto-extract can\u{2019}t find a box\u{2019}s five values from its color - place its Whisker Lo/Q1/Median/Q3/Whisker Hi points by hand." } else { "Auto-extract can\u{2019}t find a candle\u{2019}s four values on its own - mark each candle by hand instead, and the walk will name each click as you go." });
+        }
         let mut session = CalibrationSession::new(config);
         session.set_clock(Some(1709640000000.0), &Utc); // Date.UTC(2024, 2, 5, 12), the generator's frozen clock
         let mut run = Run { session, snaps: HashMap::new() };
@@ -953,6 +982,12 @@ fn replay_scripts(name: &str) {
         let outs = c.output.as_array().unwrap();
         for (si, (op, expected)) in ops.iter().zip(outs).enumerate() {
             steps_total += 1;
+            let mut expected = expected.clone();
+            for (_, _, _, at, was, is) in SINCE_3_5.iter().filter(|k| (k.0, k.1, k.2) == (name_of_set, ci, si)) {
+                let v = expected.pointer_mut(at).unwrap_or_else(|| panic!("nothing at {at}"));
+                assert_eq!(v.as_f64(), Some(*was), "case {ci} step {si} {at}");
+                *v = json!(is);
+            }
             let op = op.as_array().unwrap();
             let name = op[0].as_str().unwrap();
             let Some(ret) = run.call(si, name, &op[1..]) else {

@@ -37,7 +37,7 @@ Together 527. Tests are named as program::test; the programs stand in this folde
 
 - **ported** Calibrate picks no tool: the next step is the user's, and a click on the figure adds nothing (866): web_cases_xy::calibrate_picks_no_tool_and_the_card_opens_with_none_picked (seen failing)
 - **ported** Data extraction opens its card with nothing picked; a click adds nothing until Place points is picked (887): web_cases_xy::calibrate_picks_no_tool_and_the_card_opens_with_none_picked (seen failing)
-- **ported** the card keeps every tool in its place, greyed where it does not apply: a box plot offers only Place points (913): web_cases_bars::a_box_plot_offers_only_place_points (seen failing)
+- **ported** the card keeps every tool in its place, greyed where it does not apply: a box plot offers Color trace since 3.5, and Place points (913): web_cases_bars::a_box_plot_offers_color_trace_and_place_points (seen failing)
 - **ported** Pan mode makes clicks inert and turns a would-be handle drag into a background pan instead (933): web_cases_xy::pan_makes_clicks_inert_and_a_drag_on_a_handle_a_pan
 - **ported** switching back to Calibrate mode after calibration ignores clicks (no stray points) but still allows handle drags, which lose the calibration (952): web_cases_xy::a_click_in_calibrate_after_calibration_adds_nothing (seen failing)
 - **ported** adds a point back into curve order, not at the end (insert-in-place, v1.1 #1) (973): web_cases_xy::a_point_goes_into_curve_order_and_nearest_sorts_a_scattered_one (seen failing)
@@ -180,7 +180,7 @@ Together 527. Tests are named as program::test; the programs stand in this folde
 - **ported** a plain Bar chart exports a Category column and its DERIVED Value (v2.0) (4178): web_cases_documents::a_box_plot_and_a_bar_chart_are_exported_by_their_categories (seen failing)
 - **covered** the empty-table hint agrees with the tips bar about what a click does (v1.3) (4230): sidebar::before_anything_is_read_the_table_says_how_to_start
 - **ported** offers auto-extract on a Bar chart, By colour only (v2.0 Phase 7) (4250): web_cases_extraction::every_bar_is_read_by_its_own_color_and_the_series_wears_it (seen failing)
-- **ported** ...but still refuses Colour trace outright on a Box Plot, and says why (4283): web_cases_bars::a_box_plot_offers_only_place_points (seen failing)
+- **changed in 3.5** a Box Plot refused Colour trace (4283); its boxes are read now: boxes::color_trace_reads_the_boxes_of_one_color
 - **ported** A2 - clicking a cell selects THAT cell's series, not whichever was active (4317): web_cases_more::a_cell_picks_the_series_it_stands_in (seen failing)
 - **covered** A5 - opening an editor moves nothing the user is not editing (4361): sidebar::opening_a_cell_moves_nothing_and_changes_nothing
 - **ported** types a category name and prefills it into the next series (v1.3 #9) (4411): web_cases_more::a_category_s_name_is_there_for_the_next_series_and_in_the_file (seen failing)
@@ -191,7 +191,7 @@ Together 527. Tests are named as program::test; the programs stand in this folde
 ## Workspace: Segment Fill auto-trace (checkpoint 26) (workspace)
 
 - **ported** the tool-rail button (Data extraction, since v2.7) is disabled until calibrated (4681): web_cases_extraction::a_series_is_added_and_named_on_the_card_and_each_keeps_its_points (seen failing)
-- **ported** the automatic tools are greyed for Box Plot / categorical Line, unlike Place Point (4689): web_cases_bars::a_box_plot_offers_only_place_points (seen failing)
+- **ported** the automatic tools are greyed for categorical Line, unlike Place Point (4689), and those that do not read boxes for Box Plot: web_cases_bars::a_box_plot_offers_color_trace_and_place_points (seen failing)
 - **ported** Colour trace finds nothing under a masked area, though the eyedropper still picks the ink there (4737): web_cases_extraction::a_mask_hides_the_ink_from_the_trace_and_not_from_the_pipette (seen failing)
 - **ported** traces a real curve from a single seed click without erroring, adding a plausible number of points (4799): web_cases_extraction::a_filled_curve_is_joined_in_runs_with_the_threshold_in_the_box
 - **ported** the threshold input is live: an edited value is used by the next trace (4865): web_cases_extraction::a_filled_curve_is_joined_in_runs_with_the_threshold_in_the_box

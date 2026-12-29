@@ -1,6 +1,6 @@
 //! The tables with one row for each box, slice or bin (`TupleTable.tsx`, `HistogramBinsTable.tsx`).
 
-use super::{capitalized, error_text, errors_of, Body, Cell, Column, Head, Ink, Sheet, Target};
+use super::{capitalized, errors_of, Body, Cell, Column, Head, Ink, Sheet, Target};
 use crate::format::fmt_value;
 use crate::table_actions::NameOf;
 use egui::Align;
@@ -82,7 +82,7 @@ pub(super) fn sheet(s: &CalibrationSession) -> Sheet {
                 _ => {}
             }
             for c in 0..error_labels.len() {
-                row.push(Cell::text(error_text(errors.get(t).and_then(|v| v.get(c).copied().flatten()))));
+                row.push(super::error_cell(s, series, t, c, errors.get(t).and_then(|v| v.get(c).copied().flatten()), false));
             }
             row
         })
@@ -111,7 +111,7 @@ pub(super) fn bins(s: &CalibrationSession) -> Sheet {
                 of(&|b| rounder.at_data(&[b.bin_start, b.value], 1)).ink(Ink::Primary),
             ];
             for c in 0..error_labels.len() {
-                row.push(Cell::text(error_text(errors.get(t).and_then(|v| v.get(c).copied().flatten()))));
+                row.push(super::error_cell(s, series, t, c, errors.get(t).and_then(|v| v.get(c).copied().flatten()), false));
             }
             row
         })

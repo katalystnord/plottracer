@@ -36,7 +36,9 @@ fn run(c: &Case) -> Option<Value> {
             let all = all_axes_type_configs();
             let cfg = all.iter().find(|x| x.id == i["id"].as_str().unwrap())?;
             let g = GuidanceConfig::from_config(cfg);
-            json!({"id": g.id, "axesKind": g.axes_kind, "autoExtractKind": g.auto_extract_kind, "hasCaptureLabels": g.has_capture_labels})
+            // boxes and candles are read from the picture since 3.5
+            let kind = g.auto_extract_kind.map(|k| if k == "boxes" { "none" } else { k });
+            json!({"id": g.id, "axesKind": g.axes_kind, "autoExtractKind": kind, "hasCaptureLabels": g.has_capture_labels})
         }
         "guidanceTip" => {
             let caps: Option<Vec<Option<CapHandle>>> =

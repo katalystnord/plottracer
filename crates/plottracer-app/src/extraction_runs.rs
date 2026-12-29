@@ -8,6 +8,7 @@ use crate::format::rgb_to_hex;
 use crate::places::{append_places, LinePlace, ListedBy, PlaceSort};
 use crate::raster::Raster;
 use crate::workspace::Workspace;
+use plottracer_core::algorithms::box_find::FoundBox;
 use plottracer_core::algorithms::blob_detect::BlobDetectOptions;
 use plottracer_core::algorithms::category_extent::CategoryAxis;
 use plottracer_core::algorithms::color_filter::ColorFilterMode;
@@ -140,7 +141,7 @@ fn after_removal(followed: &mut [Option<usize>], removed: usize) {
 }
 
 impl Workspace {
-    fn drawing(&self) -> Option<Arc<FigureDrawing>> {
+    pub(crate) fn drawing(&self) -> Option<Arc<FigureDrawing>> {
         self.extraction.inputs.drawing.clone()
     }
 
@@ -156,13 +157,13 @@ impl Workspace {
 
     /// The detector's bars, asked once per picture. None when it could not run; that is not kept, so a next press asks
     /// again.
-    fn bars_on_figure(&mut self) -> Option<Vec<DetectedBarProposal>> {
+    pub(crate) fn bars_on_figure(&mut self) -> Option<Vec<DetectedBarProposal>> {
         let parts = self.parts_on_figure()?;
         Some(parts.iter().filter(|d| d.cls == "bar").map(|d| DetectedBarProposal { x0: d.r#box.x0, y0: d.r#box.y0, x1: d.r#box.x1, y1: d.r#box.y1, score: d.score }).collect())
     }
 
     /// All the detector sees on the picture.
-    fn parts_on_figure(&mut self) -> Option<Arc<Vec<Detection>>> {
+    pub(crate) fn parts_on_figure(&mut self) -> Option<Arc<Vec<Detection>>> {
         let img = self.image.clone()?;
         if let Some((of, parts)) = &self.extraction.inputs.parts_seen {
             if Arc::ptr_eq(of, &img) {
@@ -201,6 +202,7 @@ impl Workspace {
         };
         let read = match kind {
             Some(AutoExtractKind::AlongAxes) => self.trace_spider(&img, target),
+            Some(AutoExtractKind::Boxes) => self.trace_boxes(&img, target),
             Some(AutoExtractKind::BoundingBox) if self.reads_bubbles() => self.trace_bubbles(&img, target),
             Some(AutoExtractKind::BoundingBox) if self.reads_mosaic() => self.trace_tiles(&img, target),
             Some(AutoExtractKind::BoundingBox) => self.trace_bars(&img, target, detected),
@@ -298,7 +300,7 @@ impl Workspace {
     }
 
     /// Every tile of a mosaic, whatever its color.
-    fn tiles_on(&self, img: &Raster) -> Vec<MosaicTile> {
+    pub(crate) fn tiles_on(&self, img: &Raster) -> Vec<MosaicTile> {
         let r = self.region_box(img.width, img.height);
         let source = PixelSource { data: &img.rgba, width: img.width, height: img.height };
         let area = CropRect { x: r.x0, y: r.y0, width: r.x1 - r.x0, height: r.y1 - r.y0 };
@@ -641,6 +643,8 @@ impl Workspace {
         match self.auto_extract_in() {
             Ok(()) => true,
             Err(why) => {
+                self.extraction.other_bubbles.clear();
+                self.extraction.every_bubble = false;
                 self.extraction.said.refusal = Some(why);
                 false
             }
@@ -655,8 +659,12 @@ impl Workspace {
         };
         let Some(legend) = legend else {
             let seen = self.reading_image().ok_or("Load an image first.")?;
-            if self.reads_mosaic() || self.reads_bubbles() {
-                let (mut colors, what) = if self.reads_bubbles() { (crate::bubbles::bubble_colors(&self.bubbles_read(&seen)), "bubbles") } else { (mosaic_colors(&self.tiles_on(&seen)), "tiles") };
+            if self.reads_mosaic() || self.reads_bubbles() || self.reads_boxes() {
+                let (mut colors, what) = if self.reads_boxes() {
+                    let (colors, one) = self.box_colors(&seen);
+                    self.extraction.every_bubble = one;
+                    (colors, if self.session.tuple_noun() == "candle" { "candles" } else { "boxes" })
+                } else if self.reads_bubbles() { (crate::bubbles::bubble_colors(&self.bubbles_read(&seen)), "bubbles") } else { (mosaic_colors(&self.tiles_on(&seen)), "tiles") };
                 if colors.is_empty() {
                     return Err(format!("No {what} were found in the data area - pick a color with Color trace, or mark the legend (Legend, 3)."));
                 }
@@ -723,6 +731,7 @@ impl Workspace {
         }
         // where a color is a value, no legend tells the series apart
         let legend = self.session.get_legend_region().filter(|_| !self.session.color_is_value());
+        self.extraction.every_bubble = false;
         let (mut entries, mut error_bars) = self.entries_to_read(&img, legend)?;
         if self.reads_bubbles() && legend.is_some() {
             // the circles of the size key are no series
@@ -733,17 +742,18 @@ impl Workspace {
                 (entries, error_bars) = self.entries_to_read(&img, None)?;
             }
         }
-        self.extraction.other_bubbles = if self.reads_bubbles() || self.reads_mosaic() { entries.iter().filter_map(|e| e.colour).collect() } else { Vec::new() };
-        self.extraction.every_bubble = self.session.color_is_value();
+        self.extraction.other_bubbles = if self.reads_bubbles() || self.reads_mosaic() || self.reads_boxes() { entries.iter().filter_map(|e| e.colour).collect() } else { Vec::new() };
+        self.extraction.every_bubble |= self.session.color_is_value();
         let key_said = self.key_from_legend();
         // a bar's sample is a swatch, whose fill says it
-        if self.drawing().is_none() && self.session.get_config().auto_extract_kind != Some(AutoExtractKind::BoundingBox) {
+        if self.drawing().is_none() && !matches!(self.session.get_config().auto_extract_kind, Some(AutoExtractKind::BoundingBox | AutoExtractKind::Boxes)) {
             tell_apart_by_second_ink(&mut entries, &img.rgba, img.width, img.height);
         }
         let by_fill = self.bars_by_fill(&entries);
+        let boxes = self.boxes_by_fill(&entries);
         // told apart by their fill, no two entries are one ink to the plan
         let told_apart = |(i, e): (usize, &LegendEntry)| LegendEntry { colour: Some([1000.0 * i as f64, 0.0, 0.0]), ..e.clone() };
-        let planned = if by_fill.is_some() { entries.iter().enumerate().map(told_apart).collect() } else { entries.clone() };
+        let planned = if by_fill.is_some() || boxes.is_some() { entries.iter().enumerate().map(told_apart).collect() } else { entries.clone() };
         let plan = plan_auto_extract(&self.session.auto_extract_config(), &planned, &self.session.plan_series());
         if plan.is_empty() {
             return Err("No series could be read from the legend - check the legend is marked round its entries, or use the tools below one series at a time.".into());
@@ -777,9 +787,10 @@ impl Workspace {
         let there_before: Vec<String> = self.session.get_dataset_infos().into_iter().filter(|d| d.point_count > 0).map(|d| d.name).collect();
         // what an earlier reading left to check was about series that are read again now
         self.extraction.places.clear();
-        match by_fill {
-            Some(read) => self.auto_bars(&mut run, read),
-            None => (0..run.plan.len()).for_each(|n| self.auto_step(&mut run, n)),
+        match (by_fill, boxes) {
+            (Some(read), _) => self.auto_bars(&mut run, read),
+            (_, Some(read)) => self.auto_boxes(&mut run, read),
+            _ => (0..run.plan.len()).for_each(|n| self.auto_step(&mut run, n)),
         }
         self.leave_out_floating(&mut run);
         self.name_tiles();
@@ -956,6 +967,11 @@ impl Workspace {
         if self.points_in(&[into]) > 0 {
             self.session.clear_points();
         }
+        if let Some(o) = self.session.outliers_series(into) {
+            self.session.set_active_dataset(o as i64);
+            self.session.clear_points();
+            self.session.set_active_dataset(into as i64);
+        }
         self.session.rename_dataset(into, name);
         self.session.set_dataset_color(into, colour);
         into
@@ -1020,7 +1036,9 @@ impl Workspace {
                     return run.not_read(entry, format!("{name}: {}", self.extraction.said.info.clone().unwrap_or_default()));
                 }
                 let whole = self.shapes_in(into);
-                run.said[entry] = Some(auto_extract_line(&name, &ReadCounts { points: points as f64, lines: None, gaps: None, shapes: whole }));
+                let line = auto_extract_line(&name, &ReadCounts { points: points as f64, lines: None, gaps: None, shapes: whole });
+                let far = self.session.outliers_series(into).map_or(0, |o| self.points_in(&[o]));
+                run.said[entry] = Some(crate::boxes::said_of_outliers(far, &name).map_or(line.clone(), |t| format!("{line}. {t}")));
                 run.read_any = true;
                 if let Some(eb) = &run.error_bars[entry] {
                     let text = error_bars_seen_text(&name, eb.count as f64);
@@ -1164,6 +1182,24 @@ impl Workspace {
             run.places.push(LinePlace::new(PlaceSort::Style, middle(first), text));
         }
         run.any_places |= !run.places.is_empty();
+    }
+
+    fn auto_boxes(&mut self, run: &mut AutoRun, read: Vec<Vec<FoundBox>>) {
+        let Some(img) = self.reading_image() else { return };
+        for (n, boxes) in read.iter().enumerate() {
+            let name = run.name(n);
+            if boxes.is_empty() {
+                run.not_read(n, format!("{name}: no box on the figure is filled as its legend sample is. Pick its color from the figure with Color trace."));
+                continue;
+            }
+            // a box filled with the paper's color shows its points in the ink of its outline
+            let into = self.open_series(run, n, &name, self.color_of_box(&boxes[0]));
+            let far = self.record_boxes(&img, boxes).2;
+            let counts = ReadCounts { points: self.points_in(&[into]) as f64, lines: None, gaps: None, shapes: self.shapes_in(into) };
+            let line = auto_extract_line(&name, &counts);
+            run.said[n] = Some(crate::boxes::said_of_outliers(far, &name).map_or(line.clone(), |t| format!("{line}. {t}")));
+            run.read_any = true;
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

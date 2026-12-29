@@ -181,10 +181,45 @@ impl PlotTracerApp {
             });
             card::divider(ui);
             ui.label(small("Trace by hand"));
-            self.tool_row(ui, &[ToolMode::PlacePoint]);
+            self.by_hand_row(ui);
             card::divider(ui);
             self.tool_row(ui, &[ToolMode::Cut]);
             self.picked_tool_part(ui);
+        });
+    }
+
+    /// Place points, and on a box plot Place outliers beside it: the points beyond the whiskers go to a series of their
+    /// own, any number to a category. The one in hand is lit, and either leads to the other.
+    fn by_hand_row(&mut self, ui: &mut Ui) {
+        if self.w.session.get_config().id != "boxplot" {
+            return self.tool_row(ui, &[ToolMode::PlacePoint]);
+        }
+        let greyed = data_extraction_tool_greyed(ToolMode::PlacePoint, &self.w.session.tool_mode_config(), self.w.challenge.by_hand());
+        let active = self.w.session.get_active_dataset_index();
+        let (outliers, placing) = (self.w.session.holds_outliers(active), self.w.mode == ToolMode::PlacePoint);
+        let half = (ui.available_width() - 4.0) / 2.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().button_padding.x = 2.0;
+            let label = data_extraction_label(ToolMode::PlacePoint).unwrap_or_default();
+            if pick_button(ui, half, label, placing && !outliers, greyed.as_deref()).on_hover_text("Click the five marks of each box").clicked() {
+                if let Some(boxes) = self.w.session.boxes_of(active) {
+                    self.w.select_series(boxes);
+                }
+                if outliers || !placing {
+                    self.w.set_mode(ToolMode::PlacePoint);
+                } else {
+                    self.w.pick_extraction_tool(ToolMode::PlacePoint);
+                }
+            }
+            let tip = "Click each point beyond the whiskers: they go to a series of their own, any number to a category";
+            if pick_button(ui, half, "Place outliers", placing && outliers, greyed.as_deref()).on_hover_text(tip).clicked() && !(placing && outliers) {
+                if !outliers {
+                    self.w.session.outliers_of(active);
+                    self.w.commit();
+                }
+                self.w.set_mode(ToolMode::PlacePoint);
+            }
         });
     }
 

@@ -1,0 +1,142 @@
+{
+  "source": {
+    "imagePath": "bar-box-plot-lap-shear.png",
+    "note": "Synthetic ground truth - five marks per box, one series per fill."
+  },
+  "graphType": "boxplot",
+  "axes": {
+    "y": {
+      "label": "Lap shear strength (MPa)",
+      "min": 0,
+      "max": 45
+    }
+  },
+  "calibration": {
+    "imageWidth": 900,
+    "imageHeight": 700,
+    "anchors": {
+      "p1": {
+        "px": 67.78,
+        "py": 660.28,
+        "value": 0
+      },
+      "p2": {
+        "px": 67.78,
+        "py": 39.33,
+        "value": 45
+      },
+      "c1": {
+        "px": 169.93,
+        "py": 660.28
+      },
+      "c2": {
+        "px": 782.85,
+        "py": 660.28,
+        "value": 4
+      }
+    }
+  },
+  "series": [
+    {
+      "name": "Dry",
+      "points": [
+        {
+          "category": "Epoxy",
+          "min": 21,
+          "q1": 26,
+          "median": 29,
+          "q3": 31,
+          "max": 36
+        },
+        {
+          "category": "Acrylic",
+          "min": 14,
+          "q1": 18,
+          "median": 20,
+          "q3": 24,
+          "max": 28
+        },
+        {
+          "category": "Urethane",
+          "min": 9,
+          "q1": 12,
+          "median": 15,
+          "q3": 17,
+          "max": 21
+        },
+        {
+          "category": "Hybrid",
+          "min": 17,
+          "q1": 20,
+          "median": 22,
+          "q3": 25,
+          "max": 30
+        }
+      ]
+    },
+    {
+      "name": "Wet",
+      "points": [
+        {
+          "category": "Epoxy",
+          "min": 12,
+          "q1": 16,
+          "median": 18,
+          "q3": 21,
+          "max": 27
+        },
+        {
+          "category": "Acrylic",
+          "min": 8,
+          "q1": 11,
+          "median": 14,
+          "q3": 16,
+          "max": 19
+        },
+        {
+          "category": "Urethane",
+          "min": 4,
+          "q1": 7,
+          "median": 8,
+          "q3": 11,
+          "max": 15
+        },
+        {
+          "category": "Hybrid",
+          "min": 13,
+          "q1": 16,
+          "median": 19,
+          "q3": 21,
+          "max": 24
+        }
+      ]
+    }
+  ],
+  "outliers": [
+    {
+      "series": "Dry",
+      "category": "Epoxy",
+      "value": 40.5
+    },
+    {
+      "series": "Dry",
+      "category": "Urethane",
+      "value": 25
+    },
+    {
+      "series": "Dry",
+      "category": "Urethane",
+      "value": 26.2
+    },
+    {
+      "series": "Wet",
+      "category": "Acrylic",
+      "value": 3.5
+    },
+    {
+      "series": "Wet",
+      "category": "Hybrid",
+      "value": 28.5
+    }
+  ]
+}

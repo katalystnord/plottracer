@@ -269,6 +269,8 @@ pub enum AutoExtractKind {
     Curve,
     AlongAxes,
     BoundingBox,
+    /// Boxes with whiskers, read by the marks they are drawn with.
+    Boxes,
     None,
 }
 
@@ -278,6 +280,7 @@ impl AutoExtractKind {
             AutoExtractKind::Curve => "curve",
             AutoExtractKind::AlongAxes => "along-axes",
             AutoExtractKind::BoundingBox => "bounding-box",
+            AutoExtractKind::Boxes => "boxes",
             AutoExtractKind::None => "none",
         }
     }
@@ -421,6 +424,8 @@ pub const GRAPH_TYPE_METADATA_KEY: &str = "graphType";
 
 pub const HISTOGRAM_SLOTS: [&str; 2] = ["Bin start", "Bin end"];
 pub const OPPOSITE_CORNER_SLOTS: [&str; 2] = ["Corner", "Opposite corner"];
+/// The one mark of a series that holds the points beyond the whiskers of another's boxes: any number to a category.
+pub const OUTLIER_SLOTS: [&str; 1] = ["Outlier"];
 pub const BOX_PLOT_SLOTS: [&str; 5] = ["Whisker Lo", "Q1", "Median", "Q3", "Whisker Hi"];
 pub const CANDLESTICK_SLOTS: [&str; 4] = ["Low", "Open", "Close", "High"];
 pub const PIE_SECTOR_SLOTS: [&str; 2] = ["Sector start", "Sector end"];
@@ -1137,8 +1142,7 @@ pub fn categorical_line_config() -> AxesTypeConfig {
 pub fn box_plot_axes_config() -> AxesTypeConfig {
     AxesTypeConfig {
         export_shape: Some(ExportShape::Tuples),
-        auto_extract_kind: Some(AutoExtractKind::None),
-        auto_extract_refusal: Some("Auto-extract can\u{2019}t find a box\u{2019}s five values from its color - place its Whisker Lo/Q1/Median/Q3/Whisker Hi points by hand."),
+        auto_extract_kind: Some(AutoExtractKind::Boxes),
         slots_ordered_by_value: Some(true),
         default_slots: Some(BOX_PLOT_SLOTS.to_vec()),
         error_bars_refusal: Some("A box plot already reports its own spread: it has five measured values (Whisker Lo, Q1, Median, Q3, Whisker Hi), so there is no single value for an error bar to be measured from."),
@@ -1151,8 +1155,7 @@ pub fn box_plot_axes_config() -> AxesTypeConfig {
 pub fn candlestick_axes_config() -> AxesTypeConfig {
     AxesTypeConfig {
         export_shape: Some(ExportShape::Tuples),
-        auto_extract_kind: Some(AutoExtractKind::None),
-        auto_extract_refusal: Some("Auto-extract can\u{2019}t find a candle\u{2019}s four values on its own - mark each candle by hand instead, and the walk will name each click as you go."),
+        auto_extract_kind: Some(AutoExtractKind::Boxes),
         slots_ordered_by_value: Some(true),
         default_slots: Some(CANDLESTICK_SLOTS.to_vec()),
         capture_labels: Some(vec!["the low", "the lower body edge", "the upper body edge", "the high"]),

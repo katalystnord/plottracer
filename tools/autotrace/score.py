@@ -1,10 +1,10 @@
 """How well `plottracer read` does on published figures with nobody helping: python3 score.py PROGRAM FIGURES OUT [-v]
 
 FIGURES is the unpacked CHART-Info 2022 PMC test set (for testing only, never for training); OUT keeps what was read, so
-give each version a new folder. The same 150 figures every time, 30 of each kind. A value counts as found within 2% of the
-range of the data. The starting point, 3.4, is in ROADMAP.md under 3.8. Boxes are not scored yet: 3.5 reads them.
+give each version a new folder. ONLY=box scores one kind. The same 150 figures every time, 30 of each kind. A value counts as found within 2% of the
+range of the data. The starting point, 3.4, is in ROADMAP.md under 3.8.
 """
-import json,glob,random,os,sys,math,subprocess,collections,itertools
+import json,glob,random,re,os,sys,math,subprocess,collections,itertools
 from concurrent.futures import ThreadPoolExecutor
 A,C,S=os.path.abspath(sys.argv[1]),os.path.join(sys.argv[2],''),os.path.join(sys.argv[3],'')
 os.makedirs(S,exist_ok=True)
@@ -13,8 +13,9 @@ for f in sorted(glob.glob(C+'final_full_GT/*/annotations_JSON/*.json')):
     d=json.load(open(f)); n=os.path.basename(f)[:-5]
     img=glob.glob(C+'chart_images/'+f.split('/')[-3]+'/images/'+glob.escape(n)+'.*')
     if img: by[d['task1']['output']['chart_type']][n]=(img[0],d['task6']['output']['data series'])
-r=random.Random(34); jobs=[]
+ONLY=os.environ.get('ONLY'); r=random.Random(34); jobs=[]
 for t in sorted(by): jobs+=[(t,n)+by[t][n] for n in r.sample(sorted(by[t]),30)]
+if ONLY: jobs=[j for j in jobs if ONLY in j[0]]; by={t:by[t] for t in by if ONLY in t}
 def run(j):
     t,n,img,_=j; out=S+n+'.json'
     if os.path.exists(S+n+'.log'): return
@@ -40,7 +41,18 @@ def score(t,n,truth):
     if not os.path.exists(S+n+'.json'): return 'nothing written',0,0,log
     v=json.load(open(S+n+'.json')); ser=v.get('series') or []
     if t=='vertical box':
-        got=sum(len(s.get('tuples',[])) for s in ser); return f'as {kind}',0,0,log
+        # every one of the five values to a box, within 2% of the range of them all
+        low=lambda q:{re.sub('[^a-z0-9]','',k.lower()):x for k,x in q.items()}
+        T=[[low(p).get(k) for k in ('min','firstquartile','median','thirdquartile','max')] for s in truth for p in s['data']]
+        V=[[low(p).get(k) for k in ('whiskerlo','q1','median','q3','whiskerhi')] for s in ser for p in s.get('tuples',[])]
+        al=[x for b in T for x in b if num(x)]
+        if not al: return 'no truth',None,None,log
+        f,w=scale(al); w=w or 1
+        near=lambda b,c:sum(num(x) and num(y) and abs(f(x)-f(y))<=.02*w for x,y in zip(b,c))
+        I,K,h=set(),set(),0
+        for c,i,k in sorted(((near(b,c),i,k) for i,b in enumerate(T) for k,c in enumerate(V)),reverse=True):
+            if i not in I and k not in K: I.add(i);K.add(k);h+=c
+        return f'as {kind}',h/len(al),h/max(1,sum(num(x) for b in V for x in b)),log
     if 'bar' in t:
         T=[p['y'] for s in truth for p in s['data'] if num(p.get('y'))]
         V=[p['Value'] for s in ser for p in s.get('tuples',[]) if num(p.get('Value'))]

@@ -2,7 +2,7 @@
 //! about bars that stop short of the baseline or share one category.
 
 use super::points::title;
-use super::{error_text, errors_of, Body, Cell, Column, Head, Ink, Sheet, Target, RELOAD};
+use super::{errors_of, Body, Cell, Column, Head, Ink, Sheet, Target, RELOAD};
 use crate::cell_editor::Edit;
 use crate::format::{edit_seed, fmt_value, value_text};
 use crate::table_actions::{NameOf, ValueOf};
@@ -84,6 +84,15 @@ pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
                     on.then(|| "Click to select this bar on the figure".into())
                 };
                 let last = c.value_columns.len().saturating_sub(1);
+                // any number of outliers stand in one category
+                if let Some(all) = c.outliers.get(ci).filter(|o| o.len() > 1) {
+                    let text: Vec<String> = all.iter().map(|v| fmt_value(rounder.at_data(&[*v], 0))).collect();
+                    let mut cell = Cell::text(text.join("; "));
+                    cell.target = target.clone();
+                    cell.tip = Some(format!("{} outliers. Each is a point on the figure: drag it there to move it.", all.len()).into());
+                    row.push(cell);
+                    continue;
+                }
                 for i in 0..c.value_columns.len() {
                     let mut cell = match cells.get(i).copied().flatten() {
                         None => Cell::text("-").ink(Ink::Legend),
@@ -113,7 +122,8 @@ pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
                 }
                 for k in 0..e.0.len() {
                     let v = tuple.and_then(|t| e.1.get(t)).and_then(|r| r.get(k).copied().flatten());
-                    row.push(Cell::text(error_text(v)).ink(Ink::Secondary).target(match tuple {
+                    let cell = tuple.map_or_else(Cell::default, |t| super::error_cell(s, c.series_index, t, k, v, greyed));
+                    row.push(cell.ink(Ink::Secondary).target(match tuple {
                         Some(tuple) if on => Target::Tuple { series: c.series_index, tuple },
                         _ => Target::Nothing,
                     }));

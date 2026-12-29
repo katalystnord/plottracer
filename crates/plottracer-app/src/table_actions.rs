@@ -24,6 +24,8 @@ pub enum NameOf {
 pub enum ValueOf {
     Point { pixel: usize, dim: usize },
     StackedHeight { series: usize, tuple: usize },
+    /// Where an end of an error bar stands: the active series' error column.
+    Error { tuple: usize, column: usize },
     /// A bubble's size, or with no size key its diameter.
     Bubble { pixel: usize },
     /// What a bubble's color is worth by the color key.
@@ -269,6 +271,14 @@ impl Workspace {
             ValueOf::Bubble { pixel } if self.session.size_scale().is_some() => self.session.set_bubble_size(pixel as i64, v),
             ValueOf::Bubble { pixel } => self.session.set_bubble_diameter(pixel as i64, v),
             ValueOf::BubbleColor { pixel } => self.session.set_bubble_value(pixel as i64, v),
+            ValueOf::Error { tuple, column } => {
+                let refused = self.session.set_error_value(tuple, column, v);
+                let moved = refused.is_none();
+                if !moved {
+                    self.notice = refused;
+                }
+                moved
+            }
             ValueOf::StackedHeight { series, tuple } => self.session.set_stacked_height(series, tuple as i64, v),
         };
         if moved {

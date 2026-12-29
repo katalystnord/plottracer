@@ -345,3 +345,80 @@ fn a_second_y_axis_is_something_to_check() {
     // a name with an ending is a file, also where the ending says no format
     assert!(read(&d.join("data.txt")).lines().count() > 3);
 }
+
+/// The window offers the names it read along the axis; here nobody is there to take them, so they are taken.
+#[test]
+fn categories_have_the_names_printed_under_them() {
+    let d = folder("names");
+    for (figure, want) in [("bar-box-plot-lap-shear", ["Epoxy", "Acrylic", "Urethane", "Hybrid"]), ("bar-grouped-viability", ["Day 3", "Day 7", "Day 14", "Day 21"])] {
+        let out = d.join(format!("{figure}.csv"));
+        let said = run(&["read", at(&repo().join(format!("samples/{figure}.png"))), "--to", "csv", "--out", at(&out)]);
+        assert_eq!(said.code, 0, "{}", said.err);
+        let csv = read(&out);
+        for name in want {
+            assert!(csv.matches(&format!(",{name},")).count() >= 2, "{name} in {csv}");
+        }
+    }
+}
+
+/// docs/v3.5-boxes-cases.md, 9: white boxes and gray ones with one outline are two series, by their legend.
+#[test]
+fn a_grouped_box_plot_is_read_whole_with_nobody_helping() {
+    let d = folder("boxes");
+    let out = d.join("boxes.json");
+    let said = run(&["read", at(&repo().join("samples/bar-box-plot-lap-shear.png")), "--to", "json", "--out", at(&out)]);
+    assert_eq!(said.code, 0, "{}", said.err);
+    let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("samples/bar-box-plot-lap-shear.truth.json"))).unwrap();
+    // the points beyond the whiskers: a series beside each, every one with its category
+    let mut far = Vec::new();
+    for series in ["Dry", "Wet"] {
+        let own = got["series"].as_array().unwrap().iter().find(|s| s["name"] == format!("{series} outliers")).expect("a series of outliers");
+        far.extend(own["tuples"].as_array().unwrap().iter().map(|r| (series, r["category"].as_str().unwrap().to_string(), r["Outlier"].as_f64().unwrap())));
+    }
+    far.sort_by(|a, b| a.2.total_cmp(&b.2));
+    let mut want: Vec<_> = truth["outliers"].as_array().unwrap().iter().map(|o| (o["series"].as_str().unwrap(), o["category"].as_str().unwrap().to_string(), o["value"].as_f64().unwrap())).collect();
+    want.sort_by(|a, b| a.2.total_cmp(&b.2));
+    assert_eq!(far.iter().map(|o| (o.0, &o.1)).collect::<Vec<_>>(), want.iter().map(|o| (o.0, &o.1)).collect::<Vec<_>>());
+    assert!(far.iter().zip(&want).all(|(a, b)| (a.2 - b.2).abs() < 0.25), "{far:?} for {want:?}");
+    let boxes: Vec<_> = got["series"].as_array().unwrap().iter().filter(|s| !s["name"].as_str().unwrap().ends_with("outliers")).collect();
+    assert_eq!(boxes.len(), 2);
+    for (got, want) in boxes.into_iter().zip(truth["series"].as_array().unwrap()) {
+        assert_eq!(got["name"], want["name"]);
+        let (rows, boxes) = (got["tuples"].as_array().unwrap(), want["points"].as_array().unwrap());
+        assert_eq!(rows.len(), boxes.len());
+        for (row, b) in rows.iter().zip(boxes) {
+            for (k, t) in [("Whisker Lo", "min"), ("Q1", "q1"), ("Median", "median"), ("Q3", "q3"), ("Whisker Hi", "max")] {
+                let (g, w) = (row[k].as_f64().unwrap(), b[t].as_f64().unwrap());
+                assert!((g - w).abs() < 0.25, "{k}: {g} for {w}");
+            }
+        }
+    }
+}
+
+/// docs/v3.5-recognized-cases.md: the types the classifiers do not know are told by their marks.
+#[test]
+fn a_figure_s_marks_say_what_type_it_is() {
+    let d = folder("types");
+    for (figure, want) in [
+        ("bubble-catalyst-screening", "Bubble"),
+        ("mosaic-packaging-market", "Mosaic"),
+        ("bar-stacked-cost", "Stacked bar"),
+        ("scatter-crosslink-modulus", "XY"),
+        ("xy-multiseries-modulus", "XY"),
+        ("bar-grouped-viability", "Bar"),
+        ("bar-hatched-extraction-yield", "Bar"),
+        ("bar-box-plot-lap-shear", "Box Plot"),
+    ] {
+        let said = run(&["read", at(&repo().join(format!("samples/{figure}.png"))), "--to", "json", "--out", at(&d.join(format!("{figure}.json")))]);
+        assert!(said.err.contains(&format!("read as {want}\n")), "{figure}: {}", said.err);
+    }
+    // each segment has its own height, and is not measured from the bottom of the pile
+    let got: serde_json::Value = serde_json::from_str(&read(&d.join("bar-stacked-cost.json"))).unwrap();
+    let labor = got["series"].as_array().unwrap().iter().find(|s| s["name"] == "Labor").unwrap();
+    let first = labor["tuples"][0]["Value"].as_f64().unwrap();
+    assert!((first - 90.0).abs() < 2.0, "{labor}");
+    // and a type that is named is taken
+    let said = run(&["read", at(&repo().join("samples/bubble-catalyst-screening.png")), "--type", "xy", "--to", "json", "--out", at(&d.join("named.json"))]);
+    assert!(said.err.contains("read as XY\n"), "{}", said.err);
+}

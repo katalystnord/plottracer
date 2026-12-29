@@ -333,10 +333,22 @@ its row shows a dash until you place the other.
 
 **Color trace also works on Bar, Histogram and Span chart**, for the
 same reason: the blob's own *bounding box* is its two ends, so nothing is
-averaged or centroided away. It is grayed out for **Box plot**, **Candlestick**,
-**Heatmap**, **Line** (categorical X) and **Pie / Donut** - a box's five
-letter-values, a candle's four, a matrix and a categorical point are none of them
-a bounding box - so those are placed by hand with the loupe.
+averaged or centroided away. It is grayed out for **Heatmap**, **Line**
+(categorical X) and **Pie / Donut** - a matrix, a categorical point and a slice
+are none of them a bounding box - so those are placed by hand with the loupe.
+
+**Boxes and candles are read by the marks they are drawn with.** On a **Box plot**
+or a **Candlestick**, Auto-extract and Color trace find every box, standing or
+lying, filled or not, and record its five marks (a candle's four), each at the
+middle of the line drawn for it. A whisker is followed over its dashes to its end.
+The points beyond the whiskers go to a series of their own, named after the boxes'
+("Dry outliers"), any number to a category; by hand, **Place outliers** beside
+**Place points** records them. A mean drawn in the box is not taken
+for the median. With a legend, a box goes to the entry whose sample is filled as it
+is, so white boxes and gray ones in one outline come apart. With no legend, boxes
+that share a category are told apart by color, and otherwise all of them are one
+series. A box whose median cannot be told is recorded without it, and the card says
+so. Look the marks over: each can be dragged, or nudged with the arrow keys.
 
 **Bars are found whole by the chart-element detector.** On a picture (not a figure
 drawn in a PDF, which is read from its drawing), Color trace and Auto-extract ask
@@ -375,7 +387,7 @@ on.
 ⚠️ A stacked chart **connects to the baseline**. A column floating clear of it is
 a different figure that PlotTracer does not read yet.
 
-**A box plot and a candle are walked mark by mark, from the bottom up.** These
+**By hand, a box and a candle are walked mark by mark, from the bottom up.** These
 two name more than one value per category, so there is no single extent to drag:
 you click each mark in turn.
 
@@ -672,6 +684,10 @@ shaded band, to try **Find error bars and bands** on.
 **More than one kind on the same point.** Capture a second bar under a different
 name and both are kept. An `SD` bar and a `95% CI` bar on the same datum are
 separate pairs; deleting one leaves the other standing.
+
+**Typing an error.** Double-click an error's value in the table and type another:
+that end of the bar moves there on the figure. An empty cell makes the end that
+was missing. An upper end stays above its point and a lower one below it.
 
 **Deleting.** Deleting a cap removes the whole bar it belongs to - that cap and
 its opposite number - and leaves the data point. Deleting the data point takes
@@ -1082,8 +1098,9 @@ prints the text. A file that is there already is left alone unless you add `--ov
 never replaced. `--x-values every`, or a step
 such as `--x-values 0.5`, gives one table at common X values.
 
-**read** does what the automatic buttons do: it recognizes the graph type (or takes yours from `--type`), detects the axes
-and the legend, and extracts the series. It saves a project for each picture, to open and check, and prints what is
+**read** does what the automatic buttons do: it recognizes the graph type (or takes yours from `--type`; bubbles, mosaics,
+stacked bars and candlesticks are told by their marks), detects the axes
+and the legend, takes the names printed along a category axis, and extracts the series. It saves a project for each picture, to open and check, and prints what is
 worth checking in it, such as a second Y axis whose series it read on the first one. With `--out -` or a file for `--out`
 you get the data alone. A picture whose axes it cannot read is named, with the reason, and gets no file.
 

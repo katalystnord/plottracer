@@ -45,6 +45,8 @@ pub(super) struct Points {
     /// The names along an axis of names, X and Y; an empty one is not known yet.
     names: [Option<Vec<String>>; 2],
     dates: Vec<Option<String>>,
+    /// The tuple each point of the active series is in, where it has error bars.
+    tuples: HashMap<usize, usize>,
     editable: bool,
     greyed: bool,
 }
@@ -143,7 +145,9 @@ pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
         heads.insert(0, groups);
     }
     let rows = spreadsheet_max_rows(&series);
-    let points = Points { series, parts, rings: ring_numbers, widths, scale, colors, names: names_on, dates: s.get_table_date_formats(), editable, greyed };
+    let tuples = series.iter().filter(|x| x.active && !x.error_columns.is_empty()).flat_map(|_| s.get_dataset().tuples_snapshot().iter().enumerate());
+    let tuples = tuples.flat_map(|(t, own)| own.iter().flatten().flatten().filter_map(move |p| Some((usize::try_from(*p).ok()?, t)))).collect();
+    let points = Points { tuples, series, parts, rings: ring_numbers, widths, scale, colors, names: names_on, dates: s.get_table_date_formats(), editable, greyed };
     Sheet { id: "points", columns, heads, rows, boxed: true, empty: rows == 0, body: Body::Points(points) }
 }
 
@@ -204,7 +208,15 @@ impl Points {
             }
             Part::Ring => beside(self.rings.iter().find(|r| r.0 == s.index).and_then(|r| r.1.get(&pixel)).map_or(String::new(), usize::to_string)),
             Part::Delta => beside(s.deltas.get(row).copied().flatten().map_or(String::new(), |d| format!("{}{}", if d > 0.0 { "+" } else { "" }, fmt_value(d)))),
-            Part::Error(e) => beside(super::error_text(s.error_values.get(row).and_then(|r| r.get(e).copied().flatten()))),
+            Part::Error(e) => {
+                let mut cell = beside(super::error_text(s.error_values.get(row).and_then(|r| r.get(e).copied().flatten())));
+                if let Some(&tuple) = self.tuples.get(&pixel).filter(|_| s.active) {
+                    let shown = s.error_values.get(row).and_then(|r| r.get(e).copied().flatten());
+                    let ready = super::error_edit(tuple, e, shown, self.greyed);
+                    (cell.edit, cell.tip) = (ready.edit, ready.tip);
+                }
+                cell
+            }
             Part::Value(dim) => self.value(s, row, pixel, dim),
             Part::Color(end) => {
                 let shown = match self.colors.iter().find(|c| c.0 == s.index).and_then(|c| c.1.get(pixel).copied().flatten()) {

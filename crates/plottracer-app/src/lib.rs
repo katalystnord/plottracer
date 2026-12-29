@@ -56,6 +56,7 @@ pub mod raster;
 pub mod series_panel;
 pub mod settings;
 pub mod select_tool;
+pub mod boxes;
 pub mod bubbles;
 pub mod shapes;
 pub mod sidebar;
@@ -66,6 +67,7 @@ pub mod tables;
 pub mod theme;
 pub mod tips_bar;
 pub mod top_bar;
+mod type_by_marks;
 pub mod tracked;
 #[cfg(target_os = "linux")]
 pub mod wayland_drop;

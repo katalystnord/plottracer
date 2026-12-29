@@ -381,6 +381,7 @@ pub fn guidance_tip_base(input: &GuidanceTipInput) -> String {
                 return match config.auto_extract_kind {
                     Some("along-axes") => "Color trace - pick the series’ color (or take it from the image with the pipette), set the tolerance, then press Trace: it reads one value per axis, where the color crosses each ray. An axis it can’t read is left for you to place.".to_string(),
                     Some("bounding-box") => format!("Color trace - pick a {tuple_noun} color (or take it from the image with the pipette), set the tolerance, then press Trace: it finds every {tuple_noun} of that color and records its own bounding box. Drag a box on the image to limit the trace to it; a plain click does nothing."),
+                    Some("boxes") => format!("Color trace - pick a {tuple_noun} color (or take it from the image with the pipette), set the tolerance, then press Trace: it finds every {tuple_noun} of that color and records each by the marks it is drawn with. Drag a box on the image to limit the trace to it; a plain click does nothing."),
                     _ => "Color trace - pick the series’ color (or take it from the image with the pipette), set the tolerance, then press Trace. Drag a box on the image to limit the trace to it; a plain click does nothing.".to_string(),
                 };
             }

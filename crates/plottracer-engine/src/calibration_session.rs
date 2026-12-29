@@ -1523,6 +1523,7 @@ impl CalibrationSession {
             }
             let old = std::mem::replace(&mut self.datasets[i].name, want.clone());
             retarget_error_relations(&mut self.datasets, &old, &want);
+            self.outliers_follow(&old, &want);
         }
     }
 
@@ -1570,6 +1571,7 @@ impl CalibrationSession {
         self.datasets[index].set_metadata(meta);
         let new = self.datasets[index].name.clone();
         retarget_error_relations(&mut self.datasets, &old, &new);
+        self.outliers_follow(&old, &new);
         None
     }
 
@@ -3224,6 +3226,9 @@ impl CalibrationSession {
                 fresh.set_slot_names(derived);
             }
         }
+        if self.holds_outliers(ai) {
+            fresh.set_slot_names(self.datasets[ai].get_slot_names().to_vec());
+        }
         self.datasets[ai] = fresh;
         self.cursors[ai] = SlotCursor::FRESH;
         self.clear_exploded();
@@ -3806,6 +3811,63 @@ impl CalibrationSession {
         self.error_rows_with(index, mode, false)
     }
 
+    /// Which slot an error cell of the active series' table stands for, its cap where it has one, and the coordinate of
+    /// the cap the cell shows: (slot, cap, dimension, the end of the datum it belongs to, its role).
+    fn error_cell(&self, tuple: usize, column: usize) -> Option<(usize, Option<i64>, i64, usize, ErrorRole)> {
+        let ai = self.active_dataset_index;
+        let d = &self.datasets[ai];
+        let c = self.get_error_columns(ai as i64).into_iter().nth(column)?;
+        let order = self.end_column_order(ai as i64);
+        // the ends of a span are reported by value, whichever was clicked first
+        let end = order.iter().find(|((t, _), at)| *t == tuple && **at == c.value_index).map_or(c.value_index, |((_, end), _)| *end);
+        let slot = plottracer_core::algorithms::error_extent::slot_for_role(c.role, d.get_slot_names(), end);
+        let flat = self.config.axes_kind.as_str() != "xy";
+        let dim = i64::from(!flat && matches!(c.role, ErrorRole::Upper | ErrorRole::Lower));
+        Some((slot, slot_of(tuple_at(d, tuple as i64)?, slot as i64), dim, end, c.role))
+    }
+
+    /// An error cell's value as typed: its cap moves there on the figure, and one is made where there was none. The
+    /// refusal, where it cannot stand there.
+    pub fn set_error_value(&mut self, tuple: usize, column: usize, value: f64) -> Option<String> {
+        let Some((slot, cap, dim, end, role)) = self.error_cell(tuple, column) else { return Some("There is no error to set here.".into()) };
+        let ai = self.active_dataset_index;
+        let own = tuple_at(&self.datasets[ai], tuple as i64).cloned().unwrap_or_default();
+        let opposite = plottracer_core::algorithms::error_extent::slot_for_role(plottracer_core::algorithms::error_capture::opposite_role(role), self.datasets[ai].get_slot_names(), end);
+        let carrier = self.error_carrier_slots().get(end).copied().unwrap_or(0);
+        let pixel = |s: usize| slot_of(&own, s as i64).and_then(|i| self.datasets[ai].get_pixel(i)).map(|p| (p.x, p.y));
+        let far = (self.captured_as_corners(&self.datasets[ai]) && self.error_carrier_slots().len() == 1)
+            .then(|| self.value_point_index_for(tuple as i64, self.get_value_columns(None).len() as i64 - 1, None))
+            .flatten()
+            .and_then(|i| self.datasets[ai].get_pixel(i))
+            .map(|p| (p.x, p.y));
+        let datum = far.or_else(|| pixel(carrier));
+        let Some(datum) = datum else { return Some("Its point is not placed yet.".into()) };
+        let at = |p: (f64, f64)| self.axes_any().and_then(|a| a.pixel_to_data(p.0, p.1).get(dim as usize).copied());
+        let beyond = match role {
+            ErrorRole::Upper | ErrorRole::Right => at(datum).is_none_or(|d| value >= d),
+            ErrorRole::Lower | ErrorRole::Left => at(datum).is_none_or(|d| value <= d),
+        };
+        if !beyond {
+            let side = match role { ErrorRole::Upper => "above", ErrorRole::Lower => "below", ErrorRole::Right => "to the right of", ErrorRole::Left => "to the left of" };
+            return Some(format!("The {} end of an error bar stands {side} its point. The value typed does not, so the end was left where it is.", role.as_str()));
+        }
+        let before = self.datasets[ai].clone();
+        let cap = match cap {
+            Some(c) => c,
+            None => {
+                let from = pixel(opposite).unwrap_or(datum);
+                let i = self.datasets[ai].add_pixel(from.0, from.1, Default::default()) as i64;
+                let _ = self.datasets[ai].fill_tuple_slot(tuple as i64, slot as i64, i);
+                i
+            }
+        };
+        if !self.set_data_point_value(cap, dim, value) {
+            self.datasets[ai] = before;
+            return Some("That value has no place on this axis.".into());
+        }
+        None
+    }
+
     /// `get_error_rows` as signed offsets from the datum (the `yerr` form), a projection beside the record.
     pub fn get_error_delta_rows(&self, index: i64, mode: PrecisionMode) -> Vec<Vec<Option<f64>>> {
         self.error_rows_with(index, mode, true)
@@ -3957,7 +4019,18 @@ impl CalibrationSession {
         let slots = d.get_slot_names();
         if has_error_slots(slots) {
             let points = to_data(d);
-            return plottracer_core::algorithms::error_extent::error_bars_from_tuples(&dense_tuples(d), |i| points.get(i).map(|p| (p.x, p.y)), slots);
+            let mut bars = plottracer_core::algorithms::error_extent::error_bars_from_tuples(&dense_tuples(d), |i| points.get(i).map(|p| (p.x, p.y)), slots);
+            // a bar is one value, and it stands at its end away from the baseline, whichever corner was placed first
+            if self.error_carrier_slots().len() == 1 && self.captured_as_corners(d) {
+                for bar in &mut bars {
+                    let Some(t) = bar.tuple_index else { continue };
+                    let last = self.get_value_columns(Some(index as usize)).len() as i64 - 1;
+                    if let Some(p) = self.value_point_index_for(t as i64, last, Some(index as usize)).and_then(|i| points.get(i as usize)) {
+                        bar.y = Some(p.y);
+                    }
+                }
+            }
+            return bars;
         }
         let caps: Vec<plottracer_core::algorithms::error_bar::ErrorCapSeries> = crate::error_relation::error_series_for(&self.datasets, &d.name)
             .into_iter()
@@ -4105,9 +4178,12 @@ impl CalibrationSession {
     fn tuple_index_at_datum(&self, d: &Dataset, datum: (f64, f64), carriers: &[usize]) -> Option<(usize, usize)> {
         let mut best = None;
         let mut best_distance = CAP_DATUM_MATCH_PX;
+        // a bar is one value, and either of its corners may be its top: it is dragged both ways
+        let either: Vec<(usize, usize)> =
+            if carriers.len() == 1 && self.captured_as_corners(d) { (0..Self::own_slots(d).len()).map(|s| (0, s)).collect() } else { carriers.iter().copied().enumerate().collect() };
         for (i, t) in d.tuples_snapshot().iter().enumerate() {
             let Some(t) = t else { continue };
-            for (value_index, &slot) in carriers.iter().enumerate() {
+            for &(value_index, slot) in &either {
                 let Some(p) = slot_of(t, slot as i64).and_then(|pi| d.get_pixel(pi)) else { continue };
                 let distance = plottracer_core::algorithms::find_lines::geom::js::hypot(&[p.x - datum.0, p.y - datum.1]);
                 if distance <= best_distance {
@@ -4615,6 +4691,8 @@ pub struct BarCategoryColumn {
     pub cells: Vec<Vec<Option<f64>>>,
     pub supplied: Vec<Vec<bool>>,
     pub tuple_indices: Vec<Option<usize>>,
+    /// The values in each category, lowest first, of a series that holds outliers; empty for any other.
+    pub outliers: Vec<Vec<f64>>,
 }
 
 /// (series, category, tuple) of a tuple the table notes.
@@ -4781,8 +4859,9 @@ impl CalibrationSession {
 
     /// The notice for a file whose series have different shapes (layers), or None.
     pub fn get_layered_notice(&self) -> Option<&'static str> {
+        // the outliers of a box plot are part of its boxes
         let shapes: Vec<crate::layered_series::SeriesShape> =
-            self.datasets.iter().map(|d| crate::layered_series::SeriesShape { name: d.name.clone(), slots: d.get_slot_names().to_vec() }).collect();
+            self.datasets.iter().enumerate().filter(|(i, _)| self.config.id != "boxplot" || !self.holds_outliers(*i)).map(|(_, d)| crate::layered_series::SeriesShape { name: d.name.clone(), slots: d.get_slot_names().to_vec() }).collect();
         crate::layered_series::layered_notice(&shapes)
     }
 
@@ -4802,9 +4881,18 @@ impl CalibrationSession {
             let derived_at = derive.and_then(|dv| names.iter().position(|n| n == dv.label));
             let tuples = d.tuples_snapshot();
             let mut tuple_for: HashMap<usize, usize> = HashMap::new();
+            let outlying = self.holds_outliers(si);
+            let mut outliers = vec![Vec::new(); if outlying { categories.len() } else { 0 }];
             for ti in 0..tuples.len() {
                 let Some(idx) = self.category_index_of_tuple(d, ti as i64) else { continue };
+                if outlying {
+                    let p = tuples[ti].iter().flatten().flatten().next().and_then(|p| d.get_pixel(*p));
+                    outliers[idx].extend(p.and_then(|p| self.read0(p.x, p.y)));
+                }
                 if tuple_for.contains_key(&idx) {
+                    if outlying {
+                        continue;
+                    }
                     crowded.push((si, idx, ti));
                     continue;
                 }
@@ -4832,7 +4920,8 @@ impl CalibrationSession {
                     advisory.push(((si, ci, ti), kind));
                 }
             }
-            columns.push(BarCategoryColumn { series_index: si, series_name: d.name.clone(), value_columns: names, derived_column_index: derived_at, cells, supplied, tuple_indices });
+            outliers.iter_mut().for_each(|o: &mut Vec<f64>| o.sort_by(f64::total_cmp));
+            columns.push(BarCategoryColumn { outliers, series_index: si, series_name: d.name.clone(), value_columns: names, derived_column_index: derived_at, cells, supplied, tuple_indices });
         }
         let active = columns.get(self.active_dataset_index).or(columns.first());
         BarCategoryTable {
@@ -5986,6 +6075,112 @@ impl CalibrationSession {
         boxes.len()
     }
 
+    /// Boxes or candles found on the picture, each recorded by its marks; one that is recorded already is left alone.
+    /// How many were added, and how many of them have an open mark.
+    pub fn add_found_boxes(&mut self, boxes: &[plottracer_core::algorithms::box_find::FoundBox]) -> (usize, usize) {
+        let ai = self.active_dataset_index;
+        let slots = Self::own_slots(&self.datasets[ai]).len();
+        let marks_of: &[usize] = match slots {
+            5 => &[0, 1, 2, 3, 4],
+            4 => &[0, 1, 3, 4],
+            _ => return (0, 0),
+        };
+        if self.axes.is_none() || self.category_axis_incomplete() {
+            return (0, 0);
+        }
+        let rotated = self.is_rotated_bar();
+        let (mut added, mut open) = (0, 0);
+        for b in boxes {
+            let across = (b.across.0 + b.across.1) / 2.0;
+            let place = |m: f64| if rotated { (m, across) } else { (across, m) };
+            let mut marks: Vec<Option<(f64, f64)>> = marks_of.iter().map(|&k| b.marks[k].map(place)).collect();
+            let there = |p: &(f64, f64)| self.datasets[ai].all_points().iter().any(|q| (q.x - p.0).hypot(q.y - p.1) < 1.5);
+            if marks.iter().flatten().all(there) {
+                continue;
+            }
+            // from the lowest value to the highest, whichever way the axis runs
+            let value = |p: Option<(f64, f64)>| p.and_then(|p| self.read0(p.0, p.1));
+            if let (Some(first), Some(last)) = (value(marks[0]), value(marks[slots - 1])) {
+                if first > last {
+                    marks.reverse();
+                }
+            }
+            self.cursors[ai] = SlotCursor::FRESH;
+            let mut tuple = None;
+            for (g, p) in marks.iter().enumerate() {
+                let Some(p) = p else { continue };
+                self.cursors[ai] = SlotCursor { tuple_index: tuple, group_index: g as i64 };
+                let _ = self.add_data_point(p.0, p.1);
+                tuple = tuple.or(Some(self.datasets[ai].tuples_snapshot().len() as i64 - 1));
+            }
+            self.cursors[ai] = SlotCursor::FRESH;
+            added += 1;
+            open += usize::from(marks.contains(&None));
+        }
+        (added, open)
+    }
+
+    /// Whether a series holds the points beyond the whiskers of another's boxes.
+    pub fn holds_outliers(&self, index: usize) -> bool {
+        self.datasets.get(index).is_some_and(|d| slots_are(&Self::own_slots(d), &crate::axes_type_configs::OUTLIER_SLOTS))
+    }
+
+    /// The series the outliers of `boxes` go to: the one named for it, made where there is none. It becomes the active
+    /// one. None for a type without outliers.
+    pub fn outliers_of(&mut self, boxes: usize) -> Option<usize> {
+        if self.config.id != "boxplot" || self.holds_outliers(boxes) {
+            return None;
+        }
+        let (name, color) = (format!("{} outliers", self.datasets.get(boxes)?.name), self.datasets[boxes].color_rgb.clone());
+        if let Some(i) = (0..self.datasets.len()).find(|&i| self.holds_outliers(i) && self.datasets[i].name == name) {
+            self.set_active_dataset(i as i64);
+            return Some(i);
+        }
+        let i = self.add_dataset(Some(&name));
+        self.set_slot_names(crate::axes_type_configs::OUTLIER_SLOTS.map(String::from).to_vec());
+        self.datasets[i].color_rgb = color;
+        Some(i)
+    }
+
+    /// The outliers of a series take its new name with it.
+    fn outliers_follow(&mut self, old: &str, new: &str) {
+        let of = format!("{old} outliers");
+        if let Some(i) = (0..self.datasets.len()).find(|&i| self.holds_outliers(i) && self.datasets[i].name == of) {
+            let others: Vec<&str> = self.datasets.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, d)| d.name.as_str()).collect();
+            self.datasets[i].name = unique_dataset_name(&format!("{new} outliers"), &others);
+        }
+    }
+
+    /// The series that holds the outliers of these boxes, where there is one.
+    pub fn outliers_series(&self, boxes: usize) -> Option<usize> {
+        (0..self.datasets.len()).find(|&i| self.boxes_of(i) == Some(boxes))
+    }
+
+    /// The series whose boxes these outliers belong to.
+    pub fn boxes_of(&self, outliers: usize) -> Option<usize> {
+        let name = self.datasets.get(outliers).filter(|_| self.holds_outliers(outliers))?.name.strip_suffix(" outliers")?;
+        self.datasets.iter().position(|d| d.name == name)
+    }
+
+    /// Records the points found beyond the whiskers of a series' boxes. That series stays the active one.
+    pub fn add_found_outliers(&mut self, at: &[(f64, f64)]) -> usize {
+        let boxes = self.active_dataset_index;
+        if at.is_empty() || self.axes.is_none() || self.category_axis_incomplete() {
+            return 0;
+        }
+        let Some(i) = self.outliers_of(boxes) else { return 0 };
+        let mut added = 0;
+        for p in at {
+            if !self.datasets[i].all_points().iter().any(|q| (q.x - p.0).hypot(q.y - p.1) < 1.0) {
+                self.cursors[i] = SlotCursor::FRESH;
+                added += usize::from(self.add_data_point(p.0, p.1).is_ok());
+            }
+        }
+        self.cursors[i] = SlotCursor::FRESH;
+        self.set_active_dataset(boxes as i64);
+        added
+    }
+
     /// Looks for the figure's own tick marks along the marked category axis.
     pub fn detect_category_ticks(&self, image: &plottracer_core::algorithms::sample_pixel::PixelSource) -> Option<CategoryTickDetection> {
         use plottracer_core::algorithms::axis_ticks::{find_axis_ticks, DetectTicksOptions, Point2D as T};
@@ -6709,6 +6904,7 @@ impl CalibrationSession {
     pub fn plan_series(&self) -> Vec<crate::auto_extract::PlanSeries> {
         self.get_dataset_infos()
             .into_iter()
+            .filter(|i| !self.holds_outliers(i.index))
             .map(|i| crate::auto_extract::PlanSeries { index: i.index, name: i.name, point_count: i.point_count, color: Some(i.color.to_vec()) })
             .collect()
     }
@@ -6725,6 +6921,10 @@ impl CalibrationSession {
 
     /// Where capture IS: the slot the next click fills, in which datum, and what was left incomplete.
     pub fn capture_progress(&self) -> crate::capture_progress::CaptureProgress {
+        if self.holds_outliers(self.active_dataset_index) {
+            // each is one click, and is whole at once
+            return crate::capture_progress::CaptureProgress { text: Some("Next: an outlier - any number to a category".into()), filled: 0, slots: 1, incomplete_elsewhere: 0 };
+        }
         crate::capture_progress::describe_capture_progress_of(
             &self.get_current_slot_label(),
             self.get_current_tuple_index(),
@@ -6751,7 +6951,7 @@ impl CalibrationSession {
             has_slots: self.has_slots(),
             current_group_label: self.get_current_slot_label(),
             current_tuple_index: self.get_current_tuple_index().and_then(|t| usize::try_from(t).ok()),
-            tuple_noun: self.tuple_noun().to_string(),
+            tuple_noun: if self.holds_outliers(self.active_dataset_index) { "outlier" } else { self.tuple_noun() }.to_string(),
             capture_progress_text: self.capture_progress().text,
             category_axis_unplaced: self.category_axis_incomplete(),
         }

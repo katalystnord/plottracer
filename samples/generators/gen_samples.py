@@ -752,6 +752,62 @@ def gen_boxplot():
     })
 
 
+def gen_boxplot_grouped():
+    """Lap shear strength of four adhesives, dry and after soaking - two boxes to a
+    category, told apart in the legend by what fills them: white and gray, one
+    outline (3.5). With outliers, and a mean in each box. Truth = per-box five
+    marks, one entry per series."""
+    name = "bar-box-plot-lap-shear"
+    cats = ["Epoxy", "Acrylic", "Urethane", "Hybrid"]
+    boxes = {
+        "Dry": ("white", [(21, 26, 29, 31, 36), (14, 18, 20, 24, 28), (9, 12, 15, 17, 21), (17, 20, 22, 25, 30)]),
+        "Wet": ("#8a8a8a", [(12, 16, 18, 21, 27), (8, 11, 14, 16, 19), (4, 7, 8, 11, 15), (13, 16, 19, 21, 24)]),
+    }
+    fliers = {("Dry", 0): [40.5], ("Dry", 2): [25, 26.2], ("Wet", 1): [3.5], ("Wet", 3): [28.5]}
+    fig, ax = plt.subplots(figsize=(9, 7), dpi=100)
+    fig.patch.set_facecolor("white")
+    handles = []
+    for i, (series, (fill, five)) in enumerate(boxes.items()):
+        stats = [{"whislo": lo, "q1": q1, "med": md, "q3": q3, "whishi": hi, "mean": (q1 + 2 * md + q3) / 4 + 0.9,
+                  "fliers": fliers.get((series, k), [])} for k, (lo, q1, md, q3, hi) in enumerate(five)]
+        bp = ax.bxp(stats, positions=[k + (i - 0.5) * 0.36 for k in range(len(cats))], widths=0.3, patch_artist=True,
+                    showmeans=True, manage_ticks=False, boxprops={"facecolor": fill, "edgecolor": "black"},
+                    medianprops={"color": "black", "linewidth": 2},
+                    meanprops={"marker": "D", "markersize": 5, "markerfacecolor": "#c0392b", "markeredgecolor": "#c0392b"},
+                    flierprops={"marker": "o", "markersize": 5})
+        handles.append(bp["boxes"][0])
+    ax.set_axisbelow(True)
+    ax.legend(handles, list(boxes), fontsize=11, loc="upper right")
+    ax.set_xticks(range(len(cats)), cats)
+    ax.set_xlim(-0.5, len(cats) - 0.5)
+    ax.set_ylim(0, 45)
+    ax.set_ylabel("Lap shear strength (MPa)", fontsize=13)
+    ax.set_title("Lap shear strength of adhesives, dry and wet", fontsize=15)
+    ax.grid(True, axis="y", color="#dddddd", linewidth=0.8)
+    ax.tick_params(labelsize=11)
+    fig.tight_layout()
+    calib = _value_calibration(fig, ax, 0, 45)
+    fig.canvas.draw()
+    h = fig.get_figheight() * fig.dpi
+
+    def tick(x):
+        sx, sy = ax.transData.transform((x, 0))
+        return {"px": round(float(sx), 2), "py": round(float(h - sy), 2)}
+
+    calib["anchors"].update({"c1": tick(0), "c2": {**tick(len(cats) - 1), "value": len(cats)}})
+    _save(fig, name)
+    _write_truth(name, {
+        "source": {"imagePath": name + ".png", "note": "Synthetic ground truth - five marks per box, one series per fill."},
+        "graphType": "boxplot",
+        "axes": {"y": {"label": "Lap shear strength (MPa)", "min": 0, "max": 45}},
+        "calibration": calib,
+        "series": [{"name": series, "points": [
+            {"category": c, "min": lo, "q1": q1, "median": md, "q3": q3, "max": hi} for c, (lo, q1, md, q3, hi) in zip(cats, five)]}
+            for series, (_, five) in boxes.items()],
+        "outliers": [{"series": s, "category": cats[k], "value": v} for (s, k), all_ in fliers.items() for v in all_],
+    })
+
+
 def gen_candlestick():
     """Eight trading days as candlesticks, with the dates at 45 degrees.
 
@@ -1938,6 +1994,7 @@ if __name__ == "__main__":
     gen_errorbar_asymmetric()
     gen_band()
     gen_boxplot()
+    gen_boxplot_grouped()
     gen_candlestick()
     gen_polar()
     gen_ccr()
