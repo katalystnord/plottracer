@@ -538,6 +538,36 @@ fn bbox_ext(pts: &[Pt]) -> f64 {
     js::hypot2(mxx - mnx, mxy - mny)
 }
 
+/// How far outside the plot a line along its edge can have its ink.
+const BESIDE_EDGE: f64 = 3.0;
+/// The share of a side its frame covers in its own ink.
+const FRAMED: f64 = 0.7;
+/// Ink along a side for longer than this is no tick on it.
+const NO_TICK: usize = 8;
+
+/// The frame and its ticks are kept out of a mask by staying clear of the plot's edges. A line can run along an edge
+/// too: where no frame is drawn there in the line's own ink, the ink along that side is part of the line.
+fn add_along_the_edges(mask: &mut [u8], near: &[u8], w: usize, h: usize, b: &Box) {
+    let reach = 3.0 + BESIDE_EDGE;
+    for (level, edge, outward) in [(true, b.y0, -1.0), (true, b.y1, 1.0), (false, b.x0, -1.0), (false, b.x1, 1.0)] {
+        let (from, to, across) = if level { (b.x0, b.x1, h) } else { (b.y0, b.y1, w) };
+        let (from, to) = (js::max(0.0, from.ceil()) as usize, (to.floor() as usize + 1).min(if level { w } else { h }));
+        let strip: Vec<usize> = (0..=reach as usize).map(|k| edge.round() + outward * (BESIDE_EDGE - k as f64)).filter(|c| *c >= 0.0 && (*c as usize) < across).map(|c| c as usize).collect();
+        let at = |a: usize, c: usize| if level { c * w + a } else { a * w + c };
+        if to <= from || strip.iter().any(|&c| (from..to).filter(|&a| near[at(a, c)] != 0).count() as f64 >= FRAMED * (to - from) as f64) {
+            continue;
+        }
+        let mut a = from;
+        while a < to {
+            let end = (a..to).find(|&q| strip.iter().all(|&c| near[at(q, c)] == 0)).unwrap_or(to);
+            if end - a >= NO_TICK {
+                (a..end).for_each(|q| strip.iter().for_each(|&c| mask[at(q, c)] |= near[at(q, c)]));
+            }
+            a = end + 1;
+        }
+    }
+}
+
 fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opts: &FindLinesOptions) -> FindLinesResult {
     let contour = opts.contour;
     let masks = &opts.masks;
@@ -548,6 +578,10 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
     // MEASURED from the figure: how much the picked ink's own solid pixels stray from a pure mix.
     let res_tol = opts.residual_tolerance.unwrap_or_else(|| if opts.colours_are_levels { own_ink_residual(rgba, w, colour, &cov, &bx) } else { 70.0 });
     let mut mask = line_mask(&cov, w, h, &bx, masks, 0.3, res_tol, 3.0);
+    if !contour {
+        let near = line_mask(&cov, w, h, &bx, masks, 0.3, res_tol, -BESIDE_EDGE);
+        add_along_the_edges(&mut mask, &near, w, h, &bx);
+    }
     // Another series' anti-aliased edge can sit as close to a mix of this ink as the per-coverage tolerance
     // allows; where the other inks are known, the nearer mix decides whose pixel it is.
     for &other in &opts.other_inks {

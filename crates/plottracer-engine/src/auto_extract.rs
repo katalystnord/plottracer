@@ -759,5 +759,25 @@ fn inks_in(data: &[u8], width: usize, height: usize, data_area: AreaRect, spread
         out.retain(|e| e.1 > 0);
     }
     out.sort_by(|a, b| b.1.cmp(&a.1));
-    out.into_iter().map(|(e, _)| e).collect()
+    // two shades of one hue that lie against each other all the way are one line: its color is the one there is most of
+    // the markers of a scatter plot stay apart: which of them are one series is asked where they are read
+    let found: Vec<(Rgb, bool)> = out.iter().filter_map(|e| Some((e.0.entry.colour?, e.0.entry.sample == Some(SampleKind::Line)))).collect();
+    let mut shade_of_another = found.iter().enumerate().map(|(i, (c, _))| found[..i].iter().any(|(k, line)| *line && one_hue(c, k) && against(c, &[*k]) >= ALONG));
+    out.into_iter().filter(|_| !shade_of_another.next().unwrap_or(false)).map(|(e, _)| e).collect()
+}
+
+/// This much of a shade lies against the line it is a shade of. On published figures the two kinds are well apart.
+const ALONG: f64 = 0.75;
+
+/// Whether two colors differ in how light or strong they are and not in hue; grays are of one hue.
+fn one_hue(a: &Rgb, b: &Rgb) -> bool {
+    const GRAY: f64 = 25.0;
+    let of = |c: &Rgb| -> Rgb { std::array::from_fn(|k| c[k] - (c[0] + c[1] + c[2]) / 3.0) };
+    let (a, b) = (of(a), of(b));
+    let (p, q) = (dist(&a, &[0.0; 3]), dist(&b, &[0.0; 3]));
+    if p.min(q) <= GRAY {
+        return p.max(q) <= GRAY;
+    }
+    // within 25 degrees
+    (0..3).map(|k| a[k] * b[k]).sum::<f64>() >= 0.906 * p * q
 }
