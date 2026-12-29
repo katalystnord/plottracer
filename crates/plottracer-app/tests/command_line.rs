@@ -578,6 +578,14 @@ fn a_spider_chart_is_read_from_start_to_finish() {
     }
 }
 
+/// 3.8: with three axes the classifiers are unsure of a spider chart, and its web and its names settle it.
+#[test]
+fn a_spider_with_three_axes_is_recognized() {
+    let out = folder("three").join("three.json");
+    let said = run(&["read", at(&repo().join("fixtures/spiders/three.png")), "--to", "json", "--out", at(&out)]);
+    assert!(said.err.contains("read as Spider") && !said.err.contains("not recognized"), "{}", said.err);
+}
+
 /// 3.8: the rim of a filled marker is no piece of a line, and pieces that were joined are not said to be apart.
 #[test]
 fn a_thick_line_through_round_markers_is_one_line() {

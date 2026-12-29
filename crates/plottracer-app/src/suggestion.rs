@@ -76,6 +76,8 @@ impl Workspace {
 pub struct Suggesting {
     pub models: Option<Models>,
     asked: Option<(u64, When, Asked)>,
+    /// The classifiers were unsure, and the web of a spider is looked for now: how likely they found one.
+    leaning: Option<f64>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -92,20 +94,36 @@ impl PlotTracerApp {
         let s = &mut self.suggesting;
         if s.asked.as_ref().is_some_and(|(a, ..)| *a != about) {
             s.asked = None;
+            s.leaning = None;
         }
         if let Some(answer) = s.asked.as_mut().and_then(|(_, when, p)| Some((*when, p.poll()?))) {
             s.asked = None;
             let (when, read) = answer;
-            let id = if let Ok(Answer::GraphType(id)) = read { id } else { None };
+            let id = match read {
+                Ok(Answer::GraphType(None, leaning)) => {
+                    s.leaning = Some(leaning);
+                    self.ask_about_the_figure(ctx, when, Question::Spider);
+                    return;
+                }
+                Ok(Answer::GraphType(id, _)) => id,
+                Ok(Answer::Spider(Some(web))) if web.is_certain(s.leaning.unwrap_or(0.0)) => Some("spider".into()),
+                _ => None,
+            };
+            s.leaning = None;
             let from = self.w.config_id.clone();
             self.w.take_suggestion(id.as_deref(), when);
             self.axes_follow_the_suggestion(&from);
         }
         let Some(when) = self.w.suggestion.wanted.take() else { return };
+        self.suggesting.leaning = None;
+        self.ask_about_the_figure(ctx, when, Question::GraphType);
+    }
+
+    fn ask_about_the_figure(&mut self, ctx: &egui::Context, when: When, question: Question) {
         let (Some(models), Some(img)) = (&self.suggesting.models, self.w.image.clone()) else { return };
         let wake = ctx.clone();
         let size = (img.width, img.height);
-        let pending = models.put(Question::GraphType, img, size, move || wake.request_repaint());
+        let pending = models.put(question, img, size, move || wake.request_repaint());
         self.suggesting.asked = Some((self.w.suggestion.about, when, pending));
     }
 }

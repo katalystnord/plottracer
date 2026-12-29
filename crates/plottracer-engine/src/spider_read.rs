@@ -31,9 +31,20 @@ pub struct SpiderRead {
     /// The value at the center.
     pub center: Option<f64>,
     pub axes: Vec<SpiderAxis>,
+    /// How clear the turns of its web are, against what chance strays.
+    pub web: f64,
+    /// How well its names stand at the ends of its axes, 0 to 1.
+    pub at_ends: f64,
 }
 
 impl SpiderRead {
+    /// Is the figure a spider chart, going by its web and its names? For a figure whose type was not recognized;
+    /// `leaning` is how likely the classifiers found it. Three or four arms may be many things, so those need both.
+    pub fn is_certain(&self, leaning: f64) -> bool {
+        let named = self.axes.iter().filter(|a| a.name.is_some()).count() as f64;
+        self.web >= TURNS_ENOUGH && self.at_ends >= WELL_NAMED && named >= NEARLY_ALL * self.axes.len() as f64 && (self.axes.len() > FEW || leaning >= LEANS)
+    }
+
     /// A point this far along an axis.
     pub fn along(&self, axis: usize, far: f64) -> (f64, f64) {
         let turn = self.axes[axis].turn - PI / 2.0;
@@ -50,6 +61,12 @@ const CLEAR: f64 = 30.0;
 /// Where neither the turns nor the names reach this, there is no spider chart.
 const TURNS_ENOUGH: f64 = 10.0;
 const NAMES_ENOUGH: f64 = 0.6;
+/// A figure not recognized is a spider where the names stand this well, at so many of its axes.
+const WELL_NAMED: f64 = 0.8;
+const NEARLY_ALL: f64 = 0.95;
+/// No more axes than this are few, and then the classifiers must lean this much to a spider.
+const FEW: usize = 4;
+const LEANS: f64 = 0.3;
 
 /// Numbers in a row, their values growing as they go.
 struct Row {
@@ -451,7 +468,7 @@ pub fn read_spider(src: &PixelSource, words: &[OcrWord]) -> Option<SpiderRead> {
     // axes are counted from the one nearest up
     let start = (0..n).min_by(|a, b| up(axes[*a].turn).total_cmp(&up(axes[*b].turn))).unwrap_or(0);
     axes.rotate_left(start);
-    let mut out = SpiderRead { x, y, center: None, axes };
+    let mut out = SpiderRead { x, y, center: None, axes, web: turns, at_ends };
     set_scale(&mut out, &grid, row.as_ref(), &numbers);
     Some(out)
 }

@@ -359,7 +359,7 @@ fn a_type_that_cannot_be_read_so_greys_the_button_and_says_why() {
 
 fn a_spider(center: Option<f64>) -> SpiderRead {
     let axis = |i: usize| SpiderAxis { turn: std::f64::consts::TAU * i as f64 / 5.0, name: (i != 3).then(|| format!("Axis named {i}")), at: 150.0, value: center.map(|_| 10.0) };
-    SpiderRead { x: 400.0, y: 300.0, center, axes: (0..5).map(axis).collect() }
+    SpiderRead { x: 400.0, y: 300.0, center, axes: (0..5).map(axis).collect(), web: 30.0, at_ends: 1.0 }
 }
 
 fn detect_spider(read: Option<SpiderRead>) -> App {

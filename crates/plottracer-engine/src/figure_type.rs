@@ -56,6 +56,8 @@ pub struct GraphTypeSuggestion {
     pub type_id: Option<&'static str>,
     /// The suggested (or the likeliest) type's probability, 0..1.
     pub confidence: f64,
+    /// The probability of a spider, for where nothing is suggested: its web may settle it.
+    pub spider: f64,
 }
 
 fn softmax(logits: &[f64]) -> Vec<f64> {
@@ -91,5 +93,5 @@ pub fn suggest_graph_type(model: &OwnModel, own_logits: &[f64], docling_logits: 
     let chart = p.iter().fold(1.0, |a, (_, v)| a - v) - other;
     p.extend(types.iter().zip(five).map(|(t, v)| (*t, chart * v / sum)));
     let (best, conf) = p.iter().skip(1).fold(p[0], |a, &b| if b.1 > a.1 { b } else { a });
-    GraphTypeSuggestion { type_id: if conf >= SUGGEST_AT && conf > other { Some(best) } else { None }, confidence: conf }
+    GraphTypeSuggestion { type_id: if conf >= SUGGEST_AT && conf > other { Some(best) } else { None }, confidence: conf, spider: said("spider") }
 }

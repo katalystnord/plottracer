@@ -8,7 +8,7 @@ use crate::{figdet, figtype, markers};
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
 use plottracer_core::algorithms::sample_pixel::PixelSource;
 use plottracer_engine::spider_read::{number_places, read_spider, rescale, SpiderRead};
-use plottracer_engine::figure_type::{suggest_graph_type, OwnModel, OWN};
+use plottracer_engine::figure_type::{suggest_graph_type, GraphTypeSuggestion, OwnModel, OWN};
 use plottracer_engine::heatmap_axes::{key_crops, key_from_labels, with_key_labels};
 use plottracer_engine::image_edit::CropRect;
 use plottracer_engine::label_calibration::AxesFromLabels;
@@ -250,10 +250,10 @@ impl Reader {
         figtype::classify(side, own, docling, img, stop)
     }
 
-    /// The graph type to suggest for a figure, or None: a figure may have none worth suggesting.
-    pub fn suggest_type(&mut self, img: &Picture, stop: &Stop) -> Result<Option<&'static str>, String> {
+    /// The graph type to suggest for a figure, if it has one worth suggesting.
+    pub fn suggest_type(&mut self, img: &Picture, stop: &Stop) -> Result<GraphTypeSuggestion, String> {
         let (own, docling) = self.classify(&OWN, img, stop)?;
-        Ok(suggest_graph_type(&OWN, &own, &docling).type_id)
+        Ok(suggest_graph_type(&OWN, &own, &docling))
     }
 
     /// The axes of a picture from its labels: the detector finds the plot area and the tick labels, each label's crop

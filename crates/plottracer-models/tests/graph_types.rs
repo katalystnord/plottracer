@@ -10,7 +10,7 @@ fn the_examples_open_as_what_they_are() {
     let said = |file: &str| -> Option<&'static str> {
         let img = image::open(root.join("samples").join(file)).unwrap().to_rgba8();
         let read = move |r: &mut plottracer_models::reader::Reader, stop: &_| {
-            r.suggest_type(&Picture::new(img.as_raw(), img.width() as usize, img.height() as usize).unwrap(), stop)
+            r.suggest_type(&Picture::new(img.as_raw(), img.width() as usize, img.height() as usize).unwrap(), stop).map(|s| s.type_id)
         };
         models.ask(About::GraphType, read, || {}).wait().unwrap()
     };
