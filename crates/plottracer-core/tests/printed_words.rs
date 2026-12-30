@@ -83,3 +83,11 @@ fn an_upright_name_goes_too() {
     let letter = |x: usize, y: usize| (22..32).contains(&x) && [14, 15, 22, 23, 30, 31, 45, 46].contains(&y);
     assert_eq!(black(&without_words(&picture(letter), W, H, [255.0; 3], &[(up, true)], &[])), 0);
 }
+
+/// A blue curve that swings was read as "Momeni", 396 px tall in a plot of 445, and taken out.
+#[test]
+fn letters_nearly_as_tall_as_the_plot_are_none() {
+    use plottracer_core::algorithms::printed_words::may_be_print;
+    assert!(!may_be_print(396.0, 445.0));
+    assert!(may_be_print(24.0, 445.0) && may_be_print(24.0, 150.0));
+}

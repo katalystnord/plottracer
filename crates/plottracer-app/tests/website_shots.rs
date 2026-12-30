@@ -221,16 +221,39 @@ fn error_bars() {
 #[test]
 #[ignore = "takes the website's pictures"]
 fn box_plot() {
-    let t = truth("bar-box-plot-tensile-strength");
-    let mut a = start("Box Plot", "bar-box-plot-tensile-strength");
+    let mut a = start("Box Plot", "bar-box-plot-lap-shear");
     detect(&mut a);
     name_the_categories(&mut a);
-    let (y, x) = (|v: f64| 660.28 - v * (660.28 - 39.33) / 450.0, |i: usize| 158.0 + i as f64 * (804.0 - 158.0) / 4.0);
-    let boxes = t["series"][0]["points"].as_array().unwrap();
-    let marks: Vec<(f64, f64)> = boxes.iter().enumerate().flat_map(|(i, b)| ["min", "q1", "median", "q3", "max"].map(|k| (x(i), y(b[k].as_f64().unwrap())))).collect();
-    a.place(&marks);
-    assert_eq!(a.w().session.get_tuple_rows(None).len(), 5);
+    auto_legend(&mut a);
+    auto_extract(&mut a, "Auto-extract all series");
+    // four boxes of each, and their outliers beside them
+    let boxes = a.w().session.get_tuple_rows(None);
+    assert_eq!(boxes.len(), 4);
     picture(&mut a, "shot-boxplot");
+}
+
+#[test]
+#[ignore = "takes the website's pictures"]
+fn broken_axis() {
+    let mut a = start("Bar", "bar-broken-leaching");
+    detect(&mut a);
+    assert_eq!(a.w().session.get_steps().len(), 7, "the break is seen");
+    name_the_categories(&mut a);
+    auto_extract(&mut a, "Auto-extract all series");
+    assert_eq!(a.w().session.get_tuple_rows(None).len(), 5);
+    picture(&mut a, "shot-broken");
+}
+
+#[test]
+#[ignore = "takes the website's pictures"]
+fn forest_plot() {
+    let mut a = start("Forest plot", "forest-curing-additive");
+    detect(&mut a);
+    name_the_categories(&mut a);
+    auto_extract(&mut a, "Auto-extract all series");
+    let rows = a.w().session.get_resolved_error_bars(0);
+    assert_eq!(rows.len(), truth("forest-curing-additive")["series"][0]["points"].as_array().unwrap().len());
+    picture(&mut a, "shot-forest");
 }
 
 fn pie(sample: &str, name: &str) {

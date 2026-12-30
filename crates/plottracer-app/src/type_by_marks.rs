@@ -32,9 +32,16 @@ fn piled(bars: &[((f64, f64), (f64, f64))]) -> (usize, usize) {
     (columns.len(), high)
 }
 
-/// A stroke by itself, or the paper caught between two lines that cross, can pass for a box; neither has whiskers.
+/// Where only one whisker is seen it is longer than this, and its box is wider, px: wider than the dash of a line.
+const ONE_WHISKER: f64 = 10.0;
+
+/// A stroke by itself, or the paper caught between two lines that cross, can pass for a box; neither has a whisker. One is
+/// enough, as the other can be no longer than its cap is thick, unless all of it is as small as a dash.
 fn has_whiskers(b: &FoundBox) -> bool {
-    matches!(b.marks, [Some(lo), Some(a), _, Some(b), Some(hi)] if (lo - a).abs() > 2.0 && (hi - b).abs() > 2.0)
+    let across = b.across.1 - b.across.0;
+    let [Some(lo), Some(a), _, Some(b), Some(hi)] = b.marks else { return false };
+    let (one, other) = ((lo - a).abs(), (hi - b).abs());
+    one.min(other) > 2.0 || (one.max(other) > ONE_WHISKER && across > ONE_WHISKER)
 }
 
 impl Workspace {
@@ -131,8 +138,11 @@ mod tests {
 
     #[test]
     fn a_box_has_whiskers_where_a_stroke_and_a_sliver_between_lines_have_none() {
-        let marked = |m: [f64; 5]| has_whiskers(&FoundBox { across: (186.0, 196.0), marks: m.map(Some), fill: [255.0; 3], line: [0.0; 3] });
+        let wide = |by: f64, m: [f64; 5]| has_whiskers(&FoundBox { across: (186.0, 186.0 + by), marks: m.map(Some), fill: [255.0; 3], line: [0.0; 3] });
+        let marked = |m| wide(10.0, m);
         assert!(marked([100.0, 120.0, 130.0, 150.0, 170.0]));
+        assert!(wide(130.0, [41.5, 41.5, 47.6, 64.4, 352.5]), "one of them is hardly there");
+        assert!(!wide(7.0, [349.0, 364.0, 370.0, 370.0, 370.0]), "the dash of a line");
         assert!(!marked([160.0; 5]));
         assert!(!marked([160.2, 160.2, 163.7, 167.3, 167.3]));
     }

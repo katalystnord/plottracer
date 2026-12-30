@@ -1,7 +1,7 @@
 //! Whether an ink is markers by themselves or a line with markers on it.
 
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
-use plottracer_engine::seen_markers::{a_scatter_plot, loose_markers, may_be_markers, SeenMarker, Shared, FAMILIES, FILLS};
+use plottracer_engine::seen_markers::{a_scatter_plot, hardly_seen, loose_markers, may_be_markers, SeenMarker, Shared, FAMILIES, FILLS};
 
 const W: usize = 400;
 const H: usize = 300;
@@ -143,4 +143,14 @@ fn a_dot_the_model_overlooked_may_be_a_marker_and_a_letter_of_its_ink_is_none() 
     (97..=105).for_each(|y| f.dot(300, y, 0));
     let places = [(200.5, 150.5), (300.5, 101.0), (f.seen[0].x, f.seen[0].y)].map(|(x, y)| plottracer_core::algorithms::segment_fill::Point2D { x, y });
     assert_eq!(may_be_markers(&places, &f.seen, &f.blue()).0, [true, false, true]);
+}
+
+/// Of a hundred thin rings the model saw one, and that one took the place of all that were read by their color.
+#[test]
+fn one_marker_seen_says_nothing_about_many_read_by_color() {
+    let f = scattered(1);
+    assert!(hardly_seen(36, &f.seen, &f.blue()));
+    assert!(!hardly_seen(3, &f.seen, &f.blue()));
+    let f = scattered(12);
+    assert!(!hardly_seen(100, &f.seen, &f.blue()), "enough to know them by");
 }

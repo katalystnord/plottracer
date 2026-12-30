@@ -1,14 +1,14 @@
 # PlotTracer roadmap
 
-Updated 2026-12-28. What is open comes first, what is done after it. It lives beside the code so that it changes in the
+Updated 2026-12-30. What is open comes first, what is done after it. It lives beside the code so that it changes in the
 same commit as the work. Where a line says *suggested*, it is Claude's suggestion and David has not decided it.
 
 ## Where things stand
 
 | | |
 |---|---|
-| **PlotTracer 3** (Rust) | 3.4.0 out 2026-12-28 for Linux, Windows and Mac. |
-| **Next** | 3.5, boxes read automatically and errors typed in: built, waits for David to try it. |
+| **PlotTracer 3** (Rust) | 3.7.0 out 2026-12-29 for Linux, Windows and Mac. |
+| **Next** | 3.8, improved detection: built, waits for David to try it. |
 | **The web version** | Every release has it as a zip. The address where it opens is not decided yet. |
 | **PlotTracer 2** (TypeScript) | 2.9.8 was its last version. Its code is public in `plottracer-ts`. |
 
@@ -17,56 +17,14 @@ same commit as the work. Where a line says *suggested*, it is Claude's suggestio
 The versions and their order are David's (2026-12-28). The old roadmap had only a name for the typed error cells, 3.7 and
 3.9: what they say is Claude's reading of it, for David to correct.
 
-## 3.5: boxes, and errors typed in
+## 3.8: improved detection
 
-- [x] **Box plots read automatically:** the two whisker ends, the quartiles and the median of every box, upright and
-      sideways, filled and not, several to a category. On 629 boxes of 88 published figures: 592 found, 476 with all five
-      marks within 3 pixels, 17 found that are none. With nobody helping (`plottracer read`): 15 of 30 figures right,
-      where 3.4 had none
-- [x] **Candlesticks** by the same method: they are boxes with whiskers too
-- [x] **Categories take their names** in `plottracer read`, for bars, boxes and candles
-- [x] **Outliers:** the points drawn beyond a box's whiskers, in a series beside the boxes. On 300 figures drawn at random:
-      877 of 1120 found within 2 pixels, 27 found that are none; what is missed lies mostly over another. That they are a
-      series of their own is *suggested by Claude, for David to try and correct*
-- [x] **`plottracer read` recognizes** bubble and mosaic charts without `--type`, by their marks. Stacked bars and
-      candlesticks the same way (*suggested by Claude, for David to try and correct*). On 150 published figures none is
-      taken for one of these wrongly
-- [x] **Error cells that can be typed in:** an error's value typed in the table moves its cap on the figure. Found on the
-      way: the error of a bar drawn from its baseline up was exported as a difference from the baseline. Corrected
+Everything built so far to find and read series better, in the workflow there is, and no new one (*David, 2026-12-30*). On 139
+published figures (`SET=3`), read right with 3.7 and with 3.8: bars 16 and 28 of 60, box plots 13 and 14 of 19, lines 3 and 7
+of 30, scatter plots 3 and 6 of 30. The bars and boxes were first looked at after that; some of the lines and scatter plots were
+looked at while the lines in pieces were mended.
 
-## 3.6: lines and points read better, and forest plots
-
-- [x] Bands of three lines and more over each other told apart: the bands' own strengths and the order they lie in are worked
-      out from the figure's colors, so each color says which bands it is made of. On 200 newly drawn figures, with three
-      bands: 5 of 192 not seen (40 before), 96.9% of the edges found (85.8%), 3.0% of those more than 3 px off (5.2%). With
-      two: 98.0% found (94.2%). With one: as before
-- [x] Scatter markers read as lines: on 29 of 103 published scatter plots an ink with a frame, an outline or names beside
-      its markers was followed as a line, with thousands of points along it. The marker model now says where markers stand
-      by themselves. Points off any marker: 22,734 before, 14,106 now, and no figure lost by it; line charts gained too.
-      This was also most of what stood here before as markers read into two series
-- [ ] The marker model where each series has an ink of its own, for "Keep only the markers". Tried 2026-12-29 on the lines
-      of 312 published line charts: where today's way names markers too, it finds more of the true points (347 against 226
-      of 522). Where today's way says nothing, the model names some on 85 more lines but all of them on only 15 to 18, and
-      the button would then drop measured points. Not kept; it needs a model taught on colored lines with markers
-      (*suggested by Claude, for David to try and correct*)
-- [x] **Forest plots:** categories down the side, a marker with an interval on each row. A graph type of its own, read
-      whole by itself, names and intervals too (`docs/v3.6-forest-cases.md`). *That it is a type of its own, beside Line,
-      is suggested by Claude, for David to try and correct*
-- [x] **Broken axes:** an axis that leaves out a stretch, with a number scale on each side of the break
-      (`docs/v3.6-broken-axes-cases.md`). Found by automatic axis detection too, where its numbers show it. *How it is
-      asked for is suggested by Claude, for David to try and correct*
-
-## 3.7: extraction checked by a second method
-
-- [x] What was read is checked by another way of reading it, and what disagrees is shown: **Check against figure** lays
-      the record back over the picture, and asks the model that sees markers. By itself after Auto-extract, or by its button
-      after any other way of recording. XY and Line. Cases and measurements: `docs/v3.7-check-cases.md` (*suggested by
-      Claude, for David to try and correct*)
-- [ ] The same for bars and boxes (*suggested by Claude*)
-
-## 3.8: autotrace
-
-A figure goes in and its data comes out, with nobody helping. `plottracer read` is the start of it. Measured with 3.4 on 150
+What it is measured by is the completely automatic run of `plottracer read`. Measured with 3.4 on 150
 published figures, 30 of each kind (`tools/autotrace/score.py`). Right: at least 95% of the values found, and at least 90%
 of what was read is true.
 
@@ -121,8 +79,7 @@ of what was read is true.
       told apart), 54 of 60 tilted, 55 of 60 half ones and gauges, 59 of 60 apart, and 204 of 219 where there are several
 - [x] The numbers printed on a pie are its values where they are what is drawn; where they are not, both numbers are shown as
       a place to check (*David, 2026-12-30*). Its legend is found by the same press
-- [ ] The numbers printed on bars, in the same way; later on the cells of a heatmap, and to set the scale of an axis that has
-      none (*David, 2026-12-30*)
+- [ ] The numbers printed on the cells of a heatmap, in the same way (*David, 2026-12-30*)
 - [ ] A pie drawn so that its slices cannot be measured: names and numbers from the print, and it says so (*suggested by
       Claude*)
 - [ ] Polar and ternary figures, which stop at their axes
@@ -147,6 +104,11 @@ of what was read is true.
 - [x] A line in pieces is followed in its own ink from one to the next (`docs/v3.8-broken-line-cases.md`)
 - [ ] The same 150 figures measured again after each release
 
+## The completely automatic run
+
+A figure goes in and its data comes out, with nobody helping. It has no number yet: that is David's to give. The open items
+under 3.8 go here.
+
 ## 3.9: the data and plot model reviewed
 
 - [ ] What each graph type records, against what is needed to draw the figure again
@@ -164,6 +126,12 @@ of what was read is true.
 - An agent working by itself in the app: David starts those sessions himself
 - Speed and memory on a slower computer, a real one: holding the app to two cores gave no trustworthy numbers (2026-12-24)
 - What outside contributors agree to, before the first contribution is accepted (*suggested*)
+- The marker model where each series has an ink of its own, for "Keep only the markers". Tried 2026-12-29 on the lines
+      of 312 published line charts: where today's way names markers too, it finds more of the true points (347 against 226
+      of 522). Where today's way says nothing, the model names some on 85 more lines but all of them on only 15 to 18, and
+      the button would then drop measured points. Not kept; it needs a model taught on colored lines with markers
+      (*suggested by Claude, for David to try and correct*)
+- Check against figure for bars and boxes too (*suggested by Claude*)
 
 ## Done
 
@@ -178,8 +146,52 @@ of what was read is true.
 | 3.2 | 2026-12-28 | Several graphs on one figure, keys drawn in bands, the command line |
 | 3.3 | 2026-12-28 | Bubble charts, mosaic charts, areas |
 | 3.4 | 2026-12-28 | Bands around a line |
+| 3.5 | 2026-12-29 | Box plots and candlesticks read by themselves, errors typed in the table |
+| 3.6 | 2026-12-29 | Forest plots, broken axes, horizontal bars by themselves, scatter markers and bands over each other read better |
+| 3.7 | 2026-12-29 | What was read is checked against the figure by a second method |
 
 ## Done, in detail
+
+### 3.7: extraction checked by a second method
+
+- [x] What was read is checked by another way of reading it, and what disagrees is shown: **Check against figure** lays
+      the record back over the picture, and asks the model that sees markers. By itself after Auto-extract, or by its button
+      after any other way of recording. XY and Line. Cases and measurements: `docs/v3.7-check-cases.md` (*suggested by
+      Claude, for David to try and correct*)
+
+### 3.6: lines and points read better, and forest plots
+
+- [x] Bands of three lines and more over each other told apart: the bands' own strengths and the order they lie in are worked
+      out from the figure's colors, so each color says which bands it is made of. On 200 newly drawn figures, with three
+      bands: 5 of 192 not seen (40 before), 96.9% of the edges found (85.8%), 3.0% of those more than 3 px off (5.2%). With
+      two: 98.0% found (94.2%). With one: as before
+- [x] Scatter markers read as lines: on 29 of 103 published scatter plots an ink with a frame, an outline or names beside
+      its markers was followed as a line, with thousands of points along it. The marker model now says where markers stand
+      by themselves. Points off any marker: 22,734 before, 14,106 now, and no figure lost by it; line charts gained too.
+      This was also most of what stood here before as markers read into two series
+- [x] **Forest plots:** categories down the side, a marker with an interval on each row. A graph type of its own, read
+      whole by itself, names and intervals too (`docs/v3.6-forest-cases.md`). *That it is a type of its own, beside Line,
+      is suggested by Claude, for David to try and correct*
+- [x] **Broken axes:** an axis that leaves out a stretch, with a number scale on each side of the break
+      (`docs/v3.6-broken-axes-cases.md`). Found by automatic axis detection too, where its numbers show it. *How it is
+      asked for is suggested by Claude, for David to try and correct*
+
+### 3.5: boxes, and errors typed in
+
+- [x] **Box plots read automatically:** the two whisker ends, the quartiles and the median of every box, upright and
+      sideways, filled and not, several to a category. On 629 boxes of 88 published figures: 592 found, 476 with all five
+      marks within 3 pixels, 17 found that are none. With nobody helping (`plottracer read`): 15 of 30 figures right,
+      where 3.4 had none
+- [x] **Candlesticks** by the same method: they are boxes with whiskers too
+- [x] **Categories take their names** in `plottracer read`, for bars, boxes and candles
+- [x] **Outliers:** the points drawn beyond a box's whiskers, in a series beside the boxes. On 300 figures drawn at random:
+      877 of 1120 found within 2 pixels, 27 found that are none; what is missed lies mostly over another. That they are a
+      series of their own is *suggested by Claude, for David to try and correct*
+- [x] **`plottracer read` recognizes** bubble and mosaic charts without `--type`, by their marks. Stacked bars and
+      candlesticks the same way (*suggested by Claude, for David to try and correct*). On 150 published figures none is
+      taken for one of these wrongly
+- [x] **Error cells that can be typed in:** an error's value typed in the table moves its cap on the figure. Found on the
+      way: the error of a bar drawn from its baseline up was exported as a difference from the baseline. Corrected
 
 ### 3.4: bands around a line
 

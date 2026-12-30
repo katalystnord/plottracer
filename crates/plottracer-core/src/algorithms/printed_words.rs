@@ -28,6 +28,12 @@ pub fn is_word(text: &str) -> bool {
     of.len() >= 2 && text.chars().all(print) && !of.iter().all(like_markers)
 }
 
+/// Whether letters may be this tall in a plot of that height, for words that stand upright its width: a curve that swings can
+/// be read as one large word.
+pub fn may_be_print(tall: f64, plot: f64) -> bool {
+    tall * 5.0 <= plot
+}
+
 /// The rows of print the words stand in. Where one word of a row ends and the next begins is no more than a guess, so a
 /// letter is looked for in the whole of its row. `true` for words that stand upright, read along y.
 fn rows(words: &[(Area, bool)]) -> Vec<(Area, bool)> {

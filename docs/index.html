@@ -175,9 +175,24 @@
 
     </div>
     <div class="wn-head" style="margin-top: clamp(34px, 5vw, 54px);">
-      <h2>And since then, 3.1 to 3.4.</h2>
+      <h2>And since then, 3.1 to 3.7.</h2>
     </div>
     <div class="wn-grid">
+      <div class="wn">
+        <h3>Every reading checked</h3>
+        <p>What is recorded is laid back over the figure, and a missed marker, a point on nothing or a
+          line left unfinished is listed for you to look at.</p>
+      </div>
+      <div class="wn">
+        <h3>Box plots by themselves</h3>
+        <p>Every box is recorded by its whisker ends, quartiles and median, and its outliers beside
+          it. Candlesticks too.</p>
+      </div>
+      <div class="wn">
+        <h3>Forest plots and broken axes</h3>
+        <p>A forest plot gives the estimate and the interval of every row. An axis that leaves out a
+          stretch is read on both sides of its break.</p>
+      </div>
       <div class="wn">
         <h3>Bands around a line</h3>
         <p>A shaded confidence interval or standard deviation is read in one press: both of its
@@ -289,7 +304,7 @@
       <h2>Built for the graphs papers actually publish.</h2>
       <p>Curves that run together and share a color, heatmaps read cell by cell, floating
         bars measured end to end, asymmetric error bars, true histogram bins, box
-        plots, pie and donut charts: the same tool, on the plots you meet in practice.</p>
+        plots, forest plots, pie and donut charts: the same tool, on the plots you meet in practice.</p>
     </div>
     <div class="shots">
       <figure class="shot-card" style="grid-column: 1 / -1;">
@@ -359,8 +374,18 @@
       </figure>
       <figure class="shot-card">
         <img class="shot" src="assets/shot-boxplot.png" width="2880" height="1880"
-          alt="A box-and-whisker plot in PlotTracer with quartiles captured per category.">
-        <figcaption><b>Box plots.</b> Quartiles and whiskers captured per category, named and exported side by side. Ternary diagrams, circular chart recorders and categorical-X line charts are calibrated the way each figure draws them too.</figcaption>
+          alt="A box plot in PlotTracer with two boxes to a category, dry and wet: every whisker end, quartile and median marked on the figure and listed in the data panel by category.">
+        <figcaption><b>Box plots.</b> One press reads every box by its five values, a series for each entry in the legend, with the outliers in a series beside them. Ternary diagrams, circular chart recorders and categorical-X line charts are calibrated the way each figure draws them too.</figcaption>
+      </figure>
+      <figure class="shot-card">
+        <img class="shot" src="assets/shot-forest.png" width="2880" height="1880"
+          alt="A forest plot in PlotTracer: seven studies and a pooled estimate, each with its marker and both ends of its interval listed in the data panel.">
+        <figcaption><b>Forest plots.</b> The name of every row, its estimate and both ends of its interval, read on the logarithmic scale the figure prints.</figcaption>
+      </figure>
+      <figure class="shot-card">
+        <img class="shot" src="assets/shot-broken.png" width="2880" height="1880"
+          alt="A bar chart with a broken axis in PlotTracer: small bars read below the break and tall bars read above it, five values in the data panel.">
+        <figcaption><b>Broken axes.</b> The scale below the break and the one above it are each calibrated, so 8.98 and 271.6 come off the same figure, and a bar through the break is one bar.</figcaption>
       </figure>
       <figure class="shot-card">
         <img class="shot" src="assets/shot-scatter-fit.png" width="2880" height="1880"
@@ -376,8 +401,8 @@
   <div class="wrap">
     <div class="sec-head">
       <h2>Every graph your sources use.</h2>
-      <p>Eighteen graph types over eight axis systems - XY curves and scatter plots, bubble charts, bar charts, mosaic charts,
-        histograms, span charts, stacked bars, candlesticks, box plots, categorical
+      <p>Nineteen graph types over eight axis systems - XY curves and scatter plots, bubble charts, bar charts, mosaic charts,
+        histograms, span charts, stacked bars, candlesticks, box plots, forest plots, categorical
         lines, pie and donut charts, heatmaps, contour plots, ternary phase diagrams, polar plots,
         spider charts, maps and micrographs, and circular chart recorders. A bar is recorded as an
         interval, not a point, so a span keeps both ends and a stacked column's
@@ -461,6 +486,10 @@
         <span class="label">Candlestick</span>
       </div>
       <div class="glyph">
+        <svg viewBox="0 0 120 74"><path class="g-axis" d="M14 66h94M62 8v58"/><g class="g-teal"><path d="M24 18h44M44 34h42M30 50h26"/></g><g class="g-amber"><circle cx="46" cy="18" r="4"/><circle cx="66" cy="34" r="4"/><circle cx="43" cy="50" r="4"/></g></svg>
+        <span class="label">Forest plot</span>
+      </div>
+      <div class="glyph">
         <svg viewBox="0 0 120 74"><g class="g-axis"><circle cx="60" cy="38" r="27"/></g><path class="g-teal" d="M60 38 m 0 -22 a 22 22 0 0 1 19 33" /><circle class="g-amber" cx="79" cy="49" r="4"/></svg>
         <span class="label">Chart recorder</span>
       </div>
@@ -480,8 +509,8 @@
 
       <div class="feature">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16"/><path d="M6 16c4-1 6-8 12-11"/></svg>
-        <h3>Eighteen chart types</h3>
-        <p>XY, bubble, bar, mosaic, categorical line, histogram, span, stacked bar, candlestick, box plot, polar, spider/radar, pie/donut, heatmap, contour, ternary, area (maps and micrographs) and circular chart recorders, each calibrated the way that figure is actually drawn.</p>
+        <h3>Nineteen chart types</h3>
+        <p>XY, bubble, bar, mosaic, categorical line, histogram, span, stacked bar, candlestick, box plot, forest plot, polar, spider/radar, pie/donut, heatmap, contour, ternary, area (maps and micrographs) and circular chart recorders, each calibrated the way that figure is actually drawn.</p>
       </div>
 
       <div class="feature">
@@ -666,30 +695,30 @@
       app and start extracting.
     </p>
     <div class="os-row">
-      <a class="os" href="https://github.com/katalystnord/plottracer/releases/download/v3.4.0/plottracer_3.4.0_arm64.dmg">
+      <a class="os" href="https://github.com/katalystnord/plottracer/releases/download/v3.7.0/plottracer_3.7.0_arm64.dmg">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.9c0-2.5 2-3.7 2.1-3.8-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.6.9-.8 0-1.9-.9-3.1-.8-1.6 0-3 .9-3.8 2.4-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7c1.2 0 2-1.1 2.8-2.2.9-1.3 1.2-2.5 1.3-2.6-.1 0-2.5-1-2.5-3.8zM14 5.4c.7-.8 1.1-2 1-3.1-1 0-2.1.7-2.8 1.5-.6.7-1.1 1.8-1 2.9 1.1.1 2.2-.6 2.8-1.3z"/></svg>
         <b>macOS</b><span class="data">.dmg · Apple Silicon · 64 MB</span>
       </a>
-      <a class="os" href="https://github.com/katalystnord/plottracer/releases/download/v3.4.0/plottracer_3.4.0_x64.exe">
+      <a class="os" href="https://github.com/katalystnord/plottracer/releases/download/v3.7.0/plottracer_3.7.0_x64.exe">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.7 10.4 4.7V11.4H3zM3 12.6h7.4v6.7L3 18.3zM11.4 4.5 21 3.2v8.2H11.4zM11.4 12.6H21V21l-9.6-1.3z"/></svg>
         <b>Windows</b><span class="data">.exe · x64 · 55 MB</span>
       </a>
-      <a class="os" href="https://github.com/katalystnord/plottracer/releases/download/v3.4.0/plottracer_3.4.0_amd64.deb">
+      <a class="os" href="https://github.com/katalystnord/plottracer/releases/download/v3.7.0/plottracer_3.7.0_amd64.deb">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c-2.3 0-3.3 1.8-3.3 3.6 0 1.2.1 2.4-.6 3.7C7 11 5.6 12.6 5.6 15c0 .9.3 1.6.2 2.3-.2.8-1 1.4-1 2.2 0 .9 1 1.3 2.2 1.5 1 .2 1.7.9 2.6 1.2.6.2 1.5.3 2.4.3s1.8-.1 2.4-.3c.9-.3 1.6-1 2.6-1.2 1.2-.2 2.2-.6 2.2-1.5 0-.8-.8-1.4-1-2.2-.1-.7.2-1.4.2-2.3 0-2.4-1.4-4-2.5-5.7-.7-1.3-.6-2.5-.6-3.7C15.3 3.8 14.3 2 12 2z"/></svg>
         <b>Linux</b><span class="data">.deb · Ubuntu, Debian · 64 MB</span>
       </a>
     </div>
     <p class="lede" style="margin:18px auto 0;">
-      This is <a href="releases.html"><b>PlotTracer 3.4.0</b></a>. For other Linux systems there is an <a href="https://github.com/katalystnord/plottracer/releases/download/v3.4.0/PlotTracer-3.4.0-x86_64.AppImage">AppImage</a>.
+      This is <a href="releases.html"><b>PlotTracer 3.7.0</b></a>. For other Linux systems there is an <a href="https://github.com/katalystnord/plottracer/releases/download/v3.7.0/PlotTracer-3.7.0-x86_64.AppImage">AppImage</a>.
       The last version of PlotTracer 2 is <a href="https://github.com/katalystnord/plottracer/releases/tag/v2.9.8">2.9.8</a>.
     </p>
     <p class="lede" style="margin:18px auto 0;">
-      The <a href="manual.pdf"><b>User Guide</b></a> is a 44-page PDF covering every chart
+      The <a href="manual.pdf"><b>User Guide</b></a> is a 46-page PDF covering every chart
       type and every workflow in the app - calibration walk by walk, the automatic and
       manual extraction routes, reading labels off a figure, and what each type records
       and why. Free to read without installing anything.
     </p>
-    <p class="free-note">Version <span class="data">3.4.0</span> &nbsp;·&nbsp; GPL-3.0 &nbsp;·&nbsp; source on GitHub</p>
+    <p class="free-note">Version <span class="data">3.7.0</span> &nbsp;·&nbsp; GPL-3.0 &nbsp;·&nbsp; source on GitHub</p>
   </div>
 </section>
 

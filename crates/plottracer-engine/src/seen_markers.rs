@@ -521,6 +521,13 @@ pub fn loose_markers(seen: &[SeenMarker], s: &Shared, scatter_plot: bool, looks:
     Some(at)
 }
 
+/// Whether the markers seen are too few to say anything about as many places read by their color: on some figures nearly none
+/// is seen, and what was read stands.
+pub fn hardly_seen(places: usize, seen: &[SeenMarker], s: &Shared) -> bool {
+    let n = in_the_plot(seen, s).len();
+    n < MANY && n * 4 < places
+}
+
 /// A mark is one of the markers where it is like the usual one of them by this much of what they are like it themselves.
 const LIKE_THEM: f64 = 0.55;
 

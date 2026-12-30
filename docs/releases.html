@@ -73,6 +73,64 @@
          release here is a theme rather than a patch note: what the tool learned to
          read, and what it stopped getting wrong.</p>
     </div>
+      <article class="rel" id="v3.7.0">
+        <div class="rel-head">
+          <span class="rel-ver data">3.7.0</span>
+          <span class="rel-when">2026-12</span>
+        </div>
+        <div class="rel-body">
+          <h2>Every reading checked against the figure</h2>
+          <p class="rel-lede">What is recorded is laid back over the figure, and where the two disagree is listed for you to look at.</p>
+          <ul>
+        <li>It finds a line that goes on without points, a marker without a point, points on no marker, and points where nothing is drawn.</li>
+        <li>For markers a second reader is asked: a small model that knows them by their shape, where the reading went by color.</li>
+        <li>It runs after Auto-extract all series, and has a button for points placed by hand. Nothing is changed.</li>
+        <li>It covers XY and Line charts. AI agents have it as <span class="data">check_extraction</span>, and <span class="data">plottracer read</span> prints what it found.</li>
+          </ul>
+          <p class="rel-more"><a href="https://github.com/katalystnord/plottracer/releases/tag/v3.7.0">Full release notes for 3.7.0</a></p>
+        </div>
+      </article>
+
+      <article class="rel" id="v3.6.0">
+        <div class="rel-head">
+          <span class="rel-ver data">3.6.0</span>
+          <span class="rel-when">2026-12</span>
+        </div>
+        <div class="rel-body">
+          <h2>Forest plots and broken axes</h2>
+          <p class="rel-lede">A forest plot is a graph type of its own, and an axis that leaves out a stretch is read on both sides of its break.</p>
+          <ul>
+        <li>Every row of a forest plot gives its name, its estimate and both ends of its interval, on a linear or a logarithmic scale.</li>
+        <li>Automatic axis detection sees a broken axis from its numbers. A bar that goes through the break is one bar.</li>
+        <li>Horizontal bars are recognized by themselves.</li>
+        <li>Scatter markers are read as markers where a frame, an outline or a trend line shares their ink.</li>
+        <li>Shaded bands that lie over each other are told apart: with three on a figure, 97% of their edges are found.</li>
+          </ul>
+          <p class="rel-more"><a href="https://github.com/katalystnord/plottracer/releases/tag/v3.6.0">Full release notes for 3.6.0</a></p>
+        </div>
+      </article>
+
+      <article class="rel" id="v3.5.0">
+        <div class="rel-head">
+          <span class="rel-ver data">3.5.0</span>
+          <span class="rel-when">2026-12</span>
+        </div>
+        <div class="rel-body">
+          <h2>Box plots read by themselves</h2>
+          <p class="rel-lede">Every box is recorded by its five marks: both whisker ends, the quartiles and the median. Until now each box took five clicks.</p>
+          <ul>
+        <li>Boxes that stand or lie, filled or open, notched, with or without caps, on a grid or on gray.</li>
+        <li>Outliers go into a series beside the boxes, each with its category.</li>
+        <li>Several boxes to a category become a series each, by the legend.</li>
+        <li>Candlesticks are read the same way, by their four marks.</li>
+        <li>An error's value can be typed in the table, and that end of the error bar moves on the figure.</li>
+        <li>The error of a bar as a difference counts from the bar's own value, however the bar was drawn.</li>
+        <li><span class="data">plottracer read</span> names the categories, and recognizes bubble charts, mosaic charts, stacked bars and candlesticks.</li>
+          </ul>
+          <p class="rel-more"><a href="https://github.com/katalystnord/plottracer/releases/tag/v3.5.0">Full release notes for 3.5.0</a></p>
+        </div>
+      </article>
+
       <article class="rel" id="v3.4.0">
         <div class="rel-head">
           <span class="rel-ver data">3.4.0</span>

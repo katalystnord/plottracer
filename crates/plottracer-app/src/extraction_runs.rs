@@ -24,7 +24,7 @@ use plottracer_core::algorithms::find_lines::labels::{label_slots, read_slots, s
 use plottracer_core::algorithms::find_lines::lines::{find_lines, without_marker_rims, FindLinesOptions, Place, PlaceKind, PointRole};
 use plottracer_core::algorithms::grid_removal::hex_to_rgb;
 use plottracer_core::algorithms::plot_grid::{find_plot_grid, without_plot_grid, Area, PlotGrid};
-use plottracer_core::algorithms::printed_words::{is_word, without_words};
+use plottracer_core::algorithms::printed_words::{is_word, may_be_print, without_words};
 use plottracer_core::algorithms::line_markers::{in_order, line_under, markers_on_lines, LinePicture};
 use plottracer_core::algorithms::line_style::{ink_test, paper_colour, style_along, style_of_sample, LineStyle, SampleBox as StyleBox};
 use plottracer_core::algorithms::rule_join::SeveringRule;
@@ -59,7 +59,7 @@ use plottracer_engine::image_edit::{with_masks_blanked, CropRect};
 use plottracer_engine::ocr_region::crop_for_ocr;
 use plottracer_engine::legend_read::{OcrWord, entry_of, legend_pairs, more_in_legend, legend_samples, name_of, sample_boxes, read_legend_from_drawing, read_legend_from_pixels, LegendEntry, tell_apart_by_second_ink, whole_legend};
 use plottracer_engine::line_edits::{in_order_along_x, thin_found_line, LinePoint, FoundRole, THIN_STEP};
-use plottracer_engine::seen_markers::{a_scatter_plot, loose_markers, marker_inks, may_be_markers, share_in_markers, share_seen_markers, too_few_for_lines, SeenMarker, Shared};
+use plottracer_engine::seen_markers::{a_scatter_plot, hardly_seen, loose_markers, marker_inks, may_be_markers, share_in_markers, share_seen_markers, too_few_for_lines, SeenMarker, Shared};
 use plottracer_engine::marker_series::{self, MarkerSeriesPlan, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
 use plottracer_engine::picture_axes::{legend_from_detections, Detection, DETECTION_AT};
 use plottracer_engine::spider_trace_run::{inks_that_are_series, run_spider_trace};
@@ -885,6 +885,7 @@ impl Workspace {
                 words.push((w, true));
             }
         }
+        words.retain(|(w, up)| if *up { may_be_print(w.bbox.x1 - w.bbox.x0, r.x1 - r.x0) } else { may_be_print(w.bbox.y1 - w.bbox.y0, r.y1 - r.y0) });
         // a legend's names are read where they stand
         let masks = self.mask_boxes(0.0);
         words.retain(|(w, _)| !masks.iter().any(|m| w.bbox.x0 < m.x1 && w.bbox.x1 > m.x0 && w.bbox.y0 < m.y1 && w.bbox.y1 > m.y0));
@@ -1584,7 +1585,10 @@ impl Workspace {
             return false;
         }
         let places: Vec<Point2D> = self.session.all_series()[into].all_points().iter().map(|p| Point2D { x: p.x, y: p.y }).collect();
-        let Some((may, others)) = self.of_the_markers(run, entry, colour, shares, |seen, s| may_be_markers(&places, seen, s)) else { return false };
+        // the words are out of the picture where the whole of it looks like a scatter plot
+        let looks = self.extraction.scattered == Some(true);
+        let asked = self.of_the_markers(run, entry, colour, shares, |seen, s| (!(looks && hardly_seen(places.len(), seen, s))).then(|| may_be_markers(&places, seen, s)));
+        let Some((may, others)) = asked.flatten() else { return false };
         let some = may.iter().filter(|m| **m).count() * 2 >= places.len();
         let anothers = own.is_empty() && others * 2 >= places.len();
         let named = !run.entries[entry].name.is_empty();
