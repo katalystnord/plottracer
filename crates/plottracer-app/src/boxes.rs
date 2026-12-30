@@ -90,6 +90,7 @@ impl Workspace {
         let paper = paper_colour(&img.rgba, img.width, img.height);
         let (area, lying) = (self.boxes_area(img), self.session.is_rotated_bar());
         let found = if self.reads_rows() { find_intervals(&source, area, lying) } else { find_boxes(&source, area, lying) };
+        plottracer_core::reading_record::note("boxes seen", || serde_json::json!(found.iter().map(|b| format!("{b:?}")).collect::<Vec<_>>()));
         found.into_iter().map(|b| { let c = color_of(&b, &paper); (b, c) }).collect()
     }
 

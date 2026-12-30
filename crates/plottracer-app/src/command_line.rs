@@ -1,6 +1,7 @@
 //! `plottracer export` and `plottracer read`: the window's own work without a window
 //! (`docs/v3.2-command-line-cases.md`). What is written comes from the same code as the Export menu and Save Project.
 
+use plottracer_core::reading_record;
 use crate::app::PlotTracerApp;
 use crate::dialogs::write_whole;
 use crate::documents::{read_file, stem, Door};
@@ -30,6 +31,8 @@ pub const HELP: &str = "PlotTracer reads the data out of the figures of papers.
                     Otherwise each file is written beside the one it comes from. With read, a file or - gets
                     what --to names and no project is saved
   --overwrite       replace files that are there already
+  --record          for read: also save how the figure was read, step by step, as NAME.reading.json, to see where a
+                    reading went wrong
   --type TYPE       for read: the graph type, instead of the one recognized. One of
                     TYPES
   --errors NAME     for read: what the caption calls the error bars or the band, such as SD. Without it their
@@ -85,6 +88,7 @@ struct Wish {
     to: Option<To>,
     out: Option<String>,
     overwrite: bool,
+    record: bool,
     kind: Option<String>,
     errors: Option<String>,
     x_values: XValues,
@@ -144,6 +148,7 @@ fn understood(args: &[String]) -> Result<Wish, String> {
                 };
             }
             "--overwrite" => w.overwrite = true,
+            "--record" => w.record = true,
             "--full-precision" => w.full_precision = true,
             "--decimal-comma" => w.decimal_comma = true,
             _ => return Err(format!("There is no option {name}.")),
@@ -157,6 +162,9 @@ fn understood(args: &[String]) -> Result<Wish, String> {
     }
     if w.kind.is_some() && !w.read {
         return Err("--type is for read: a project knows its graph type.".into());
+    }
+    if w.record && !w.read {
+        return Err("--record is for read: it says how a figure was read.".into());
     }
     if let Some(out) = w.out.as_deref().filter(|o| *o != "-") {
         // the name says the format, where it names a file
@@ -310,6 +318,35 @@ impl Run<'_> {
     }
 
     fn read(&mut self, file: &Path, models: &Models) -> Result<(), String> {
+        if !self.wish.record {
+            return self.read_in(file, models);
+        }
+        reading_record::start();
+        let read = self.read_in(file, models);
+        let steps = reading_record::take();
+        // a figure that could not be read is the one whose record is wanted most
+        let said = serde_json::json!({ "figure": file.file_name().map(|n| n.to_string_lossy()), "refused": read.as_ref().err(), "steps": steps });
+        let recorded = self.put_record(file, said.to_string().as_bytes());
+        read.and(recorded)
+    }
+
+    /// The record goes beside what is written of the figure.
+    fn put_record(&mut self, file: &Path, bytes: &[u8]) -> Result<(), String> {
+        let folder = match self.wish.out.as_deref().filter(|o| *o != "-") {
+            Some(_) if self.wish.one_place().is_some() => Path::new(self.wish.out.as_deref().unwrap_or("")).parent().unwrap_or(Path::new("")).to_path_buf(),
+            Some(o) => PathBuf::from(o),
+            None => file.parent().unwrap_or(Path::new("")).to_path_buf(),
+        };
+        let path = folder.join(format!("{}.reading.json", file.file_stem().unwrap_or_default().to_string_lossy()));
+        if path.exists() && !self.wish.overwrite {
+            return Err(format!("{} is there already. --overwrite replaces it.", path.display()));
+        }
+        std::fs::create_dir_all(&folder).and_then(|()| write_whole(&path, bytes)).map_err(|e| format!("{} could not be written: {e}", path.display()))?;
+        let _ = writeln!(self.err, "{}", path.display());
+        Ok(())
+    }
+
+    fn read_in(&mut self, file: &Path, models: &Models) -> Result<(), String> {
         let mut app = PlotTracerApp::default();
         app.use_models(models.clone());
         app.open_picture(file)?;
@@ -405,6 +442,11 @@ impl Run<'_> {
         if said.iter().any(doubt) || !picked {
             self.to_check.push(file.to_path_buf());
         }
+        reading_record::note("recorded", || {
+            let of = |s: &plottracer_core::model::dataset::Dataset| serde_json::json!({ "name": s.name, "points": s.all_points().iter().map(|p| [p.x, p.y]).collect::<Vec<_>>() });
+            serde_json::json!(app.w.session.all_series().iter().map(of).collect::<Vec<_>>())
+        });
+        reading_record::note("read", || serde_json::json!({ "as": kind, "said": said }));
         self.say(file, &format!("read as {kind}"));
         for s in said {
             let _ = writeln!(self.err, "  {s}");

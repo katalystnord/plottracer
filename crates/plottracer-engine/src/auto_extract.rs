@@ -4,6 +4,8 @@
 //! Where no legend is marked, the entries come from the figure itself: a bar chart's bar colors
 //! (`entries_from_bars`), a line or scatter chart's inks (`entries_from_inks`).
 
+use plottracer_core::reading_record::note;
+use serde_json::json;
 use plottracer_core::algorithms::detected_bars::DETECTED_BAR_SCORE;
 use plottracer_core::algorithms::find_lines::geom::js as v8;
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
@@ -623,6 +625,13 @@ fn inks_in(data: &[u8], width: usize, height: usize, data_area: AreaRect, spread
             c.n as usize * 2 >= w.min(h) && main.is_some_and(|k| c.n >= k.n && towards(&c.colour, &k.colour) >= MIX) && against(&c.colour, &colors) < 0.5 && !fills(&pixels())
         })
         .collect();
+    note("inks", || {
+        let of = |(ci, c): (usize, &Ink)| {
+            let edge_of = inks.iter().enumerate().find(|(ki, k)| *ki != ci && spreads[*ki] && !own[ci] && edge_by_color(c, k) && !crossed(c, k)).map(|(_, k)| k.colour);
+            json!({ "color": c.colour, "pixels": c.n, "edge of": edge_of })
+        };
+        json!({ "paper": paper, "inks": inks.iter().enumerate().take(40).map(of).collect::<Vec<_>>() })
+    });
     let strong: Vec<&Ink> = inks
         .iter()
         .enumerate()
@@ -665,6 +674,7 @@ fn inks_in(data: &[u8], width: usize, height: usize, data_area: AreaRect, spread
             }
         }
         if !any || (((bx1 - bx0) as f64) < w as f64 / 5.0 && ((by1 - by0) as f64) < h as f64 / 5.0) {
+            note("ink left out", || json!({ "color": ink.colour, "why": "reaches across less than a fifth of the plot" }));
             continue;
         }
         seen.fill(0);
@@ -731,6 +741,7 @@ fn inks_in(data: &[u8], width: usize, height: usize, data_area: AreaRect, spread
         };
         let crossing = |a: &Rgb, b: &Rgb| between(&ink.colour, a, b) && pieces.iter().filter(|q| touches(q, a) || touches(q, b)).count() * 2 > pieces.len();
         if longest <= CROSSING && pieces.len() <= CROSSINGS && more.iter().enumerate().any(|(i, a)| more[i + 1..].iter().any(|b| crossing(&a.colour, &b.colour))) {
+            note("ink left out", || json!({ "color": ink.colour, "why": "where two others cross" }));
             continue;
         }
         let mut sizes: Vec<usize> = pieces.iter().map(extent).collect();
@@ -755,6 +766,7 @@ fn inks_in(data: &[u8], width: usize, height: usize, data_area: AreaRect, spread
         }
         out.push((InkEntry { entry, error_bars: None }, if shade { 0 } else { ink.n }));
     }
+    note("inks kept", || json!(out.iter().map(|(e, n)| json!({ "color": e.entry.colour, "as": e.entry.sample.map(|s| s.as_str()), "fills an area": *n == 0 })).collect::<Vec<_>>()));
     if shades < out.len() {
         out.retain(|e| e.1 > 0);
     }
@@ -763,7 +775,11 @@ fn inks_in(data: &[u8], width: usize, height: usize, data_area: AreaRect, spread
     // the markers of a scatter plot stay apart: which of them are one series is asked where they are read
     let found: Vec<(Rgb, bool)> = out.iter().filter_map(|e| Some((e.0.entry.colour?, e.0.entry.sample == Some(SampleKind::Line)))).collect();
     let mut shade_of_another = found.iter().enumerate().map(|(i, (c, _))| found[..i].iter().any(|(k, line)| *line && one_hue(c, k) && against(c, &[*k]) >= ALONG));
-    out.into_iter().filter(|_| !shade_of_another.next().unwrap_or(false)).map(|(e, _)| e).collect()
+    let (kept, shade): (Vec<_>, Vec<_>) = out.into_iter().partition(|_| !shade_of_another.next().unwrap_or(false));
+    for (e, _) in &shade {
+        note("ink left out", || json!({ "color": e.entry.colour, "why": "another shade of a line" }));
+    }
+    kept.into_iter().map(|(e, _)| e).collect()
 }
 
 /// This much of a shade lies against the line it is a shade of. On published figures the two kinds are well apart.

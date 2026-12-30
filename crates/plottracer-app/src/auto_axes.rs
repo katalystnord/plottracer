@@ -316,6 +316,7 @@ impl Workspace {
     /// Place what was read: the data area whatever the labels gave, then every point that could be fixed. One press
     /// is one undo step.
     pub fn place_axes(&mut self, read: &AxesFromLabels) {
+        plottracer_core::reading_record::note("axes", || serde_json::to_value(read).unwrap_or_default());
         let another = match self.axes_left(read) {
             Ok(r) => r,
             Err(why) => {
