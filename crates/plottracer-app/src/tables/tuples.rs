@@ -1,8 +1,9 @@
 //! The tables with one row for each box, slice or bin (`TupleTable.tsx`, `HistogramBinsTable.tsx`).
 
 use super::{capitalized, errors_of, Body, Cell, Column, Head, Ink, Sheet, Target};
-use crate::format::fmt_value;
-use crate::table_actions::NameOf;
+use crate::cell_editor::Edit;
+use crate::format::{edit_seed, fmt_value};
+use crate::table_actions::{NameOf, ValueOf};
 use egui::Align;
 use plottracer_core::model::display_precision::make_display_rounder;
 use plottracer_engine::calibration_session::CalibrationSession;
@@ -32,7 +33,7 @@ fn finish(id: &'static str, titles: Vec<(String, Ink, f32)>, mut rows: Vec<Vec<C
     Sheet { id, columns, heads: vec![head], rows: rows.len(), boxed: false, empty: rows.is_empty(), body: Body::Cells(rows) }
 }
 
-pub(super) fn sheet(s: &CalibrationSession) -> Sheet {
+pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
     let config = s.get_config();
     let series = s.get_active_dataset_index();
     let rounder = make_display_rounder(SpreadsheetSession::axes(s));
@@ -71,7 +72,18 @@ pub(super) fn sheet(s: &CalibrationSession) -> Sheet {
                 row.push(number(r.interval.map(|i| i.1)));
             }
             match (&derived, &ends) {
-                (Some(_), _) => row.push(number(r.derived)),
+                (Some(_), _) => {
+                    let mut cell = match r.derived.filter(|_| r.as_printed) {
+                        Some(v) => Cell::text(fmt_value(v)),
+                        None => number(r.derived),
+                    };
+                    if let (Some(v), "pie", false) = (r.derived, config.axes_kind.as_str(), greyed) {
+                        cell.edit = Some(Edit::Value { at: ValueOf::Slice { tuple: t }, seed: edit_seed(v) });
+                        cell.target = Target::Tuple { series, tuple: t };
+                        cell.tip = Some("Double-click to type the value".into());
+                    }
+                    row.push(cell);
+                }
                 // the type's own slots: the caps have columns of their own
                 (None, None) => {
                     for i in 0..slots.len() {

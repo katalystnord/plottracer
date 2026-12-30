@@ -741,6 +741,42 @@ fn pies_are_read_with_the_names_of_their_slices() {
     }
 }
 
+/// 3.8: the number printed on a slice is its value where it is what is drawn, in every way a figure prints it.
+#[test]
+fn the_numbers_printed_on_a_pie_are_its_values() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/pies/pies.json"))).unwrap();
+    let whole = |v: &[f64]| v.iter().map(|v| v.to_string()).collect::<Vec<_>>();
+    for (figure, values, said_of_it) in [
+        ("other-way", vec![41.0, 7.0, 2.0, 20.0, 30.0], None),
+        ("many", vec![], None),
+        ("numbers-in-legend", vec![25.0, 34.0, 25.0, 8.0, 8.0], None),
+        ("bar-of-pie", vec![12.0, 26.0, 41.0, 21.0], None),
+        ("counts", vec![48.0, 30.0, 24.0, 18.0], None),
+        ("one-wrong", vec![12.0, 33.0, 40.0, 15.0], Some("45% is printed on it. The other slices leave 40%, which is its value.")),
+        ("sum-is-104", vec![13.0, 34.0, 41.0, 16.0], Some("add up to 104, not 100")),
+        ("one-color", vec![25.0, 22.0, 20.0, 17.0, 16.0, 25.0, 22.0, 20.0, 17.0, 16.0], None),
+    ] {
+        let out = folder("pies-printed").join(format!("{figure}.csv"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/pies/{figure}.png"))), "--type", "pie", "--to", "csv", "--out", at(&out)]);
+        let csv = read(&out);
+        let rows: Vec<&str> = csv.lines().filter(|l| l.contains(',') && !l.starts_with("category")).collect();
+        let got: Vec<String> = rows.iter().map(|l| l.rsplit(',').next().unwrap().to_string()).collect();
+        if !values.is_empty() {
+            assert_eq!(got, whole(&values), "{figure}: {}", said.err);
+        }
+        if figure != "other-way" {
+            let names: Vec<String> = rows.iter().map(|l| l.split(',').next().unwrap().replace(' ', "")).collect();
+            let want = truth[figure]["pies"].as_array().cloned().unwrap_or_else(|| vec![truth[figure]["slices"].clone()]);
+            let want: Vec<String> = want.iter().flat_map(|p| p.as_array().unwrap().iter().map(|s| s[0].as_str().unwrap().replace(' ', "")).collect::<Vec<_>>()).map(|n| n.split('(').next().unwrap().to_string()).collect();
+            assert_eq!(names, want, "{figure}: {}", said.err);
+        }
+        match said_of_it {
+            Some(s) => assert!(said.err.contains(s), "{figure}: {}", said.err),
+            None => assert!(!said.err.contains("check:"), "{figure}: {}", said.err),
+        }
+    }
+}
+
 /// 3.8: tilted pies, half ones and gauges, by their shares, through the axes that are saved with the project.
 #[test]
 fn tilted_and_half_pies_are_read() {

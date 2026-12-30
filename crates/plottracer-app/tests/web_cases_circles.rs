@@ -276,3 +276,74 @@ fn a_figure_is_cropped_before_it_is_captured() {
     a.say_yes();
     assert!(a.w().figure_captured);
 }
+
+fn read_by_buttons(figure: &str) -> App {
+    static M: std::sync::OnceLock<plottracer_models::Models> = std::sync::OnceLock::new();
+    let models = M.get_or_init(|| plottracer_models::Models::new(plottracer_models::reader::ModelDirs::find(), None)).clone();
+    let mut a = App::opened("Pie / Donut", &repo().join(format!("fixtures/pies/{figure}.png")));
+    a.press("Automatic outline detection");
+    a.0.run_steps(4);
+    a.calibrate();
+    a.press("Data extraction");
+    a.0.state_mut().w.extraction.inputs.readers = Some(std::sync::Arc::new(plottracer_app::model_reader::ModelReader(models)));
+    a.press("Auto-extract all slices");
+    a.until("the slices are read", |a| !a.w().extraction.busy());
+    a
+}
+
+fn slices(a: &App) -> Vec<(String, f64)> {
+    a.w().session.get_tuple_rows(None).iter().map(|r| (r.label.clone(), r.derived.expect("a whole slice"))).collect()
+}
+
+/// David, 2026-12-30: the number printed is the intended one. The legend is found by the same press.
+#[test]
+fn the_printed_numbers_are_the_values_and_the_legend_is_found_by_itself() {
+    let mut a = read_by_buttons("legend-in-rows");
+    a.shot("pie-legend-in-rows");
+    let want = [("school", 25.0), ("sleeping", 34.0), ("music", 25.0), ("playing", 8.0), ("tv", 8.0)];
+    assert_eq!(slices(&a), want.map(|(n, v)| (n.to_string(), v)));
+    assert!(a.w().session.get_legend_region().is_some());
+}
+
+#[test]
+fn a_number_that_is_not_what_is_drawn_is_said_and_not_taken() {
+    let mut a = read_by_buttons("drawn-wrong");
+    a.shot("pie-drawn-wrong");
+    a.assert_says("Painting is drawn as 37.7% of the pie, and 30% is printed on it.");
+    let got = slices(&a);
+    for ((_, v), want) in got.iter().zip([17.1, 37.7, 6.2, 13.9, 25.1]) {
+        close(*v, want, 0.3);
+    }
+    assert!(a.w().session.get_legend_region().is_none(), "a legend that is not there masks nothing");
+}
+
+#[test]
+fn a_slice_has_one_number_in_the_slice() {
+    let a = read_by_buttons("plain");
+    let s = &a.w().session;
+    let numbers: Vec<usize> = s.slice_numbers().iter().map(|n| n.0).collect();
+    assert_eq!(numbers, [1, 2, 3, 4, 5]);
+    // of "Hydro", 41 of a hundred from the top, halfway round it: right of the middle and a little below
+    let (_, rim, c) = s.slice_numbers()[0];
+    close((rim.1 - c.1).atan2(rim.0 - c.0).to_degrees(), 0.205 * 360.0 - 90.0, 1.0);
+}
+
+#[test]
+fn a_typed_value_stands_until_an_edge_is_moved() {
+    let mut a = read_by_buttons("legend");
+    let before = slices(&a)[0].1;
+    a.type_cell("Value", 0, "12.4");
+    assert_eq!(slices(&a)[0].1, 12.4);
+    a.ctrl(Key::Z);
+    assert_eq!(slices(&a)[0].1, before);
+    a.0.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, Key::Z);
+    a.0.run_steps(3);
+    assert_eq!(slices(&a)[0].1, 12.4);
+    let file = folder("typed-slice").join("typed.ptj");
+    a.save_to(&file);
+    a.reopen(&file);
+    assert_eq!(slices(&a)[0].1, 12.4, "a saved project keeps it");
+    let edge = a.w().session.get_data_points()[0].clone();
+    a.0.state_mut().w.session.update_data_point_pixel(0, edge.px + 30.0, edge.py + 3.0);
+    assert!((slices(&a)[0].1 - 12.4).abs() > 1.0, "{:?}", slices(&a));
+}

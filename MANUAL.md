@@ -173,7 +173,8 @@ When every reference is placed, press **Calibrate**. The card shows **Calibrated
 
 **Pie and donut charts** are read by two buttons. **Automatic outline detection** places points on the rim; press
 **Calibrate**, and **Auto-extract all slices** finds the edges of every slice, names the slices from the legend or from
-what is printed beside them, and compares each with the percentage printed on it. One slice pulled out of the pie is
+what is printed beside them. A number printed on a slice is its value where it is what is drawn. Where it is not, it is
+listed under **Places to check** with both numbers, and so is a sum that is not 100. One slice pulled out of the pie is
 measured between the edges of its two neighbors. Tilted pies, half pies, gauges and pies whose slices all stand apart are
 read the same way: the options and numbers below are filled in from what was measured. Where a figure has several pies, add
 a graph for each; the button takes the next one that has none. A donut of several rings is read by hand, as follows, and so

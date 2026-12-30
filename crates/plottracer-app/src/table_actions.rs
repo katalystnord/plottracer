@@ -24,6 +24,8 @@ pub enum NameOf {
 pub enum ValueOf {
     Point { pixel: usize, dim: usize },
     StackedHeight { series: usize, tuple: usize },
+    /// What a slice of a pie is worth.
+    Slice { tuple: usize },
     /// Where an end of an error bar stands: the active series' error column.
     Error { tuple: usize, column: usize },
     /// A bubble's size, or with no size key its diameter.
@@ -279,6 +281,7 @@ impl Workspace {
                 }
                 moved
             }
+            ValueOf::Slice { tuple } => self.session.set_slice_value(tuple as i64, v),
             ValueOf::StackedHeight { series, tuple } => self.session.set_stacked_height(series, tuple as i64, v),
         };
         if moved {

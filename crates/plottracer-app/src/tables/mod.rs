@@ -204,7 +204,7 @@ pub fn build(w: &mut Workspace) -> Option<Sheet> {
             Some(OutputPanel::Spider) => spider::sheet(s, greyed),
             Some(OutputPanel::Bar) => bar::sheet(s, greyed),
             Some(OutputPanel::Tiles) => mosaic::sheet(s),
-            None if s.has_slots() => tuples::sheet(s),
+            None if s.has_slots() => tuples::sheet(s, greyed),
             None => points::sheet(s, greyed),
         })
     })

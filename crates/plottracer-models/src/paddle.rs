@@ -15,6 +15,10 @@ const DET_MAX_SIDE: f64 = 4000.0;
 const DET_THRESH: f64 = 0.3;
 const DET_BOX_THRESH: f64 = 0.6;
 const DET_UNCLIP: f64 = 1.5;
+/// How much of its height a line that lies level fills along its length.
+const LEVEL: f64 = 0.5;
+/// Two labels side by side have paper between them at least this much of a line's thickness on the map.
+const BETWEEN: f64 = 0.5;
 const DET_MIN_SIZE: f64 = 3.0;
 const DET_MEAN: [f64; 3] = [0.485, 0.456, 0.406];
 const DET_STD: [f64; 3] = [0.229, 0.224, 0.225];
@@ -167,51 +171,122 @@ pub fn detect(det: &mut Model, img: &Bgr, stop: &Stop) -> Result<Vec<PixelBox>, 
     }
     let out = det.run([1, 3, rh, rw], t, stop)?;
     let pred = out.first().map(|o| &o.data).filter(|d| d.len() >= plane).ok_or("the text finder answered in a shape it should not")?;
-    Ok(boxes_from_map(pred, rw, rh, w, h))
+    // the picture's own paper between two labels, where the map has joined them
+    let bare = |x: usize, y: (usize, usize)| {
+        let (low, high) = (y.0..=y.1).flat_map(|y| src.data[(y * rw + x) * 3..][..3].iter()).fold((255u8, 0u8), |a, &v| (a.0.min(v), a.1.max(v)));
+        high - low < 60
+    };
+    Ok(boxes_from_map(pred, rw, rh, w, h, &bare))
 }
 
-fn boxes_from_map(pred: &[f32], rw: usize, rh: usize, w: usize, h: usize) -> Vec<PixelBox> {
-    let plane = rw * rh;
-    let on = |p: usize| pred[p] as f64 > DET_THRESH;
-    let mut seen = vec![false; plane];
-    let mut boxes: Vec<PixelBox> = Vec::new();
-    let mut stack = Vec::new();
-    for start in 0..plane {
-        if seen[start] || !on(start) {
-            continue;
-        }
-        let (mut min_x, mut min_y, mut max_x, mut max_y) = (rw, rh, 0usize, 0usize);
+/// A blob of the detector's map: its first and last column and row, and its pixels.
+struct Blob {
+    x: (usize, usize),
+    y: (usize, usize),
+    pixels: Vec<usize>,
+    /// Another label is right there: its box does not grow past this column on the left, or on the right.
+    beside: (Option<usize>, Option<usize>),
+}
+
+impl Blob {
+    /// The pixels joined to `start` for which `on` holds; those looked at are `seen`.
+    fn from(start: usize, rw: usize, rh: usize, seen: &mut [bool], on: impl Fn(usize) -> bool) -> Blob {
+        let mut b = Blob { x: (rw, 0), y: (rh, 0), pixels: vec![start], beside: (None, None) };
         seen[start] = true;
-        stack.push(start);
-        while let Some(p) = stack.pop() {
+        let mut next = 0;
+        while let Some(&p) = b.pixels.get(next) {
+            next += 1;
             let (px, py) = (p % rw, p / rw);
-            min_x = min_x.min(px);
-            max_x = max_x.max(px);
-            min_y = min_y.min(py);
-            max_y = max_y.max(py);
+            b.x = (b.x.0.min(px), b.x.1.max(px));
+            b.y = (b.y.0.min(py), b.y.1.max(py));
             for ny in py.saturating_sub(1)..=(py + 1).min(rh - 1) {
                 for nx in px.saturating_sub(1)..=(px + 1).min(rw - 1) {
                     let q = ny * rw + nx;
                     if !seen[q] && on(q) {
                         seen[q] = true;
-                        stack.push(q);
+                        b.pixels.push(q);
                     }
                 }
             }
         }
-        let (bw, bh) = ((max_x - min_x) as f64, (max_y - min_y) as f64);
-        if bw.min(bh) < DET_MIN_SIZE {
-            continue;
+        b
+    }
+
+    fn size(&self) -> (f64, f64) {
+        ((self.x.1 - self.x.0) as f64, (self.y.1 - self.y.0) as f64)
+    }
+
+    /// Text fills its box.
+    fn is_text(&self, pred: &[f32], rw: usize) -> bool {
+        let (w, h) = self.size();
+        let sum: f64 = (self.y.0..=self.y.1).flat_map(|y| (self.x.0..=self.x.1).map(move |x| pred[y * rw + x] as f64)).sum();
+        w.min(h) >= DET_MIN_SIZE && sum / ((w + 1.0) * (h + 1.0)) >= DET_BOX_THRESH
+    }
+
+    /// Two labels that nearly touch, one a little higher, are one blob that leaves half its box empty: cut at the step
+    /// between them, in the middle of the paper the picture has there (`bare`, for a column from one row to another). Both
+    /// halves have to lie level, as those of a slanted line do not. Nothing where there is no such cut.
+    fn apart(&self, rw: usize, bare: &dyn Fn(usize, (usize, usize)) -> bool) -> Option<[Blob; 2]> {
+        let columns = self.x.1 - self.x.0 + 1;
+        let mut ends = vec![(usize::MAX, 0usize); columns];
+        for p in &self.pixels {
+            let e = &mut ends[p % rw - self.x.0];
+            *e = (e.0.min(p / rw), e.1.max(p / rw));
         }
-        let mut sum = 0.0;
-        for y in min_y..=max_y {
-            for x in min_x..=max_x {
-                sum += pred[y * rw + x] as f64;
+        // the box over a run of columns, and how much of it they fill where they are thickest
+        let level = |from: usize, to: usize| {
+            let (top, bottom) = ends[from..to].iter().fold((usize::MAX, 0), |a, e| (a.0.min(e.0), a.1.max(e.1)));
+            let mut thick: Vec<usize> = ends[from..to].iter().map(|e| e.1 - e.0 + 1).collect();
+            thick.sort_unstable();
+            (top, bottom, thick[thick.len() / 2] as f64 / (bottom - top + 1) as f64)
+        };
+        let least = |cut: usize| level(0, cut).2.min(level(cut, columns).2);
+        // the letters of a word printed a little slanted stand a column or two apart, two labels as far as a line is thick
+        let mut thick: Vec<usize> = ends.iter().map(|e| e.1 - e.0 + 1).collect();
+        thick.sort_unstable();
+        let wide = (thick[columns / 2] as f64 * BETWEEN).max(3.0);
+        let mut gaps: Vec<(usize, usize)> = Vec::new();
+        for k in (1..columns).filter(|&k| bare(self.x.0 + k, self.y)) {
+            match gaps.last_mut() {
+                Some(g) if g.1 == k => g.1 = k + 1,
+                _ => gaps.push((k, k + 1)),
             }
         }
-        if sum / ((bw + 1.0) * (bh + 1.0)) < DET_BOX_THRESH {
+        // the widest: a space within a label is narrower
+        let gap = gaps.into_iter().filter(|g| (g.1 - g.0) as f64 >= wide && g.1 < columns).max_by_key(|g| g.1 - g.0)?;
+        let cut = (gap.0 + gap.1) / 2;
+        if least(cut) < LEVEL {
+            return None;
+        }
+        let half = |from: usize, to: usize| {
+            let (top, bottom, _) = level(from, to);
+            Blob { x: (self.x.0 + from, self.x.0 + to - 1), y: (top, bottom), pixels: Vec::new(), beside: if from == 0 { (None, Some(self.x.0 + cut)) } else { (Some(self.x.0 + cut), None) } }
+        };
+        let halves = [half(0, cut), half(cut, columns)];
+        halves.iter().all(|b| b.size().0 > b.size().1 && b.size().1 >= DET_MIN_SIZE).then_some(halves)
+    }
+}
+
+fn boxes_from_map(pred: &[f32], rw: usize, rh: usize, w: usize, h: usize, bare: &dyn Fn(usize, (usize, usize)) -> bool) -> Vec<PixelBox> {
+    let plane = rw * rh;
+    let on = |p: usize| pred[p] as f64 > DET_THRESH;
+    let mut seen = vec![false; plane];
+    let mut blobs: Vec<Blob> = Vec::new();
+    for start in 0..plane {
+        if seen[start] || !on(start) {
             continue;
         }
+        let blob = Blob::from(start, rw, rh, &mut seen, on);
+        if blob.is_text(pred, rw) {
+            blobs.push(blob);
+        } else {
+            blobs.extend(blob.apart(rw, bare).into_iter().flatten());
+        }
+    }
+    let mut boxes: Vec<PixelBox> = Vec::new();
+    for blob in blobs {
+        let ((min_x, max_x), (min_y, max_y)) = (blob.x, blob.y);
+        let (bw, bh) = blob.size();
         // the unclip: grow the shrunk text kernel back out by area x ratio / perimeter
         let d = (bw * bh * DET_UNCLIP) / (2.0 * (bw + bh));
         if bw.min(bh) + 2.0 * d < DET_MIN_SIZE + 2.0 {
@@ -220,9 +295,9 @@ fn boxes_from_map(pred: &[f32], rw: usize, rh: usize, w: usize, h: usize) -> Vec
         let (sx, sy) = (w as f64 / rw as f64, h as f64 / rh as f64);
         let hold = |v: f64, s: f64, hi: usize| js::round(v * s).min(hi as f64).max(0.0) as usize;
         let b = PixelBox {
-            x0: hold(min_x as f64 - d, sx, w),
+            x0: hold((min_x as f64 - d).max(blob.beside.0.map_or(0.0, |x| x as f64)), sx, w),
             y0: hold(min_y as f64 - d, sy, h),
-            x1: hold(max_x as f64 + d, sx, w),
+            x1: hold((max_x as f64 + d).min(blob.beside.1.map_or(f64::INFINITY, |x| x as f64)), sx, w),
             y1: hold(max_y as f64 + d, sy, h),
         };
         if b.x1 > b.x0 && b.y1 > b.y0 {
@@ -445,14 +520,62 @@ mod tests {
                 }
             }
         }
-        let b = boxes_from_map(&map, w, h, w, h);
+        let b = boxes_from_map(&map, w, h, w, h, &|x, _| (40..50).contains(&x));
         assert_eq!(b.len(), 2);
         assert!(b[0].x0 < b[1].x0, "{b:?}");
     }
 
     #[test]
+    fn two_labels_that_touch_one_a_little_higher_are_two() {
+        let (w, h) = (96, 48);
+        let mut map = vec![0f32; w * h];
+        for (x0, y0) in [(4, 20), (46, 10)] {
+            for y in y0..y0 + 12 {
+                for x in x0..x0 + 40 {
+                    map[y * w + x] = 0.95;
+                }
+            }
+        }
+        for y in 20..22 {
+            for x in 44..46 {
+                map[y * w + x] = 0.95;
+            }
+        }
+        let b = boxes_from_map(&map, w, h, w, h, &|x, _| (40..50).contains(&x));
+        assert_eq!(b.len(), 2, "{b:?}");
+    }
+
+    #[test]
+    fn a_slanted_line_is_not_cut_into_pieces() {
+        let (w, h) = (96, 96);
+        for run in [1, 2, 3] {
+            let mut map = vec![0f32; w * h];
+            for x in 0..90 {
+                for y in (x / run)..(x / run + 9).min(h) {
+                    map[y * w + x] = 0.95;
+                }
+            }
+            assert!(boxes_from_map(&map, w, h, w, h, &|x, _| (40..50).contains(&x)).is_empty(), "{run} along for 1 down");
+        }
+    }
+
+    /// "Hemp", printed a little slanted, was read as "He mp".
+    #[test]
+    fn a_word_a_little_slanted_is_not_cut_between_its_letters() {
+        let (w, h) = (96, 60);
+        for rise in [0.25, 0.35, 0.5] {
+            let mut map = vec![0f32; w * h];
+            for x in 0..56 {
+                let y = (4.0 + x as f64 * rise) as usize;
+                (y..y + 14).for_each(|y| map[y * w + x + 10] = 0.95);
+            }
+            assert!(boxes_from_map(&map, w, h, w, h, &|x, _| (37..39).contains(&x)).len() < 2, "{rise}");
+        }
+    }
+
+    #[test]
     fn a_faint_blob_is_no_text() {
-        assert!(boxes_from_map(&vec![0.5; 32 * 32], 32, 32, 32, 32).is_empty());
+        assert!(boxes_from_map(&vec![0.5; 32 * 32], 32, 32, 32, 32, &|x, _| (40..50).contains(&x)).is_empty());
     }
 
     #[test]

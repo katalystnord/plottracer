@@ -119,6 +119,12 @@ of what was read is true.
       on one figure, each in a graph of its own. The model has where the slices of a tilted pie meet. Of pies drawn at random
       and not looked at while building: 219 of 240 ordinary ones have every share within 0.7 of a percent (5 more cannot be
       told apart), 54 of 60 tilted, 55 of 60 half ones and gauges, 59 of 60 apart, and 204 of 219 where there are several
+- [x] The numbers printed on a pie are its values where they are what is drawn; where they are not, both numbers are shown as
+      a place to check (*David, 2026-12-30*). Its legend is found by the same press
+- [ ] The numbers printed on bars, in the same way; later on the cells of a heatmap, and to set the scale of an axis that has
+      none (*David, 2026-12-30*)
+- [ ] A pie drawn so that its slices cannot be measured: names and numbers from the print, and it says so (*suggested by
+      Claude*)
 - [ ] Polar and ternary figures, which stop at their axes
 - [ ] A donut of several rings (*suggested by Claude*)
 - [x] It says which figures it doubts: after several pictures `plottracer read` names those that have something to check. Of 145

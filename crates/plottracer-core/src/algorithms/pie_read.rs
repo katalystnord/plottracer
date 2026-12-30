@@ -93,6 +93,8 @@ const OPEN: f64 = 0.5;
 const SLIVER: f64 = 3.0;
 /// A pie is at least this wide, as a share of the picture's shorter side.
 const SMALLEST: f64 = 0.08;
+/// So much paper, as a share of the radius, is no print on a slice: the slice has ended before it.
+const PAPER_BETWEEN: f64 = 0.06;
 /// The rings a pie is looked at on, from the outside in, as shares of its radius.
 const RINGS: usize = 26;
 
@@ -392,22 +394,25 @@ impl Flat<'_> {
             }
         }
         let mut out = vec![*r];
+        let mut begins_at_line = false;
         for (a, b) in lines.into_iter().filter(|l| l.1 - l.0 <= line) {
             let end = out.len() - 1;
             // at its beginning or its end it is the line beside it
             if a - out[end].from < 2 * margin {
                 out[end].from = b + 1;
+                begins_at_line = true;
                 continue;
             }
             if r.to - b < 2 * margin {
                 out[end].to = a;
+                begins_at_line = true;
                 continue;
             }
             out[end].to = a;
             out.push(Run { from: b + 1, to: r.to, color: r.color, labelled: false });
         }
-        // a stretch all the way round begins nowhere
-        if long == self.n && out.len() > 1 {
+        // a stretch all the way round begins nowhere, but where that is on a line
+        if long == self.n && out.len() > 1 && !begins_at_line {
             let first = out.remove(0);
             let end = out.len() - 1;
             out[end].to = first.to + self.n;
@@ -436,8 +441,14 @@ impl Flat<'_> {
             let beside = f64::from(k) / 8.0;
             let i = r.mid() + beside * (r.to - r.from) as f64;
             let own = |out: f64| apart(self.at(out, i), r.color) <= TAU_COLOR;
-            // from the last of its color out to the paper: its line lies between, and the rim is the line's middle
-            let Some(last) = (0..).map(|d| 0.8 + f64::from(d) * step).take_while(|out| *out < 1.6).scan(0, |off, out| {
+            // from the last of its color out to the paper: its line lies between, and the rim is the line's middle. What has
+            // its color beyond a stretch of paper is a title or a legend
+            let mut bare = 0.0;
+            let mut on_paper = |out: f64| {
+                bare = if apart(self.at(out, i), self.paper) <= OTHER && !own(out) { bare + step } else { 0.0 };
+                bare > PAPER_BETWEEN
+            };
+            let Some(last) = (0..).map(|d| 0.8 + f64::from(d) * step).take_while(|out| *out < 1.6 && !on_paper(*out)).scan(0, |off, out| {
                 // a name printed across it ends sooner than the slice does
                 *off = if own(out) { 0 } else { *off + 1 };
                 Some((out, *off))
@@ -653,7 +664,11 @@ impl Flat<'_> {
                 points.push((ring * t.cos(), ring * t.sin()));
             }
         }
-        // the line most of the places lie on
+        self.line_through(&points)
+    }
+
+    /// The straight line most of these places lie on: its normal, and how far from the middle it runs.
+    fn line_through(&self, points: &[(f64, f64)]) -> Option<((f64, f64), f64)> {
         let near = 1.0 / self.size;
         let mut found: Option<(usize, (f64, f64), f64)> = None;
         for (i, p) in points.iter().enumerate() {
@@ -670,15 +685,63 @@ impl Flat<'_> {
         found.filter(|f| f.0 >= 12).map(|f| (f.1, f.2))
     }
 
+    /// A strip of one color followed from the rim inward: its two sides on each ring, as places on the outline drawn round
+    /// with radius 1.
+    fn sides(&self, r: &Run) -> Vec<[(f64, f64); 2]> {
+        let mut out: Vec<[(f64, f64); 2]> = Vec::new();
+        let (mut turn, mut wide) = (self.turn(r.mid()), self.turn((r.to - r.from) as f64));
+        for k in 0..32 {
+            let ring = 0.94 - 0.02 * f64::from(k);
+            if let [.., p, _, _, q] = out[..] {
+                let mid = |s: [(f64, f64); 2]| ((s[0].0 + s[1].0) / 2.0, (s[0].1 + s[1].1) / 2.0);
+                let (p, q) = (mid(p), mid(q));
+                let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+                let by = (q.0.hypot(q.1) - ring) / dx.hypot(dy).max(1e-9);
+                turn = (q.1 + by * dy).atan2(q.0 + by * dx);
+            }
+            let step = 0.25 / self.size / ring;
+            let own = |j: i32| apart(self.at(ring, (turn + f64::from(j) * step) / TAU * self.n as f64), r.color) <= 2.0 * TAU_COLOR;
+            let most = (1.5 * wide / step) as i32;
+            let Some(start) = (0..=most / 2).flat_map(|j| [j, -j]).find(|&j| own(j)) else { continue };
+            let end = |way: i32| (1..=most).take_while(|j| own(start + way * j)).last().unwrap_or(0);
+            let (a, b) = (start - end(-1), start + end(1));
+            wide = (f64::from(b - a) * step).max(4.0 * step);
+            let place = |j: i32| { let t = turn + f64::from(j) * step; (ring * t.cos(), ring * t.sin()) };
+            out.push([place(a), place(b)]);
+        }
+        out
+    }
+
+    /// What stays as wide all the way in is no slice, which narrows toward the middle: it is the side wall of a slice of a
+    /// tilted pie, seen where the next slice stands apart from it.
+    fn is_wall(&self, r: &Run) -> bool {
+        if self.o.b > TILTED * self.o.a || self.turn((r.to - r.from) as f64) > 0.35 || apart(r.color, self.paper) <= OTHER {
+            return false;
+        }
+        let wide: Vec<f64> = self.sides(r).iter().map(|s| (s[0].0 - s[1].0).hypot(s[0].1 - s[1].1)).collect();
+        if wide.len() < 15 {
+            return false;
+        }
+        let third = wide.len() / 3;
+        let (out, inner) = (middle(wide[..third].to_vec()), middle(wide[wide.len() - third..].to_vec()));
+        out.zip(inner).is_some_and(|(o, i)| i > 0.75 * o)
+    }
+
     /// Where the slices of a tilted pie meet. In perspective that is above the middle of its outline, or below it where it is
     /// seen from under.
     fn meeting(&self) -> f64 {
         let runs = self.without_labels(divided(self).0);
-        let wide: Vec<&Run> = runs.iter().filter(|r| (r.to - r.from) as f64 / self.per_px > LINE.max(LINE_OF_R * self.size)).collect();
+        let wide: Vec<&Run> = runs.iter().filter(|r| (r.to - r.from) as f64 / self.per_px > LINE.max(LINE_OF_R * self.size) && !self.is_wall(r)).collect();
         let k = wide.len();
         let lines: Vec<((f64, f64), f64)> = (0..k).filter(|_| k > 1).map(|i| (wide[i], wide[(i + 1) % k]))
             .filter(|(a, b)| [a.color, b.color].iter().all(|c| apart(*c, self.paper) > OTHER) && apart(a.color, b.color) > OTHER)
             .filter_map(|(a, b)| self.line_between(a, b)).collect();
+        // where slices stand apart: the middle of what is seen between them
+        let gaps = runs.iter().filter(|r| self.is_wall(r)).filter_map(|r| {
+            let mid: Vec<(f64, f64)> = self.sides(r).iter().map(|s| ((s[0].0 + s[1].0) / 2.0, (s[0].1 + s[1].1) / 2.0)).collect();
+            self.line_through(&mid)
+        });
+        let lines: Vec<((f64, f64), f64)> = lines.into_iter().chain(gaps).collect();
         // the more level a line, the more it says about how high they meet
         let mut each: Vec<(f64, f64)> = lines.iter().filter(|l| l.0.1.abs() > 0.1).map(|l| (l.1 / l.0.1, l.0.1.abs())).collect();
         each.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -744,7 +807,7 @@ fn tried(src: &PixelSource, paper: Color, o: &Outline, tip: (f64, f64)) -> Resul
     let thick = |r: &Run| px(r) <= THICK * line && lines.iter().any(|l| l.1 >= 3 && apart(l.0, r.color) <= TAU_COLOR);
     let what: Vec<Is> = (0..k).map(|i| {
         let r = &runs[i];
-        if thick(r) {
+        if thick(r) || flat.is_wall(r) {
             return Is::Between;
         }
         let gap = px(r) <= 3.0 * line && [1, k - 1].iter().any(|s| flat.pulled(&runs[(i + s) % k]) > 0.0 || flat.pulled(&runs[(i + 2 * s) % k]) > 0.0);

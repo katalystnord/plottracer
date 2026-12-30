@@ -337,6 +337,15 @@ pub(super) fn find_outlines(map: &EdgeMap, least: f64, enough: impl Fn(&Outline)
     }
     let same = |a: &Outline, b: &Outline| (a.x - b.x).hypot(a.y - b.y) < 0.12 * a.a.max(b.a);
     found.sort_by(|p, q| q.seen.total_cmp(&p.seen));
+    // two that cross, each seen all the way round, are the circles of a Venn diagram: a pie hides what is behind it
+    let crosses = |a: &Outline, b: &Outline| {
+        let off = (a.x - b.x).hypot(a.y - b.y);
+        a.seen > 0.9 && b.seen > 0.9 && !same(a, b) && off > 1.05 * (a.a - b.a).abs() && off < 0.95 * (a.a + b.a) && a.b > 0.9 * a.a && b.b > 0.9 * b.a
+    };
+    let crossed: Vec<Outline> = found.iter().filter(|a| found.iter().any(|b| crosses(a, b))).copied().collect();
+    let apart = |a: &Outline, b: &Outline| ((a.x - b.x) / (a.a + b.a)).hypot((a.y - b.y) / (a.b + b.b)) > 0.93;
+    // nor is what was grown round both of them
+    found.retain(|f| crossed.iter().all(|c| apart(f, c)));
     let mut out: Vec<Outline> = Vec::new();
     for o in &found {
         // round the same middle the outer one is the pie's, and the inner its hole; the wall under a tilted one's top is
@@ -347,8 +356,7 @@ pub(super) fn find_outlines(map: &EdgeMap, least: f64, enough: impl Fn(&Outline)
             }
             continue;
         }
-        let apart = |k: &Outline| ((k.x - o.x) / (k.a + o.a)).hypot((k.y - o.y) / (k.b + o.b)) > 0.93;
-        if out.iter().all(apart) {
+        if out.iter().all(|k| apart(k, o)) {
             out.push(*o);
         }
     }

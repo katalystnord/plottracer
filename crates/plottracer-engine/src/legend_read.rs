@@ -498,11 +498,66 @@ pub fn sample_ink(rgba: &[u8], width: usize, height: usize, b: &IBox) -> Option<
     Some([mean(|p| p.0), mean(|p| p.1), mean(|p| p.2)])
 }
 
-/// The legend's samples among what the detector saw. A sign within a name ("+ IgE") is sometimes seen as one too.
+/// The legend's samples among what the detector saw: those it is certain of, and those it is less certain of in one row or
+/// column with them, of their size and with a name beside. A sign within a name ("+ IgE") is sometimes seen as one too.
 pub fn sample_boxes(parts: &[Detection]) -> Vec<IBox> {
     let of = |cls: &'static str, at: f64| parts.iter().filter(move |d| d.cls == cls && d.score >= at);
     let in_name = |s: &Detection| of("legend_label", DETECTION_AT).any(|l| l.score > s.score && holds(&l.r#box, &s.r#box));
-    of("legend_marker", SAMPLE_AT).filter(|s| !in_name(s)).map(|d| d.r#box).collect()
+    let mut all: Vec<IBox> = of("legend_marker", SAMPLE_AT).filter(|s| !in_name(s)).map(|d| d.r#box).collect();
+    let certain = all.clone();
+    let like = |a: f64, b: f64| (a - b).abs() <= 0.2 * js::max(a, b);
+    let one_of_them = |s: &IBox| {
+        certain.iter().any(|c| {
+            let (h, w) = (c.y1 - c.y0, c.x1 - c.x0);
+            let in_line = ((s.y0 + s.y1) - (c.y0 + c.y1)).abs() <= 0.5 * h || ((s.x0 + s.x1) - (c.x0 + c.x1)).abs() <= 0.5 * w;
+            like(s.y1 - s.y0, h) && like(s.x1 - s.x0, w) && in_line
+        })
+    };
+    let named = |s: &IBox| parts.iter().any(|d| is_print(d) && d.score >= DETECTION_AT && beside_sample(&d.r#box, s));
+    for d in parts.iter().filter(|d| matches!(d.cls.as_str(), "legend_marker" | "bar") && d.score >= LIKELY_AT) {
+        let b = d.r#box;
+        if certain.len() > 1 && one_of_them(&b) && named(&b) && !in_name(d) && !all.iter().any(|o| holds(o, &b) || holds(&b, o)) {
+            all.push(b);
+        }
+    }
+    all
+}
+
+/// Print that can be a name: names in a row under a plot look like the numbers of its axis, and are often called that.
+fn is_print(d: &Detection) -> bool {
+    matches!(d.cls.as_str(), "legend_label" | "x_tick_label" | "y_tick_label" | "key_tick_label")
+}
+
+/// A name stands right of its sample, on its row.
+fn beside_sample(b: &IBox, s: &IBox) -> bool {
+    let (h, off_row) = (b.y1 - b.y0, ((b.y0 + b.y1) - (s.y0 + s.y1)).abs() / 2.0);
+    off_row <= 0.35 * h && b.x0 - s.x1 >= -0.25 * h && b.x0 - s.x1 <= 1.5 * h
+}
+
+/// Print this certain, whatever the detector takes it for, is a name where it stands right beside a sample.
+const BESIDE_A_SAMPLE_AT: f64 = 0.25;
+
+/// The boxes of the legend's names: those the detector is certain of, and beside each sample left without one the print
+/// that stands there.
+fn name_boxes(parts: &[Detection], samples: &[IBox]) -> Vec<IBox> {
+    let mut names: Vec<IBox> = Vec::new();
+    // a name seen twice is one
+    let known = |names: &[IBox], b: &IBox| names.iter().any(|n| holds(n, b) || holds(b, n));
+    for d in parts.iter().filter(|d| d.cls == "legend_label" && d.score >= DETECTION_AT) {
+        if !known(&names, &d.r#box) {
+            names.push(d.r#box);
+        }
+    }
+    let own = pair_off(&names, samples);
+    let mut others: Vec<&Detection> = parts.iter().filter(|d| is_print(d) && d.score >= BESIDE_A_SAMPLE_AT).collect();
+    js::sort_by(&mut others, |a, b| b.score - a.score);
+    for (_, s) in samples.iter().enumerate().filter(|(k, _)| !own.contains(&Some(*k))) {
+        let alone = |b: &IBox| !samples.iter().any(|o| holds(b, o));
+        if let Some(d) = others.iter().find(|d| beside_sample(&d.r#box, s) && alone(&d.r#box) && !known(&names, &d.r#box)) {
+            names.push(d.r#box);
+        }
+    }
+    names
 }
 
 fn holds(b: &IBox, middle_of: &IBox) -> bool {
@@ -514,16 +569,16 @@ fn holds(b: &IBox, middle_of: &IBox) -> bool {
 /// for where the others stand from their names; a name with only paper there is the legend's title. None unless every
 /// sample has a name: then one was missed, and the legend is to be read as a whole.
 pub fn legend_pairs(parts: &[Detection], legend: &IBox, rgba: &[u8], width: usize, height: usize) -> Option<Vec<(IBox, IBox)>> {
-    let mut names: Vec<IBox> = Vec::new();
-    for d in parts.iter().filter(|d| d.cls == "legend_label" && d.score >= DETECTION_AT && holds(legend, &d.r#box)) {
-        // a name seen twice is one
-        if !names.iter().any(|n| holds(n, &d.r#box) || holds(&d.r#box, n)) {
-            names.push(d.r#box);
-        }
-    }
     let samples: Vec<IBox> = sample_boxes(parts).into_iter().filter(|s| holds(legend, s)).collect();
+    let names: Vec<IBox> = name_boxes(parts, &samples).into_iter().filter(|n| holds(legend, n)).collect();
     let own = pair_off(&names, &samples);
     if samples.is_empty() || own.iter().flatten().count() < samples.len() {
+        return None;
+    }
+    // where a name was taken that the detector is not certain of, others it is as uncertain of are entries as well
+    let certain = |n: &IBox| parts.iter().any(|d| d.cls == "legend_label" && d.score >= DETECTION_AT && d.r#box == *n);
+    let left_over = |d: &Detection| d.cls == "legend_label" && d.score >= BESIDE_A_SAMPLE_AT && holds(legend, &d.r#box) && !names.iter().any(|n| holds(n, &d.r#box) || holds(&d.r#box, n));
+    if !names.iter().all(certain) && parts.iter().any(left_over) {
         return None;
     }
     let of = |edge: fn(&IBox, &IBox) -> f64| {
@@ -565,16 +620,11 @@ pub fn more_in_legend(pairs: &[(IBox, IBox)], legend: &IBox, rgba: &[u8], width:
 const LIKELY_AT: f64 = 0.2;
 
 /// The detector's frame of the legend, grown where its own names and samples stick out of it: to each name with its
-/// sample that it holds a part of, and to those that stand in line with one, a row or so away. Where only names were
+/// sample that it holds a part of, and to those that stand in line with one, a row or so away, or in rows of the same kind. Where only names were
 /// certain, the likeliest frame that holds them all.
 pub fn whole_legend(parts: &[Detection], found: DataArea) -> DataArea {
-    let mut names: Vec<IBox> = Vec::new();
-    for d in parts.iter().filter(|d| d.cls == "legend_label" && d.score >= DETECTION_AT) {
-        if !names.iter().any(|n| holds(n, &d.r#box) || holds(&d.r#box, n)) {
-            names.push(d.r#box);
-        }
-    }
     let samples = sample_boxes(parts);
+    let names = name_boxes(parts, &samples);
     let mut entries: Vec<(IBox, IBox)> = names.iter().zip(pair_off(&names, &samples)).filter_map(|(n, k)| Some((*n, samples[k?]))).collect();
     // a sample further off than this is another's
     entries.retain(|(n, s)| js::max(n.x0 - s.x1, s.x0 - n.x1) <= 4.0 * (n.y1 - n.y0));
@@ -590,7 +640,11 @@ pub fn whole_legend(parts: &[Detection], found: DataArea) -> DataArea {
         let h = n.y1 - n.y0;
         let in_line = |o: &(IBox, IBox)| {
             let apart = js::max(o.0.y0 - n.y1, n.y0 - o.0.y1);
-            apart <= 1.5 * h && ((o.0.x0 - n.x0).abs() <= 0.5 * h || (o.0.x1 - n.x1).abs() <= 0.5 * h) && (o.1.x0 - s.x0).abs() <= h
+            let in_column = apart <= 1.5 * h && ((o.0.x0 - n.x0).abs() <= 0.5 * h || (o.0.x1 - n.x1).abs() <= 0.5 * h) && (o.1.x0 - s.x0).abs() <= h;
+            // names set in rows, each row centered: their samples are of one size, and stand as near their names
+            let like = |a: f64, b: f64| (a - b).abs() <= 0.2 * js::max(a, b);
+            let one_kind = like(o.1.x1 - o.1.x0, s.x1 - s.x0) && like(o.1.y1 - o.1.y0, s.y1 - s.y0) && ((n.x0 - s.x1) - (o.0.x0 - o.1.x1)).abs() <= 0.5 * h;
+            in_column || (one_kind && apart <= 2.0 * h && (apart > 0.0 || js::max(o.1.x0 - n.x1, s.x0 - o.0.x1) <= 6.0 * h))
         };
         holds(&area, n) || holds(&area, s) || held.iter().any(in_line)
     }) {

@@ -10,11 +10,9 @@ use plottracer_core::algorithms::sample_pixel::PixelSource;
 use plottracer_core::model::axes::pie::meeting_text;
 use plottracer_core::model::plot_data_axes::AnyAxes;
 use plottracer_engine::image_edit::CropRect;
-use plottracer_engine::pie_names::{names_by_color, slice_texts};
+use plottracer_engine::pie_names::{name_and_number, names_by_color, slice_texts};
+use plottracer_engine::printed_value::{on_a_pie, Printed};
 use std::f64::consts::TAU;
-
-/// A slice this many points of a hundred off the percentage printed on it is worth a look: printed ones are rounded.
-const OFF: f64 = 1.5;
 
 fn refusal(why: PieMiss) -> String {
     match why {
@@ -133,18 +131,28 @@ impl Workspace {
         Ok(said)
     }
 
-    /// Names the slices and compares them with the percentages printed; what to say of the names.
+    /// Names the slices and takes the numbers printed on them; what to say of the names. A legend not marked is looked for,
+    /// and stays marked where it names the slices.
     fn name_slices(&mut self, img: &Raster, pie: &PieRead) -> String {
         let n = pie.slices.len();
         let Some(readers) = self.extraction.inputs.readers.clone() else { return "Names: the text reader is not here; type them in the table".into() };
-        let legend = self.session.get_legend_region();
-        let by_color = legend.and_then(|l| self.legend_entries(img, l).ok()).map(|entries| {
+        let marked = self.session.get_legend_region().is_some();
+        if !marked && !self.detect_legend() {
+            // most pies have none: nothing to say
+            self.extraction.said.refusal = None;
+        }
+        let by_color = self.session.get_legend_region().and_then(|l| self.legend_entries(img, l).ok()).map(|entries| {
             let known: Vec<(String, Option<[f64; 3]>)> = entries.into_iter().filter(|e| !e.name.is_empty()).map(|e| (e.name, e.colour)).collect();
             names_by_color(pie, &known)
         });
+        // a legend that names most of them is what names them all
+        let by_color = by_color.filter(|o| o.iter().flatten().count() * 2 > n);
+        if by_color.is_none() && !marked {
+            self.session.clear_legend_region();
+        }
         let whole = CropRect { x: 0.0, y: 0.0, width: img.width as f64, height: img.height as f64 };
         let mut words = readers.words(img, &whole, false).unwrap_or_default();
-        if let Some(l) = legend {
+        if let Some(l) = self.session.get_legend_region() {
             words.retain(|w| {
                 let (x, y) = ((w.bbox.x0 + w.bbox.x1) / 2.0, (w.bbox.y0 + w.bbox.y1) / 2.0);
                 x < l.x || y < l.y || x > l.x + l.width || y > l.y + l.height
@@ -156,39 +164,67 @@ impl Workspace {
         if names.iter().flatten().count() * 2 < n {
             names = vec![None; n];
         }
-        // a legend that names most of them is what names them all
-        if let Some(own) = by_color.filter(|o| o.iter().flatten().count() * 2 > n) {
-            names = own;
+        let mut printed: Vec<Option<Printed>> = texts.iter().map(|t| t.number()).collect();
+        if let Some(own) = by_color {
+            // "Clay 33%" in a legend is a name and a number, where most of its entries are
+            let split: Vec<_> = own.iter().map(|o| o.as_deref().map_or((None, None), name_and_number)).collect();
+            let numbered = split.iter().filter(|(name, number)| name.is_some() && number.is_some()).count() * 2 > n;
+            names = if numbered { split.iter().map(|s| s.0.clone()).collect() } else { own };
+            if numbered && printed.iter().flatten().count() == 0 {
+                printed = split.iter().map(|s| s.1).collect();
+            }
         }
         for (i, name) in names.iter().enumerate() {
             if let Some(name) = name {
                 self.session.set_tuple_label(i as i64, name);
             }
         }
-        let whole_pie: f64 = self.session.get_tuple_rows(None).iter().filter_map(|r| r.derived).sum();
-        let mut places = Vec::new();
         let on = |s: &PieSlice| {
             let (x, y) = pie.at((s.from + s.to) / 2.0, 0.7);
             [x, y]
         };
-        for (row, (slice, text)) in self.session.get_tuple_rows(None).iter().zip(pie.slices.iter().zip(&texts)) {
-            let (Some(read), Some(printed)) = (row.derived, text.percent) else { continue };
-            let read = 100.0 * read / whole_pie;
-            if text.percents > 1 {
-                places.push(LinePlace::new(PlaceSort::Check, on(slice), format!("{} percentages are printed on this slice: it may be more than one.", text.percents)));
-            } else if (read - printed).abs() > OFF {
-                let who = if row.label.is_empty() { "This slice".to_string() } else { row.label.clone() };
-                places.push(LinePlace::new(PlaceSort::Check, on(slice), format!("{who} is drawn as {read:.1}% of the pie, and {printed}% is printed on it.")));
-            }
+        let mut places = self.take_numbers(pie, &printed, &names, on);
+        for (slice, text) in pie.slices.iter().zip(&texts).filter(|(_, t)| t.percents() > 1) {
+            places.push(LinePlace::new(PlaceSort::Check, on(slice), format!("{} percentages are printed on this slice: it may be more than one.", text.percents())));
         }
         let named = names.iter().flatten().count();
         for (slice, _) in pie.slices.iter().zip(&names).filter(|(_, name)| name.is_none() && named > 0) {
             places.push(LinePlace::new(PlaceSort::Label, on(slice), "No name was read for this slice."));
         }
         append_places(&mut self.extraction.places, places);
-        match names.iter().flatten().count() {
+        match named {
             0 => "Names: none were found; type them in the table".into(),
             k => format!("Names: {k} of {n} read - check them in the table"),
         }
+    }
+
+    /// The numbers printed on the slices become their values; where one is not what is drawn, both are said.
+    fn take_numbers(&mut self, pie: &PieRead, printed: &[Option<Printed>], names: &[Option<String>], on: impl Fn(&PieSlice) -> [f64; 2]) -> Vec<LinePlace> {
+        let drawn: Vec<f64> = self.session.get_tuple_rows(None).iter().map(|r| r.derived.unwrap_or(0.0)).collect();
+        let sum: f64 = drawn.iter().sum();
+        let shares: Vec<f64> = drawn.iter().map(|d| d / sum).collect();
+        let Some(numbers) = Some(printed).filter(|p| p.len() == shares.len()).and_then(|p| on_a_pie(p, &shares)) else { return Vec::new() };
+        let percent = printed.iter().flatten().any(|p| p.percent) || numbers.whole == 100.0;
+        if numbers.whole != 100.0 && numbers.values.iter().flatten().count() == shares.len() && !self.session.set_pie_total(numbers.whole) {
+            return Vec::new();
+        }
+        for (i, v) in numbers.values.iter().enumerate() {
+            if let Some(v) = v {
+                self.session.set_slice_value(i as i64, *v);
+            }
+        }
+        let mut places = Vec::new();
+        for &i in &numbers.wrong {
+            let who = names[i].clone().unwrap_or_else(|| format!("Slice {}", i + 1));
+            let (read, said) = (100.0 * shares[i], printed[i].map_or(0.0, |p| p.value));
+            let sign = if percent { "%" } else { "" };
+            let value = numbers.values[i].map_or(String::new(), |v| format!(" The other slices leave {v}{sign}, which is its value."));
+            let read = if percent { format!("{read:.1}% of the pie") } else { format!("{:.1} of {}", shares[i] * numbers.whole, numbers.whole) };
+            places.push(LinePlace::new(PlaceSort::Check, on(&pie.slices[i]), format!("{who} is drawn as {read}, and {said}{sign} is printed on it.{value}")));
+        }
+        if let Some(sum) = numbers.adds_up_to {
+            places.push(LinePlace::new(PlaceSort::Check, [pie.x, pie.y], format!("The percentages printed on the pie add up to {}, not 100.", (sum * 100.0).round() / 100.0)));
+        }
+        places
     }
 }

@@ -1441,6 +1441,12 @@ impl CalibrationSession {
         self.set_not_data_regions(&next);
     }
 
+    /// No legend is marked any more; other masked areas stay.
+    pub fn clear_legend_region(&mut self) {
+        let next: Vec<NotDataRegion> = self.not_data_regions.iter().filter(|n| !n.legend).copied().collect();
+        self.set_not_data_regions(&next);
+    }
+
     /// Moves one corner of a masked area; refused, nothing changed, when no area would be left.
     pub fn move_not_data_region_corner(&mut self, index: usize, corner: Corner, x: f64, y: f64) -> bool {
         let Some(r) = self.not_data_regions.get(index) else { return false };
@@ -2432,6 +2438,81 @@ impl CalibrationSession {
         (x.is_finite() && y.is_finite()).then_some((x, y))
     }
 
+    /// A slice's value as the figure prints it or a person typed it, kept as its share of the whole: with another Total it
+    /// is as large a part of that. It stands until an edge of the slice is moved. False where the slice has no two edges.
+    pub fn set_slice_value(&mut self, tuple_index: i64, value: f64) -> bool {
+        let Some(AnyAxes::Pie(pie)) = self.axes_any() else { return false };
+        let whole = pie.get_default_total();
+        let d = self.get_dataset_mut();
+        let Some(t) = tuple_at(d, tuple_index).cloned() else { return false };
+        let (Some(first), Some(_)) = (slot_of(&t, 0), slot_of(&t, 1)) else { return false };
+        if !value.is_finite() || value <= 0.0 || value > whole {
+            return false;
+        }
+        let mut m = meta_map(d, first);
+        m.insert("printed".into(), json!(value));
+        m.insert("printedOf".into(), json!(whole));
+        d.set_point_metadata(first, plottracer_core::model::dataset::PixelMetadata::Map(m));
+        add_metadata_key(d, "printed");
+        add_metadata_key(d, "printedOf");
+        true
+    }
+
+    fn slice_value(&self, d: &Dataset, t: &[Option<i64>]) -> Option<f64> {
+        let Some(AnyAxes::Pie(pie)) = self.axes_any() else { return None };
+        let (first, _) = (slot_of(t, 0)?, slot_of(t, 1)?);
+        let num = |k| meta_of(d, first, k).map(js_number_of).filter(|v| v.is_finite() && *v > 0.0);
+        let (value, of) = (num("printed")?, num("printedOf")?);
+        let whole = pie.get_default_total();
+        Some(if of == whole { value } else { value / of * whole })
+    }
+
+    /// An edge moved: what the slice was printed as no longer is what it measures.
+    fn drop_slice_value(&mut self, index: i64) {
+        let ai = self.active_dataset_index;
+        let d = &mut self.datasets[ai];
+        let firsts: Vec<i64> = d.tuples_snapshot().iter().flatten().filter(|t| t.contains(&Some(index))).filter_map(|t| slot_of(t, 0)).collect();
+        for p in firsts {
+            let mut m = meta_map(d, p);
+            if m.shift_remove("printed").is_some() {
+                m.shift_remove("printedOf");
+                d.set_point_metadata(p, plottracer_core::model::dataset::PixelMetadata::Map(m));
+            }
+        }
+    }
+
+    /// What the whole pie stands for, the calibration otherwise as it is.
+    pub fn set_pie_total(&mut self, total: f64) -> bool {
+        self.set_global_field_value("total", &plottracer_core::model::math_functions::js::number_to_string(total));
+        self.run_calibration()
+    }
+
+    /// The number of each slice, as its row in the table has it, and where its outline is in its middle; the pie's middle,
+    /// or the slice's own where it is pulled out.
+    pub fn slice_numbers(&self) -> Vec<(usize, (f64, f64), (f64, f64))> {
+        let Some(AnyAxes::Pie(pie)) = self.axes_any() else { return Vec::new() };
+        let turn = |a: f64| a.rem_euclid(std::f64::consts::TAU);
+        self.get_tuple_rows(None)
+            .iter()
+            .filter_map(|r| {
+                let (Some(a), Some(b)) = (r.points.first()?.as_ref(), r.points.get(1)?.as_ref()) else { return None };
+                let apex = self.get_sector_apex(r.tuple_index as i64, None);
+                let c = apex.unwrap_or_else(|| pie.get_meeting());
+                let (from, wide) = (pie.angle_at(a.px, a.py, apex), turn(pie.angle_at(b.px, b.py, apex) - pie.angle_at(a.px, a.py, apex)));
+                // the place on the outline whose angle halves the slice, sought between its edges
+                let (start, whole) = ((a.py - c.1).atan2(a.px - c.0), turn((b.py - c.1).atan2(b.px - c.0) - (a.py - c.1).atan2(a.px - c.0)));
+                let at = |k: f64| pie.snap_to_rim(c.0 + 10.0 * (start + k * whole).cos(), c.1 + 10.0 * (start + k * whole).sin(), apex);
+                let (mut low, mut high) = (0.0, 1.0);
+                for _ in 0..30 {
+                    let k = (low + high) / 2.0;
+                    let p = at(k);
+                    if turn(pie.angle_at(p.0, p.1, apex) - from) < wide / 2.0 { low = k } else { high = k }
+                }
+                Some((r.tuple_index + 1, at(low), c))
+            })
+            .collect()
+    }
+
     fn set_sector_apex(&mut self, tuple_index: i64, x: f64, y: f64) {
         let d = self.get_dataset_mut();
         let Some(primary) = tuple_at(d, tuple_index).and_then(|t| slot_of(t, 0)) else { return };
@@ -2959,6 +3040,7 @@ impl CalibrationSession {
             }
             None => (px, py),
         };
+        self.drop_slice_value(index);
         let snapped = self.snap_to_spoke(on_bar.0, on_bar.1, self.spoke_index_of_point(index));
         let ride = self.stacked_ride_context(index);
         self.datasets[ai].move_point_to(index, snapped.0, snapped.1);
@@ -4710,6 +4792,8 @@ pub struct TupleRow {
     pub position_half_step: Option<f64>,
     pub cells: Vec<Option<f64>>,
     pub derived: Option<f64>,
+    /// The value is the figure's own number, or was typed: it is shown with the digits it has.
+    pub as_printed: bool,
     pub interval: Option<(f64, f64)>,
 }
 
@@ -4852,7 +4936,10 @@ impl CalibrationSession {
                         self.config.derived_interval(&points, axes).flatten(),
                     ),
                 };
+                let printed = self.slice_value(d, t);
+                let (cells, derived) = if printed.is_some() { (vec![printed], printed) } else { (cells, derived) };
                 TupleRow {
+                    as_printed: printed.is_some(),
                     tuple_index: ti,
                     label: self.get_tuple_label(ti as i64, dataset_index),
                     points,
@@ -6810,6 +6897,20 @@ impl CalibrationSession {
             active_dataset_index: self.active_dataset_index as i64,
             error_target_index: ui.error_target_index,
         })
+    }
+
+    /// The same markers with one number to a slice, in the slice: two slices share each edge, and the numbers of their
+    /// edges would lie on one another.
+    pub fn number_slices_once(&self, markers: &mut [crate::canvas_overlays::CanvasMarker]) {
+        if self.config.axes_kind.as_str() != "pie" {
+            return;
+        }
+        let ring = self.ring_closing_index();
+        let whole: Vec<i64> = self.get_dataset().tuples_snapshot().iter().flatten().filter(|t| t.iter().flatten().count() > 1).flatten().flatten().copied().collect();
+        for i in whole.into_iter().filter(|i| usize::try_from(*i).ok() != ring) {
+            let id = crate::canvas_overlays::data_point_marker_id(i as usize);
+            markers.iter_mut().filter(|m| m.id == id).for_each(|m| m.label.clear());
+        }
     }
 
     /// The connecting lines drawn under the markers (none for a tuple type).

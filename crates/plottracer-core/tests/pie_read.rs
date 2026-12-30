@@ -107,3 +107,27 @@ fn every_pie_of_a_figure_is_found() {
 fn what_cannot_be_read_is_refused() {
     assert!(read("samples/xy-multiseries-modulus.png").is_err());
 }
+
+#[test]
+fn two_circles_that_cross_are_no_pie() {
+    let pies = with("fixtures/pies/venn.png", |src| read_pies(src, [255.0; 3])).unwrap();
+    assert_eq!(pies.iter().map(|p| p.x < 700.0).collect::<Vec<_>>(), [true]);
+}
+
+#[test]
+fn a_title_in_the_color_of_a_slice_does_not_pull_it_out() {
+    let pie = shares("title-in-its-color", &[50.0, 30.0, 14.0, 6.0], false);
+    assert!(pie.slices.iter().all(|s| s.pulled_out == 0.0), "{:?}", pie.slices);
+}
+
+/// Of the tilted one the walls between its slices are seen: none of them is a slice. The flat one has thin lines only.
+#[test]
+fn slices_of_one_color_with_walls_or_lines_between_them() {
+    let pies = with("fixtures/pies/one-color.png", |src| read_pies(src, [255.0; 3])).unwrap();
+    assert_eq!(pies.len(), 2);
+    for pie in pies {
+        let got: Vec<f64> = pie.slices.iter().map(|s| (s.to - s.from) / pie.sweep * 100.0).collect();
+        assert_eq!(got.len(), 5, "{got:?}");
+        assert!(got.iter().zip([25.0, 22.0, 20.0, 17.0, 16.0]).all(|(g, w)| (g - w).abs() < 1.2), "{got:?}");
+    }
+}
