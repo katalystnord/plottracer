@@ -138,6 +138,9 @@ bar says no calibration points could be fixed, with the warning triangle. A
 message with the warning triangle stays until you pick another tool, open another
 figure or change the graph type.
 
+Where the numbers along an axis do not fit the scale read from them, or where it rests on two numbers only, that is said:
+compare the scale with the figure before you use the data.
+
 **A broken axis** leaves out a stretch, marked by two slashes or a gap. Tick **Broken X**
 or **Broken Y** (**Broken axis** where there is one value axis) and three steps join the
 walk: the **break** itself, and two labeled ticks **past** it. Each side is then read by
@@ -288,7 +291,8 @@ the graph type is grayed).
   be two entries', or is none's, is a place to check. Scatter series
   in one ink, and lines in one ink where the legend shows each with a marker of its
   own, are told apart by their **markers**: each marker goes to the entry
-  whose legend marker it looks like, and the markers are the series' points. An
+  whose legend marker it looks like, and the markers are the series' points. A line that was found in pieces is followed
+  along its own ink from one to the next; where nothing is drawn between them, the gap is marked **bridged**. An
   entry whose markers look nearly as much like another entry's has one place to check
   saying how many (move any that are wrong with **Move selected to**), and so has one
   with markers like none in the legend. A short report
@@ -305,6 +309,10 @@ the graph type is grayed).
   legend inside the plot, an annotation) is not a series. Series drawn in one ink
   come out as one series; mark the legend to have them told apart. On a **Spider**
   chart the figure's own web is searched, with no legend needed.
+  On a **bar chart** a number printed on a bar, or at its end, is the bar's value where it is what is drawn. Where one is
+  not, the bar keeps what was measured and **Places to check** has both numbers. Where the value axis has no numbers, those
+  on the bars give its scale. A category where no bar is seen is listed too.
+  On a line or scatter chart, words printed in the plot are not read as data.
   On a **Heatmap** it reads the grid, the names beside it and every cell off the color
   key, as one Undo step; a name you already wrote is kept.
 - **Find individual series**: the **Series** row picks the series to read into
