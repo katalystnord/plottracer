@@ -144,6 +144,7 @@ of what was read is true.
       (`docs/v3.8-axis-doubt-cases.md`)
 - [x] Flat boxes, caps as wide as their box, and boxes without names under them are read (`docs/v3.8-flat-box-cases.md`):
       18 of 30 published box plots right, 12 before
+- [x] A line in pieces is followed in its own ink from one to the next (`docs/v3.8-broken-line-cases.md`)
 - [ ] The same 150 figures measured again after each release
 
 ## 3.9: the data and plot model reviewed

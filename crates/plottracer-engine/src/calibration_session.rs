@@ -5794,6 +5794,13 @@ impl CalibrationSession {
         self.datasets.get(index).is_some_and(|d| d.get_metadata().get(FOUND_LINE_KEY) == Some(&Value::Bool(true)))
     }
 
+    /// A line's points anew, as where it was followed past its ends.
+    pub fn set_line_points(&mut self, index: usize, pts: &[LinePoint]) {
+        if index < self.datasets.len() {
+            self.write_line_points(index, pts);
+        }
+    }
+
     fn write_line_points(&mut self, index: usize, pts: &[LinePoint]) {
         let d = &mut self.datasets[index];
         let meta = d.get_metadata();
@@ -5880,6 +5887,11 @@ impl CalibrationSession {
     /// Two pieces of one line that is read along x, by [`crate::line_edits::join_along_x`]. New in the Rust app.
     pub fn join_pieces_along_x(&mut self, index: i64, other: i64) -> Option<String> {
         self.join_lines_by(index, other, crate::line_edits::join_along_x)
+    }
+
+    /// The same with the way between them that was followed in the ink.
+    pub fn join_pieces_by_way(&mut self, index: i64, other: i64, way: &[[f64; 2]]) -> Option<String> {
+        self.join_lines_by(index, other, |a, b| crate::line_edits::join_by_way(a, b, way))
     }
 
     fn join_lines_by(&mut self, index: i64, other: i64, join: impl Fn(&[LinePoint], &[LinePoint]) -> Vec<LinePoint>) -> Option<String> {

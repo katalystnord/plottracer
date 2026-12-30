@@ -843,6 +843,18 @@ fn tilted_and_half_pies_are_read() {
     }
 }
 
+/// 3.8, docs/v3.8-broken-line-cases.md: compression gave the edge of one line the color of the other. The name in the legend
+/// is that of the line, and not of two specks.
+#[test]
+fn a_speck_on_another_line_does_not_take_a_name() {
+    let out = folder("speck").join("speck.json");
+    let said = run(&["read", at(&repo().join("fixtures/broken-lines/speck-of-another.jpg")), "--to", "json", "--out", at(&out)]);
+    let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    let got: Vec<(&str, usize)> = got["series"].as_array().unwrap().iter().map(|s| (s["name"].as_str().unwrap(), s["points"].as_array().unwrap().len())).collect();
+    assert_eq!(got.iter().map(|s| s.0).collect::<Vec<_>>(), ["Industrial", "Sample"], "{}", said.err);
+    assert!(got[1].1 > 100, "{got:?}");
+}
+
 /// 3.8: each pie of a figure in a graph of its own.
 #[test]
 fn several_pies_are_each_a_graph() {

@@ -58,7 +58,7 @@ use plottracer_engine::heatmap_run::AxisKind;
 use plottracer_engine::image_edit::{with_masks_blanked, CropRect};
 use plottracer_engine::ocr_region::crop_for_ocr;
 use plottracer_engine::legend_read::{OcrWord, entry_of, legend_pairs, more_in_legend, legend_samples, name_of, sample_boxes, read_legend_from_drawing, read_legend_from_pixels, LegendEntry, tell_apart_by_second_ink, whole_legend};
-use plottracer_engine::line_edits::{thin_found_line, FoundRole, THIN_STEP};
+use plottracer_engine::line_edits::{in_order_along_x, thin_found_line, LinePoint, FoundRole, THIN_STEP};
 use plottracer_engine::seen_markers::{a_scatter_plot, loose_markers, marker_inks, may_be_markers, share_in_markers, share_seen_markers, too_few_for_lines, SeenMarker, Shared};
 use plottracer_engine::marker_series::{self, MarkerSeriesPlan, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
 use plottracer_engine::picture_axes::{legend_from_detections, Detection, DETECTION_AT};
@@ -1888,9 +1888,9 @@ impl Workspace {
                     })
                     .collect();
                 let mine = pieces_of_one_line(&ends);
-                if let Some(at) = self.join_pieces(run, &mut line_sets, &mine).filter(|_| mine.len() > 1) {
+                if let Some((at, n)) = self.join_along_the_ink(run, &mut line_sets, &mine, colour) {
                     into = at;
-                    joined = mine.len() - 1;
+                    joined = n;
                     self.markers_again(colour, &[at]);
                     self.drop_closed_ends(&[]);
                 }
@@ -2013,6 +2013,82 @@ impl Workspace {
             }
         }
         line_sets[series]
+    }
+
+    /// The pieces of the one line in this ink, in order along x: the ink between two is followed, and where it lies elsewhere
+    /// they stay apart. The longest line then goes on past its ends as far as its ink does, and what lies on it is part of
+    /// it. The series it is in, and how many joins were made; None where nothing was.
+    fn join_along_the_ink(&mut self, run: &mut AutoRun, line_sets: &mut [Option<usize>], mine: &[usize], colour: Rgb) -> Option<(usize, usize)> {
+        use plottracer_core::algorithms::ink_path::{between, past, Between, Part};
+        let img = run.img.clone();
+        let ink = ink_test(&img.rgba, img.width, img.height, colour, paper_colour(&img.rgba, img.width, img.height));
+        let r = self.region_box(img.width, img.height);
+        let masks = self.mask_boxes(0.0);
+        let ink = |x: f64, y: f64| ink(x, y) && !masks.iter().any(|m| x >= m.x0 && x <= m.x1 && y >= m.y0 && y <= m.y1);
+        let whole = |v: f64| v.max(0.0) as usize;
+        let plot = Part { x0: whole(r.x0.ceil()), y0: whole(r.y0.ceil()), x1: whole(r.x1).min(img.width), y1: whole(r.y1).min(img.height) };
+        let points = |w: &Workspace, slot: Option<usize>| slot.and_then(|i| w.session.get_line_points(i as i64)).unwrap_or_default();
+        let (mut kept, mut joined) = (vec![*mine.first()?], 0);
+        for &piece in &mine[1..] {
+            let slot = kept[kept.len() - 1];
+            let (Some(a), Some(b)) = (line_sets[slot], line_sets[piece]) else { continue };
+            let (left, right) = in_order_along_x(&points(self, Some(a)), &points(self, Some(b)));
+            let (Some(e), Some(s)) = (left.last(), right.first()) else { continue };
+            let said = between(&ink, plot, [e.x, e.y], [s.x, s.y]);
+            note("between two pieces", || json!({ "from": [e.x, e.y], "to": [s.x, s.y], "said": match &said { Between::Drawn(w) => format!("{} px of its ink", w.len()), o => format!("{o:?}") } }));
+            let refused = match &said {
+                Between::Elsewhere => Some(String::new()),
+                Between::Nothing => self.session.join_pieces_along_x(a as i64, b as i64),
+                Between::Drawn(way) => self.session.join_pieces_by_way(a as i64, b as i64, way),
+            };
+            if refused.is_some() {
+                kept.push(piece);
+                continue;
+            }
+            joined += 1;
+            if b < a {
+                *kept.last_mut()? = piece;
+            }
+            after_removal(line_sets, a.max(b));
+            after_removal(&mut run.into_of, a.max(b));
+        }
+        let long = |w: &Workspace, series: Option<usize>| points(w, series).windows(2).map(|p| v8::hypot(&[p[1].x - p[0].x, p[1].y - p[0].y])).sum::<f64>();
+        let main = kept.iter().copied().max_by(|&a, &b| long(self, line_sets[a]).total_cmp(&long(self, line_sets[b])))?;
+        // black and gray are the ink of the axes too: a line in one is not followed past where it was read
+        let gray = colour.iter().fold(f64::NEG_INFINITY, |a, &c| a.max(c)) - colour.iter().fold(f64::INFINITY, |a, &c| a.min(c)) < NO_COLOR;
+        let mut extended = false;
+        if !gray {
+            let mut line = in_order_along_x(&points(self, line_sets[main]), &[]).0;
+            let ends = line.first().zip(line.last()).map(|(a, b)| ([a.x, a.y], [b.x, b.y]));
+            if let Some((a, b)) = ends {
+                let point = |p: &[f64; 2]| LinePoint { x: p[0], y: p[1], role: None, meta: None };
+                let (before, after) = (past(&ink, plot, a, true), past(&ink, plot, b, false));
+                note("past its ends", || json!({ "from": [a, b], "px": [before.len(), after.len()] }));
+                extended = !before.is_empty() || !after.is_empty();
+                line = before.iter().rev().step_by(3).map(point).chain(line).chain(after.iter().skip(2).step_by(3).map(point)).collect();
+            }
+            if extended {
+                self.session.set_line_points(line_sets[main]?, &line);
+            }
+        }
+        // what lies on the line that was followed is no line beside it; nor is a speck that lies on another series' line, where
+        // compression has given its edge this color
+        let line = points(self, line_sets[main]);
+        let whole = long(self, line_sets[main]);
+        let others: Vec<LinePoint> = (0..self.session.series_count()).filter(|i| !line_sets.contains(&Some(*i))).flat_map(|i| points(self, Some(i))).collect();
+        for slot in (0..line_sets.len()).filter(|&s| s != main) {
+            let Some(i) = line_sets[slot] else { continue };
+            let p = points(self, Some(i));
+            let speck = long(self, Some(i)) * SPECK_OF < whole;
+            let on = |q: &&LinePoint| line.iter().chain(others.iter().filter(|_| speck)).any(|l| (l.x - q.x).abs() <= ON_THE_LINE && (l.y - q.y).abs() <= ON_THE_LINE);
+            if !p.is_empty() && p.iter().filter(on).count() * 5 >= p.len() * 4 {
+                self.session.remove_dataset(i as i64);
+                after_removal(line_sets, i);
+                after_removal(&mut run.into_of, i);
+                joined += 1;
+            }
+        }
+        Some((line_sets[main]?, joined))
     }
 
     /// An end a join has closed is no place where a line stops, nor one where pieces were left apart, and a piece given to no entry is one place, not three.
@@ -2220,6 +2296,12 @@ struct BarsByFill {
     nobodys: Vec<BarBox>,
 }
 
+/// Colors whose channels are this near each other are black, gray or white.
+const NO_COLOR: f64 = 40.0;
+/// A line this many times as long as a piece of its color has it for a speck.
+const SPECK_OF: f64 = 10.0;
+/// A piece this near a line, px, both along x and along y, lies on it.
+const ON_THE_LINE: f64 = 4.0;
 const NO_INK: &str = "No series ink was found in the data area, and no legend is marked - pick a color with Find lines or Color trace, or mark the legend (Legend, 3).";
 /// How far from the baseline a bar on it may be read, px, on a small figure; a hundredth of the plot on a large one.
 const LOOSE_EDGE: f64 = 3.0;
