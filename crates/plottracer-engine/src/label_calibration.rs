@@ -145,6 +145,25 @@ pub struct AxesFromLabels {
     pub key: Option<Result<crate::heatmap_axes::KeyFromLabels, String>>,
     /// The second Y axis, along the right, when `y` was read along the left and this one reads too.
     pub right: Option<AxisFromLabels>,
+    /// The value axis has no numbers: its scale is that of the numbers printed on the bars. New in 3.8.
+    #[serde(default)]
+    pub by_bars: bool,
+}
+
+impl AxesFromLabels {
+    /// The value axis as the numbers on the bars have it, where it has none of its own.
+    pub fn take_bar_scale(&mut self, s: &crate::bar_numbers::BarScale) {
+        let area = self.data_area;
+        let tick = |at: f64| if s.lying { [at, area.map_or(0.0, |a| a.y + a.height)] } else { [area.map_or(0.0, |a| a.x), at] };
+        let pair = |value: f64, at: f64| {
+            let [x, y] = tick(at);
+            LabelPair { value, label: plottracer_core::model::math_functions::js::number_to_string(value), label_box: IBox { x0: x, y0: y, x1: x, y1: y }, tick: [x, y], vetted: None }
+        };
+        let axis = if s.lying { &mut self.x } else { &mut self.y };
+        axis.outcome = Ok(AxisRead { log: false, side: if s.lying { Side::Bottom } else { Side::Left }, second: None });
+        (axis.pairs, axis.unused) = (vec![pair(0.0, s.foot), pair(s.value, s.end)], Vec::new());
+        self.by_bars = true;
+    }
 }
 
 /// A label candidate: a number as printed, or 10 to a printed power.
@@ -1201,7 +1220,7 @@ fn read_axes(d: &PlacedDrawing, text: &[PlacedText], width: f64, height: f64, co
     } else {
         None
     };
-    let mut read = AxesFromLabels { x, y, points, data_area: None, tick_labels: None, bars: Vec::new(), key: None, right: None };
+    let mut read = AxesFromLabels { x, y, points, data_area: None, tick_labels: None, bars: Vec::new(), key: None, right: None, by_bars: false };
     read.right = right.filter(|r| drawn_frame(d, &read).is_none_or(|plot| beside(r, &plot)));
     read
 }

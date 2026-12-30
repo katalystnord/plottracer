@@ -341,6 +341,35 @@ impl KeyCounts {
     }
 }
 
+/// The commonest color of a box's middle half: a hatch or an outline leaves the fill the commonest. None for a box with no
+/// pixel there.
+pub(crate) fn commonest_inside(b: &IBox, data: &[u8], width: usize, height: usize) -> Option<Rgb> {
+    let (w, h) = (b.x1 - b.x0, b.y1 - b.y0);
+    let x0 = v8::max(0.0, v8::round(b.x0 + w / 4.0));
+    let x1 = v8::min(width as f64, v8::round(b.x1 - w / 4.0));
+    let y0 = v8::max(0.0, v8::round(b.y0 + h / 4.0));
+    let y1 = v8::min(height as f64, v8::round(b.y1 - h / 4.0));
+    let mut counts = KeyCounts::new();
+    let mut y = y0;
+    while y < y1 {
+        let mut x = x0;
+        while x < x1 {
+            let i = (y as usize * width + x as usize) * 4;
+            counts.add(key_of(data[i], data[i + 1], data[i + 2]));
+            x += 1.0;
+        }
+        y += 1.0;
+    }
+    let (mut best, mut n) = (None, 0u32);
+    for &k in &counts.order {
+        if counts.count[k] > n {
+            n = counts.count[k];
+            best = Some(k);
+        }
+    }
+    best.map(centre_of)
+}
+
 /// A bar chart's series where no legend is marked: one entry per bar color the detector's sure bars show
 /// (`DETECTED_BAR_SCORE`, center in the data area), in the order the bars stand, each with no name, for
 /// `plan_auto_extract`. The color is the commonest of each box's middle half (a hatch or an outline leaves the fill
@@ -350,38 +379,7 @@ impl KeyCounts {
 /// only the box is carried here).
 pub fn entries_from_bars(bars: &[ScoredBox], data: &[u8], width: usize, height: usize, data_area: Option<AreaRect>) -> Vec<LegendEntry> {
     let paper = paper_colour(data, width, height);
-    let (wf, hf) = (width as f64, height as f64);
-    let fill_of = |b: &ScoredBox| -> Option<Rgb> {
-        let (w, h) = (b.x1 - b.x0, b.y1 - b.y0);
-        let x0 = v8::max(0.0, v8::round(b.x0 + w / 4.0));
-        let x1 = v8::min(wf, v8::round(b.x1 - w / 4.0));
-        let y0 = v8::max(0.0, v8::round(b.y0 + h / 4.0));
-        let y1 = v8::min(hf, v8::round(b.y1 - h / 4.0));
-        let mut counts = KeyCounts::new();
-        let mut y = y0;
-        while y < y1 {
-            let mut x = x0;
-            while x < x1 {
-                let i = (y as usize * width + x as usize) * 4;
-                counts.add(key_of(data[i], data[i + 1], data[i + 2]));
-                x += 1.0;
-            }
-            y += 1.0;
-        }
-        let (mut best, mut n) = (None, 0u32);
-        for &k in &counts.order {
-            if counts.count[k] > n {
-                n = counts.count[k];
-                best = Some(k);
-            }
-        }
-        let rgb = centre_of(best?);
-        if dist(&rgb, &paper) < SAME_INK {
-            None
-        } else {
-            Some(rgb)
-        }
-    };
+    let fill_of = |b: &ScoredBox| commonest_inside(&IBox { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }, data, width, height).filter(|c| dist(c, &paper) >= SAME_INK);
     let in_area = |b: &ScoredBox| match data_area {
         None => true,
         Some(a) => {

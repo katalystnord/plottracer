@@ -8,6 +8,7 @@ use crate::{figdet, figtype, markers};
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
 use plottracer_core::algorithms::sample_pixel::PixelSource;
 use plottracer_engine::spider_read::{number_places, read_spider, rescale, SpiderRead};
+use plottracer_engine::bar_numbers::{scale_of_bars, NumberAt};
 use plottracer_engine::figure_type::{suggest_graph_type, GraphTypeSuggestion, OwnModel, OWN};
 use plottracer_engine::heatmap_axes::{key_crops, key_from_labels, with_key_labels};
 use plottracer_engine::image_edit::CropRect;
@@ -281,7 +282,21 @@ impl Reader {
         let dets = &with_key_labels(dets, src);
         let crops = key_crops(dets, w, h);
         let key_reads = self.read_crops(img, &crops, stop)?;
-        Ok(AxesFromLabels { key: key_from_labels(dets, &crops, &key_reads, src), ..axes })
+        let mut axes = AxesFromLabels { key: key_from_labels(dets, &crops, &key_reads, src), ..axes };
+        if axes.bars.len() > 1 && !axes.x.ok() && !axes.y.ok() {
+            if let Some(scale) = scale_of_bars(&axes.bars, &self.numbers_on(img, stop)?) {
+                axes.take_bar_scale(&scale);
+            }
+        }
+        Ok(axes)
+    }
+
+    /// Every number printed anywhere on the figure.
+    fn numbers_on(&mut self, img: &Picture, stop: &Stop) -> Result<Vec<NumberAt>, String> {
+        let whole = IBox { x0: 0.0, y0: 0.0, x1: img.width as f64, y1: img.height as f64 };
+        let Some(crop) = crop_for_ocr(img.data, img.width, img.height, &rect_of(&whole), 0) else { return Ok(Vec::new()) };
+        let words = unless_ended(self.read_crop(&crop, true, stop), stop)?.map(|r| r.words).unwrap_or_default();
+        Ok(words.iter().filter_map(|w| NumberAt::read(&w.text, ibox(&w.bbox))).collect())
     }
 
     /// Each label's reads, one a turn.

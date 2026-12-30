@@ -512,7 +512,11 @@ impl Workspace {
         }
         self.session.replace(next);
         self.config_id = id;
+        // the axis is where it was, so its printed names are read for this type too
+        let names = self.calib.label_row.take().filter(|_| keep && self.session.get_category_axis().get_axis_edges().is_some());
         self.forget_card();
+        self.calib.read_label_row = names.is_some();
+        self.calib.label_row = names;
         self.extraction.forget_figure();
         self.error_bars.forget_figure();
         self.legend_drag = None;

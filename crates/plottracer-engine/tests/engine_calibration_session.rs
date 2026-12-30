@@ -970,6 +970,11 @@ const SINCE_3_5: &[(&str, usize, usize, &str, f64, f64)] = &[
 /// the other order.
 const PARTED_3_6: [(&str, usize, usize); 2] = [("engine_calibration_session_seeded", 15, 31), ("engine_calibration_session_mid", 229, 12)];
 
+/// And four up to where they read a bar whose first corner is over the mark between two names and whose middle is not: since
+/// 3.8 it is of the name its middle is at.
+const PARTED_3_8: [(&str, usize, usize); 4] =
+    [("engine_calibration_session_mid", 3, 32), ("engine_calibration_session_mid", 218, 12), ("engine_calibration_session_mid", 272, 10), ("engine_calibration_session_mid", 323, 10)];
+
 fn replay_scripts(name: &str) {
     let name_of_set = name;
     let cases = load(name);
@@ -992,7 +997,7 @@ fn replay_scripts(name: &str) {
         let outs = c.output.as_array().unwrap();
         for (si, (op, expected)) in ops.iter().zip(outs).enumerate() {
             steps_total += 1;
-            if PARTED_3_6.contains(&(name_of_set, ci, si)) {
+            if PARTED_3_6.contains(&(name_of_set, ci, si)) || PARTED_3_8.contains(&(name_of_set, ci, si)) {
                 continue 'cases;
             }
             let mut expected = expected.clone();

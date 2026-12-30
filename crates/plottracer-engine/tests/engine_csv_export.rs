@@ -106,6 +106,7 @@ fn tuple_rows(v: &Value) -> Vec<TupleRow> {
         .unwrap()
         .iter()
         .map(|r| TupleRow {
+            as_printed: false,
             tuple_index: r["tupleIndex"].as_u64().unwrap() as usize,
             label: s(&r["label"]),
             points: r["points"]

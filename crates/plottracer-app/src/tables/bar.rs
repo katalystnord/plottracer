@@ -98,7 +98,9 @@ pub(super) fn sheet(s: &CalibrationSession, greyed: bool) -> Sheet {
                         None => Cell::text("-").ink(Ink::Legend),
                         Some(v) => {
                             let supplied = on && c.supplied.get(ci).and_then(|r| r.get(i)) == Some(&true);
-                            let mut cell = Cell::text(value_text(fmt_value(rounder.at_data(&[v], 0)), supplied));
+                            // a printed number has the digits it is printed with
+                            let shown = if i == last && c.printed.get(ci) == Some(&true) { v } else { rounder.at_data(&[v], 0) };
+                            let mut cell = Cell::text(value_text(fmt_value(shown), supplied));
                             if let (true, Some(t)) = (on, tuple) {
                                 if let Some(pixel) = s.value_point_index_for(t as i64, i as i64, None).and_then(|p| usize::try_from(p).ok()) {
                                     if greyed {

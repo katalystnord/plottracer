@@ -19,7 +19,7 @@ use plottracer_core::algorithms::bar_fill::{fill_of, whose_fill, Fill, Whose};
 use plottracer_core::algorithms::detected_bars::{with_detected_bars, BarBox, DetectedBarProposal};
 use plottracer_core::algorithms::find_lines::from_drawing::{error_bars_in_drawing, find_lines_from_drawing, markers_from_drawing};
 use plottracer_core::algorithms::find_lines::geom::js as v8;
-use plottracer_core::algorithms::find_lines::ink::{inside_box, masked, Box, Rgb};
+use plottracer_core::algorithms::find_lines::ink::{masked, Box, Rgb};
 use plottracer_core::algorithms::find_lines::labels::{label_slots, read_slots, slot_crop, LabelSlot, RawRead};
 use plottracer_core::algorithms::find_lines::lines::{find_lines, without_marker_rims, FindLinesOptions, Place, PlaceKind, PointRole};
 use plottracer_core::algorithms::grid_removal::hex_to_rgb;
@@ -32,8 +32,8 @@ use plottracer_core::algorithms::spider_trace::{SpiderTraceOptions, SpokeReason}
 use plottracer_core::model::math_functions::js;
 use plottracer_core::model::plot_data_axes::AnyAxes;
 use plottracer_engine::auto_extract::{
-    auto_extract_footer, auto_extract_line, auto_extract_not_read, entries_from_bars, SAME_INK, entries_from_inks, error_bars_seen_text, plan_auto_extract, AreaRect, AutoExtractStep, AutoExtractTool,
-    band_seen_text, ErrorBarsSeen, ReadCounts, ReadInto, ScoredBox,
+    auto_extract_footer, auto_extract_line, auto_extract_not_read, SAME_INK, entries_from_inks, error_bars_seen_text, plan_auto_extract, AreaRect, AutoExtractStep, AutoExtractTool,
+    band_seen_text, ErrorBarsSeen, ReadCounts, ReadInto,
 };
 use plottracer_engine::axis_detection::{category_label_row, CategorySide};
 use plottracer_engine::axes_type_configs::{option_bool, AutoExtractKind, ExportShape};
@@ -41,6 +41,8 @@ use plottracer_core::algorithms::mosaic_read::{mosaic_colors, read_mosaic, Mosai
 use plottracer_core::algorithms::sample_pixel::PixelSource;
 use plottracer_engine::axes_type_configs::GraphType;
 use plottracer_engine::mosaic::strip_names;
+use plottracer_engine::bar_numbers::{numbers_on_bars, DrawnBar, NumberAt};
+use plottracer_engine::bar_groups::{bar_groups, group_entries, group_of, BarPlot};
 use plottracer_engine::bar_detect_run::{partition_swatch_suspects, run_bar_detect, standing_bars, BarDetectBaseline, BarDetectCategories, BarDetectSuccess};
 use plottracer_engine::bars_from_drawing::bars_from_drawing;
 use plottracer_engine::blob_detect_run::run_blob_detect;
@@ -756,9 +758,7 @@ impl Workspace {
             if self.session.get_config().auto_extract_kind == Some(AutoExtractKind::BoundingBox) {
                 let bars = if self.drawing().is_some() { None } else { self.bars_on_figure() };
                 let bars = bars.ok_or("The bar detector could not run on this figure, and no legend is marked - pick each bar color with Color trace, or mark the legend (Legend, 3).")?;
-                let bars: Vec<ScoredBox> = bars.iter().map(|b| ScoredBox { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, score: Some(b.score) }).collect();
-                let area = self.search_region().map(|r| AreaRect { x: r.x, y: r.y, width: r.width, height: r.height });
-                let entries = entries_from_bars(&bars, &seen.rgba, seen.width, seen.height, area);
+                let entries = group_entries(&bar_groups(&self.bar_plot(&seen).bars(&bars), self.session.is_rotated_bar(), &seen.rgba, seen.width, seen.height));
                 if entries.is_empty() {
                     return Err("No bars were found on this figure, and no legend is marked - pick each bar color with Color trace, or mark the legend (Legend, 3).".into());
                 }
@@ -888,7 +888,8 @@ impl Workspace {
         let boxes = self.boxes_by_fill(&entries);
         // told apart by their fill, no two entries are one ink to the plan
         let told_apart = |(i, e): (usize, &LegendEntry)| LegendEntry { colour: Some([1000.0 * i as f64, 0.0, 0.0]), ..e.clone() };
-        let planned = if by_fill.is_some() || boxes.is_some() { entries.iter().enumerate().map(told_apart).collect() } else { entries.clone() };
+        // but one with no name goes back into the series of its color, so it keeps that
+        let planned = if boxes.is_some() || (by_fill.is_some() && legend.is_some()) { entries.iter().enumerate().map(told_apart).collect() } else { entries.clone() };
         let plan = plan_auto_extract(&self.session.auto_extract_config(), &planned, &self.session.plan_series());
         note("plan", || json!(plan.iter().map(|s| format!("{s:?}")).collect::<Vec<_>>()));
         if plan.is_empty() {
@@ -933,6 +934,8 @@ impl Workspace {
             _ => (0..run.plan.len()).for_each(|n| self.auto_step(&mut run, n)),
         }
         self.leave_out_floating(&mut run);
+        self.numbers_on_the_bars(&mut run);
+        self.say_no_bar(&mut run);
         self.once_only(&mut run);
         self.clear_left_out(&mut run);
         self.at_the_names(&mut run);
@@ -1177,6 +1180,125 @@ impl Workspace {
             run.any_places = true;
         }
         self.session.set_active_dataset(active as i64);
+    }
+
+    /// The number printed on a bar is its value where it is what is drawn; where it is not, both are said. A zero printed
+    /// where there is no bar is one of no height.
+    fn numbers_on_the_bars(&mut self, run: &mut AutoRun) {
+        if self.session.get_config().auto_extract_kind != Some(AutoExtractKind::BoundingBox) || self.reads_mosaic() || self.reads_bubbles() || !run.read_any {
+            return;
+        }
+        let (Some(img), Some(readers)) = (self.reading_image(), self.extraction.inputs.readers.clone()) else { return };
+        let Some(AnyAxes::Bar(axes)) = self.session.get_axes().cloned() else { return };
+        let (area, lying) = (self.region_box(img.width, img.height), self.session.is_rotated_bar());
+        let along = |v: f64| {
+            let p = axes.data_to_pixel(v);
+            if lying { p.0 } else { p.1 }
+        };
+        let foot = self.session.baseline_pixel_for_detect().map_or_else(|| along(0.0), |l| l.at_pixel);
+        let names: Vec<String> = (0..run.entries.len()).filter(|&e| run.said[e].is_some()).map(|e| run.name(e)).collect();
+        let series: Vec<usize> = (0..self.session.series_count()).filter(|&i| names.contains(&self.session.all_series()[i].name)).collect();
+        let (mut of, mut bars) = (Vec::new(), Vec::new());
+        for &s in &series {
+            for r in self.session.get_tuple_rows(Some(s)) {
+                let (Some(Some(a)), Some(Some(b)), Some(value)) = (r.points.first(), r.points.get(1), r.derived) else { continue };
+                let ((c0, v0), (c1, v1)) = if lying { ((a.py, a.px), (b.py, b.px)) } else { ((a.px, a.py), (b.px, b.py)) };
+                let (from, to) = if (v0 - foot).abs() <= (v1 - foot).abs() { (v0, v1) } else { (v1, v0) };
+                bars.push(DrawnBar { across: (c0.min(c1), c0.max(c1)), from, to, covered: false });
+                of.push((s, r.tuple_index, value));
+            }
+        }
+        if bars.is_empty() {
+            return;
+        }
+        let far = |b: &DrawnBar| (b.to - foot).abs();
+        for i in 0..bars.len() {
+            bars[i].covered = bars.iter().any(|o| one_column(o.across, bars[i].across) && far(o) > far(&bars[i]) + 1.0 && (o.to - foot) * (bars[i].to - foot) > 0.0);
+        }
+        let whole = CropRect { x: 0.0, y: 0.0, width: img.width as f64, height: img.height as f64 };
+        let words = readers.words(&img, &whole, false).unwrap_or_default();
+        let numbers: Vec<NumberAt> = words.iter().filter_map(|w| NumberAt::read(&w.text, Box { x0: w.bbox.x0, y0: w.bbox.y0, x1: w.bbox.x1, y1: w.bbox.y1 })).collect();
+        let long = if lying { area.x1 - area.x0 } else { area.y1 - area.y0 };
+        // one that stands on another has its own length for its value
+        let end_of = |i: usize, v: f64| if (bars[i].from - foot).abs() > LOOSE_EDGE { bars[i].from + (along(v) - along(0.0)) } else { along(v) };
+        let read = numbers_on_bars(&bars, &numbers, lying, long, end_of);
+        note("numbers on the bars", || json!({ "printed": numbers.iter().map(|n| (n.number.value, n.at.x0, n.at.y0)).collect::<Vec<_>>(), "read": read.as_ref().map(|r| (r.values.clone(), r.wrong.iter().map(|w| (w.0, w.1.value)).collect::<Vec<_>>(), r.zeros.clone())) }));
+        let Some(read) = read else { return };
+        for (&(s, t, _), v) in of.iter().zip(&read.values) {
+            if let Some(v) = v {
+                self.session.set_bar_value(s, t as i64, *v);
+            }
+        }
+        let table = self.session.get_bar_category_table();
+        let rounder = plottracer_core::model::display_precision::make_display_rounder(plottracer_engine::spreadsheet_model::SpreadsheetSession::axes(&*self.session));
+        for (i, p) in &read.wrong {
+            let (s, t, value) = of[*i];
+            let at = self.session.category_of_tuple(s, t as i64);
+            let of_series = if series.len() > 1 { format!("{}, ", self.session.all_series()[s].name) } else { String::new() };
+            let who = at.and_then(|c| table.category_names.get(c)).map_or_else(|| "This bar".to_string(), |n| format!("{of_series}{n}"));
+            let (c, v) = ((bars[*i].across.0 + bars[*i].across.1) / 2.0, bars[*i].to);
+            let (drawn, sign) = (plottracer_core::model::math_functions::js::number_to_string(rounder.at_data(&[value], 0)), if p.percent { "%" } else { "" });
+            run.places.push(LinePlace::new(PlaceSort::Check, if lying { [v, c] } else { [c, v] }, format!("{who} is drawn as {drawn}, and {}{sign} is printed on it.", p.value)));
+            run.any_places = true;
+        }
+        // whose zero it is: of the one series that has no bar there
+        for c in read.zeros {
+            let (p, across) = if lying { ((foot, c), (area.y0, area.y1)) } else { ((c, foot), (area.x0, area.x1)) };
+            if c < across.0 || c > across.1 {
+                continue;
+            }
+            let Some(cat) = self.session.category_band_at(p.0, p.1) else { continue };
+            let without: Vec<usize> = table.columns.iter().filter(|k| series.contains(&k.series_index) && k.tuple_indices.get(cat) == Some(&None)).map(|k| k.series_index).collect();
+            let &[s] = &without[..] else { continue };
+            let wide = bars.iter().map(|b| b.across.1 - b.across.0).fold(f64::INFINITY, f64::min) / 2.0;
+            let ends = if lying { ((foot, c - wide), (foot, c + wide)) } else { ((c - wide, foot), (c + wide, foot)) };
+            let active = self.session.get_active_dataset_index();
+            self.session.set_active_dataset(s as i64);
+            self.session.add_bar_detect_boxes(&[ends]);
+            if let Some(r) = self.session.get_tuple_rows(Some(s)).last() {
+                self.session.set_bar_value(s, r.tuple_index as i64, 0.0);
+            }
+            self.session.set_active_dataset(active as i64);
+            if let Some(e) = (0..run.entries.len()).find(|&e| run.name(e) == self.session.all_series()[s].name) {
+                run.said[e] = Some(auto_extract_line(&run.name(e), &ReadCounts { points: self.points_in(&[s]) as f64, lines: None, gaps: None, shapes: self.shapes_in(s) }));
+            }
+        }
+    }
+
+    /// A category where a series has no bar, though it has one at most of the others, or where none has: a bar of zero is
+    /// drawn as nothing, and so is one that was not measured. Only the reader of the figure can say which.
+    fn say_no_bar(&mut self, run: &mut AutoRun) {
+        if self.session.get_config().auto_extract_kind != Some(AutoExtractKind::BoundingBox) || self.reads_mosaic() || self.reads_bubbles() || !run.read_any {
+            return;
+        }
+        let (Some((dividers, along, at)), table) = (self.label_frame(LabelTarget::Category), self.session.get_bar_category_table()) else { return };
+        let n = table.category_names.len();
+        if dividers.len() != n + 1 {
+            return;
+        }
+        let x = along == plottracer_engine::ocr_words_to_ticks::Along::X;
+        let place = |i: usize| {
+            let (a, b) = (dividers[i], dividers[i + 1]);
+            if x { [(a.0 + b.0) / 2.0, at] } else { [at, (a.1 + b.1) / 2.0] }
+        };
+        let names: Vec<String> = (0..run.entries.len()).filter(|&e| run.said[e].is_some()).map(|e| run.name(e)).collect();
+        let read: Vec<_> = table.columns.iter().filter(|c| names.contains(&c.series_name)).collect();
+        let bare = |i: usize| read.iter().all(|c| c.tuple_indices[i].is_none());
+        let none: Vec<usize> = (0..n).filter(|&i| bare(i)).collect();
+        let mut say = |who: &str, of: &[usize]| {
+            let Some(&first) = of.first() else { return };
+            let which: Vec<&str> = of.iter().map(|&i| table.category_names[i].as_str()).collect();
+            let text = format!("{who}{} bar was seen at {}. If the value is zero, pick the series in the series list and place its two points on the baseline.", if who.is_empty() { "No" } else { "no" }, which.join(", "));
+            run.places.push(LinePlace::new(PlaceSort::Shape, place(first), text));
+            run.any_places = true;
+        };
+        say("", &none);
+        for c in &read {
+            let missing: Vec<usize> = (0..n).filter(|&i| c.tuple_indices[i].is_none() && !none.contains(&i)).collect();
+            if read.len() > 1 && missing.len() * 2 < n {
+                say(&format!("{}: ", c.series_name), &missing);
+            }
+        }
     }
 
     /// A heatmap's record in one press: the grid the figure draws, where there is none yet, the names printed beside
@@ -1493,25 +1615,38 @@ impl Workspace {
     /// where it cannot be asked: no legend, a drawn figure, no bars seen, or an entry whose sample was not.
     fn bars_by_fill(&mut self, entries: &[LegendEntry]) -> Option<BarsByFill> {
         let kind = self.session.get_config().auto_extract_kind;
-        if kind != Some(AutoExtractKind::BoundingBox) || self.reads_mosaic() || self.reads_bubbles() || self.drawing().is_some() || entries.len() < 2 {
+        if kind != Some(AutoExtractKind::BoundingBox) || self.reads_mosaic() || self.reads_bubbles() || self.drawing().is_some() || entries.is_empty() {
             return None;
         }
-        let legend = as_box(&self.session.get_legend_region()?);
         let (parts, whole, img) = (self.parts_on_figure()?, self.image.clone()?, self.reading_image()?);
-        // the samples are on the legend, which is blanked for every reader
-        let samples: Vec<Fill> = legend_samples(entries, &parts, &legend, &whole.rgba, whole.width, whole.height)?.iter().map(|b| fill_of(&whole.rgba, whole.width, whole.height, b)).collect::<Option<_>>()?;
-        let (region, masks) = (self.region_box(img.width, img.height), self.mask_boxes(0.0));
-        let on_plot = |b: &BarBox| {
-            let (x, y) = ((b.start.x + b.end.x) / 2.0, (b.start.y + b.end.y) / 2.0);
-            inside_box(x, y, &region, 0.0) && !masked(x, y, &masks)
-        };
-        let seen = with_detected_bars(&[], &self.bars_on_figure()?, |_| true, on_plot, |b| *b);
+        let plot = self.bar_plot(&img);
+        let masks = self.mask_boxes(0.0);
+        let bare = |b: &BarBox| !masked((b.start.x + b.end.x) / 2.0, (b.start.y + b.end.y) / 2.0, &masks);
+        let mut seen = plot.bars(&self.bars_on_figure()?);
+        seen.retain(bare);
         if seen.is_empty() {
             return None;
         }
-        let whose = |b: &BarBox| {
-            let of = Box { x0: b.start.x, y0: b.start.y, x1: b.end.x, y1: b.end.y };
-            fill_of(&img.rgba, img.width, img.height, &of).map_or(Whose::Nobodys, |f| whose_fill(&f, &samples))
+        let legend = self.session.get_legend_region().filter(|_| !self.session.color_is_value());
+        let whose: std::boxed::Box<dyn Fn(&BarBox) -> Whose> = match legend {
+            Some(l) => {
+                // the samples are on the legend, which is blanked for every reader
+                let samples: Vec<Fill> = legend_samples(entries, &parts, &as_box(&l), &whole.rgba, whole.width, whole.height)?.iter().map(|b| fill_of(&whole.rgba, whole.width, whole.height, b)).collect::<Option<_>>()?;
+                let img = img.clone();
+                std::boxed::Box::new(move |b| {
+                    let of = Box { x0: b.start.x, y0: b.start.y, x1: b.end.x, y1: b.end.y };
+                    fill_of(&img.rgba, img.width, img.height, &of).map_or(Whose::Nobodys, |f| whose_fill(&f, &samples))
+                })
+            }
+            None => {
+                let groups = bar_groups(&seen, plot.lying, &img.rgba, img.width, img.height);
+                // the entries are these groups, unless one of them was left out since
+                if groups.len() != entries.len() {
+                    return None;
+                }
+                let img = img.clone();
+                std::boxed::Box::new(move |b| groups.iter().position(|g| g.bars.contains(b)).or_else(|| group_of(b, &groups, &img.rgba, img.width, img.height)).map_or(Whose::Nobodys, Whose::Entry))
+            }
         };
         let mut read = BarsByFill { bars: vec![Vec::new(); entries.len()], either: Vec::new(), nobodys: Vec::new() };
         for b in &seen {
@@ -1521,6 +1656,8 @@ impl Workspace {
                     read.bars[i].push(*b);
                     read.either.push((*b, i, j));
                 }
+                // with no legend, a box that is no bar of any color: the paper between two of them
+                Whose::Nobodys if legend.is_none() => {}
                 Whose::Nobodys => read.nobodys.push(*b),
             }
         }
@@ -1532,12 +1669,20 @@ impl Workspace {
             }
             let Ok(found) = self.bars_of_color(&img, c, &[]) else { continue };
             for b in partition_swatch_suspects(&found).0 {
-                if on_plot(&b) && whose(&b) == Whose::Entry(i) && !read.bars.iter().flatten().any(|o| overlap(o, &b) > 0.5) {
+                if plot.has(&b) && bare(&b) && whose(&b) == Whose::Entry(i) && plot.is_one_more(&b, &seen) {
                     read.bars[i].push(b);
+                    seen.push(b);
                 }
             }
         }
         Some(read)
+    }
+
+    /// Where the bars of this figure can be.
+    fn bar_plot(&self, img: &Raster) -> BarPlot {
+        let (area, lying) = (self.region_box(img.width, img.height), self.session.is_rotated_bar());
+        let long = if lying { area.x1 - area.x0 } else { area.y1 - area.y0 };
+        BarPlot { area, lying, baseline: self.session.baseline_pixel_for_detect().map(|l| l.at_pixel), slack: v8::max(LOOSE_EDGE, 0.01 * long) }
     }
 
     fn auto_bars(&mut self, run: &mut AutoRun, read: BarsByFill) {
@@ -1549,7 +1694,7 @@ impl Workspace {
                 run.not_read(n, format!("{name}: no bar on the figure is filled as its legend sample is. Pick its color from the figure with Color trace."));
                 continue;
             }
-            // a white bar shows its points in the ink of its outline
+            // a white bar in a legend shows its points in black
             let colour = run.entries[n].colour.unwrap_or([0.0; 3]);
             let into = self.open_series(run, n, &name, colour);
             let bars = self.bars_from_baseline(bars);
@@ -1996,13 +2141,6 @@ struct BarsByFill {
     /// Those of the first entry that could be the second's.
     either: Vec<(BarBox, usize, usize)>,
     nobodys: Vec<BarBox>,
-}
-
-/// How much of the smaller box the other covers.
-fn overlap(a: &BarBox, b: &BarBox) -> f64 {
-    let (w, h) = (a.end.x.min(b.end.x) - a.start.x.max(b.start.x), a.end.y.min(b.end.y) - a.start.y.max(b.start.y));
-    let area = |b: &BarBox| (b.end.x - b.start.x) * (b.end.y - b.start.y);
-    if w <= 0.0 || h <= 0.0 { 0.0 } else { w * h / area(a).min(area(b)) }
 }
 
 /// How far from the baseline a bar on it may be read, px, on a small figure; a hundredth of the plot on a large one.

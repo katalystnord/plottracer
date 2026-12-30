@@ -2140,12 +2140,21 @@ impl CalibrationSession {
         (0..d.get_count() as i64).map(|i| meta_of(d, i, "role").and_then(Value::as_str).and_then(PointRole::parse)).collect()
     }
 
-    /// The band a tuple's first placed pixel falls in, under the declared category axis.
+    /// The band a tuple stands in, under the declared category axis: the one its first placed pixel falls in. A bar no
+    /// wider than a band stands in the one its middle is in, as the edges of bars that touch lie on the marks between two.
     fn category_index_of_tuple(&self, dataset: &Dataset, tuple_index: i64) -> Option<usize> {
         let t = tuple_at(dataset, tuple_index)?;
-        let primary = t.iter().flatten().next().copied()?;
-        let p = dataset.get_pixel(primary)?;
-        self.category_axis.band_index_at(CategoryAxisPoint { x: p.x, y: p.y })
+        let p = dataset.get_pixel(t.iter().flatten().next().copied()?)?;
+        let at = |x: f64, y: f64| CategoryAxisPoint { x, y };
+        if self.config.captures_as_box == Some(true) {
+            if let Some(q) = slot_of(t, 0).zip(slot_of(t, 1)).and_then(|(_, b)| dataset.get_pixel(b)) {
+                let ends = [p, q].map(|p| self.category_axis.band_coordinate_at(at(p.x, p.y)));
+                if matches!(ends, [Some(a), Some(b)] if (a - b).abs() <= ONE_BAND) {
+                    return self.category_axis.band_index_at(at((p.x + q.x) / 2.0, (p.y + q.y) / 2.0));
+                }
+            }
+        }
+        self.category_axis.band_index_at(at(p.x, p.y))
     }
 
     /// A tuple's category name: the band's name on a bar-family series, else the first `label` on its pixels.
@@ -2458,9 +2467,35 @@ impl CalibrationSession {
         true
     }
 
-    fn slice_value(&self, d: &Dataset, t: &[Option<i64>]) -> Option<f64> {
-        let Some(AnyAxes::Pie(pie)) = self.axes_any() else { return None };
+    /// The number printed on a bar of a series is its value. It stands until an edge of the bar is moved. False where the
+    /// bar has no two corners, or what is measured is not one length.
+    pub fn set_bar_value(&mut self, series: usize, tuple_index: i64, value: f64) -> bool {
+        if self.bar_axes().is_none() || self.config.interval_slots.is_some() || self.config.derived_tuple_value.is_none() || !value.is_finite() {
+            return false;
+        }
+        let Some(d) = self.datasets.get_mut(series) else { return false };
+        let Some(t) = tuple_at(d, tuple_index).cloned() else { return false };
+        let (Some(first), Some(_)) = (slot_of(&t, 0), slot_of(&t, 1)) else { return false };
+        let mut m = meta_map(d, first);
+        m.insert("printed".into(), json!(value));
+        d.set_point_metadata(first, plottracer_core::model::dataset::PixelMetadata::Map(m));
+        add_metadata_key(d, "printed");
+        true
+    }
+
+    /// The category a bar of a series stands in, from 0.
+    pub fn category_of_tuple(&self, series: usize, tuple_index: i64) -> Option<usize> {
+        self.category_index_of_tuple(self.datasets.get(series)?, tuple_index)
+    }
+
+    /// The value printed on a slice or a bar, where it is what is drawn.
+    fn printed_value(&self, d: &Dataset, t: &[Option<i64>]) -> Option<f64> {
         let (first, _) = (slot_of(t, 0)?, slot_of(t, 1)?);
+        let pie = match self.axes_any()? {
+            AnyAxes::Pie(pie) => pie,
+            AnyAxes::Bar(_) => return meta_of(d, first, "printed").map(js_number_of).filter(|v| v.is_finite()),
+            _ => return None,
+        };
         let num = |k| meta_of(d, first, k).map(js_number_of).filter(|v| v.is_finite() && *v > 0.0);
         let (value, of) = (num("printed")?, num("printedOf")?);
         let whole = pie.get_default_total();
@@ -2468,9 +2503,8 @@ impl CalibrationSession {
     }
 
     /// An edge moved: what the slice was printed as no longer is what it measures.
-    fn drop_slice_value(&mut self, index: i64) {
-        let ai = self.active_dataset_index;
-        let d = &mut self.datasets[ai];
+    fn drop_printed_value(&mut self, dataset: usize, index: i64) {
+        let d = &mut self.datasets[dataset];
         let firsts: Vec<i64> = d.tuples_snapshot().iter().flatten().filter(|t| t.contains(&Some(index))).filter_map(|t| slot_of(t, 0)).collect();
         for p in firsts {
             let mut m = meta_map(d, p);
@@ -3040,7 +3074,7 @@ impl CalibrationSession {
             }
             None => (px, py),
         };
-        self.drop_slice_value(index);
+        self.drop_printed_value(ai, index);
         let snapped = self.snap_to_spoke(on_bar.0, on_bar.1, self.spoke_index_of_point(index));
         let ride = self.stacked_ride_context(index);
         self.datasets[ai].move_point_to(index, snapped.0, snapped.1);
@@ -3273,6 +3307,7 @@ impl CalibrationSession {
         if !moved.0.is_finite() || !moved.1.is_finite() {
             return false;
         }
+        self.drop_printed_value(dataset_index, far);
         self.datasets[dataset_index].move_point_to(far, moved.0, moved.1);
         let mut dims = self.supplied_dims_at(dataset_index, far);
         if !dims.contains(&0) {
@@ -4815,6 +4850,9 @@ pub struct SpiderTable {
     pub columns: Vec<SpiderColumn>,
 }
 
+/// A bar this many bands wide or less is of one category, a pixel or two over its edges allowed for.
+const ONE_BAND: f64 = 1.1;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct BarCategoryColumn {
     pub series_index: usize,
@@ -4826,6 +4864,8 @@ pub struct BarCategoryColumn {
     pub tuple_indices: Vec<Option<usize>>,
     /// The values in each category, lowest first, of a series that holds outliers; empty for any other.
     pub outliers: Vec<Vec<f64>>,
+    /// Whether each category's value is the number the figure prints there.
+    pub printed: Vec<bool>,
 }
 
 /// (series, category, tuple) of a tuple the table notes.
@@ -4936,8 +4976,12 @@ impl CalibrationSession {
                         self.config.derived_interval(&points, axes).flatten(),
                     ),
                 };
-                let printed = self.slice_value(d, t);
-                let (cells, derived) = if printed.is_some() { (vec![printed], printed) } else { (cells, derived) };
+                let printed = self.printed_value(d, t);
+                let mut cells = cells;
+                if let (Some(cell), true) = (cells.last_mut(), printed.is_some()) {
+                    *cell = printed;
+                }
+                let derived = printed.or(derived);
                 TupleRow {
                     as_printed: printed.is_some(),
                     tuple_index: ti,
@@ -5034,9 +5078,10 @@ impl CalibrationSession {
                 }
                 tuple_for.insert(idx, ti);
             }
-            let (mut cells, mut supplied, mut tuple_indices) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut cells, mut supplied, mut tuple_indices, mut printed) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
             for ci in 0..categories.len() {
                 let Some(&ti) = tuple_for.get(&ci) else {
+                    printed.push(false);
                     cells.push(vec![None; names.len()]);
                     supplied.push(vec![false; names.len()]);
                     tuple_indices.push(None);
@@ -5045,7 +5090,13 @@ impl CalibrationSession {
                 let empty = Vec::new();
                 let t = tuples[ti].as_ref().unwrap_or(&empty);
                 let points = self.tuple_views(d, t);
-                cells.push(crate::value_columns::value_cells(&self.config, &points, axes, Some(&own), self.get_sector_apex(ti as i64, Some(si)), self.stack_base_opt(ti, si)));
+                let mut row = crate::value_columns::value_cells(&self.config, &points, axes, Some(&own), self.get_sector_apex(ti as i64, Some(si)), self.stack_base_opt(ti, si));
+                let as_printed = self.printed_value(d, t);
+                if let (Some(cell), true) = (row.last_mut(), as_printed.is_some()) {
+                    *cell = as_printed;
+                }
+                printed.push(as_printed.is_some());
+                cells.push(row);
                 supplied.push(
                     (0..names.len())
                         .map(|col| self.value_point_index_for(ti as i64, col as i64, Some(si)).is_some_and(|at| !self.supplied_dims_at(si, at).is_empty()))
@@ -5057,7 +5108,7 @@ impl CalibrationSession {
                 }
             }
             outliers.iter_mut().for_each(|o: &mut Vec<f64>| o.sort_by(f64::total_cmp));
-            columns.push(BarCategoryColumn { outliers, series_index: si, series_name: d.name.clone(), value_columns: names, derived_column_index: derived_at, cells, supplied, tuple_indices });
+            columns.push(BarCategoryColumn { outliers, printed, series_index: si, series_name: d.name.clone(), value_columns: names, derived_column_index: derived_at, cells, supplied, tuple_indices });
         }
         let active = columns.get(self.active_dataset_index).or(columns.first());
         BarCategoryTable {
@@ -6598,6 +6649,7 @@ impl crate::export_assembly::ExportSession for CalibrationSession {
             .into_iter()
             .map(|r| crate::csv_export::TupleRow {
                 tuple_index: r.tuple_index,
+                as_printed: r.as_printed,
                 label: r.label,
                 points: r.points,
                 derived: r.derived,

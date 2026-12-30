@@ -113,7 +113,8 @@ impl FigureReaders for Told {
     }
     fn words(&self, _: &Raster, part: &CropRect, whiten: bool) -> Result<Vec<OcrWord>, String> {
         let one_name = self.elements.iter().any(|d| d.cls == "legend_label" && (d.r#box.x0 - part.x).abs() < 5.0 && (d.r#box.y0 - part.y).abs() < 5.0);
-        assert!(whiten || one_name, "colored ink is taken away before a whole legend is read");
+        let whole = part.x == 0.0 && part.y == 0.0;
+        assert!(whiten || one_name || whole, "colored ink is taken away before a whole legend is read");
         let there = |b: &[f64; 4]| {
             let (x, y) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
             x >= part.x && x <= part.x + part.width && y >= part.y && y <= part.y + part.height
@@ -579,6 +580,117 @@ fn auto_extract_reads_a_bar_chart_with_no_legend_from_the_detectors_bars() {
     assert_eq!(said[0], "Series 1: 6 bars", "{said:?}");
     assert_eq!(w.session.series_count(), 1);
     assert!(w.calib.refusal.is_none());
+}
+
+/// 3.8, bars: the third bar is missed by the detector, or is not there. The first is read off its color; the second is said,
+/// with what to do if it is a zero.
+#[test]
+fn a_bar_the_detector_missed_is_read_and_a_category_with_none_is_said() {
+    for drawn in [true, false] {
+        let (mut w, t) = figure("bar-tensile-strength", "bar");
+        let mut img = Raster::clone(w.image.as_ref().unwrap());
+        if !drawn {
+            for y in 45..659 {
+                for x in 370..462 {
+                    img.rgba[(y * img.width + x) * 4..][..3].fill(255);
+                }
+            }
+        }
+        w.image = Some(Arc::new(img));
+        let bars = t["series"][0]["points"].as_array().unwrap().iter().enumerate().filter(|b| b.0 != 2);
+        let bars = bars.map(|(i, p)| [114.0 + 131.0 * i as f64, 660.28 - p["value"].as_f64().unwrap() / 450.0 * (660.28 - 39.33), 194.0 + 131.0 * i as f64, 660.0]).collect();
+        w.extraction.inputs.readers = Some(Arc::new(Told { bars, ..Default::default() }));
+        w.run_now(RunKind::AutoExtract);
+        let said = w.extraction.said.auto.clone().unwrap_or_else(|| panic!("{:?}", w.calib.refusal));
+        assert_eq!(said[0], format!("Series 1: {} bars", if drawn { 6 } else { 5 }), "{said:?}");
+        let none: Vec<_> = w.extraction.places.iter().filter(|p| w.place_text(p).starts_with("No bar was seen at Category 3.")).collect();
+        assert_eq!(none.len(), usize::from(!drawn), "{:?}", places(&w));
+        if let Some(place) = none.first() {
+            let at = place.at;
+            assert!((at[0] - 416.0).abs() < 2.0 && (at[1] - 660.28).abs() < 1.0, "{at:?}");
+            // what it says to do does it
+            for x in [at[0] - 20.0, at[0] + 20.0] {
+                w.session.add_data_point(x, at[1]).unwrap();
+            }
+            let cells = w.session.get_bar_category_table().columns[0].cells[2].clone();
+            assert!(cells[0].is_some_and(|v| v.abs() < 1e-6), "{cells:?}");
+        }
+    }
+}
+
+/// 3.8, bars: the number printed on a bar is its value, to its last digit, where it is what is drawn. Where it is not, the
+/// bar keeps what is drawn and both are said; a zero printed where no bar is, is one; numbers of something else are none.
+#[test]
+fn the_numbers_printed_on_bars_are_their_values() {
+    for case in ["agree", "one wrong", "a zero", "shares"] {
+        let (mut w, t) = figure("bar-tensile-strength", "bar");
+        let mut img = Raster::clone(w.image.as_ref().unwrap());
+        if case == "a zero" {
+            for y in 45..659 {
+                for x in 370..462 {
+                    img.rgba[(y * img.width + x) * 4..][..3].fill(255);
+                }
+            }
+        }
+        w.image = Some(Arc::new(img));
+        let drawn: Vec<f64> = t["series"][0]["points"].as_array().unwrap().iter().map(|p| p["value"].as_f64().unwrap()).collect();
+        let (mut told, mut printed) = (Told::default(), Vec::new());
+        for (i, v) in drawn.iter().enumerate() {
+            let (x, top) = (154.0 + 131.0 * i as f64, 660.28 - v / 450.0 * (660.28 - 39.33));
+            let none = case == "a zero" && i == 2;
+            if !none {
+                told.bars.push([x - 40.0, top, x + 40.0, 660.0]);
+            }
+            let said = match (case, i) {
+                ("one wrong", 1) => v + 60.0,
+                ("a zero", 2) => 0.0,
+                ("shares", _) => (10.0 * v / drawn.iter().sum::<f64>() * 100.0).round() / 10.0,
+                _ => v + 0.3,
+            };
+            printed.push(said);
+            let y = if none { 655.0 } else { top - 4.0 };
+            told.words.push((said.to_string().leak(), [x - 15.0, y - 11.0, x + 15.0, y]));
+        }
+        w.extraction.inputs.readers = Some(Arc::new(told));
+        w.run_now(RunKind::AutoExtract);
+        let cells: Vec<f64> = w.session.get_bar_category_table().columns[0].cells.iter().map(|c| c[0].unwrap_or(f64::NAN)).collect();
+        assert_eq!(cells.len(), 6, "{case}: {:?}", w.extraction.said.auto);
+        for (i, v) in cells.iter().enumerate() {
+            if case == "shares" || (case, i) == ("one wrong", 1) {
+                assert!((v - drawn[i]).abs() < 2.0, "{case}: {cells:?} are what is drawn, {drawn:?}");
+            } else {
+                assert_eq!(*v, printed[i], "{case}");
+            }
+        }
+        let said = places(&w);
+        assert_eq!(said.len(), usize::from(case == "one wrong"), "{case}: {said:?}");
+        if case == "one wrong" {
+            assert!(said[0].starts_with("Category 2 is drawn as ") && said[0].ends_with(&format!(", and {} is printed on it.", printed[1])), "{said:?}");
+        }
+        if case == "agree" {
+            // a bar whose value is typed, or that is moved by hand, is what it then is
+            let of = |w: &Workspace| w.session.get_bar_category_table().columns[0].cells[0][0].unwrap();
+            let end = w.session.get_tuple_rows(None)[0].points.iter().flatten().map(|p| (p.px, p.py)).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+            let at = (0..2).find(|&i| w.session.get_data_points()[i].py == end.1).unwrap() as i64;
+            assert!(w.session.set_data_point_value(at, 0, 100.0));
+            assert!((of(&w) - 100.0).abs() < 1.0, "{}", of(&w));
+            w.session.set_bar_value(0, 0, 100.4);
+            assert_eq!(of(&w), 100.4);
+            w.session.update_data_point_pixel(at, end.0, end.1);
+            assert!((of(&w) - drawn[0]).abs() < 2.0, "{}", of(&w));
+        }
+    }
+}
+
+/// 3.8, bars: those of a chart whose bars touch, each drawn a pixel or two over the mark between two names, are in the
+/// category their middle is in.
+#[test]
+fn bars_that_touch_are_each_in_their_own_category() {
+    let (mut w, _) = figure("bar-tensile-strength", "bar");
+    let bars: Vec<_> = (0..6).map(|i| 154.0 + 131.0 * i as f64).map(|x| ((x - 67.0, 660.0), (x + 67.0, 300.0))).collect();
+    w.session.add_bar_detect_boxes(&bars);
+    let at: Vec<_> = w.session.get_tuple_rows(None).iter().map(|r| r.position).collect();
+    assert_eq!(at, (1..=6).map(Some).collect::<Vec<_>>());
 }
 
 #[test]
@@ -1362,7 +1474,9 @@ fn bars_by_fill(fills: &[Paint], names: &[&'static str], unseen: Option<usize>) 
     w.capture_figure();
     calibrate(&mut w, "bar-tensile-strength", "bar");
     w.extraction.inputs.readers = Some(Arc::new(told));
-    w.mark_legend(DataArea { x: 395.0, y: 35.0, width: 95.0, height: 25.0 + 36.0 * names.len() as f64 });
+    if !names.is_empty() {
+        w.mark_legend(DataArea { x: 395.0, y: 35.0, width: 95.0, height: 25.0 + 36.0 * names.len() as f64 });
+    }
     w.run_now(RunKind::AutoExtract);
     w
 }
@@ -1391,6 +1505,20 @@ fn bars_no_color_tells_apart_are_read_by_their_fill() {
         (0..3).for_each(|k| is_series(&mut w, k, k));
         assert!(w.extraction.places.is_empty(), "{:?}", places(&w));
     }
+}
+
+/// 3.8, bars: a white bar is a bar, and with no legend white, hatched and gray ones are three series.
+#[test]
+fn white_and_hatched_bars_with_no_legend_are_series_of_their_own() {
+    let mut w = bars_by_fill(&[WHITE], &[], None);
+    assert_eq!(names_and_counts(&w), [("Series 1".to_string(), 12)], "{:?} {:?}", w.extraction.said.auto, w.calib.refusal);
+    is_series(&mut w, 0, 0);
+    let mut w = bars_by_fill(&[WHITE, HATCHED, GRAY], &[], None);
+    assert_eq!(w.session.series_count(), 3, "{:?}", w.extraction.said.auto);
+    (0..3).for_each(|k| is_series(&mut w, k, k));
+    let once = names_and_counts(&w);
+    w.run_now(RunKind::AutoExtract);
+    assert_eq!(names_and_counts(&w), once, "read again, each goes back into its own series");
 }
 
 #[test]

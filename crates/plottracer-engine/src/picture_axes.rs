@@ -597,7 +597,7 @@ pub fn on_axis_lines(read: &AxesFromLabels, lines: &AxisLines) -> AxesFromLabels
             })
             .collect()
     });
-    AxesFromLabels { x: mv(&read.x), y: mv(&read.y), points, data_area: None, tick_labels: None, bars: read.bars.clone(), key: None, right: read.right.clone() }
+    AxesFromLabels { x: mv(&read.x), y: mv(&read.y), points, data_area: None, tick_labels: None, bars: read.bars.clone(), key: None, right: read.right.clone(), by_bars: read.by_bars }
 }
 
 /// Labels further off their ticks than this were moved, px.

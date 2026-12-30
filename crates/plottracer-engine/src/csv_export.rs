@@ -367,6 +367,8 @@ impl PositionFrame {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TupleRow {
     pub tuple_index: usize,
+    /// Its value, the last of its cells, is the number the figure prints: it has the digits it is printed with.
+    pub as_printed: bool,
     pub label: String,
     pub points: Vec<Option<DataPointView>>,
     /// The type's own derived value (a pie slice's proportion); None when incomplete or not declared.
@@ -382,6 +384,12 @@ pub struct TupleRow {
     pub position_span: Option<(f64, f64)>,
     /// Half a pixel along the category axis, in the same frame: that axis's own resolution.
     pub position_half_step: Option<f64>,
+}
+
+/// One of a row's cells as it is written.
+fn cell_value(row: &TupleRow, i: usize, rounder: &ValueRounder) -> Option<f64> {
+    let v = row.cells.get(i).copied().flatten()?;
+    Some(if row.as_printed && i + 1 == row.cells.len() { v } else { rounder.at(&[v], 0) })
 }
 
 /// One end of a tuple's extent along the category axis, told to what THAT axis resolves: the value axis's resolution
@@ -479,7 +487,7 @@ pub fn tuple_data_section(point_group_names: &[String], tuple_rows: &[TupleRow],
                 out.extend(member_values(row, point_group_names.len(), rounder, reports_interval).into_iter().map(opt_num));
             }
             if derived_columns.is_some() {
-                out.extend(row.cells.iter().map(|v| v.map_or_else(blank, |v| Cell::Num(rounder.at(&[v], 0)))));
+                out.extend((0..row.cells.len()).map(|i| cell_value(row, i, rounder).map_or_else(blank, Cell::Num)));
             } else if has_derived {
                 // not rounded here: the type's own compute already rounded to its precision
                 out.push(opt_num(row.derived));
@@ -1295,8 +1303,7 @@ pub fn build_tuple_series_json(
                     }
                     if uses_columns {
                         for (ci, label) in columns.unwrap().iter().enumerate() {
-                            let v = row.cells.get(ci).copied().flatten();
-                            entry.set(label, v.map_or(Json::Null, |v| Json::Num(rounder.at(&[v], 0))));
+                            entry.set(label, cell_value(row, ci, rounder).map_or(Json::Null, Json::Num));
                         }
                     }
                     let member_labels: &[String] = if uses_columns {

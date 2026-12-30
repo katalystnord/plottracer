@@ -132,6 +132,11 @@ of what was read is true.
 - [ ] Lines on figures never measured before. A second set of 150 (`SET=2`), from papers without a figure in the first,
       gives 37 right with 3.8 where the first set gives 58 (3.4: 17 and 19); of its 30 line charts 1 is right. One line comes
       out in many pieces, a line is left where it runs along the frame, and words and arrows are read as lines
+- [x] Bars: none that is found is dropped, white ones are read, and bars that touch are each in their own category. A
+      category with no bar is said. Of 59 published bar charts, looked at while this was made, 31 are read right, from 17; of
+      72 drawn ones 68
+- [x] The numbers printed on bars are their values, as on pies: a wrong one is said, and they are the scale where the value
+      axis has no numbers
 - [ ] The same 150 figures measured again after each release
 
 ## 3.9: the data and plot model reviewed

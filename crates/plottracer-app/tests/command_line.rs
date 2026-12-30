@@ -445,6 +445,9 @@ fn a_figure_s_marks_say_what_type_it_is() {
     let labor = got["series"].as_array().unwrap().iter().find(|s| s["name"] == "Labor").unwrap();
     let first = labor["tuples"][0]["Value"].as_f64().unwrap();
     assert!((first - 90.0).abs() < 2.0, "{labor}");
+    // told to be a stack only after its axes were read, it still has the names printed along them
+    let names: Vec<_> = labor["tuples"].as_array().unwrap().iter().map(|r| r["category"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Q1", "Q2", "Q3", "Q4"]);
     // and a type that is named is taken
     let said = run(&["read", at(&repo().join("samples/bubble-catalyst-screening.png")), "--type", "xy", "--to", "json", "--out", at(&d.join("named.json"))]);
     assert!(said.err.contains("read as XY\n"), "{}", said.err);
@@ -794,6 +797,28 @@ fn the_numbers_printed_on_a_pie_are_its_values() {
         match said_of_it {
             Some(s) => assert!(said.err.contains(s), "{figure}: {}", said.err),
             None => assert!(!said.err.contains("check:"), "{figure}: {}", said.err),
+        }
+    }
+}
+
+/// 3.8: the numbers printed on bars are their values to the last digit, and their scale where the axis has none. White bars
+/// are read as any other.
+#[test]
+fn the_numbers_printed_on_bars_are_read() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/bars/bars.json"))).unwrap();
+    for (figure, exact, said_of_it) in [("numbers-above", true, None), ("numbers-only", true, Some("its scale is that of the numbers printed on the bars")), ("white-bars", false, None)] {
+        let out = folder("bars-printed").join(format!("{figure}.json"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/bars/{figure}.png"))), "--to", "json", "--out", at(&out)]);
+        let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap_or_else(|_| panic!("{figure}: {}", said.err));
+        let bars = got["series"][0]["tuples"].as_array().unwrap();
+        let of = |k: &str| truth[figure][k].as_array().unwrap().clone();
+        assert_eq!(bars.iter().map(|b| b["category"].clone()).collect::<Vec<_>>(), of("names"), "{figure}: {}", said.err);
+        let (values, want): (Vec<f64>, Vec<f64>) = (bars.iter().map(|b| b["Value"].as_f64().unwrap()).collect(), of("values").iter().map(|v| v.as_f64().unwrap()).collect());
+        let top = want.iter().copied().fold(0.0, f64::max);
+        assert!(values.iter().zip(&want).all(|(v, w)| if exact { v == w } else { (v - w).abs() < 0.01 * top }), "{figure}: {values:?}, {want:?}: {}", said.err);
+        assert!(!said.err.contains("check:"), "{figure}: {}", said.err);
+        if let Some(s) = said_of_it {
+            assert!(said.err.contains(s), "{figure}: {}", said.err);
         }
     }
 }

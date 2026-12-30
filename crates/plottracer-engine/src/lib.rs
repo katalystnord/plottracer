@@ -6,6 +6,8 @@ pub mod auto_extract;
 pub mod axes_type_configs;
 pub mod axis_detection;
 pub mod bar_detect_run;
+pub mod bar_groups;
+pub mod bar_numbers;
 pub mod bar_glyph;
 pub mod bars_from_drawing;
 pub mod base64;

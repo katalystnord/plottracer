@@ -545,6 +545,9 @@ impl Workspace {
                 self.place_read(k, *px, *py, number(*v));
             }
             self.place_break("isBroken", "b", if lying { &read.x } else { &read.y });
+            if read.by_bars {
+                self.notice = Some("No numbers stand along the value axis, so its scale is that of the numbers printed on the bars.".into());
+            }
             if let Some(c) = &bars.categories {
                 if c.names.is_none() {
                     self.notice = Some("No names were found along the bars, so the categories are placed where the bars themselves stand. Check that they are right.".into());
