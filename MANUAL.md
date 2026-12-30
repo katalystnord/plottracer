@@ -45,7 +45,7 @@ figure is read from its drawing, exactly, by the tools that can (Find lines,
 markers, bars, the axes' labels), and past 100% zoom it is redrawn sharp.
 
 **Edit image** (`1`) turns and trims the figure: **Rotate ↺ / ↻** and **Flip
-H / V** in quarter turns, **Crop** to a dragged rectangle (the area to keep), and
+H / V** in quarter turns, **Crop...** to a dragged rectangle (the area to keep; then **Apply crop**), and
 **Straighten** a scan by up to 15 degrees with the slider and **Apply**.
 **Auto-straighten** sets the angle from the X axis's calibration points once an XY
 chart is calibrated. Calibration points, data points and measurements move with the

@@ -90,7 +90,7 @@ fn r2_turning_the_picture_leaves_every_cell_its_value() {
         a.press("Read cells");
         let values = |a: &App| a.w().heatmap.cells.iter().map(|c| c.value.unwrap()).collect::<Vec<_>>();
         let was = values(&a);
-        a.press("Edit image (rotate / flip)");
+        a.press("Edit image (crop, rotate, flip, straighten)");
         a.press(turn);
         for (now, was) in values(&a).into_iter().zip(was) {
             close(now, was, 6.0);

@@ -96,6 +96,15 @@ impl App {
 
     /// The same on a screen with this many pixels to a point.
     pub fn opened_at(kind: &str, file: &std::path::Path, pixels: f32) -> App {
+        let mut a = App::uncaptured(kind, file, pixels);
+        a.press("Capture figure");
+        a.say_yes();
+        assert!(a.w().figure_captured);
+        a
+    }
+
+    /// Opened, and not captured yet: the first thing a user sees of it.
+    pub fn uncaptured(kind: &str, file: &std::path::Path, pixels: f32) -> App {
         let mut h = on_gpu(Harness::builder().with_size(vec2(1440.0, 940.0)).with_pixels_per_point(pixels).with_step_dt(1.0 / 60.0)).build_eframe(|cc| PlotTracerApp::new(cc));
         h.run_steps(3);
         let mut a = App(h);
@@ -118,9 +127,6 @@ impl App {
             a.0.step();
         }
         a.0.run_steps(3);
-        a.press("Capture figure");
-        a.say_yes();
-        assert!(a.w().figure_captured);
         a
     }
 

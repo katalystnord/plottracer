@@ -168,7 +168,7 @@ impl PlotTracerApp {
     fn rail_look(&self, tool: RailTool) -> (Icon, &'static str, bool) {
         match tool {
             R::Pan => (Icon::Hand, "Pan", false),
-            R::ImageEdit => (Icon::ImageEdit, "Edit image (rotate / flip)", true),
+            R::ImageEdit => (Icon::ImageEdit, "Edit image (crop, rotate, flip, straighten)", true),
             R::Calibrate => (Icon::PlacePoint, "Calibrate", false),
             R::Legend => (Icon::Legend, "Legend: mark it, detect it, or mask an area", true),
             R::DataExtraction => (Icon::AutoTrace, "Data extraction", true),

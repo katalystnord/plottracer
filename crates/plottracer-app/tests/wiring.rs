@@ -495,7 +495,7 @@ fn every_change_to_the_picture_and_the_measurements_is_one_step() {
         a.press("Mark legend");
         a.pull((520.0, 200.0), (600.0, 300.0));
     });
-    a.press("Edit image (rotate / flip)");
+    a.press("Edit image (crop, rotate, flip, straighten)");
     one_step(&mut a, "a rotation", |a| a.press("Rotate \u{21bb}"));
     one_step(&mut a, "a flip", |a| a.press("Flip H"));
 }
@@ -636,7 +636,7 @@ fn much(a: &mut App) {
     a.pull((420.0, 200.0), (500.0, 300.0));
     a.press("Mark legend");
     a.pull((520.0, 200.0), (600.0, 300.0));
-    a.press("Edit image (rotate / flip)");
+    a.press("Edit image (crop, rotate, flip, straighten)");
     a.press("Crop\u{2026}");
     a.pull((90.0, 90.0), (700.0, 450.0));
     a.press("Apply crop");
@@ -2024,7 +2024,7 @@ fn a_color_is_read_against_the_key_as_it_is_now() {
 fn a_crop_is_kept_by_the_undo_and_clears_the_places_to_check() {
     let mut a = two();
     a.0.state_mut().w.extraction.places.push(plottracer_app::places::LinePlace::new(plottracer_app::places::PlaceSort::ErrorBars, [200.0, 200.0], "look here"));
-    a.press("Edit image (rotate / flip)");
+    a.press("Edit image (crop, rotate, flip, straighten)");
     a.press("Crop\u{2026}");
     a.pull((90.0, 90.0), (700.0, 450.0));
     one_step(&mut a, "a crop", |a| a.press("Apply crop"));
@@ -2219,7 +2219,7 @@ fn a_figure_only_calibrated_is_not_removed_unasked() {
 #[test]
 fn a_crop_may_reach_past_the_height_of_a_wide_picture() {
     let mut a = App::web("XY");
-    a.press("Edit image (rotate / flip)");
+    a.press("Edit image (crop, rotate, flip, straighten)");
     a.press("Crop\u{2026}");
     a.pull((330.0, 200.0), (1080.0, 500.0));
     a.press("Apply crop");
@@ -2402,7 +2402,7 @@ fn another_tool_puts_down_what_was_half_done_with_the_last() {
     assert_eq!(a.w().ruler.pending.len(), 1);
     a.press(SELECT);
     assert!(a.w().ruler.pending.is_empty());
-    a.press("Edit image (rotate / flip)");
+    a.press("Edit image (crop, rotate, flip, straighten)");
     a.press("Crop\u{2026}");
     a.pull((330.0, 200.0), (800.0, 500.0));
     assert!(a.w().image_editing.crop_rect.is_some());

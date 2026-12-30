@@ -161,7 +161,7 @@ fn with_five() -> App {
 fn a_turned_and_a_cropped_picture_keep_the_reading_and_come_back_by_undo() {
     let mut a = with_five();
     let was = size(&a);
-    a.press("Edit image (rotate / flip)");
+    a.press("Edit image (crop, rotate, flip, straighten)");
     a.press("Rotate \u{21bb}");
     assert_eq!(size(&a), (was.1, was.0));
     reads_five(&mut a);
@@ -172,10 +172,10 @@ fn a_turned_and_a_cropped_picture_keep_the_reading_and_come_back_by_undo() {
     assert_eq!(size(&a), (was.1, was.0));
     a.undo();
     a.press("Crop\u{2026}");
-    assert!(a.greyed("Apply crop"));
+    assert!(!a.has("Apply crop"), "nothing is drawn yet");
     a.tap(470.0, 120.0);
     a.assert_silent("Crop to");
-    assert!(a.greyed("Apply crop"), "a click is no box");
+    assert!(!a.has("Apply crop"), "a click is no box");
     a.pull((470.0, 120.0), (640.0, 320.0));
     a.assert_says("Crop to");
     a.press("Apply crop");
@@ -215,7 +215,7 @@ fn the_tilt_of_the_axes_is_taken_out_of_the_picture() {
     a.tap(100.0, 100.0);
     a.say("10");
     a.calibrate();
-    a.press("Edit image (rotate / flip)");
+    a.press("Edit image (crop, rotate, flip, straighten)");
     a.0.get_by_role_and_label(Role::Slider, "Straighten").focus();
     a.0.run_steps(2);
     for _ in 0..30 {
@@ -281,7 +281,7 @@ fn the_series_color_is_picked_off_the_figure_from_its_own_menu() {
 fn the_undone_crop_is_not_saved() {
     let at = folder("uncropped").join("p.zip");
     let mut a = with_five();
-    a.press("Edit image (rotate / flip)");
+    a.press("Edit image (crop, rotate, flip, straighten)");
     a.press("Crop\u{2026}");
     a.pull((450.0, 90.0), (780.0, 450.0));
     a.press("Apply crop");

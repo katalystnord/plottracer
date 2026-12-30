@@ -238,3 +238,41 @@ fn half_an_exploded_slice_is_let_go_and_brought_back_by_undo() {
     a.ctrl(Key::Z);
     assert_eq!(a.w().session.get_dataset().tuples_snapshot().len(), 1);
 }
+
+#[test]
+fn a_figure_of_two_pies_is_cropped_to_one() {
+    let mut a = App::opened("Pie / Donut", &repo().join("fixtures/pies/several.png"));
+    a.press("Edit image (crop, rotate, flip, straighten)");
+    a.press("Crop\u{2026}");
+    a.drag((390.0, 90.0), (755.0, 460.0));
+    a.assert_says("Crop to");
+    a.press("Apply crop");
+    a.press("Calibrate");
+    a.press("Automatic outline detection");
+    a.0.run_steps(4);
+    a.calibrate();
+    a.press("Data extraction");
+    a.press("Auto-extract all slices");
+    a.until("the slices are read", |a| !a.w().extraction.busy());
+    let v: Vec<f64> = a.w().session.get_tuple_rows(None).iter().map(|r| r.derived.expect("a whole slice")).collect();
+    assert_eq!(v.len(), 5, "{v:?}");
+    for (got, want) in v.iter().zip([41.0, 30.0, 20.0, 2.0, 7.0]) {
+        close(*got, want, 0.5);
+    }
+}
+
+#[test]
+fn a_figure_is_cropped_before_it_is_captured() {
+    let mut a = App::uncaptured("Pie / Donut", &repo().join("fixtures/pies/several.png"), 1.0);
+    a.press("Edit image (crop, rotate, flip, straighten)");
+    a.press("Crop\u{2026}");
+    a.drag((390.0, 90.0), (755.0, 460.0));
+    assert!(!a.has("Crop\u{2026}"), "a second button that starts over takes the rectangle away");
+    a.shot("precrop-drawn");
+    a.press("Apply crop");
+    let i = a.w().image.clone().unwrap();
+    assert_eq!((i.width, i.height), (365, 370));
+    a.press("Capture figure");
+    a.say_yes();
+    assert!(a.w().figure_captured);
+}

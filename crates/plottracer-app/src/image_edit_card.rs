@@ -61,15 +61,22 @@ impl PlotTracerApp {
                 });
             }
             let armed = w.image_editing.crop_armed;
+            let drawn = w.image_editing.crop_rect;
             let (fill, ink) = if armed { (theme::PRIMARY, Color32::WHITE) } else { (theme::BG_PRIMARY, theme::TEXT) };
-            if ui.add_sized(vec2(ui.available_width(), 26.0), egui::Button::new(small("Crop\u{2026}").color(ink)).fill(fill)).clicked() {
-                w.start_crop();
+            // one button from first to last: with a rectangle drawn it is the one that crops
+            let label = if drawn.is_some() { "Apply crop" } else { "Crop\u{2026}" };
+            if ui.add_sized(vec2(ui.available_width(), 26.0), egui::Button::new(small(label).color(ink)).fill(fill)).clicked() {
+                if drawn.is_some() {
+                    w.apply_crop();
+                } else {
+                    w.start_crop();
+                }
             }
             if armed {
                 egui::Frame::new().fill(theme::BG_CANVAS).corner_radius(theme::RADIUS).inner_margin(Margin::symmetric(6, 4)).show(ui, |ui| {
-                    match w.image_editing.crop_rect {
+                    match drawn {
                         Some(r) => {
-                            let text = format!("Crop to **{}\u{d7}{}** px", r.width.round(), r.height.round());
+                            let text = format!("Crop to **{}\u{d7}{}** px. Drag again to change it.", r.width.round(), r.height.round());
                             ui.label(crate::help::runs(&text, theme::SMALL, theme::TEXT_SECONDARY, theme::TEXT_SECONDARY))
                         }
                         None => ui.label(small("Drag a rectangle over the area to keep.").color(theme::TEXT_SECONDARY)),
@@ -77,11 +84,6 @@ impl PlotTracerApp {
                     ui.allocate_ui_with_layout(vec2(ui.available_width(), 22.0), Layout::right_to_left(Align::Center), |ui| {
                         if ui.button(small("Cancel")).clicked() {
                             w.image_editing.cancel_crop();
-                        }
-                        let r = ui.add_enabled(w.image_editing.crop_rect.is_some(), egui::Button::new(small("Apply")));
-                        name(ui, &r, "Apply crop");
-                        if r.clicked() {
-                            w.apply_crop();
                         }
                     });
                 });
