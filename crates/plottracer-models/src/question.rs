@@ -31,7 +31,7 @@ pub enum Question {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Answer {
     /// The type to suggest, and how likely a spider is.
-    GraphType(Option<String>, f64),
+    GraphType(Option<String>, f64, f64),
     Axes(Box<AxesFromLabels>),
     Spider(Option<SpiderRead>),
     Names(BandReading),
@@ -69,7 +69,7 @@ impl Question {
         Ok(match self {
             Question::GraphType => {
                 let s = reader.suggest_type(img, stop)?;
-                Answer::GraphType(s.type_id.map(str::to_string), s.spider)
+                Answer::GraphType(s.type_id.map(str::to_string), s.spider, s.scatter)
             }
             Question::Axes => Answer::Axes(Box::new(reader.read_picture_axes(img, stop)?)),
             Question::Spider => Answer::Spider(reader.read_spider_axes(img, stop)?),

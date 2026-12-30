@@ -100,6 +100,8 @@ struct Told {
     seen: Vec<SeenMarker>,
     /// The marker model gives no answer.
     no_markers: bool,
+    /// How much the figure looks like a scatter plot; no answer without.
+    scatter: Option<f64>,
     /// How often the detector was asked, and how often the reader for a label.
     looked: std::sync::atomic::AtomicUsize,
     asked: std::sync::atomic::AtomicUsize,
@@ -111,9 +113,13 @@ impl FigureReaders for Told {
         let bar = |b: &[f64; 4]| Detection { cls: "bar".into(), score: 0.9, r#box: IBox { x0: b[0], y0: b[1], x1: b[2], y1: b[3] } };
         Ok(self.elements.iter().cloned().chain(self.bars.iter().map(bar)).collect())
     }
+    fn scatter(&self, _: &Raster) -> Result<f64, String> {
+        self.scatter.ok_or_else(String::new)
+    }
     fn words(&self, _: &Raster, part: &CropRect, whiten: bool) -> Result<Vec<OcrWord>, String> {
         let one_name = self.elements.iter().any(|d| d.cls == "legend_label" && (d.r#box.x0 - part.x).abs() < 5.0 && (d.r#box.y0 - part.y).abs() < 5.0);
-        let whole = part.x == 0.0 && part.y == 0.0;
+        // the whole picture or the whole plot, for the numbers and the names printed in it
+        let whole = part.width > 300.0 || part.height > 300.0;
         assert!(whiten || one_name || whole, "colored ink is taken away before a whole legend is read");
         let there = |b: &[f64; 4]| {
             let (x, y) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
@@ -1642,4 +1648,55 @@ fn markers_with_a_line_through_them_are_still_read_along_the_line() {
     let read: usize = with_points(&w).iter().map(|s| s.1).sum();
     assert!(read >= 8, "{:?} {:?}", with_points(&w), w.extraction.said.auto);
     assert!(w.session.all_series().iter().flat_map(|s| s.all_points()).all(|p| (p.y - (500.0 - (p.x - 130.0) * 3.0 / 8.0)).abs() < 4.0));
+}
+
+/// A black drawing on white, the letters of a name in it, and what the models say of it.
+fn drawn_in_one_ink(shapes: impl Fn(&mut dyn FnMut(usize, usize, usize)), markers: &[(usize, usize)], looks: Option<f64>, read: bool) -> Workspace {
+    let mut img = Raster { rgba: vec![255; 900 * 700 * 4], width: 900, height: 700 };
+    let mut dot = |x: usize, y: usize, r: usize| (y - r..=y + r).for_each(|y| (x - r..=x + r).for_each(|x| img.rgba[(y * 900 + x) * 4..][..3].copy_from_slice(&[30, 30, 30])));
+    shapes(&mut dot);
+    // the strokes of a name, each as long as a short piece of a line
+    for k in 0..6 {
+        (180..212).for_each(|y| dot(150 + 16 * k, y, 1));
+        (0..10).for_each(|x| dot(150 + 16 * k + x, if k % 2 == 0 { 180 } else { 211 }, 1));
+    }
+    let mut seen = Vec::new();
+    for &(x, y) in markers {
+        dot(x, y, 5);
+        let (mut shape, mut fill) = ([0.0; 11], [0.0; 3]);
+        (shape[0], fill[0]) = (1.0, 1.0);
+        seen.push(SeenMarker { x: x as f64 + 0.5, y: y as f64 + 0.5, width: 11.0, score: 0.9, shape, fill });
+    }
+    let (mut w, _) = figure("xy-dashed-release", "xy");
+    w.image = Some(Arc::new(img));
+    let words = if read { vec![("Culmination", [146.0, 174.0, 246.0, 218.0])] } else { vec![] };
+    w.extraction.inputs.readers = Some(Arc::new(Told { seen, scatter: looks, words, ..Default::default() }));
+    w.run_now(RunKind::AutoExtract);
+    w
+}
+
+/// 3.8, docs/v3.8-word-cases.md: markers close to each other, and in one ink with them a cross through zero and a ring round
+/// some of them. By their markers alone such a figure passes for a line chart; it does not look like one.
+#[test]
+fn on_a_figure_that_looks_like_a_scatter_plot_rules_and_rings_are_no_data() {
+    let markers: Vec<(usize, usize)> = (0..14).map(|k| (520 + 16 * k, 400 + 8 * k)).collect();
+    let shapes = |dot: &mut dyn FnMut(usize, usize, usize)| {
+        (80..880).for_each(|x| dot(x, 330, 1));
+        (42..655).for_each(|y| dot(470, y, 1));
+        (0..2000).map(|k| k as f64 * 0.00314159).for_each(|a| dot((625.0 + 160.0 * a.cos()) as usize, (450.0 + 110.0 * a.sin()) as usize, 1));
+    };
+    let read = |looks| with_points(&drawn_in_one_ink(shapes, &markers, looks, true)).iter().map(|s| s.1).collect::<Vec<_>>();
+    assert_eq!(read(Some(0.9)), [14]);
+    assert_ne!(read(None), [14], "this figure does not show it");
+}
+
+/// 3.8: a name printed in a line chart, in the ink of its line.
+#[test]
+fn a_name_in_the_plot_is_no_line() {
+    let line = |dot: &mut dyn FnMut(usize, usize, usize)| (100..860).for_each(|x| dot(x, 600 - (x - 100) / 2, 1));
+    let read = |read| with_points(&drawn_in_one_ink(line, &[], Some(0.01), read));
+    let with = read(true);
+    assert_eq!(with.len(), 1, "{with:?}");
+    assert!(with[0].1 > 100);
+    assert!(read(false).len() > 1, "this figure does not show it");
 }

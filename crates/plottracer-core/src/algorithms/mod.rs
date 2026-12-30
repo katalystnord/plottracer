@@ -41,6 +41,7 @@ pub mod nonlinear_fit;
 pub mod pie_outline;
 pub mod pie_read;
 pub mod plot_grid;
+pub mod printed_words;
 pub mod rule_join;
 pub mod sample_pixel;
 pub mod segment_fill;

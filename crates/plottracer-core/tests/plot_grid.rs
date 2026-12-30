@@ -1,6 +1,6 @@
 //! Gridlines told from series. Cases: docs/v3.8-autotrace-cases.md.
 
-use plottracer_core::algorithms::plot_grid::{find_plot_grid, without_plot_grid, Area};
+use plottracer_core::algorithms::plot_grid::{find_plot_grid, without_plot_grid, Area, PlotGrid};
 
 const W: usize = 300;
 const H: usize = 200;
@@ -29,7 +29,7 @@ impl Picture {
         }
     }
     fn found(&self) -> Vec<usize> {
-        find_plot_grid(&self.0, W, H, PAPER, WHOLE).level
+        find_plot_grid(&self.0, W, H, PAPER, WHOLE, false).level
     }
 }
 
@@ -42,11 +42,28 @@ fn a_gray_grid_goes_and_the_line_over_it_stays() {
     [40, 80, 120, 160].iter().for_each(|y| p.level(*y, GRAY, 0));
     p.series([20, 60, 140]);
     assert_eq!(p.found(), [40, 80, 120, 160]);
-    let grid = find_plot_grid(&p.0, W, H, PAPER, WHOLE);
+    let grid = find_plot_grid(&p.0, W, H, PAPER, WHOLE, false);
     let out = without_plot_grid(&p.0, W, H, PAPER, WHOLE, &grid);
     let mut want = Picture::new();
     want.series([20, 60, 140]);
     assert_eq!(out, want.0);
+}
+
+/// 3.8: a cross through zero is two lines, each alone: a series on a line chart may be level, on a scatter plot none is.
+#[test]
+fn a_rule_alone_is_one_on_a_scatter_plot_only() {
+    let mut p = Picture::new();
+    p.level(70, BLACK, 0);
+    (0..H).for_each(|y| p.dot(130, y, BLACK));
+    p.series([20, 60, 140]);
+    assert_eq!(find_plot_grid(&p.0, W, H, PAPER, WHOLE, false), PlotGrid::default());
+    let rules = find_plot_grid(&p.0, W, H, PAPER, WHOLE, true);
+    assert_eq!((&rules.level[..], &rules.upright[..]), (&[70][..], &[130][..]));
+    let mut want = Picture::new();
+    want.series([20, 60, 140]);
+    let out = without_plot_grid(&p.0, W, H, PAPER, WHOLE, &rules);
+    let left = out.chunks(4).zip(want.0.chunks(4)).filter(|(a, b)| a != b).count();
+    assert!(left < 12, "{left} pixels differ, where they cross the series");
 }
 
 #[test]
@@ -93,7 +110,7 @@ fn an_error_bar_that_stands_on_a_gridline_stays() {
         }
         bars(&mut p);
         bars(&mut want);
-        let grid = find_plot_grid(&p.0, W, H, PAPER, WHOLE);
+        let grid = find_plot_grid(&p.0, W, H, PAPER, WHOLE, false);
         assert_eq!(grid.upright, [60, 120, 180, 240]);
         assert_eq!(without_plot_grid(&p.0, W, H, PAPER, WHOLE, &grid), want.0);
     }
@@ -115,7 +132,7 @@ fn a_grid_seen_through_a_band_goes_too() {
     }
     p.series([148, 103, 189]);
     want.series([148, 103, 189]);
-    let grid = find_plot_grid(&p.0, W, H, PAPER, WHOLE);
+    let grid = find_plot_grid(&p.0, W, H, PAPER, WHOLE, false);
     assert_eq!((&grid.level[..], &grid.upright[..]), (&[40, 80, 120, 160][..], &[50, 100, 150, 200, 250][..]));
     let out = without_plot_grid(&p.0, W, H, PAPER, WHOLE, &grid);
     let left = (0..W * H).filter(|i| out[i * 4..i * 4 + 3] != want.0[i * 4..i * 4 + 3]).count();
@@ -136,7 +153,7 @@ fn an_open_marker_on_a_gridline_keeps_its_outline() {
     }
     ring(&mut p);
     ring(&mut want);
-    let grid = find_plot_grid(&p.0, W, H, PAPER, WHOLE);
+    let grid = find_plot_grid(&p.0, W, H, PAPER, WHOLE, false);
     let out = without_plot_grid(&p.0, W, H, PAPER, WHOLE, &grid);
     // the gridline may stay between the two edges, nothing of the marker may go
     let lost = (0..W * H).filter(|i| want.0[i * 4] == 0 && out[i * 4] != 0).count();
@@ -149,7 +166,7 @@ fn two_limits_at_ticks_are_no_grid() {
     // at 0.4 and 0.5 of the way, where a grid would have nine lines
     let mut p = Picture::new();
     [120, 150].iter().for_each(|x| (0..H).filter(|y| y / 6 % 2 == 0).for_each(|y| p.dot(*x, y, GRAY)));
-    assert!(find_plot_grid(&p.0, W, H, PAPER, WHOLE).upright.is_empty());
+    assert!(find_plot_grid(&p.0, W, H, PAPER, WHOLE, false).upright.is_empty());
 }
 
 #[test]
@@ -160,7 +177,7 @@ fn a_grid_drawn_over_a_band_goes_too() {
         (60..140).for_each(|y| (0..W).for_each(|x| q.dot(x, y, [255, 216, 182])));
     }
     [50, 100, 150, 200, 250].iter().for_each(|x| (0..H).for_each(|y| p.dot(*x, y, [176, 176, 176])));
-    let grid = find_plot_grid(&p.0, W, H, PAPER, WHOLE);
+    let grid = find_plot_grid(&p.0, W, H, PAPER, WHOLE, false);
     assert_eq!(grid.upright, [50, 100, 150, 200, 250]);
     assert_eq!(without_plot_grid(&p.0, W, H, PAPER, WHOLE, &grid), want.0);
 }

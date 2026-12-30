@@ -52,6 +52,8 @@ struct Plot<'a> {
     along: (usize, usize),
     across: (usize, usize),
     level: bool,
+    /// Every line across the plot is a rule, whatever its color and place.
+    every: bool,
 }
 
 impl Plot<'_> {
@@ -139,6 +141,9 @@ impl Plot<'_> {
                 _ => found.push((c, color)),
             }
         }
+        if self.every {
+            return found.iter().map(|f| f.0).collect();
+        }
         // the color most of them have: a level series is of another, or stands at no even space
         let of = |c: [f64; 3]| found.iter().filter(|f| far(f.1, c) <= ONE_COLOR).map(|f| f.0).collect::<Vec<_>>();
         let Some(grid) = found.iter().map(|f| of(f.1)).max_by_key(Vec::len) else { return Vec::new() };
@@ -174,16 +179,17 @@ fn even_ones(at: &[usize], ends: (usize, usize)) -> Vec<usize> {
     best
 }
 
-/// The gridlines inside `area`.
-pub fn find_plot_grid(rgba: &[u8], width: usize, height: usize, paper: [f64; 3], area: Area) -> PlotGrid {
+/// The gridlines inside `area`. On a scatter plot no series is a level or an upright line, so `every` one across the plot
+/// is a rule: the zero lines, a limit.
+pub fn find_plot_grid(rgba: &[u8], width: usize, height: usize, paper: [f64; 3], area: Area, every: bool) -> PlotGrid {
     let area = Area { x1: area.x1.min(width), y1: area.y1.min(height), ..area };
     if area.x1 < area.x0 + 40 || area.y1 < area.y0 + 40 {
         return PlotGrid::default();
     }
     let (x, y) = ((area.x0, area.x1), (area.y0, area.y1));
     PlotGrid {
-        level: Plot { rgba, width, paper, along: x, across: y, level: true }.lines(),
-        upright: Plot { rgba, width, paper, along: y, across: x, level: false }.lines(),
+        level: Plot { rgba, width, paper, along: x, across: y, level: true, every }.lines(),
+        upright: Plot { rgba, width, paper, along: y, across: x, level: false, every }.lines(),
     }
 }
 
@@ -195,7 +201,7 @@ pub fn without_plot_grid(rgba: &[u8], width: usize, height: usize, paper: [f64; 
     for (level, lines, along, across) in [(true, &grid.level, x, y), (false, &grid.upright, y, x)] {
         // what the first way left where two gridlines cross goes the second
         let before = out.clone();
-        let (p, whole) = (Plot { rgba: &before, width, paper, along, across, level }, Plot { rgba, width, paper, along, across, level });
+        let (p, whole) = (Plot { rgba: &before, width, paper, along, across, level, every: false }, Plot { rgba, width, paper, along, across, level, every: false });
         for &c in lines {
             let Some(color) = whole.line_at(c) else { continue };
             for a in along.0..along.1 {

@@ -137,6 +137,13 @@ of what was read is true.
       72 drawn ones 68
 - [x] The numbers printed on bars are their values, as on pies: a wrong one is said, and they are the scale where the value
       axis has no numbers
+- [x] Words printed in the plot are no lines or points, and on a scatter plot neither are zero lines, rings and arrows. Whether a
+      figure is a scatter plot is asked of the model that knows it. Of 60 published figures not looked at before, 13 are read
+      right, from 10 (`docs/v3.8-word-cases.md`)
+- [x] An axis that rests on two numbers, or that the other numbers along it do not bear out, is said
+      (`docs/v3.8-axis-doubt-cases.md`)
+- [x] Flat boxes, caps as wide as their box, and boxes without names under them are read (`docs/v3.8-flat-box-cases.md`):
+      18 of 30 published box plots right, 12 before
 - [ ] The same 150 figures measured again after each release
 
 ## 3.9: the data and plot model reviewed

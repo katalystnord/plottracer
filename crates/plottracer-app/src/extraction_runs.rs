@@ -24,6 +24,7 @@ use plottracer_core::algorithms::find_lines::labels::{label_slots, read_slots, s
 use plottracer_core::algorithms::find_lines::lines::{find_lines, without_marker_rims, FindLinesOptions, Place, PlaceKind, PointRole};
 use plottracer_core::algorithms::grid_removal::hex_to_rgb;
 use plottracer_core::algorithms::plot_grid::{find_plot_grid, without_plot_grid, Area, PlotGrid};
+use plottracer_core::algorithms::printed_words::{is_word, without_words};
 use plottracer_core::algorithms::line_markers::{in_order, line_under, markers_on_lines, LinePicture};
 use plottracer_core::algorithms::line_style::{ink_test, paper_colour, style_along, style_of_sample, LineStyle, SampleBox as StyleBox};
 use plottracer_core::algorithms::rule_join::SeveringRule;
@@ -55,7 +56,8 @@ use plottracer_engine::contour_label::LabelRead;
 use plottracer_engine::data_area::DataArea;
 use plottracer_engine::heatmap_run::AxisKind;
 use plottracer_engine::image_edit::{with_masks_blanked, CropRect};
-use plottracer_engine::legend_read::{entry_of, legend_pairs, more_in_legend, legend_samples, name_of, sample_boxes, read_legend_from_drawing, read_legend_from_pixels, LegendEntry, tell_apart_by_second_ink, whole_legend};
+use plottracer_engine::ocr_region::crop_for_ocr;
+use plottracer_engine::legend_read::{OcrWord, entry_of, legend_pairs, more_in_legend, legend_samples, name_of, sample_boxes, read_legend_from_drawing, read_legend_from_pixels, LegendEntry, tell_apart_by_second_ink, whole_legend};
 use plottracer_engine::line_edits::{thin_found_line, FoundRole, THIN_STEP};
 use plottracer_engine::seen_markers::{a_scatter_plot, loose_markers, marker_inks, may_be_markers, share_in_markers, share_seen_markers, too_few_for_lines, SeenMarker, Shared};
 use plottracer_engine::marker_series::{self, MarkerSeriesPlan, file_marker_series, on_drawn_markers, read_marker_series, MarkerSeriesInput, MarkerSeriesSession, SampleBox};
@@ -714,10 +716,18 @@ impl Workspace {
     /// Read every series the legend names, each with the tool that suits it, into a series of its name.
     pub(crate) fn auto_extract(&mut self) -> bool {
         self.extraction.said.auto = None;
+        // looked at whole, before anything is taken out of it
+        self.extraction.scattered = self.looks_scattered();
         // the figure's gridlines are no series: they are taken out for as long as this runs
         let whole = self.image.clone();
         if let Some(bare) = self.without_the_grid() {
             self.image = Some(bare);
+        }
+        // nor are the words printed in the plot
+        self.extraction.seen_with_words = None;
+        if let Some((bare, markers)) = self.without_the_words() {
+            self.image = Some(bare);
+            self.extraction.seen_with_words = markers;
         }
         let done = self.auto_extract_in();
         self.image = whole;
@@ -772,7 +782,11 @@ impl Workspace {
             let area = area.ok_or("Mark the data area or the legend first (Calibration) - with no legend, Auto-extract reads the inks inside the data area.")?;
             let inks = entries_from_inks(&seen.rgba, seen.width, seen.height, AreaRect { x: area.x, y: area.y, width: area.width, height: area.height });
             if inks.is_empty() {
-                return Err("No series ink was found in the data area, and no legend is marked - pick a color with Find lines or Color trace, or mark the legend (Legend, 3).".into());
+                // each point may have a color of its own, too little of it to be found by: the markers seen still say
+                if self.session.get_config().id == "xy" && self.extraction.inputs.readers.is_some() {
+                    return Ok((Vec::new(), Vec::new()));
+                }
+                return Err(NO_INK.into());
             }
             return Ok(inks.into_iter().map(|i| (i.entry, i.error_bars)).unzip());
         };
@@ -827,12 +841,63 @@ impl Workspace {
         let r = self.region_box(img.width, img.height);
         let area = Area { x0: r.x0.max(0.0) as usize, y0: r.y0.max(0.0) as usize, x1: r.x1.max(0.0).ceil() as usize, y1: r.y1.max(0.0).ceil() as usize };
         let paper = paper_colour(&img.rgba, img.width, img.height);
-        let grid = find_plot_grid(&img.rgba, img.width, img.height, paper, area);
+        let grid = find_plot_grid(&img.rgba, img.width, img.height, paper, area, self.extraction.scattered == Some(true));
         note("gridlines taken out", || json!({ "level": grid.level, "upright": grid.upright }));
         if grid == PlotGrid::default() {
             return None;
         }
         Some(Arc::new(Raster { rgba: without_plot_grid(&img.rgba, img.width, img.height, paper, area, &grid), width: img.width, height: img.height }))
+    }
+
+    /// Whether the figure is a scatter plot, by the look of all of it; None where that does not say.
+    fn looks_scattered(&self) -> Option<bool> {
+        if self.drawing().is_some() || self.session.get_config().id != "xy" {
+            return None;
+        }
+        let p = self.extraction.inputs.readers.as_ref()?.scatter(self.image.as_ref()?).ok()?;
+        note("looks like a scatter plot", || json!(p));
+        (p >= A_SCATTER_PLOT || p < A_LINE_CHART).then_some(p >= A_SCATTER_PLOT)
+    }
+
+    /// The picture without the words printed in its plot, where lines and points are looked for on it, and the markers seen
+    /// before they were taken out. One the reader cannot say anything about stays as it is.
+    fn without_the_words(&self) -> Option<(Arc<Raster>, Option<Vec<SeenMarker>>)> {
+        if self.drawing().is_some() || !matches!(self.session.get_config().id, "xy" | "categorical") {
+            return None;
+        }
+        let img = self.image.clone()?;
+        let readers = self.extraction.inputs.readers.clone()?;
+        let r = self.region_box(img.width, img.height);
+        let plot = CropRect { x: r.x0, y: r.y0, width: r.x1 - r.x0, height: r.y1 - r.y0 };
+        let turned = crop_for_ocr(&img.rgba, img.width, img.height, &plot, 1).map(|t| Raster { rgba: t.data, width: t.width, height: t.height });
+        // all asked before the first is looked at: a browser answers what one go has asked together
+        let lying = readers.words(&img, &plot, false);
+        let upright = turned.as_ref().map(|t| readers.words(t, &CropRect { x: 0.0, y: 0.0, width: t.width as f64, height: t.height as f64 }, false));
+        let seen = readers.markers(&img).ok();
+        let mut words: Vec<(OcrWord, bool)> = lying.ok()?.into_iter().filter(|w| is_word(&w.text)).map(|w| (w, false)).collect();
+        let tall = turned.map_or(0.0, |t| t.width as f64);
+        for mut w in upright.and_then(Result::ok).unwrap_or_default() {
+            // what lies is read as strokes and signs on its side
+            let letters: std::collections::BTreeSet<char> = w.text.chars().filter(char::is_ascii_alphabetic).collect();
+            if letters.len() >= 3 && is_word(&w.text) {
+                let b = w.bbox;
+                w.bbox = Box { x0: r.x0 + b.y0, y0: r.y0 + tall - b.x1, x1: r.x0 + b.y1, y1: r.y0 + tall - b.x0 };
+                words.push((w, true));
+            }
+        }
+        // a legend's names are read where they stand
+        let masks = self.mask_boxes(0.0);
+        words.retain(|(w, _)| !masks.iter().any(|m| w.bbox.x0 < m.x1 && w.bbox.x1 > m.x0 && w.bbox.y0 < m.y1 && w.bbox.y1 > m.y0));
+        note("words in the plot", || json!(words.iter().map(|(w, up)| (&w.text, up, w.bbox.x0, w.bbox.y0, w.bbox.x1, w.bbox.y1)).collect::<Vec<_>>()));
+        if words.is_empty() {
+            return None;
+        }
+        let whole = |v: f64| v.max(0.0) as usize;
+        let boxes: Vec<(Area, bool)> = words.iter().map(|(w, up)| (Area { x0: whole(w.bbox.x0), y0: whole(w.bbox.y0), x1: whole(w.bbox.x1.ceil()), y1: whole(w.bbox.y1.ceil()) }, *up)).collect();
+        let markers: Vec<[f64; 2]> = seen.iter().flatten().filter(|m| m.score >= SURE_MARKER).map(|m| [m.x, m.y]).collect();
+        let paper = paper_colour(&img.rgba, img.width, img.height);
+        let bare = Raster { rgba: without_words(&img.rgba, img.width, img.height, paper, &boxes, &markers), width: img.width, height: img.height };
+        Some((Arc::new(bare), seen))
     }
 
     fn auto_extract_in(&mut self) -> Result<(), String> {
@@ -863,7 +928,8 @@ impl Workspace {
                 error_bars.retain(|_| also.next().unwrap_or(true));
             }
         }
-        let mut markers = None;
+        // as they were seen among the words: a letter left alone by them looks like a marker
+        let mut markers = self.extraction.seen_with_words.take().map(Ok);
         let by_markers = entries.len();
         if legend.is_none() {
             self.lines_in_pieces(&img, &mut entries, &error_bars, &mut markers);
@@ -871,6 +937,9 @@ impl Workspace {
                 entries.push(LegendEntry { name: String::new(), colour: Some(colour), sample: Some(plottracer_engine::legend_read::SampleKind::Marker), text_box: b, sample_box: None });
                 error_bars.push(None);
             }
+        }
+        if entries.is_empty() {
+            return Err(NO_INK.into());
         }
         note("series to read", || {
             let of = |e: &LegendEntry| json!({ "name": e.name, "color": e.colour, "sample": e.sample.map(|s| s.as_str()), "name box": e.text_box, "sample box": e.sample_box });
@@ -916,7 +985,7 @@ impl Workspace {
             any_places: false,
             markers,
             by_markers,
-            scatter_plot: None,
+            scatter_plot: self.extraction.scattered,
             no_data: 0,
             entries,
             error_bars,
@@ -1037,9 +1106,11 @@ impl Workspace {
         if self.drawing().is_some() || self.session.get_config().id != "xy" {
             return;
         }
+        let known = self.extraction.scattered;
         for (n, (e, _)) in entries.iter_mut().zip(bars).enumerate().filter(|(_, (e, b))| e.sample == Some(SampleKind::Marker) && b.is_none()) {
             let Some(ink) = e.colour else { continue };
             let share = self.with_the_markers(img, markers, |seen, shared| (share_in_markers(seen, &Shared { ink, ..*shared }), a_scatter_plot(seen, shared)));
+            let share = share.map(|(s, by_markers)| (s, known.unwrap_or(by_markers)));
             if share.is_some_and(|(s, scatter_plot)| !scatter_plot && s <= if n > 0 { 0.0 } else { MOSTLY_LINE }) {
                 e.sample = Some(SampleKind::Line);
             }
@@ -1518,6 +1589,12 @@ impl Workspace {
         let anothers = own.is_empty() && others * 2 >= places.len();
         let named = !run.entries[entry].name.is_empty();
         if (some && !anothers) || (own.is_empty() && named) {
+            // most are markers; a letter or a digit among them is none
+            if some && self.extraction.scattered == Some(true) && !may.iter().all(|m| *m) {
+                self.session.set_active_dataset(into as i64);
+                self.session.clear_points();
+                self.session.add_segment_fill_points(&places.iter().zip(&may).filter(|p| *p.1).map(|(p, _)| (p.x, p.y)).collect::<Vec<_>>());
+            }
             return false;
         }
         self.session.set_active_dataset(into as i64);
@@ -2010,10 +2087,10 @@ impl Workspace {
 
     /// The markers of an ink no line joins, seen by the marker model; None where it is a line, or where there is no telling.
     fn loose_markers(&mut self, run: &mut AutoRun, entry: usize, colour: Rgb, shares: &[usize]) -> Option<Vec<Point2D>> {
-        let known = run.scatter_plot;
+        let (known, looks) = (run.scatter_plot, self.extraction.scattered == Some(true));
         let (scatter_plot, own) = self.of_the_markers(run, entry, colour, shares, |seen, s| {
             let scatter_plot = known.unwrap_or_else(|| a_scatter_plot(seen, s));
-            (scatter_plot, loose_markers(seen, s, scatter_plot))
+            (scatter_plot, loose_markers(seen, s, scatter_plot, looks))
         })?;
         run.scatter_plot = Some(scatter_plot);
         note("line or markers", || json!({ "color": colour, "a scatter plot": scatter_plot, "markers no line joins": own.as_ref().map(Vec::len) }));
@@ -2143,8 +2220,15 @@ struct BarsByFill {
     nobodys: Vec<BarBox>,
 }
 
+const NO_INK: &str = "No series ink was found in the data area, and no legend is marked - pick a color with Find lines or Color trace, or mark the legend (Legend, 3).";
 /// How far from the baseline a bar on it may be read, px, on a small figure; a hundredth of the plot on a large one.
 const LOOSE_EDGE: f64 = 3.0;
+/// Of 60 published figures, 27 of 30 scatter plots look like one by more than this, and no line chart by more than 0.1; under
+/// the second, only line charts.
+const A_SCATTER_PLOT: f64 = 0.5;
+const A_LINE_CHART: f64 = 0.05;
+/// The marker model is this sure that what stands beside a word is a marker and no letter.
+const SURE_MARKER: f64 = 0.5;
 
 /// How near a line passes a place where lines meet to be one of them, px.
 const AT_THE_MEETING: f64 = 8.0;

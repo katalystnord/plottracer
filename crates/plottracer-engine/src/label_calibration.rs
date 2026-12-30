@@ -1161,6 +1161,59 @@ fn read_axis(axis_x: bool, only_far: bool, corrected: bool, ticks: &[Tick], labe
     AxisFromLabels { axis, outcome: Ok(AxisRead { log: scale == Scale::Log, side, second }), pairs, unused, past }
 }
 
+/// A number along the axis agrees with its scale where it stands this near its place, of the numbers' whole stretch.
+const AGREES: f64 = 0.03;
+
+/// Why the scale of an axis that was read is to be looked at: it rests on two numbers and no other, or many of the numbers
+/// printed along it do not stand where it puts them, as where a digit was misread, or where they are names of groups at
+/// even spaces and no scale. None where there is no such reason. Of 264 published axes it doubts 12, of which 8 are wrong.
+pub fn axis_doubt(a: &AxisFromLabels) -> Option<String> {
+    let read = a.outcome.as_ref().ok()?;
+    let k = usize::from(a.axis != 'x');
+    let all: Vec<&LabelPair> = a.pairs.iter().chain(a.past.iter().flat_map(|p| &p.pairs)).collect();
+    let (first, last) = (a.pairs.first()?, a.pairs.last()?);
+    let on = |v: f64| if read.log { js::log10(v) } else { v };
+    let (from, to) = (on(first.value), on(last.value));
+    let step = (last.tick[k] - first.tick[k]) / (to - from);
+    if !step.is_finite() {
+        return None;
+    }
+    let middle = |b: &IBox| if k == 0 { (b.x0 + b.x1) / 2.0 } else { (b.y0 + b.y1) / 2.0 };
+    // a label can stand beside its tick mark, all by the same
+    let mut beside: Vec<f64> = all.iter().map(|p| middle(&p.label_box) - p.tick[k]).collect();
+    beside.sort_by(f64::total_cmp);
+    let beside = beside[beside.len() / 2];
+    let near = AGREES * all.iter().map(|p| (p.tick[k] - first.tick[k]).abs()).fold(0.0, f64::max) + 2.0;
+    let (mut agree, mut not): (Vec<&str>, Vec<&str>) = Default::default();
+    for p in &all {
+        if p.vetted.is_some() { &mut not } else { &mut agree }.push(&p.label);
+    }
+    for u in &a.unused {
+        let Some(label) = u.label.as_deref() else { continue };
+        let at = middle(&u.r#box);
+        // the same label read twice, and past a break another scale
+        if a.past.is_some() || all.iter().any(|p| (middle(&p.label_box) - at).abs() < near) {
+            continue;
+        }
+        let read = [false, true].map(|decimal_comma| parse_number(label, NumberStyle { decimal_comma, dot_thousands: false }));
+        let mut places = read.into_iter().flatten().map(|v| first.tick[k] + (on(v) - from) * step + beside).peekable();
+        if places.peek().is_some() {
+            if places.any(|p| (p - at).abs() <= near) { &mut agree } else { &mut not }.push(label);
+        }
+    }
+    let name = a.axis.to_ascii_uppercase();
+    let list = |of: &[&str]| match of {
+        [one] => one.to_string(),
+        [some @ .., one] if of.len() <= 4 => format!("{} and {one}", some.join(", ")),
+        _ => format!("{} and {} more", of[..3].join(", "), of.len() - 3),
+    };
+    if !not.is_empty() && (agree.len() <= 2 || not.len() * 2 >= agree.len()) {
+        let stand = if not.len() == 1 { "does not stand" } else { "do not stand" };
+        return Some(format!("Along {name}, {} {stand} where the scale read from {} puts {}. Check that axis: a number may be misread, or they are names of groups and no scale.", list(&not), list(&agree), if not.len() == 1 { "it" } else { "them" }));
+    }
+    (agree.len() == 2).then(|| format!("The {name} axis rests on two numbers only, {}. Check that both are right.", list(&agree)))
+}
+
 fn box_key(b: &IBox) -> String {
     format!("{},{},{},{}", js::num_to_string(b.x0), js::num_to_string(b.y0), js::num_to_string(b.x1), js::num_to_string(b.y1))
 }

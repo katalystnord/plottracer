@@ -504,14 +504,15 @@ pub fn marker_inks(seen: &[SeenMarker], s: &Shared, known: &[Rgb]) -> Vec<(Rgb, 
 
 /// The markers of `s.ink`, where they are no line's: a scatter plot's, whatever else is drawn in that ink. None where a line
 /// goes through them, where they are the dots of one, and where there are too few to say; on a figure that is a scatter
-/// plot one is enough, and a few with names set close to them are markers still.
-pub fn loose_markers(seen: &[SeenMarker], s: &Shared, scatter_plot: bool) -> Option<Vec<Point2D>> {
+/// plot one is enough, and a few with names set close to them are markers still. Where the whole figure `looks` like a
+/// scatter plot, they are markers however they stand.
+pub fn loose_markers(seen: &[SeenMarker], s: &Shared, scatter_plot: bool, looks: bool) -> Option<Vec<Point2D>> {
     let mine: Vec<(&SeenMarker, Rgb)> = in_the_plot(seen, s)
         .into_iter()
         .filter(|(_, ink)| is_ink(*ink, s.ink, s.paper) || is_paler(*ink, s.ink, s.paper))
         .filter(|(_, ink)| !s.other_inks.iter().any(|&o| apart(*ink, o) < apart(*ink, s.ink)))
         .collect();
-    let few = scatter_plot && (1..MANY).contains(&mine.len());
+    let few = scatter_plot && (1..if looks { usize::MAX } else { MANY }).contains(&mine.len());
     if !few && (mine.len() < ENOUGH || !stand_free(&mine, s)) {
         return None;
     }

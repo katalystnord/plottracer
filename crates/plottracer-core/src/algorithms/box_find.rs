@@ -33,6 +33,8 @@ const JOINT: usize = 6;
 const THICKEST: f64 = 0.12;
 /// A box's edges are at least this far apart, px: a cap has two sides too.
 const FLATTEST: usize = 4;
+/// A box flatter than this, px, has its lines read one by one.
+const FLAT: usize = 20;
 
 fn far(a: Color, b: Color) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
@@ -63,6 +65,8 @@ struct Level {
     to: usize,
     /// The rows of a notch, where a box's sides bend in to its median and out again.
     notch: Option<(usize, usize)>,
+    /// Found at the second look.
+    second: bool,
 }
 
 impl Level {
@@ -104,7 +108,7 @@ impl View<'_> {
                         now.push(i);
                     }
                     None => {
-                        out.push(Level { a, b, from: v, to: v, notch: None });
+                        out.push(Level { a, b, from: v, to: v, notch: None, second: false });
                         now.push(out.len() - 1);
                     }
                 }
@@ -129,11 +133,13 @@ impl View<'_> {
     }
 
     /// Whether the side near `u` keeps to one column all along the frame: those of a box do, and letters' do not.
-    fn straight(&self, u: usize, f: &Level) -> bool {
+    fn straight(&self, u: usize, f: &Level, close: bool) -> bool {
         let changes = |x: usize, v: usize| x >= 1 && x + 1 < self.w && far(self.at(x - 1, v), self.at(x + 1, v)) > OTHER;
         let (n0, n1) = f.notch.unwrap_or((1, 0));
-        let rows = f.to + 1 - f.from - (n1 + 1 - n0);
-        (u.saturating_sub(3)..=u + 3).any(|x| (f.from..=f.to).filter(|&v| v < n0 || v > n1).filter(|&v| changes(x, v) || changes(x + 1, v)).count() * 10 >= rows * 9)
+        // the row over a box and the one under it are seen with its edges, and no side stands there
+        let (from, to) = if close { (f.from + 1, f.to - 1) } else { (f.from, f.to) };
+        let rows = to + 1 - from - (n1 + 1 - n0);
+        (u.saturating_sub(3)..=u + 3).map(|x| (from..=to).filter(|&v| v < n0 || v > n1).filter(|&v| changes(x, v) || changes(x + 1, v)).count()).any(|n| n * 10 >= rows * 9 || (close && rows > FLATTEST && n + 1 >= rows))
     }
 
     /// Where the sides at `a` and `b` stand again after a notch that begins past `last`: between, both bend in alike.
@@ -208,17 +214,37 @@ impl View<'_> {
     /// followed up and down to where they stop. An edge that lies on a line of the grid needs no line of its own that way.
     fn frames(&self, levels: &[Level]) -> Vec<Level> {
         let mut out: Vec<Level> = Vec::new();
-        for l in levels.iter().flat_map(|l| self.parts(l)) {
+        // a second look where the first found nothing: a flat box, and one whose whisker has a cap as wide as the box
+        let parts: Vec<Level> = levels.iter().flat_map(|l| self.parts(l)).collect();
+        let mut first = None;
+        for (l, close) in parts.iter().map(|&l| (l, false)).chain(parts.iter().map(|&l| (l, true))) {
             if l.b - l.a > self.w * 9 / 10 || out.iter().any(|f| f.like(l.a, l.b) && f.from <= l.from + 2 && f.to + 2 >= l.to) {
+                continue;
+            }
+            // what lies over or in a box that was found is no other
+            let taken = |f: &Level| l.a.max(f.a) + 2 < l.b.min(f.b) && l.from <= f.to && l.to >= f.from && f.b - f.a < 2 * (l.b - l.a);
+            if close && out[..*first.get_or_insert(out.len())].iter().any(taken) {
                 continue;
             }
             let mut notch = None;
             let mut follow = |start: usize, down: bool| {
                 let (a, b) = (self.column(l.a, start, down), self.column(l.b, start, down));
                 let (mut v, mut last, mut missed) = (start, start, 0);
+                // where the sides stood before the last gap in them, and how many rows they have stood since
+                let mut before: Option<(usize, usize)> = None;
                 while missed < 6 && if down { v + 1 < self.h } else { v > 0 } {
                     v = if down { v + 1 } else { v - 1 };
-                    if self.side(a, v) && self.side(b, v) {
+                    // past a gap the sides go on: what is only a few rows high there is a cap as wide as the box
+                    let goes_on = |v: usize| (0..FLATTEST).filter_map(|k| if down { Some(v + k) } else { v.checked_sub(k) }).filter(|&v| v < self.h && self.side(a, v) && self.side(b, v)).count() == FLATTEST;
+                    if self.side(a, v) && self.side(b, v) && (!close || missed < 2 || goes_on(v)) {
+                        // and it was the cap this began at
+                        if missed >= 3 && last.abs_diff(start) < 2 {
+                            return last;
+                        }
+                        if missed >= 2 {
+                            before = Some((last, 0));
+                        }
+                        before = before.map(|(at, n)| (at, n + 1));
                         (last, missed) = (v, 0);
                     } else {
                         missed += 1;
@@ -226,19 +252,58 @@ impl View<'_> {
                     if missed == 6 && notch.is_none() && last.abs_diff(start) >= 3 {
                         if let Some(on) = self.past_notch(a, b, last, down) {
                             notch = Some((last.min(on) + 1, last.max(on) - 1));
-                            (v, last, missed) = (on, on, 0);
+                            (v, last, missed, before) = (on, on, 0, None);
                         }
                     }
                 }
-                last
+                // a few rows past a gap are a cap as wide as the box
+                before.filter(|b| b.1 < FLATTEST).map_or(last, |b| b.0)
             };
             let (from, to) = (follow(l.from, false), follow(l.to, true));
-            let f = Level { from, to, notch, ..l };
-            if f.to >= f.from + FLATTEST && self.straight(l.a, &f) && self.straight(l.b, &f) {
+            let f = Level { from, to, notch, second: close, ..l };
+            if f.to >= f.from + FLATTEST && self.straight(l.a, &f, close) && self.straight(l.b, &f, close) {
                 out.push(f);
             }
         }
         out
+    }
+
+    /// The two edges and the median of a box so flat that its lines all but touch: each a row that differs more from the
+    /// ground than those over and under it. None where there are not three.
+    fn flat_lines(&self, f: &Level, lo: usize, hi: usize) -> Option<(f64, f64, f64)> {
+        let Level { a, b, from, to, .. } = *f;
+        // close to the sides, where most caps do not reach
+        let (edge, wide) = (((b - a) / 10).max(2), ((b - a) / 10).max(1));
+        let rows: Vec<Color> = (lo..=hi).map(|v| middle((a + edge..=a + edge + wide).chain(b - edge - wide..=b - edge).map(|u| self.at(u, v)).collect())).collect();
+        let (first, last) = (rows[0], rows[rows.len() - 1]);
+        let ink: Vec<f64> = rows.iter().map(|&c| far(c, first).min(far(c, last))).collect();
+        // (the line's strongest row, the weakest since it)
+        let (mut peaks, mut top, mut low, mut up): (Vec<usize>, usize, usize, bool) = (Vec::new(), 0, 0, true);
+        for i in 1..ink.len() {
+            if up {
+                if ink[i] > ink[top] {
+                    top = i;
+                } else if ink[i] < ink[top] - OTHER {
+                    peaks.push(top);
+                    (up, low) = (false, i);
+                }
+            } else if ink[i] < ink[low] {
+                low = i;
+            } else if ink[i] > ink[low] + OTHER {
+                (up, top) = (true, i);
+            }
+        }
+        peaks.retain(|&i| lo + i >= from && lo + i <= to);
+        let [one, between @ .., other] = &peaks[..] else { return None };
+        let median = between.iter().copied().max_by(|&x, &y| ink[x].total_cmp(&ink[y]))?;
+        // a line two rows thick has its middle between them
+        let middle = |i: usize| {
+            let ground = ink[i.saturating_sub(2)..(i + 3).min(ink.len())].iter().copied().fold(f64::INFINITY, f64::min);
+            let near = i.saturating_sub(1)..(i + 2).min(ink.len());
+            let weight = |k: usize| (ink[k] - ground - (ink[i] - ground) / 2.0).max(0.0);
+            lo as f64 + near.clone().map(|k| weight(k) * k as f64).sum::<f64>() / near.map(weight).sum::<f64>() + 0.5
+        };
+        Some((middle(*one), middle(median), middle(*other)))
     }
 
     /// One box read inside its frame, and whether a whisker leaves it.
@@ -283,6 +348,9 @@ impl View<'_> {
         };
         let (edge_a, in_a, ink_a, weight_a) = edge(top, 1);
         let (edge_b, in_b, ink_b, weight_b) = edge(bottom, -1);
+        // a flat box's lines all but touch: there each is told by its own darkest row
+        let flat = if f.notch.is_none() && bottom - top < FLAT { self.flat_lines(f, lo, hi) } else { None };
+        let (edge_a, edge_b) = flat.map_or((edge_a, edge_b), |l| (l.0, l.2));
         // a cap, or another line: nothing lies between its edges
         if edge_b - edge_a < FLATTEST as f64 {
             return None;
@@ -327,7 +395,7 @@ impl View<'_> {
             let plain = |r: std::ops::Range<usize>, c: Color| r.clone().filter(|&k| far(rows[k], c) < OTHER).count() * 10 >= r.len() * 9;
             (far(first, last) > OTHER && turn > i + 2 && turn + 2 < j && plain(i..turn - 1, first) && plain(turn + 1..j, last)).then(|| (lo + turn) as f64)
         };
-        let median = two().or(lines.iter().copied().max_by(|x, y| x.1.total_cmp(&y.1)).map(|l| l.0)).or({
+        let median = flat.map(|l| l.1).or_else(two).or(lines.iter().copied().max_by(|x, y| x.1.total_cmp(&y.1)).map(|l| l.0)).or({
             // on an edge: there the line is heavier than the other edge's
             if weight_a > 1.5 * weight_b {
                 Some(edge_a)
@@ -337,8 +405,8 @@ impl View<'_> {
                 None
             }
         });
-        let (whisker_a, seen_a) = self.whisker(a, b, f.from, -1, edge_a);
-        let (whisker_b, seen_b) = self.whisker(a, b, f.to, 1, edge_b);
+        let (whisker_a, seen_a) = self.whisker(a, b, if flat.is_some() { edge_a as usize } else { f.from }, -1, edge_a);
+        let (whisker_b, seen_b) = self.whisker(a, b, if flat.is_some() { edge_b as usize } else { f.to }, 1, edge_b);
         Some((FoundBox { across: (a as f64, b as f64 + 1.0), marks: [whisker_a, Some(edge_a), median, Some(edge_b), whisker_b], fill, line }, i32::from(seen_a) + i32::from(seen_b)))
     }
 
@@ -461,8 +529,10 @@ impl View<'_> {
                 while row(i).is_some_and(|r| r.0 > stem) && i - from <= stem + 1 {
                     i += 1;
                 }
-                let widest = (from..i).filter_map(row).map(|r| r.0).max().unwrap_or(0);
-                if i - from <= stem && widest >= cap && (last.is_some() || from == first) {
+                let (widest, at) = (from..i).filter_map(row).max_by_key(|r| r.0).unwrap_or((0, mid));
+                // a dash of a line across the plot reaches further to one side
+                let centered = at.abs_diff(mid) <= 2.max(widest / 6);
+                if i - from <= stem && widest >= cap && centered && (last.is_some() || from == first) {
                     let at = edge as f64 + out as f64 * (from + i - 1) as f64 / 2.0 + 0.5;
                     return (Some(at), true);
                 }
@@ -501,7 +571,9 @@ pub fn find_boxes(src: &PixelSource, area: (f64, f64, f64, f64), lying: bool) ->
         return Vec::new();
     }
     let levels = view.levels();
-    let mut read: Vec<(FoundBox, i32)> = view.frames(&levels).iter().filter_map(|f| view.read(f)).collect();
+    let frames = view.frames(&levels);
+    let mut read: Vec<(FoundBox, i32)> = frames.iter().filter_map(|f| view.read(f)).collect();
+    let second: Vec<FoundBox> = frames.iter().filter(|f| f.second).filter_map(|f| view.read(f)).map(|b| b.0).collect();
     // the boxes of a figure are much alike in width, and a star or a cross beside them is no box: the usual width is the
     // one that stands in the most columns, a wide one before a narrow one
     let wide = |b: &FoundBox| b.across.1 - b.across.0;
@@ -535,6 +607,8 @@ pub fn find_boxes(src: &PixelSource, area: (f64, f64, f64, f64), lying: bool) ->
     let usual = near[near.len() / 2];
     // one that no whisker leaves is a box where it is as wide as the others
     let alike = |w: f64| (w / usual - 1.0).abs() < 0.15;
+    // and so is one found at the second look, whiskers or none: parts of boxes that overlap are narrower
+    read.retain(|b| alike(wide(&b.0)) || !second.contains(&b.0));
     // but not where its side is that of a box with whiskers: that is the space between two, closed by lines of the grid
     let sides: Vec<(f64, f64)> = read.iter().filter(|b| b.1 == 2 && alike(wide(&b.0))).map(|b| b.0.across).collect();
     let between = |b: &FoundBox| sides.iter().any(|o| (o.1 - b.across.0).abs() <= 4.0 || (o.0 - b.across.1).abs() <= 4.0);

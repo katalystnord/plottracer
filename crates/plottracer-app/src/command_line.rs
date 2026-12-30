@@ -400,6 +400,7 @@ impl Run<'_> {
         if let Some(names) = app.w.calib.name_offer.clone() {
             app.w.use_names(&names);
         }
+        let axis_doubted = app.w.axis_doubted;
         let picked = self.wish.kind.is_some() || app.w.suggestion.shown.is_some();
         let mut said = self.series_of(&mut app);
         let mut places = place_texts(&app);
@@ -439,7 +440,7 @@ impl Run<'_> {
         app.w.switch_to_graph(0);
         said.extend(places);
         let doubt = |s: &String| s.starts_with("check: ") || s.contains(", see Places to check") || s.contains("they disagree at");
-        if said.iter().any(doubt) || !picked {
+        if said.iter().any(doubt) || !picked || axis_doubted {
             self.to_check.push(file.to_path_buf());
         }
         reading_record::note("recorded", || {

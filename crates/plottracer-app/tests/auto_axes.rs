@@ -329,6 +329,26 @@ fn an_answer_about_another_figure_is_dropped() {
     assert_eq!(a.w().calib.refusal, None);
 }
 
+/// 3.8, docs/v3.8-axis-doubt-cases.md: an axis that rests on two numbers is placed, and that is said; of bars, only of the
+/// axis of the values.
+#[test]
+fn an_axis_that_rests_on_two_numbers_is_placed_and_said() {
+    let (two, three) = ([(60.0, 660.0, 0.0), (60.0, 39.0, 70.0)], [(60.0, 660.0, 0.0), (60.0, 349.5, 35.0), (60.0, 39.0, 70.0)]);
+    for (kind, figure, y, x, said) in [("XY", "xy-dashed-release", &two[..], 3, Some("The Y axis rests on two numbers only, 0 and 70.")), ("XY", "xy-dashed-release", &three[..], 3, None), ("Bar", "bar-tensile-strength", &three[..], 2, None)] {
+        let along: Vec<_> = (0..x).map(|k| (100.0 + 200.0 * k as f64, 660.0, 10.0 * k as f64)).collect();
+        let fake = Fake { axes: Ok(AxesFromLabels { x: axis('x', false, &along), y: axis('y', false, y), points: None, data_area: None, tick_labels: None, bars: vec![], key: None, right: None, by_bars: false }), ..Fake::new() };
+        let mut a = App::over(kind, figure);
+        fake.give(&mut a);
+        a.press(DETECT);
+        a.0.run_steps(4);
+        assert_eq!(a.w().axis_doubted, said.is_some(), "{kind}: {:?} {:?}", a.w().notice, a.w().calib.refusal);
+        if let Some(said) = said {
+            assert!(a.w().notice.as_ref().is_some_and(|n| n.contains(said)), "{:?}", a.w().notice);
+            assert_eq!(a.w().session.get_placed_points().get("y2").unwrap().values[0], "70", "it is placed all the same");
+        }
+    }
+}
+
 /// The graph type suggested for a figure can come while its axes are being read: they are placed on the new type.
 #[test]
 fn a_suggested_type_that_comes_while_the_axes_are_read_gets_them() {
@@ -882,4 +902,20 @@ fn the_example_with_two_y_axes_is_read_on_both() {
         close(read[0], x, 0.15);
         close(read[1], y, 0.7);
     }
+}
+
+/// 3.8, docs/v3.8-flat-box-cases.md: the numbers are read and no name under the boxes is: the boxes say where the
+/// categories are.
+#[test]
+fn boxes_without_names_are_categories_where_they_stand() {
+    let mut fake = Fake::new();
+    fake.axes = Ok(AxesFromLabels { x: no_axis('x'), y: axis('y', false, &[(77.5, 600.0, 0.0), (77.5, 350.0, 10.0), (77.5, 100.0, 20.0)]), points: None, data_area: Some(DataArea { x: 77.5, y: 39.3, width: 807.5, height: 621.0 }), tick_labels: None, bars: vec![], key: None, right: None, by_bars: false });
+    let mut a = App::over("Box Plot", "bar-box-plot-lap-shear");
+    fake.give(&mut a);
+    a.press(DETECT);
+    a.0.run_steps(4);
+    assert_eq!(a.w().calib.refusal, None);
+    assert!(a.w().notice.as_ref().is_some_and(|n| n.contains("where the boxes themselves stand")), "{:?}", a.w().notice);
+    a.calibrate();
+    assert_eq!(a.w().session.get_category_axis().get_category_count(), 4);
 }

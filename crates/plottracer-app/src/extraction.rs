@@ -53,6 +53,10 @@ pub trait FigureReaders: Send + Sync {
     fn markers(&self, _img: &Raster) -> Result<Vec<SeenMarker>, String> {
         Ok(Vec::new())
     }
+    /// How likely a figure with an X and a Y axis is a scatter plot and no line chart, 0 to 1.
+    fn scatter(&self, _img: &Raster) -> Result<f64, String> {
+        Err(String::new())
+    }
     /// The words in a part of the picture, in the picture's own pixels. `whiten_color` takes colored ink away first.
     fn words(&self, img: &Raster, part: &CropRect, whiten_color: bool) -> Result<Vec<OcrWord>, String>;
     /// The names in a row of printed labels, each with the band it stands at.
@@ -199,6 +203,10 @@ pub struct Extraction {
     pub(crate) other_bubbles: Vec<plottracer_core::algorithms::find_lines::ink::Rgb>,
     /// The run in hand takes every bubble, whatever its color.
     pub every_bubble: bool,
+    /// Whether the figure looks like a scatter plot, asked at each Auto-extract.
+    pub scattered: Option<bool>,
+    /// The markers seen in the picture while its words were in it, for the run that begins.
+    pub(crate) seen_with_words: Option<Vec<plottracer_engine::seen_markers::SeenMarker>>,
     asked: Option<RunKind>,
     pub run: Option<Running>,
     /// The state of the document the last run left, when it changed it (`Workspace::stamp`).

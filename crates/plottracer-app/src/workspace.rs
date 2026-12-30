@@ -131,6 +131,8 @@ pub struct Workspace {
     pub graphs: Graphs,
     /// The last axes read on this figure had a second Y axis at the right.
     pub second_axis: bool,
+    /// The numbers along an axis do not all bear out the scale last read from them.
+    pub axis_doubted: bool,
     pub image: Option<Arc<Raster>>,
     pub image_name: String,
     /// Bumped whenever the image is replaced, so its texture is made again.
@@ -203,6 +205,7 @@ impl Default for Workspace {
             config_id: "xy".into(),
             graphs: Graphs::default(),
             second_axis: false,
+            axis_doubted: false,
             image: None,
             image_name: String::new(),
             image_revision: 0,

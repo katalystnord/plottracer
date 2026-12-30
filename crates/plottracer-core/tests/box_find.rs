@@ -396,3 +396,30 @@ fn three_stars_over_a_box_are_no_outlier() {
     ring(&mut f, 260, 250);
     stand(&outliers(&f), &[&[], &[250.0]]);
 }
+
+/// 3.8, docs/v3.8-flat-box-cases.md: the lines of a flat box all but touch, and it is read as the others are.
+#[test]
+fn a_flat_box_is_read_beside_a_tall_one() {
+    let flat = [[95, 110, 114, 118, 135], [100, 110, 113, 119, 128]];
+    for flat in flat {
+        for fill in [WHITE, [170, 190, 210]] {
+            let mut f = Figure::new(WHITE);
+            f.boxed(100, TWO[0], fill, BLACK, true, 0);
+            f.boxed(260, flat, fill, BLACK, true, 0);
+            are(&f.found(), &[TWO[0], flat]);
+        }
+    }
+}
+
+/// 3.8: a whisker's cap as wide as its box, close to it, is no part of the box.
+#[test]
+fn a_cap_as_wide_as_its_box_is_the_whisker_s_end() {
+    let near = [[60, 100, 130, 180, 186], [84, 90, 150, 170, 220]];
+    let mut f = Figure::new(WHITE);
+    for (x, m) in [(100, near[0]), (260, near[1])] {
+        f.boxed(x, m, WHITE, BLACK, true, 0);
+        f.block((x - 25, x + 25), (m[0] - 1, m[0] + 1), BLACK);
+        f.block((x - 25, x + 25), (m[4] - 1, m[4] + 1), BLACK);
+    }
+    are(&f.found(), &near);
+}

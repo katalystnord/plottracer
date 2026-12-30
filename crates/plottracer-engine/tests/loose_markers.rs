@@ -36,7 +36,7 @@ impl Figure {
     }
 
     fn loose(&self) -> Option<usize> {
-        loose_markers(&self.seen, &self.blue(), false).map(|p| p.len())
+        loose_markers(&self.seen, &self.blue(), false, false).map(|p| p.len())
     }
 
     fn blue(&self) -> Shared<'_> {
@@ -112,8 +112,17 @@ fn a_figure_is_a_scatter_plot_by_all_its_markers_and_then_one_marker_of_an_ink_i
     (145..156).for_each(|y| (195..240).for_each(|x| red(&mut f, x, y)));
     let s = Shared { ink: [200.0, 0.0, 0.0], ..f.blue() };
     assert!(a_scatter_plot(&f.seen, &s));
-    assert_eq!(loose_markers(&f.seen, &s, true).map(|p| p.len()), Some(1));
-    assert_eq!(loose_markers(&f.seen, &s, false), None);
+    assert_eq!(loose_markers(&f.seen, &s, true, false).map(|p| p.len()), Some(1));
+    assert_eq!(loose_markers(&f.seen, &s, false, false), None);
+}
+
+/// 3.8: markers in a row close together pass for a line's, but not on a figure that looks like a scatter plot.
+#[test]
+fn on_a_figure_that_looks_like_a_scatter_plot_markers_are_markers_however_they_stand() {
+    let mut f = Figure::new();
+    (0..20).for_each(|k| f.marker(40 + 16 * k, 250 - 8 * k));
+    assert_eq!(loose_markers(&f.seen, &f.blue(), true, false), None);
+    assert_eq!(loose_markers(&f.seen, &f.blue(), true, true).map(|p| p.len()), Some(20));
 }
 
 #[test]

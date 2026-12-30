@@ -100,12 +100,12 @@ impl PlotTracerApp {
             s.asked = None;
             let (when, read) = answer;
             let id = match read {
-                Ok(Answer::GraphType(None, leaning)) => {
+                Ok(Answer::GraphType(None, leaning, _)) => {
                     s.leaning = Some(leaning);
                     self.ask_about_the_figure(ctx, when, Question::Spider);
                     return;
                 }
-                Ok(Answer::GraphType(id, _)) => id,
+                Ok(Answer::GraphType(id, ..)) => id,
                 Ok(Answer::Spider(Some(web))) if web.is_certain(s.leaning.unwrap_or(0.0)) => Some("spider".into()),
                 _ => None,
             };

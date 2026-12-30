@@ -14,7 +14,8 @@ use plottracer_engine::data_area::{drawn_frame, DataArea};
 use plottracer_engine::drawing_placement::PlacedText;
 use plottracer_engine::heatmap_axes::{heatmap_from_labels, HeatmapAxis};
 use plottracer_engine::image_edit::CropRect;
-use plottracer_engine::label_calibration::{read_axes_from_labels, AxesFromLabels, AxisFromLabels};
+use plottracer_core::algorithms::find_lines::ink::Box as IBox;
+use plottracer_engine::label_calibration::{axis_doubt, read_axes_from_labels, AxesFromLabels, AxisFromLabels};
 use plottracer_engine::ocr_region::axis_runs_along_x;
 use plottracer_engine::ocr_words_to_ticks::{Along, TickReading};
 use plottracer_engine::picture_axes::Picture;
@@ -362,7 +363,27 @@ impl Workspace {
         if self.second_axis {
             self.notice = Some("There is a second Y axis at the right. Its series go in a graph of their own: calibrate this one, then press + Add a graph.".into());
         }
+        self.say_doubts(read);
         self.prefill_values();
+    }
+
+    /// Where the numbers along an axis do not all bear its scale out, that is said: nothing else on the screen tells.
+    fn say_doubts(&mut self, read: &AxesFromLabels) {
+        self.axis_doubted = false;
+        if self.calib.refusal.is_some() || self.is_heatmap() || self.is_pie() {
+            return;
+        }
+        // of bars and rows, the axis of the values
+        let axes = match self.session.get_config().axes_kind.as_str() {
+            "bar" if self.session.is_rotated_bar() || self.config_id == "forest" => vec![&read.x],
+            "bar" => vec![&read.y],
+            _ => vec![&read.x, &read.y],
+        };
+        let doubts: Vec<String> = axes.into_iter().filter(|_| !read.by_bars).filter_map(axis_doubt).collect();
+        if !doubts.is_empty() {
+            self.axis_doubted = true;
+            self.notice = joined([self.notice.take(), Some(doubts.join(" "))]);
+        }
     }
 
     /// Does this graph read a value up the figure's side?
@@ -524,6 +545,17 @@ impl Workspace {
                     bars = turned;
                 }
             }
+            // no names, and no bars: the boxes themselves say where the categories are
+            if self.reads_boxes() && !forest && bars.as_ref().is_some_and(|b| !b.value.is_empty() && b.categories.is_none()) {
+                let of = |b: &plottracer_core::algorithms::box_find::FoundBox| {
+                    let ((a, z), (from, to)) = (b.across, (b.marks[1].unwrap_or(0.0), b.marks[3].unwrap_or(0.0)));
+                    if lying { IBox { x0: from, y0: a, x1: to, y1: z } } else { IBox { x0: a, y0: from, x1: z, y1: to } }
+                };
+                if let Some(img) = self.reading_image() {
+                    let boxes = self.found_boxes(&img).iter().map(of).collect();
+                    bars = bar_calibration_from_labels(&AxesFromLabels { bars: boxes, ..read.clone() }, &labels, read.data_area.as_ref(), lying);
+                }
+            }
             self.calib.label_row = bars.as_ref().and_then(|b| b.categories.as_ref()?.names).map(|r| CropRect { x: r.x, y: r.y, width: r.width, height: r.height });
             let Some(bars) = bars else { return Some(NONE_FIXED.into()) };
             if bars.other_way_round {
@@ -550,7 +582,8 @@ impl Workspace {
             }
             if let Some(c) = &bars.categories {
                 if c.names.is_none() {
-                    self.notice = Some("No names were found along the bars, so the categories are placed where the bars themselves stand. Check that they are right.".into());
+                    let these = if self.reads_boxes() && !forest { "boxes" } else { "bars" };
+                    self.notice = Some(format!("No names were found along the {these}, so the categories are placed where the {these} themselves stand. Check that they are right."));
                 }
                 // the first row of a forest plot is the one at the top, as it is read
                 let (first, last) = if forest && c.first.1 > c.last.1 { (c.last, c.first) } else { (c.first, c.last) };
