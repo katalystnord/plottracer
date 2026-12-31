@@ -1,14 +1,14 @@
 # PlotTracer roadmap
 
-Updated 2026-12-30. What is open comes first, what is done after it. It lives beside the code so that it changes in the
+Updated 2026-12-31. What is open comes first, what is done after it. It lives beside the code so that it changes in the
 same commit as the work. Where a line says *suggested*, it is Claude's suggestion and David has not decided it.
 
 ## Where things stand
 
 | | |
 |---|---|
-| **PlotTracer 3** (Rust) | 3.7.0 out 2026-12-29 for Linux, Windows and Mac. |
-| **Next** | 3.8, improved detection: built, waits for David to try it. |
+| **PlotTracer 3** (Rust) | 3.8.0 out 2026-12-31 for Linux, Windows and Mac. |
+| **Next** | 3.9: a figure with several plots is offered to be split into a figure for each, and the data and plot model reviewed. |
 | **The web version** | Every release has it as a zip. The address where it opens is not decided yet. |
 | **PlotTracer 2** (TypeScript) | 2.9.8 was its last version. Its code is public in `plottracer-ts`. |
 
@@ -17,100 +17,26 @@ same commit as the work. Where a line says *suggested*, it is Claude's suggestio
 The versions and their order are David's (2026-12-28). The old roadmap had only a name for the typed error cells, 3.7 and
 3.9: what they say is Claude's reading of it, for David to correct.
 
-## 3.8: improved detection
+## The completely automatic run
 
-Everything built so far to find and read series better, in the workflow there is, and no new one (*David, 2026-12-30*). On 139
-published figures (`SET=3`), read right with 3.7 and with 3.8: bars 16 and 28 of 60, box plots 13 and 14 of 19, lines 3 and 7
-of 30, scatter plots 3 and 6 of 30. The bars and boxes were first looked at after that; some of the lines and scatter plots were
-looked at while the lines in pieces were mended.
+A figure goes in and its data comes out, with nobody helping. It has no number yet: that is David's to give. The open items
+of 3.8 are here.
 
-What it is measured by is the completely automatic run of `plottracer read`. Measured with 3.4 on 150
-published figures, 30 of each kind (`tools/autotrace/score.py`). Right: at least 95% of the values found, and at least 90%
-of what was read is true.
-
-| | Right | At least 80% and 80% | Axes not read |
-|---|---|---|---|
-| Vertical bars | 9 of 30, now 13 | 12, now 20 | 11, now 1 |
-| Lines | 6 of 30, now 9 | 8, now 11 | 5, now 1 |
-| Scatter | 4 of 30, with 3.6: 6, now 9 | 6, with 3.6: 9, now 14 | 2, now 0 |
-| Horizontal bars | 0 of 30, with 3.6: 10, now 12 | 0, with 3.6: 15, now 18 | 29, with 3.6: 5, now 0 |
-| Box plots | 0 of 30, with 3.5: 15 | 0, with 3.5: 22, now 23 | 4, now 2 |
-
-- [x] Horizontal bars: it saw that they are horizontal and asked for a box to be ticked; now it ticks the box (done in 3.6)
-- [x] The axes of vertical bars: slanted names, whose boxes lie over each other, were taken for one name, and close rows of
-      names too. Each is a category now, and where no names are found the bars themselves say where the categories are
-- [x] A line over names: taken for a Line chart, and recorded at each name (`docs/v3.8-autotrace-cases.md`)
-- [x] The words of slanted names, numbers close under the plot or along its top, "50 000", and numbers printed beside their
-      ticks by a constant step
-- [x] On a scatter plot with no legend, printed names, underlines and outlines were read as series of their own. The figure's
-      markers together say it is a scatter plot, and a color without markers is then data only where it draws a line across the
-      plot. Of 103 published scatter plots whose axes were set by hand, 52 are read right, from 45; of 312 line charts 115, from 114
-- [x] A scatter plot whose points have a color each: every one is recorded. Markers in two shades are recorded once
-- [x] Gridlines were read as series, in the color of a dark one or of their own: they are taken out while the figure is read.
-      Hairlines in compressed pictures were read as a few markers, or not at all. Of 312 published line charts whose axes were
-      set by hand, 133 are read right, from 115
-- [x] Legends found only in part, names with a wide space in them, and samples right of their names. The frame of the plot,
-      in pieces between its ticks, was recorded as markers of a gray or pale series
-- [x] With no legend, the mixed shades of bands over each other were read as series, and so were gridlines seen through a
-      band. In `fixtures/bands/three.png` the three lines are read whole, and three short bits of gridline stay
-- [x] Error bars and bands recorded without being asked for: by `plottracer read`, wherever Auto-extract sees some, and on
-      bar charts where a stem stands free on a quarter of the bars or more. The columns are called Error, or what
-      `--errors` says
 - [ ] Error bars on the markers of a line chart (*suggested by Claude*)
-- [x] Pies and donuts, which stopped at their axes: the outline, every slice and its name are read in one go, in the window
-      by two buttons. Of 240 drawn at random (2 to 10 slices, half of them compressed or small), 202 are read with every
-      share within 0.7 of a percent, and 90% of their names; about ten cannot be read, as two slices beside each other have
-      one color and no line between them
-- [x] Spider charts, which stopped at their axes: the center, every axis with its name and numbers, and every series, in the
-      window by two buttons. Of 120 drawn at random, 104 are read; every third of them measured gives 92% of the values it
-      reads within 2% of the range. Of 34 published ones the number of axes is right on 30 and the numbers are read on 23
-- [x] A second Y axis: a series in the color of the axis at the right is read on it, in a graph of its own, by `plottracer
-      read`; in the window Auto-extract leaves it to that graph. Of 60 figures drawn at random, 49 say by color which series
-      is whose: on 39 both are read right, on 10 only the one at the left. Where no color says it, all are read on the left
-      axis and it says so, as before
-- [x] A thick line with round markers shed short pieces at the edges of its markers, as in that example
-- [x] A spider with three or four axes was often not recognized as one. Where the classifiers are unsure, the web and the
-      names of the figure settle it: all of 60 drawn at random are recognized (51 before), and of 80 published ones 5 more
-- [x] The numbers of a spider with three or four axes were not found on 10 of those 60, now on 2. Of their 572 values 519 are
-      read (447 before), all within 5% of the range
-- [x] Every kind of pie, not only a round one: tilted, also in perspective; half pies and gauges; all slices apart; several
-      on one figure, each in a graph of its own. The model has where the slices of a tilted pie meet. Of pies drawn at random
-      and not looked at while building: 219 of 240 ordinary ones have every share within 0.7 of a percent (5 more cannot be
-      told apart), 54 of 60 tilted, 55 of 60 half ones and gauges, 59 of 60 apart, and 204 of 219 where there are several
-- [x] The numbers printed on a pie are its values where they are what is drawn; where they are not, both numbers are shown as
-      a place to check (*David, 2026-12-30*). Its legend is found by the same press
 - [ ] The numbers printed on the cells of a heatmap, in the same way (*David, 2026-12-30*)
 - [ ] A pie drawn so that its slices cannot be measured: names and numbers from the print, and it says so (*suggested by
       Claude*)
 - [ ] Polar and ternary figures, which stop at their axes
 - [ ] A donut of several rings (*suggested by Claude*)
-- [x] It says which figures it doubts: after several pictures `plottracer read` names those that have something to check. Of 145
-      published figures, 78% of those with nothing to check were read right, and 32% of the others
 - [ ] Lines on figures never measured before. A second set of 150 (`SET=2`), from papers without a figure in the first,
       gives 37 right with 3.8 where the first set gives 58 (3.4: 17 and 19); of its 30 line charts 1 is right. One line comes
       out in many pieces, a line is left where it runs along the frame, and words and arrows are read as lines
-- [x] Bars: none that is found is dropped, white ones are read, and bars that touch are each in their own category. A
-      category with no bar is said. Of 59 published bar charts, looked at while this was made, 31 are read right, from 17; of
-      72 drawn ones 68
-- [x] The numbers printed on bars are their values, as on pies: a wrong one is said, and they are the scale where the value
-      axis has no numbers
-- [x] Words printed in the plot are no lines or points, and on a scatter plot neither are zero lines, rings and arrows. Whether a
-      figure is a scatter plot is asked of the model that knows it. Of 60 published figures not looked at before, 13 are read
-      right, from 10 (`docs/v3.8-word-cases.md`)
-- [x] An axis that rests on two numbers, or that the other numbers along it do not bear out, is said
-      (`docs/v3.8-axis-doubt-cases.md`)
-- [x] Flat boxes, caps as wide as their box, and boxes without names under them are read (`docs/v3.8-flat-box-cases.md`):
-      18 of 30 published box plots right, 12 before
-- [x] A line in pieces is followed in its own ink from one to the next (`docs/v3.8-broken-line-cases.md`)
 - [ ] The same 150 figures measured again after each release
 
-## The completely automatic run
+## 3.9: figures with several plots, and the data and plot model reviewed
 
-A figure goes in and its data comes out, with nobody helping. It has no number yet: that is David's to give. The open items
-under 3.8 go here.
-
-## 3.9: the data and plot model reviewed
-
+- [ ] A picture with several plots in it, side by side or stacked, is offered to be split into a figure for each (*David,
+      2026-12-31*)
 - [ ] What each graph type records, against what is needed to draw the figure again
 
 ## 4.0: the web version
@@ -149,8 +75,86 @@ under 3.8 go here.
 | 3.5 | 2026-12-29 | Box plots and candlesticks read by themselves, errors typed in the table |
 | 3.6 | 2026-12-29 | Forest plots, broken axes, horizontal bars by themselves, scatter markers and bands over each other read better |
 | 3.7 | 2026-12-29 | What was read is checked against the figure by a second method |
+| 3.8 | 2026-12-31 | Improved detection: pies, bars, box plots, lines, scatter plots, spiders and legends |
 
 ## Done, in detail
+
+### 3.8: improved detection
+
+Everything built so far to find and read series better, in the workflow there is, and no new one (*David, 2026-12-30*). On 139
+published figures (`SET=3`), read right with 3.7 and with 3.8: bars 16 and 28 of 60, box plots 13 and 14 of 19, lines 3 and 7
+of 30, scatter plots 3 and 6 of 30. The bars and boxes were first looked at after that; some of the lines and scatter plots were
+looked at while the lines in pieces were mended.
+
+What it is measured by is the completely automatic run of `plottracer read`. Measured with 3.4 on 150
+published figures, 30 of each kind (`tools/autotrace/score.py`). Right: at least 95% of the values found, and at least 90%
+of what was read is true.
+
+| | Right | At least 80% and 80% | Axes not read |
+|---|---|---|---|
+| Vertical bars | 9 of 30, now 13 | 12, now 20 | 11, now 1 |
+| Lines | 6 of 30, now 9 | 8, now 11 | 5, now 1 |
+| Scatter | 4 of 30, with 3.6: 6, now 9 | 6, with 3.6: 9, now 14 | 2, now 0 |
+| Horizontal bars | 0 of 30, with 3.6: 10, now 12 | 0, with 3.6: 15, now 18 | 29, with 3.6: 5, now 0 |
+| Box plots | 0 of 30, with 3.5: 15 | 0, with 3.5: 22, now 23 | 4, now 2 |
+
+- [x] Horizontal bars: it saw that they are horizontal and asked for a box to be ticked; now it ticks the box (done in 3.6)
+- [x] The axes of vertical bars: slanted names, whose boxes lie over each other, were taken for one name, and close rows of
+      names too. Each is a category now, and where no names are found the bars themselves say where the categories are
+- [x] A line over names: taken for a Line chart, and recorded at each name (`docs/v3.8-autotrace-cases.md`)
+- [x] The words of slanted names, numbers close under the plot or along its top, "50 000", and numbers printed beside their
+      ticks by a constant step
+- [x] On a scatter plot with no legend, printed names, underlines and outlines were read as series of their own. The figure's
+      markers together say it is a scatter plot, and a color without markers is then data only where it draws a line across the
+      plot. Of 103 published scatter plots whose axes were set by hand, 52 are read right, from 45; of 312 line charts 115, from 114
+- [x] A scatter plot whose points have a color each: every one is recorded. Markers in two shades are recorded once
+- [x] Gridlines were read as series, in the color of a dark one or of their own: they are taken out while the figure is read.
+      Hairlines in compressed pictures were read as a few markers, or not at all. Of 312 published line charts whose axes were
+      set by hand, 133 are read right, from 115
+- [x] Legends found only in part, names with a wide space in them, and samples right of their names. The frame of the plot,
+      in pieces between its ticks, was recorded as markers of a gray or pale series
+- [x] With no legend, the mixed shades of bands over each other were read as series, and so were gridlines seen through a
+      band. In `fixtures/bands/three.png` the three lines are read whole, and three short bits of gridline stay
+- [x] Error bars and bands recorded without being asked for: by `plottracer read`, wherever Auto-extract sees some, and on
+      bar charts where a stem stands free on a quarter of the bars or more. The columns are called Error, or what
+      `--errors` says
+- [x] Pies and donuts, which stopped at their axes: the outline, every slice and its name are read in one go, in the window
+      by two buttons. Of 240 drawn at random (2 to 10 slices, half of them compressed or small), 202 are read with every
+      share within 0.7 of a percent, and 90% of their names; about ten cannot be read, as two slices beside each other have
+      one color and no line between them
+- [x] Spider charts, which stopped at their axes: the center, every axis with its name and numbers, and every series, in the
+      window by two buttons. Of 120 drawn at random, 104 are read; every third of them measured gives 92% of the values it
+      reads within 2% of the range. Of 34 published ones the number of axes is right on 30 and the numbers are read on 23
+- [x] A second Y axis: a series in the color of the axis at the right is read on it, in a graph of its own, by `plottracer
+      read`; in the window Auto-extract leaves it to that graph. Of 60 figures drawn at random, 49 say by color which series
+      is whose: on 39 both are read right, on 10 only the one at the left. Where no color says it, all are read on the left
+      axis and it says so, as before
+- [x] A thick line with round markers shed short pieces at the edges of its markers, as in that example
+- [x] A spider with three or four axes was often not recognized as one. Where the classifiers are unsure, the web and the
+      names of the figure settle it: all of 60 drawn at random are recognized (51 before), and of 80 published ones 5 more
+- [x] The numbers of a spider with three or four axes were not found on 10 of those 60, now on 2. Of their 572 values 519 are
+      read (447 before), all within 5% of the range
+- [x] Every kind of pie, not only a round one: tilted, also in perspective; half pies and gauges; all slices apart; several
+      on one figure, each in a graph of its own. The model has where the slices of a tilted pie meet. Of pies drawn at random
+      and not looked at while building: 219 of 240 ordinary ones have every share within 0.7 of a percent (5 more cannot be
+      told apart), 54 of 60 tilted, 55 of 60 half ones and gauges, 59 of 60 apart, and 204 of 219 where there are several
+- [x] The numbers printed on a pie are its values where they are what is drawn; where they are not, both numbers are shown as
+      a place to check (*David, 2026-12-30*). Its legend is found by the same press
+- [x] It says which figures it doubts: after several pictures `plottracer read` names those that have something to check. Of 145
+      published figures, 78% of those with nothing to check were read right, and 32% of the others
+- [x] Bars: none that is found is dropped, white ones are read, and bars that touch are each in their own category. A
+      category with no bar is said. Of 59 published bar charts, looked at while this was made, 31 are read right, from 17; of
+      72 drawn ones 68
+- [x] The numbers printed on bars are their values, as on pies: a wrong one is said, and they are the scale where the value
+      axis has no numbers
+- [x] Words printed in the plot are no lines or points, and on a scatter plot neither are zero lines, rings and arrows. Whether a
+      figure is a scatter plot is asked of the model that knows it. Of 60 published figures not looked at before, 13 are read
+      right, from 10 (`docs/v3.8-word-cases.md`)
+- [x] An axis that rests on two numbers, or that the other numbers along it do not bear out, is said
+      (`docs/v3.8-axis-doubt-cases.md`)
+- [x] Flat boxes, caps as wide as their box, and boxes without names under them are read (`docs/v3.8-flat-box-cases.md`):
+      18 of 30 published box plots right, 12 before
+- [x] A line in pieces is followed in its own ink from one to the next (`docs/v3.8-broken-line-cases.md`)
 
 ### 3.7: extraction checked by a second method
 
