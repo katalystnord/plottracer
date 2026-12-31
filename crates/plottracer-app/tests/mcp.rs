@@ -145,6 +145,17 @@ fn start(c: &Client, name: &str, args: Value) -> OnItsWay {
     OnItsWay(rx)
 }
 
+/// Draws until this many of the agent's steps have reached the window and wait there, however slow the computer.
+fn until_waiting(app: &mut App, n: usize) {
+    let end = Instant::now() + Duration::from_secs(60);
+    while app.0.state().agents.steps_waiting() < n {
+        assert!(Instant::now() < end, "the agent's step never arrived");
+        app.0.step();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    app.0.run_steps(5);
+}
+
 fn finish(app: &mut App, call: OnItsWay) -> Told {
     let end = Instant::now() + Duration::from_secs(130);
     loop {
@@ -506,8 +517,7 @@ fn a_round_waits_for_the_person_who_approves_undoes_or_pauses() {
     // the next step waits, and looking does not
     let (tool, args) = place(size);
     let held = start(&c, tool, args.clone());
-    std::thread::sleep(Duration::from_millis(100));
-    app.0.run_steps(5);
+    until_waiting(&mut app, 1);
     assert_eq!(points(&app), first);
     assert!(!call(&mut app, &c, "get_state", json!({})).refused);
     app.press("Approve and continue");
@@ -519,8 +529,7 @@ fn a_round_waits_for_the_person_who_approves_undoes_or_pauses() {
         steps(&mut app, &c, &[place(size + i)]);
     }
     let held = start(&c, tool, args.clone());
-    std::thread::sleep(Duration::from_millis(100));
-    app.0.run_steps(5);
+    until_waiting(&mut app, 1);
     app.press("Undo this round");
     let r = finish(&mut app, held);
     assert!(r.refused && r.text == format!("The user undid your last {size} steps. Call get_state to see the figure as it is now."), "{}", r.text);
@@ -530,8 +539,7 @@ fn a_round_waits_for_the_person_who_approves_undoes_or_pauses() {
     app.press("Pause");
     assert!(app.has("Paused. The agent's next step waits until you resume."));
     let held = start(&c, tool, args);
-    std::thread::sleep(Duration::from_millis(100));
-    app.0.run_steps(5);
+    until_waiting(&mut app, 1);
     assert_eq!(points(&app), first);
     app.shot("mcp-paused");
     app.press("Resume");
@@ -552,11 +560,9 @@ fn what_an_agent_still_waits_for_is_not_done_once_it_is_disconnected() {
     app.press("Pause");
     let place = |i: usize| start(&c, "place_points", json!({ "series": 1, "points": [{ "x": 200 + 40 * i, "y": 400 }] }));
     let first = place(1);
-    std::thread::sleep(Duration::from_millis(100));
-    app.0.run_steps(5);
+    until_waiting(&mut app, 1);
     let behind = place(2);
-    std::thread::sleep(Duration::from_millis(100));
-    app.0.run_steps(5);
+    until_waiting(&mut app, 2);
     app.press("Disconnect");
     assert!(finish(&mut app, first).refused);
     assert!(finish(&mut app, behind).refused);

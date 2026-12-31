@@ -218,6 +218,11 @@ impl Agents {
         self.marks_held(w).filter(|m| m.up)
     }
 
+    /// How many of the agent's steps have arrived and are not done yet.
+    pub fn steps_waiting(&self) -> usize {
+        self.queue.len() + usize::from(self.doing.is_some())
+    }
+
     fn idle(&self) -> bool {
         self.queue.is_empty() && self.doing.is_none() && self.looks.is_empty()
     }
