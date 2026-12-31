@@ -94,7 +94,7 @@ No account required, no data sent to any server, and no dependency on any compan
 
 Installers for **Linux** (AppImage + `.deb`), **Windows** (`.exe`), and **macOS** (`.dmg`, for Apple chips) are on the [releases page](https://github.com/katalystnord/plottracer/releases):
 
-- **[3.7.0](https://github.com/katalystnord/plottracer/releases/tag/v3.7.0)**
+- **[3.8.0](https://github.com/katalystnord/plottracer/releases/tag/v3.8.0)**
 - **[2.9.8](https://github.com/katalystnord/plottracer/releases/tag/v2.9.8)**, the last version of PlotTracer 2. Its code is in [plottracer-ts](https://github.com/katalystnord/plottracer-ts).
 
 > The mac and Windows builds are currently **unsigned** - on first launch macOS Gatekeeper needs a right-click → *Open*, and Windows SmartScreen a *More info → Run anyway*. Code-signing is a planned follow-up.
