@@ -312,7 +312,8 @@ the graph type is grayed).
   On a **bar chart** a number printed on a bar, or at its end, is the bar's value where it is what is drawn. Where one is
   not, the bar keeps what was measured and **Places to check** has both numbers. Where the value axis has no numbers, those
   on the bars give its scale. A category where no bar is seen is listed too.
-  On a line or scatter chart, words printed in the plot are not read as data.
+  On a line or scatter chart, words recognized in the plot are left out. One that is still read as data can be deleted, or
+  masked with **Mask an area** before you extract.
   On a **Heatmap** it reads the grid, the names beside it and every cell off the color
   key, as one Undo step; a name you already wrote is kept.
 - **Find individual series**: the **Series** row picks the series to read into
