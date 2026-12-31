@@ -11,14 +11,15 @@ use plottracer_engine::spider_read::{number_places, read_spider, rescale, Spider
 use plottracer_engine::bar_numbers::{scale_of_bars, NumberAt};
 use plottracer_engine::figure_type::{suggest_graph_type, GraphTypeSuggestion, OwnModel, OWN};
 use plottracer_engine::heatmap_axes::{key_crops, key_from_labels, with_key_labels};
-use plottracer_engine::image_edit::CropRect;
+use plottracer_engine::image_edit::{crop_image, CropRect};
 use plottracer_engine::label_calibration::AxesFromLabels;
 use plottracer_engine::legend_read::whiten_colour;
 use plottracer_engine::ocr_deskew::{deskew_band, find_band_angle};
 use plottracer_engine::ocr_region::{crop_for_ocr, upscale_by, upscale_for_ocr, OcrCrop, OCR_MIN_HEIGHT};
 use plottracer_engine::ocr_words_to_ticks::{words_to_ticks, Along, OcrWord, TickReading, WordBox};
+use plottracer_engine::panels::{panels, piece_view, pieces};
 use plottracer_engine::printed_power::{power_crops, power_text};
-use plottracer_engine::picture_axes::{label_bands, label_crops, picture_axes, BandWord, CropRead, Detection, LabelCrop};
+use plottracer_engine::picture_axes::{label_bands, label_crops, picture_axes, BandWord, CropRead, Detection, LabelCrop, DETECTION_AT};
 use plottracer_engine::seen_markers::SeenMarker;
 use std::hash::Hasher;
 use std::path::{Path, PathBuf};
@@ -211,6 +212,30 @@ impl Reader {
         let found = self.detect_raw(img, stop).map_err(|e| About::Axes.sentence(&e, stop))?;
         self.seen.keep(img, &found);
         Ok(found)
+    }
+
+    /// Where each plot of a picture with several of them is, row by row. Fewer than two: nothing to split.
+    pub fn find_panels(&mut self, img: &Picture, stop: &Stop) -> Result<Vec<IBox>, String> {
+        let (width, height) = (img.width as f64, img.height as f64);
+        let pieces = pieces(plottracer_engine::picture_axes::Picture { data: img.data, width: img.width, height: img.height });
+        // one plot and what surrounds it: the detector need not be asked
+        if pieces.len() < 2 && self.seen.on(img).is_some_and(|d| d.iter().filter(|d| d.cls == "plot_area" && d.score >= DETECTION_AT).count() < 2) {
+            return Ok(Vec::new());
+        }
+        let mut seen = Vec::new();
+        for p in &pieces {
+            let v = piece_view(p, width, height);
+            let rect = CropRect { x: v.x0, y: v.y0, width: v.x1 - v.x0, height: v.y1 - v.y0 };
+            let cut = crop_image(img.data, img.width, img.height, &rect).ok_or("Could not prepare a part of the picture to be looked at.")?;
+            let part = Picture::new(&cut.data, cut.width, cut.height).ok_or("Could not prepare a part of the picture to be looked at.")?;
+            let mut found = self.detect_raw(&part, stop).map_err(|e| About::Axes.sentence(&e, stop))?;
+            for d in &mut found {
+                let b = d.r#box;
+                d.r#box = IBox { x0: b.x0 + v.x0, y0: b.y0 + v.y0, x1: b.x1 + v.x0, y1: b.y1 + v.y0 };
+            }
+            seen.push(found);
+        }
+        Ok(panels(&pieces, &seen, width, height))
     }
 
     fn detect_raw(&mut self, img: &Picture, stop: &Stop) -> Result<Vec<Detection>, String> {

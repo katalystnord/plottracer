@@ -37,6 +37,10 @@ of 3.8 are here.
 
 - [ ] A picture with several plots in it, side by side or stacked, is offered to be split into a figure for each (*David,
       2026-12-31*)
+  - [x] Finding the plots (`panels.rs`): all of them on 30 of 39 published figures with several plots; one of 30 single
+        charts is wrongly divided
+  - [ ] The offer in the window, with frames that can be corrected first, and in `plottracer read`
+  - [ ] Pies, which have no numbers along an axis to tell them from a photograph
 - [ ] What each graph type records, against what is needed to draw the figure again
 
 ## 4.0: the web version
