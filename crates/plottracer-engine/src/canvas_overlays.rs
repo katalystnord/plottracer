@@ -238,7 +238,7 @@ fn rgb(c: [u8; 3]) -> String {
 pub fn radial_label_centre(axes_kind: &str, axes: Option<&AnyAxes>) -> Option<Point2D> {
     let axes = axes?;
     let (x, y) = match (axes_kind, axes) {
-        ("pie", AnyAxes::Pie(p)) => p.get_centre(),
+        ("pie", AnyAxes::Pie(p)) => p.get_meeting(),
         ("spider", AnyAxes::Spider(s)) => s.get_origin(),
         _ => return None,
     };

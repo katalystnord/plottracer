@@ -2,16 +2,25 @@
 //!
 //! `extract_figures JOBS.jsonl [PART/PARTS] > out.jsonl`. A job is `{"file", "config", "box": [x0,y0,x1,y1],
 //! "legend": [x0,y0,x1,y1] or null}`; the answer has every series' name, color, points and markers, in the picture's
-//! own pixels. `benchmark/score_series.py` makes the jobs from CHART-Info's ground truth and scores the answers.
+//! own pixels. With `PLOTTRACER_KEEP=FOLDER` what the models answered is kept there by the pixels they were shown, so
+//! only the rules run again. `benchmark/score_series.py` makes the jobs from CHART-Info's ground truth and scores the answers.
 
-use plottracer_app::extraction::RunKind;
+use plottracer_app::extraction::{FigureReaders, RunKind};
 use plottracer_app::raster::Raster;
 use plottracer_app::workspace::Workspace;
+use plottracer_core::algorithms::find_lines::labels::RawRead;
 use plottracer_engine::data_area::DataArea;
+use plottracer_engine::image_edit::CropRect;
+use plottracer_engine::legend_read::OcrWord;
+use plottracer_engine::ocr_words_to_ticks::TickReading;
+use plottracer_engine::picture_axes::Detection;
+use plottracer_engine::seen_markers::SeenMarker;
 use plottracer_engine::tool_mode::ToolMode;
-use plottracer_models::reader::ModelDirs;
+use plottracer_models::reader::{Band, ModelDirs};
 use plottracer_models::Models;
+use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 fn main() {
@@ -31,6 +40,46 @@ fn main() {
     }
 }
 
+/// The models, asked once for each picture: the same pixels give the same answer.
+struct Kept {
+    models: Arc<dyn FigureReaders>,
+    folder: std::path::PathBuf,
+}
+
+impl Kept {
+    fn ask<T: Serialize + DeserializeOwned>(&self, what: &str, img: &Raster, ask: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        let mut h = DefaultHasher::new();
+        (what, img.width, img.height, &img.rgba[..]).hash(&mut h);
+        let file = self.folder.join(format!("{:016x}.json", h.finish()));
+        if let Some(kept) = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
+            return Ok(kept);
+        }
+        let answer = ask()?;
+        // written beside it first: another part of the run may be reading
+        let half = file.with_extension(std::process::id().to_string());
+        std::fs::write(&half, serde_json::to_vec(&answer).unwrap()).and_then(|()| std::fs::rename(&half, &file)).map_err(|e| e.to_string())?;
+        Ok(answer)
+    }
+}
+
+impl FigureReaders for Kept {
+    fn elements(&self, img: &Raster) -> Result<Vec<Detection>, String> {
+        self.ask("elements", img, || self.models.elements(img))
+    }
+    fn markers(&self, img: &Raster) -> Result<Vec<SeenMarker>, String> {
+        self.ask("markers", img, || self.models.markers(img))
+    }
+    fn words(&self, img: &Raster, part: &CropRect, whiten_color: bool) -> Result<Vec<OcrWord>, String> {
+        self.ask(&format!("words {part:?} {whiten_color}"), img, || self.models.words(img, part, whiten_color))
+    }
+    fn names(&self, img: &Raster, band: Band) -> Result<Vec<TickReading>, String> {
+        self.models.names(img, band)
+    }
+    fn label(&self, crop: &Raster) -> Result<RawRead, String> {
+        self.models.label(crop)
+    }
+}
+
 fn corners(v: &Value) -> Option<[f64; 4]> {
     let v: Vec<f64> = v.as_array()?.iter().filter_map(Value::as_f64).collect();
     v.try_into().ok()
@@ -42,6 +91,10 @@ fn read(job: &Value, models: &Models) -> Result<Value, String> {
     let mut app = plottracer_app::app::PlotTracerApp::default();
     app.use_models(models.clone());
     let w: &mut Workspace = &mut app.w;
+    if let Some(folder) = std::env::var_os("PLOTTRACER_KEEP") {
+        let models = w.extraction.inputs.readers.take().ok_or("no models")?;
+        w.extraction.inputs.readers = Some(Arc::new(Kept { models, folder: folder.into() }));
+    }
     let config = job["config"].as_str().unwrap_or("xy");
     w.change_type(config);
     w.open_image(Arc::new(img), "figure".into());
@@ -99,5 +152,21 @@ fn read(job: &Value, models: &Models) -> Result<Value, String> {
     let (of, look) = w.disagreements(&img, markers.as_deref());
     let check: Vec<Value> = look.odd.iter().map(|d| json!({ "series": of[d.series], "odd": format!("{:?}", d.odd), "at": d.at, "count": d.count })).collect();
     let places: Vec<String> = w.extraction.places.iter().map(|p| w.place_text(p)).collect();
-    Ok(json!({ "series": series, "said": w.extraction.said.auto, "refused": w.calib.refusal, "places": places, "check": check, "unknown": look.unknown.len() }))
+    let seen: Vec<[f64; 4]> = markers.iter().flatten().map(|m| [m.x, m.y, m.width, m.score]).collect();
+    let boxed = |v: &Value| corners(v).map(|[x0, y0, x1, y1]| plottracer_core::algorithms::find_lines::ink::Box { x0, y0, x1, y1 });
+    let legend: Vec<_> = boxed(&job["legend"]).into_iter().collect();
+    let shared = plottracer_engine::seen_markers::Shared {
+        rgba: &img.rgba,
+        width: img.width,
+        height: img.height,
+        paper: plottracer_core::algorithms::line_style::paper_colour(&img.rgba, img.width, img.height),
+        region: boxed(&job["box"]).ok_or("no box")?,
+        not_data: &legend,
+        ink: [0.0; 3],
+        other_inks: &[],
+        samples: &[],
+        other_samples: &[],
+    };
+    let stand = markers.as_ref().map(|m| plottracer_engine::seen_markers::a_scatter_plot(m, &shared));
+    Ok(json!({ "stand": stand, "seen": seen, "series": series, "said": w.extraction.said.auto, "refused": w.calib.refusal, "places": places, "check": check, "unknown": look.unknown.len() }))
 }

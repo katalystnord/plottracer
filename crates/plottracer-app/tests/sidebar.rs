@@ -615,6 +615,10 @@ fn a_stacked_segment_is_typed_as_its_height_and_the_ones_above_ride_up() {
         base += v;
     }
     shot(&mut h, "stacked");
+    // 3.8: a number printed on a bar shows with every digit, until its height is typed
+    assert!(h.state_mut().w.session.set_bar_value(0, 0, 77.125));
+    h.run_steps(3);
+    assert_eq!(text(&h, "Series 1 Value 1"), "77.125");
     let above = text(&h, "Series 2 Value 1");
     click(&mut h, "Series 1 Value 1");
     edit(&mut h, "Series 1 Value 1", "100", Key::Enter);

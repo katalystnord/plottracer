@@ -62,12 +62,15 @@ pub struct SpiderTraceOptions {
     pub ignore_centre_px: f64,
     /// How long a detached run may be, as a fraction of the spoke, and still read as ink crossing the ray.
     pub crossing_max_fraction: f64,
+    /// Where nothing is on the ray itself, follow the line up to it from this far to either side, px; 0 does not look.
+    /// A thin line loses its color where it crosses the axis drawn under or over it.
+    pub beside_px: f64,
 }
 
 impl Default for SpiderTraceOptions {
     /// 10% crossing: the bundled example's vertex markers are 4.6% of their spoke; a sharp vertex's wedge is 50%.
     fn default() -> Self {
-        SpiderTraceOptions { overshoot: 0.15, step: 0.5, min_run_px: 1.5, ignore_centre_px: 4.0, crossing_max_fraction: 0.1 }
+        SpiderTraceOptions { overshoot: 0.15, step: 0.5, min_run_px: 1.5, ignore_centre_px: 4.0, crossing_max_fraction: 0.1, beside_px: 0.0 }
     }
 }
 
@@ -128,6 +131,9 @@ pub fn trace_spider_along_spokes(
             if let Some(start) = run_start {
                 push_run(&mut runs, start, max_px, o, spoke.length_px);
             }
+            if runs.is_empty() && o.beside_px > 0.0 {
+                runs.extend(met_from_beside(mask, width, height, origin, spoke, o));
+            }
             let (at_px, reason) = if runs.is_empty() {
                 (None, Some(SpokeReason::NoneFound))
             } else if clipped {
@@ -141,6 +147,50 @@ pub fn trace_spider_along_spokes(
             SpokeCandidate { index, runs, at_px, reason }
         })
         .collect()
+}
+
+/// Where a line on either side of the ray would meet it. None where neither side shows one line and one only, or where
+/// the two sides disagree.
+fn met_from_beside(mask: &[u8], width: usize, height: usize, origin: (f64, f64), spoke: &SpokeRay, o: &SpiderTraceOptions) -> Option<SpokeRun> {
+    let max_px = spoke.length_px * (1.0 + o.overshoot);
+    if !(o.step > 0.0 && max_px.is_finite() && o.beside_px.is_finite()) || max_px > (width + height) as f64 * 2.0 {
+        return None;
+    }
+    let steps = (max_px / o.step) as usize;
+    let far = o.beside_px as usize;
+    let side = |sign: f64| {
+        let mut seen: Vec<(f64, f64)> = Vec::new();
+        for d in 1..=far {
+            let away = d as f64;
+            let (x0, y0) = (origin.0 - sign * away * spoke.uy, origin.1 + sign * away * spoke.ux);
+            let hits: Vec<f64> = (0..=steps)
+                .map(|i| i as f64 * o.step)
+                .filter(|t| {
+                    let (x, y) = (js_round(x0 + t * spoke.ux), js_round(y0 + t * spoke.uy));
+                    *t >= o.ignore_centre_px && x >= 0.0 && y >= 0.0 && x < width as f64 && y < height as f64 && mask[y as usize * width + x as usize] != 0
+                })
+                .collect();
+            let (Some(first), Some(last)) = (hits.first(), hits.last()) else { continue };
+            if hits.windows(2).any(|w| w[1] - w[0] > 2.5) || last - first > o.crossing_max_fraction.max(0.1) * spoke.length_px {
+                return None; // two lines, or no line
+            }
+            seen.push((away, (first + last) / 2.0));
+        }
+        if seen.len() * 3 < far * 2 {
+            return None;
+        }
+        let n = seen.len() as f64;
+        let (ma, mt) = (seen.iter().map(|s| s.0).sum::<f64>() / n, seen.iter().map(|s| s.1).sum::<f64>() / n);
+        let slope = seen.iter().map(|s| (s.0 - ma) * (s.1 - mt)).sum::<f64>() / seen.iter().map(|s| (s.0 - ma).powi(2)).sum::<f64>();
+        let at = mt - slope * ma;
+        seen.iter().all(|s| (at + slope * s.0 - s.1).abs() < 1.5).then_some(at)
+    };
+    let at = match (side(1.0), side(-1.0)) {
+        (Some(a), Some(b)) if (a - b).abs() <= 3.0 => (a + b) / 2.0,
+        (Some(a), None) | (None, Some(a)) => a,
+        _ => return None,
+    };
+    (at >= o.ignore_centre_px && at <= max_px).then_some(SpokeRun { from_px: at, to_px: at, at_px: at })
 }
 
 fn push_run(runs: &mut Vec<SpokeRun>, from_px: f64, to_px: f64, o: &SpiderTraceOptions, spoke_length_px: f64) {

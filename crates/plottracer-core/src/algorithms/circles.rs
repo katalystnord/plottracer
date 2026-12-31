@@ -41,15 +41,15 @@ fn close_to(r: f64) -> f64 {
     NEAR.max(0.015 * r)
 }
 
-struct EdgePoint {
-    x: f64,
-    y: f64,
-    dx: f64,
-    dy: f64,
+pub(super) struct EdgePoint {
+    pub x: f64,
+    pub y: f64,
+    pub dx: f64,
+    pub dy: f64,
 }
 
 /// The edges inside the area, thinned to one pixel, each with the direction it faces.
-fn edges(src: &PixelSource, area: (usize, usize, usize, usize)) -> Vec<EdgePoint> {
+pub(super) fn edges(src: &PixelSource, area: (usize, usize, usize, usize)) -> Vec<EdgePoint> {
     let (x0, y0, w, h) = area;
     let px = |x: usize, y: usize, c: usize| f64::from(src.data[(y * src.width + x) * 4 + c]);
     let mut grad = vec![(0.0f64, 0.0f64, 0.0f64); w * h];

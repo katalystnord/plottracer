@@ -1441,6 +1441,12 @@ impl CalibrationSession {
         self.set_not_data_regions(&next);
     }
 
+    /// No legend is marked any more; other masked areas stay.
+    pub fn clear_legend_region(&mut self) {
+        let next: Vec<NotDataRegion> = self.not_data_regions.iter().filter(|n| !n.legend).copied().collect();
+        self.set_not_data_regions(&next);
+    }
+
     /// Moves one corner of a masked area; refused, nothing changed, when no area would be left.
     pub fn move_not_data_region_corner(&mut self, index: usize, corner: Corner, x: f64, y: f64) -> bool {
         let Some(r) = self.not_data_regions.get(index) else { return false };
@@ -2134,12 +2140,21 @@ impl CalibrationSession {
         (0..d.get_count() as i64).map(|i| meta_of(d, i, "role").and_then(Value::as_str).and_then(PointRole::parse)).collect()
     }
 
-    /// The band a tuple's first placed pixel falls in, under the declared category axis.
+    /// The band a tuple stands in, under the declared category axis: the one its first placed pixel falls in. A bar no
+    /// wider than a band stands in the one its middle is in, as the edges of bars that touch lie on the marks between two.
     fn category_index_of_tuple(&self, dataset: &Dataset, tuple_index: i64) -> Option<usize> {
         let t = tuple_at(dataset, tuple_index)?;
-        let primary = t.iter().flatten().next().copied()?;
-        let p = dataset.get_pixel(primary)?;
-        self.category_axis.band_index_at(CategoryAxisPoint { x: p.x, y: p.y })
+        let p = dataset.get_pixel(t.iter().flatten().next().copied()?)?;
+        let at = |x: f64, y: f64| CategoryAxisPoint { x, y };
+        if self.config.captures_as_box == Some(true) {
+            if let Some(q) = slot_of(t, 0).zip(slot_of(t, 1)).and_then(|(_, b)| dataset.get_pixel(b)) {
+                let ends = [p, q].map(|p| self.category_axis.band_coordinate_at(at(p.x, p.y)));
+                if matches!(ends, [Some(a), Some(b)] if (a - b).abs() <= ONE_BAND) {
+                    return self.category_axis.band_index_at(at((p.x + q.x) / 2.0, (p.y + q.y) / 2.0));
+                }
+            }
+        }
+        self.category_axis.band_index_at(at(p.x, p.y))
     }
 
     /// A tuple's category name: the band's name on a bar-family series, else the first `label` on its pixels.
@@ -2377,6 +2392,16 @@ impl CalibrationSession {
         }
     }
 
+    /// Drops the slice in hand of a chain, which only holds the edge it shares with the last: the ring is read, and no
+    /// click is to come.
+    pub fn end_chain(&mut self) {
+        let Some(open) = self.cursors[self.active_dataset_index].tuple_index else { return };
+        let d = self.get_dataset();
+        if self.config.chain_tuples == Some(true) && tuple_at(d, open).is_some_and(|t| Self::own_slot_values(d, t).iter().any(|v| v.is_none())) {
+            self.discard_tuple(open);
+        }
+    }
+
     /// Removes a tuple AND the pixels only it held, the other tuples keeping their pixels.
     fn discard_tuple(&mut self, tuple_index: i64) {
         let ai = self.active_dataset_index;
@@ -2420,6 +2445,106 @@ impl CalibrationSession {
         };
         let (x, y) = (num("apexX"), num("apexY"));
         (x.is_finite() && y.is_finite()).then_some((x, y))
+    }
+
+    /// A slice's value as the figure prints it or a person typed it, kept as its share of the whole: with another Total it
+    /// is as large a part of that. It stands until an edge of the slice is moved. False where the slice has no two edges.
+    pub fn set_slice_value(&mut self, tuple_index: i64, value: f64) -> bool {
+        let Some(AnyAxes::Pie(pie)) = self.axes_any() else { return false };
+        let whole = pie.get_default_total();
+        let d = self.get_dataset_mut();
+        let Some(t) = tuple_at(d, tuple_index).cloned() else { return false };
+        let (Some(first), Some(_)) = (slot_of(&t, 0), slot_of(&t, 1)) else { return false };
+        if !value.is_finite() || value <= 0.0 || value > whole {
+            return false;
+        }
+        let mut m = meta_map(d, first);
+        m.insert("printed".into(), json!(value));
+        m.insert("printedOf".into(), json!(whole));
+        d.set_point_metadata(first, plottracer_core::model::dataset::PixelMetadata::Map(m));
+        add_metadata_key(d, "printed");
+        add_metadata_key(d, "printedOf");
+        true
+    }
+
+    /// The number printed on a bar of a series is its value. It stands until an edge of the bar is moved. False where the
+    /// bar has no two corners, or what is measured is not one length.
+    pub fn set_bar_value(&mut self, series: usize, tuple_index: i64, value: f64) -> bool {
+        if self.bar_axes().is_none() || self.config.interval_slots.is_some() || self.config.derived_tuple_value.is_none() || !value.is_finite() {
+            return false;
+        }
+        let Some(d) = self.datasets.get_mut(series) else { return false };
+        let Some(t) = tuple_at(d, tuple_index).cloned() else { return false };
+        let (Some(first), Some(_)) = (slot_of(&t, 0), slot_of(&t, 1)) else { return false };
+        let mut m = meta_map(d, first);
+        m.insert("printed".into(), json!(value));
+        d.set_point_metadata(first, plottracer_core::model::dataset::PixelMetadata::Map(m));
+        add_metadata_key(d, "printed");
+        true
+    }
+
+    /// The category a bar of a series stands in, from 0.
+    pub fn category_of_tuple(&self, series: usize, tuple_index: i64) -> Option<usize> {
+        self.category_index_of_tuple(self.datasets.get(series)?, tuple_index)
+    }
+
+    /// The value printed on a slice or a bar, where it is what is drawn.
+    fn printed_value(&self, d: &Dataset, t: &[Option<i64>]) -> Option<f64> {
+        let (first, _) = (slot_of(t, 0)?, slot_of(t, 1)?);
+        let pie = match self.axes_any()? {
+            AnyAxes::Pie(pie) => pie,
+            AnyAxes::Bar(_) => return meta_of(d, first, "printed").map(js_number_of).filter(|v| v.is_finite()),
+            _ => return None,
+        };
+        let num = |k| meta_of(d, first, k).map(js_number_of).filter(|v| v.is_finite() && *v > 0.0);
+        let (value, of) = (num("printed")?, num("printedOf")?);
+        let whole = pie.get_default_total();
+        Some(if of == whole { value } else { value / of * whole })
+    }
+
+    /// An edge moved: what the slice was printed as no longer is what it measures.
+    fn drop_printed_value(&mut self, dataset: usize, index: i64) {
+        let d = &mut self.datasets[dataset];
+        let firsts: Vec<i64> = d.tuples_snapshot().iter().flatten().filter(|t| t.contains(&Some(index))).filter_map(|t| slot_of(t, 0)).collect();
+        for p in firsts {
+            let mut m = meta_map(d, p);
+            if m.shift_remove("printed").is_some() {
+                m.shift_remove("printedOf");
+                d.set_point_metadata(p, plottracer_core::model::dataset::PixelMetadata::Map(m));
+            }
+        }
+    }
+
+    /// What the whole pie stands for, the calibration otherwise as it is.
+    pub fn set_pie_total(&mut self, total: f64) -> bool {
+        self.set_global_field_value("total", &plottracer_core::model::math_functions::js::number_to_string(total));
+        self.run_calibration()
+    }
+
+    /// The number of each slice, as its row in the table has it, and where its outline is in its middle; the pie's middle,
+    /// or the slice's own where it is pulled out.
+    pub fn slice_numbers(&self) -> Vec<(usize, (f64, f64), (f64, f64))> {
+        let Some(AnyAxes::Pie(pie)) = self.axes_any() else { return Vec::new() };
+        let turn = |a: f64| a.rem_euclid(std::f64::consts::TAU);
+        self.get_tuple_rows(None)
+            .iter()
+            .filter_map(|r| {
+                let (Some(a), Some(b)) = (r.points.first()?.as_ref(), r.points.get(1)?.as_ref()) else { return None };
+                let apex = self.get_sector_apex(r.tuple_index as i64, None);
+                let c = apex.unwrap_or_else(|| pie.get_meeting());
+                let (from, wide) = (pie.angle_at(a.px, a.py, apex), turn(pie.angle_at(b.px, b.py, apex) - pie.angle_at(a.px, a.py, apex)));
+                // the place on the outline whose angle halves the slice, sought between its edges
+                let (start, whole) = ((a.py - c.1).atan2(a.px - c.0), turn((b.py - c.1).atan2(b.px - c.0) - (a.py - c.1).atan2(a.px - c.0)));
+                let at = |k: f64| pie.snap_to_rim(c.0 + 10.0 * (start + k * whole).cos(), c.1 + 10.0 * (start + k * whole).sin(), apex);
+                let (mut low, mut high) = (0.0, 1.0);
+                for _ in 0..30 {
+                    let k = (low + high) / 2.0;
+                    let p = at(k);
+                    if turn(pie.angle_at(p.0, p.1, apex) - from) < wide / 2.0 { low = k } else { high = k }
+                }
+                Some((r.tuple_index + 1, at(low), c))
+            })
+            .collect()
     }
 
     fn set_sector_apex(&mut self, tuple_index: i64, x: f64, y: f64) {
@@ -2565,7 +2690,7 @@ impl CalibrationSession {
         let Some(AnyAxes::Pie(pie)) = self.axes_any() else { return (px, py) };
         let apex = self.pending_apex;
         let target = pie.snap_to_rim(px, py, apex);
-        let origin = apex.unwrap_or_else(|| pie.get_centre());
+        let origin = apex.unwrap_or_else(|| pie.get_meeting());
         let radius = pie.get_radius();
         if !(radius > 0.0) {
             return (px, py);
@@ -2949,6 +3074,7 @@ impl CalibrationSession {
             }
             None => (px, py),
         };
+        self.drop_printed_value(ai, index);
         let snapped = self.snap_to_spoke(on_bar.0, on_bar.1, self.spoke_index_of_point(index));
         let ride = self.stacked_ride_context(index);
         self.datasets[ai].move_point_to(index, snapped.0, snapped.1);
@@ -3181,6 +3307,7 @@ impl CalibrationSession {
         if !moved.0.is_finite() || !moved.1.is_finite() {
             return false;
         }
+        self.drop_printed_value(dataset_index, far);
         self.datasets[dataset_index].move_point_to(far, moved.0, moved.1);
         let mut dims = self.supplied_dims_at(dataset_index, far);
         if !dims.contains(&0) {
@@ -3441,6 +3568,14 @@ impl CalibrationSession {
             *k = KeyBubble { x, y, diameter: across(k.x, k.y, k.diameter), value: k.value };
         }
         self.pending_apex = self.pending_apex.map(|(x, y)| map(x, y));
+        // where the slices of a tilted pie meet turns with the picture
+        if let Some((right, down)) = self.global_values.get("meets").and_then(|t| plottracer_core::model::axes::pie::meeting_from_text(t.as_str())).filter(|t| *t != (0.0, 0.0)) {
+            let ((x0, y0), (x1, y1)) = (map(0.0, 0.0), map(right * 100.0, down * 100.0));
+            let (x, y) = (x1 - x0, y1 - y0);
+            let share = right.abs().max(down.abs());
+            let turned = if x.abs() > y.abs() { (share * x.signum(), 0.0) } else { (0.0, share * y.signum()) };
+            self.global_values.insert("meets".into(), plottracer_core::model::axes::pie::meeting_text(turned));
+        }
         for d in self.datasets.iter_mut() {
             let pts: Vec<(f64, f64)> = d.all_points().iter().map(|p| (p.x, p.y)).collect();
             for (i, (x, y)) in pts.into_iter().enumerate() {
@@ -4692,6 +4827,8 @@ pub struct TupleRow {
     pub position_half_step: Option<f64>,
     pub cells: Vec<Option<f64>>,
     pub derived: Option<f64>,
+    /// The value is the figure's own number, or was typed: it is shown with the digits it has.
+    pub as_printed: bool,
     pub interval: Option<(f64, f64)>,
 }
 
@@ -4713,6 +4850,9 @@ pub struct SpiderTable {
     pub columns: Vec<SpiderColumn>,
 }
 
+/// A bar this many bands wide or less is of one category, a pixel or two over its edges allowed for.
+const ONE_BAND: f64 = 1.1;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct BarCategoryColumn {
     pub series_index: usize,
@@ -4724,6 +4864,8 @@ pub struct BarCategoryColumn {
     pub tuple_indices: Vec<Option<usize>>,
     /// The values in each category, lowest first, of a series that holds outliers; empty for any other.
     pub outliers: Vec<Vec<f64>>,
+    /// Whether each category's value is the number the figure prints there.
+    pub printed: Vec<bool>,
 }
 
 /// (series, category, tuple) of a tuple the table notes.
@@ -4834,7 +4976,14 @@ impl CalibrationSession {
                         self.config.derived_interval(&points, axes).flatten(),
                     ),
                 };
+                let printed = self.printed_value(d, t);
+                let mut cells = cells;
+                if let (Some(cell), true) = (cells.last_mut(), printed.is_some()) {
+                    *cell = printed;
+                }
+                let derived = printed.or(derived);
                 TupleRow {
+                    as_printed: printed.is_some(),
                     tuple_index: ti,
                     label: self.get_tuple_label(ti as i64, dataset_index),
                     points,
@@ -4929,9 +5078,10 @@ impl CalibrationSession {
                 }
                 tuple_for.insert(idx, ti);
             }
-            let (mut cells, mut supplied, mut tuple_indices) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut cells, mut supplied, mut tuple_indices, mut printed) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
             for ci in 0..categories.len() {
                 let Some(&ti) = tuple_for.get(&ci) else {
+                    printed.push(false);
                     cells.push(vec![None; names.len()]);
                     supplied.push(vec![false; names.len()]);
                     tuple_indices.push(None);
@@ -4940,7 +5090,13 @@ impl CalibrationSession {
                 let empty = Vec::new();
                 let t = tuples[ti].as_ref().unwrap_or(&empty);
                 let points = self.tuple_views(d, t);
-                cells.push(crate::value_columns::value_cells(&self.config, &points, axes, Some(&own), self.get_sector_apex(ti as i64, Some(si)), self.stack_base_opt(ti, si)));
+                let mut row = crate::value_columns::value_cells(&self.config, &points, axes, Some(&own), self.get_sector_apex(ti as i64, Some(si)), self.stack_base_opt(ti, si));
+                let as_printed = self.printed_value(d, t);
+                if let (Some(cell), true) = (row.last_mut(), as_printed.is_some()) {
+                    *cell = as_printed;
+                }
+                printed.push(as_printed.is_some());
+                cells.push(row);
                 supplied.push(
                     (0..names.len())
                         .map(|col| self.value_point_index_for(ti as i64, col as i64, Some(si)).is_some_and(|at| !self.supplied_dims_at(si, at).is_empty()))
@@ -4952,7 +5108,7 @@ impl CalibrationSession {
                 }
             }
             outliers.iter_mut().for_each(|o: &mut Vec<f64>| o.sort_by(f64::total_cmp));
-            columns.push(BarCategoryColumn { outliers, series_index: si, series_name: d.name.clone(), value_columns: names, derived_column_index: derived_at, cells, supplied, tuple_indices });
+            columns.push(BarCategoryColumn { outliers, printed, series_index: si, series_name: d.name.clone(), value_columns: names, derived_column_index: derived_at, cells, supplied, tuple_indices });
         }
         let active = columns.get(self.active_dataset_index).or(columns.first());
         BarCategoryTable {
@@ -5505,7 +5661,13 @@ impl CalibrationSession {
             Some(i) if i >= 0 => Some(format!("spoke{}", i + 1)),
             _ => self.live_spoke_step_key(),
         };
-        crate::calibration_preview::calibration_preview(self.config.axes_kind, &steps, &placed, emphasis.as_deref())
+        let mut preview = crate::calibration_preview::calibration_preview(self.config.axes_kind, &steps, &placed, emphasis.as_deref());
+        if self.config.axes_kind.as_str() == "pie" && crate::axes_type_configs::option_bool(self.get_options(), "isTilted") {
+            let points: Vec<[f64; 2]> = steps.iter().filter_map(|(k, _)| placed(k)).map(|(x, y)| [x, y]).collect();
+            let meets = self.global_values.get("meets").and_then(|t| plottracer_core::model::axes::pie::meeting_from_text(t)).unwrap_or_default();
+            preview.circles = crate::calibration_preview::tilted_outline(&points, meets);
+        }
+        preview
     }
 
     fn live_spoke_step_key(&self) -> Option<String> {
@@ -5632,6 +5794,13 @@ impl CalibrationSession {
         self.datasets.get(index).is_some_and(|d| d.get_metadata().get(FOUND_LINE_KEY) == Some(&Value::Bool(true)))
     }
 
+    /// A line's points anew, as where it was followed past its ends.
+    pub fn set_line_points(&mut self, index: usize, pts: &[LinePoint]) {
+        if index < self.datasets.len() {
+            self.write_line_points(index, pts);
+        }
+    }
+
     fn write_line_points(&mut self, index: usize, pts: &[LinePoint]) {
         let d = &mut self.datasets[index];
         let meta = d.get_metadata();
@@ -5718,6 +5887,11 @@ impl CalibrationSession {
     /// Two pieces of one line that is read along x, by [`crate::line_edits::join_along_x`]. New in the Rust app.
     pub fn join_pieces_along_x(&mut self, index: i64, other: i64) -> Option<String> {
         self.join_lines_by(index, other, crate::line_edits::join_along_x)
+    }
+
+    /// The same with the way between them that was followed in the ink.
+    pub fn join_pieces_by_way(&mut self, index: i64, other: i64, way: &[[f64; 2]]) -> Option<String> {
+        self.join_lines_by(index, other, |a, b| crate::line_edits::join_by_way(a, b, way))
     }
 
     fn join_lines_by(&mut self, index: i64, other: i64, join: impl Fn(&[LinePoint], &[LinePoint]) -> Vec<LinePoint>) -> Option<String> {
@@ -6487,6 +6661,7 @@ impl crate::export_assembly::ExportSession for CalibrationSession {
             .into_iter()
             .map(|r| crate::csv_export::TupleRow {
                 tuple_index: r.tuple_index,
+                as_printed: r.as_printed,
                 label: r.label,
                 points: r.points,
                 derived: r.derived,
@@ -6786,6 +6961,20 @@ impl CalibrationSession {
             active_dataset_index: self.active_dataset_index as i64,
             error_target_index: ui.error_target_index,
         })
+    }
+
+    /// The same markers with one number to a slice, in the slice: two slices share each edge, and the numbers of their
+    /// edges would lie on one another.
+    pub fn number_slices_once(&self, markers: &mut [crate::canvas_overlays::CanvasMarker]) {
+        if self.config.axes_kind.as_str() != "pie" {
+            return;
+        }
+        let ring = self.ring_closing_index();
+        let whole: Vec<i64> = self.get_dataset().tuples_snapshot().iter().flatten().filter(|t| t.iter().flatten().count() > 1).flatten().flatten().copied().collect();
+        for i in whole.into_iter().filter(|i| usize::try_from(*i).ok() != ring) {
+            let id = crate::canvas_overlays::data_point_marker_id(i as usize);
+            markers.iter_mut().filter(|m| m.id == id).for_each(|m| m.label.clear());
+        }
     }
 
     /// The connecting lines drawn under the markers (none for a tuple type).

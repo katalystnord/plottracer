@@ -137,11 +137,33 @@ pub struct AxesFromLabels {
     pub data_area: Option<DataArea>,
     /// The boxes of every tick label the picture reader's detector found, numbers or not.
     pub tick_labels: Option<Vec<IBox>>,
+    /// The bars the picture reader's detector found. New in 3.8.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bars: Vec<IBox>,
     /// The color key, when the picture reader's detector found one's numbers; Err says why it could not be read.
     #[serde(default)]
     pub key: Option<Result<crate::heatmap_axes::KeyFromLabels, String>>,
     /// The second Y axis, along the right, when `y` was read along the left and this one reads too.
     pub right: Option<AxisFromLabels>,
+    /// The value axis has no numbers: its scale is that of the numbers printed on the bars. New in 3.8.
+    #[serde(default)]
+    pub by_bars: bool,
+}
+
+impl AxesFromLabels {
+    /// The value axis as the numbers on the bars have it, where it has none of its own.
+    pub fn take_bar_scale(&mut self, s: &crate::bar_numbers::BarScale) {
+        let area = self.data_area;
+        let tick = |at: f64| if s.lying { [at, area.map_or(0.0, |a| a.y + a.height)] } else { [area.map_or(0.0, |a| a.x), at] };
+        let pair = |value: f64, at: f64| {
+            let [x, y] = tick(at);
+            LabelPair { value, label: plottracer_core::model::math_functions::js::number_to_string(value), label_box: IBox { x0: x, y0: y, x1: x, y1: y }, tick: [x, y], vetted: None }
+        };
+        let axis = if s.lying { &mut self.x } else { &mut self.y };
+        axis.outcome = Ok(AxisRead { log: false, side: if s.lying { Side::Bottom } else { Side::Left }, second: None });
+        (axis.pairs, axis.unused) = (vec![pair(0.0, s.foot), pair(s.value, s.end)], Vec::new());
+        self.by_bars = true;
+    }
 }
 
 /// A label candidate: a number as printed, or 10 to a printed power.
@@ -242,6 +264,19 @@ fn grouped(c: &[char], i: usize, sep: char) -> Option<(usize, usize)> {
         }
     }
     Some((j, groups))
+}
+
+/// "80 000", with a space between its thousands as SI writes them, is one number: it without the spaces. New in 3.8.
+pub(crate) fn spaced_thousands(t: &str) -> Option<String> {
+    let c: Vec<char> = t.trim().chars().map(|c| if c.is_whitespace() { ' ' } else { c }).collect();
+    let (mut j, groups) = grouped(&c, skip_sign(&c, true), ' ')?;
+    if groups == 0 {
+        return None;
+    }
+    if matches!(at(&c, j), Some('.' | ',')) && digit_run(&c, j + 1) > 0 {
+        j += 1 + digit_run(&c, j + 1);
+    }
+    (j == c.len()).then(|| c.into_iter().filter(|c| *c != ' ').collect())
 }
 
 /// `/^[+\-\u2212]?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/`
@@ -1126,6 +1161,59 @@ fn read_axis(axis_x: bool, only_far: bool, corrected: bool, ticks: &[Tick], labe
     AxisFromLabels { axis, outcome: Ok(AxisRead { log: scale == Scale::Log, side, second }), pairs, unused, past }
 }
 
+/// A number along the axis agrees with its scale where it stands this near its place, of the numbers' whole stretch.
+const AGREES: f64 = 0.03;
+
+/// Why the scale of an axis that was read is to be looked at: it rests on two numbers and no other, or many of the numbers
+/// printed along it do not stand where it puts them, as where a digit was misread, or where they are names of groups at
+/// even spaces and no scale. None where there is no such reason. Of 264 published axes it doubts 12, of which 8 are wrong.
+pub fn axis_doubt(a: &AxisFromLabels) -> Option<String> {
+    let read = a.outcome.as_ref().ok()?;
+    let k = usize::from(a.axis != 'x');
+    let all: Vec<&LabelPair> = a.pairs.iter().chain(a.past.iter().flat_map(|p| &p.pairs)).collect();
+    let (first, last) = (a.pairs.first()?, a.pairs.last()?);
+    let on = |v: f64| if read.log { js::log10(v) } else { v };
+    let (from, to) = (on(first.value), on(last.value));
+    let step = (last.tick[k] - first.tick[k]) / (to - from);
+    if !step.is_finite() {
+        return None;
+    }
+    let middle = |b: &IBox| if k == 0 { (b.x0 + b.x1) / 2.0 } else { (b.y0 + b.y1) / 2.0 };
+    // a label can stand beside its tick mark, all by the same
+    let mut beside: Vec<f64> = all.iter().map(|p| middle(&p.label_box) - p.tick[k]).collect();
+    beside.sort_by(f64::total_cmp);
+    let beside = beside[beside.len() / 2];
+    let near = AGREES * all.iter().map(|p| (p.tick[k] - first.tick[k]).abs()).fold(0.0, f64::max) + 2.0;
+    let (mut agree, mut not): (Vec<&str>, Vec<&str>) = Default::default();
+    for p in &all {
+        if p.vetted.is_some() { &mut not } else { &mut agree }.push(&p.label);
+    }
+    for u in &a.unused {
+        let Some(label) = u.label.as_deref() else { continue };
+        let at = middle(&u.r#box);
+        // the same label read twice, and past a break another scale
+        if a.past.is_some() || all.iter().any(|p| (middle(&p.label_box) - at).abs() < near) {
+            continue;
+        }
+        let read = [false, true].map(|decimal_comma| parse_number(label, NumberStyle { decimal_comma, dot_thousands: false }));
+        let mut places = read.into_iter().flatten().map(|v| first.tick[k] + (on(v) - from) * step + beside).peekable();
+        if places.peek().is_some() {
+            if places.any(|p| (p - at).abs() <= near) { &mut agree } else { &mut not }.push(label);
+        }
+    }
+    let name = a.axis.to_ascii_uppercase();
+    let list = |of: &[&str]| match of {
+        [one] => one.to_string(),
+        [some @ .., one] if of.len() <= 4 => format!("{} and {one}", some.join(", ")),
+        _ => format!("{} and {} more", of[..3].join(", "), of.len() - 3),
+    };
+    if !not.is_empty() && (agree.len() <= 2 || not.len() * 2 >= agree.len()) {
+        let stand = if not.len() == 1 { "does not stand" } else { "do not stand" };
+        return Some(format!("Along {name}, {} {stand} where the scale read from {} puts {}. Check that axis: a number may be misread, or they are names of groups and no scale.", list(&not), list(&agree), if not.len() == 1 { "it" } else { "them" }));
+    }
+    (agree.len() == 2).then(|| format!("The {name} axis rests on two numbers only, {}. Check that both are right.", list(&agree)))
+}
+
 fn box_key(b: &IBox) -> String {
     format!("{},{},{},{}", js::num_to_string(b.x0), js::num_to_string(b.y0), js::num_to_string(b.x1), js::num_to_string(b.y1))
 }
@@ -1185,7 +1273,7 @@ fn read_axes(d: &PlacedDrawing, text: &[PlacedText], width: f64, height: f64, co
     } else {
         None
     };
-    let mut read = AxesFromLabels { x, y, points, data_area: None, tick_labels: None, key: None, right: None };
+    let mut read = AxesFromLabels { x, y, points, data_area: None, tick_labels: None, bars: Vec::new(), key: None, right: None, by_bars: false };
     read.right = right.filter(|r| drawn_frame(d, &read).is_none_or(|plot| beside(r, &plot)));
     read
 }
@@ -1195,4 +1283,15 @@ pub(crate) fn read_right_axis(d: &PlacedDrawing, text: &[PlacedText], width: f64
     let (labels, factors) = labels_of(text);
     let (_, ty) = ticks_of(d, width, height);
     read_axis(false, true, true, &ty, &labels, &factors, d.px_per_pt)
+}
+
+/// The numbers among words read off a picture, commas and dots as the figure uses them; "(75 %)" is 75. New in 3.8.
+pub(crate) fn numbers_of(words: &[crate::legend_read::OcrWord]) -> Vec<(f64, IBox)> {
+    let bare = |t: &str| t.trim_matches(|c: char| matches!(c, '(' | ')' | '%' | ' ')).to_string();
+    let pieces: Vec<PlacedText> = words
+        .iter()
+        .map(|w| PlacedText { str: bare(&w.text), r#box: w.bbox, size: w.bbox.y1 - w.bbox.y0, confidence: None, alternatives: None })
+        .filter(|p| p.str.bytes().any(|b| b.is_ascii_digit()))
+        .collect();
+    labels_of(&pieces).0.into_iter().map(|l| (l.value, l.r#box)).collect()
 }

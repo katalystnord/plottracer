@@ -84,6 +84,7 @@ fn export_rows(v: &Value) -> Vec<ExportRow> {
 }
 fn tuple_rows(v: &Value) -> Vec<TupleRow> {
     per(v, |r| TupleRow {
+            as_printed: false,
         tuple_index: r["tupleIndex"].as_u64().unwrap() as usize,
         label: s(&r["label"]),
         points: per(&r["points"], |p| (!p.is_null()).then(|| DataPointView { px: num(&p["px"]), py: num(&p["py"]), data: Some(per(&p["data"], num)) })),

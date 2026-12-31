@@ -4,7 +4,7 @@
 //! the figure's geometry, and showing the claim is what lets a person refute it. Each pair draws as soon as its
 //! own two points exist (progressive, not all-or-nothing), in its own step's color. Image-pixel space.
 
-use plottracer_core::model::math_functions::{fit_circle, circle_through, Vec2};
+use plottracer_core::model::math_functions::{fit_circle, fit_ellipse, circle_through, Vec2};
 
 use crate::axes_type_configs::AxesKind;
 
@@ -34,6 +34,8 @@ pub struct PreviewCircle {
     pub color: String,
     /// A fixed-screen-size center MARKER rather than a measured circle.
     pub marker: Option<bool>,
+    /// Of a tilted pie its outline is an ellipse: the two half axes, from the center.
+    pub half_axes: Option<[(f64, f64); 2]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -100,8 +102,8 @@ pub fn calibration_preview(
         let fitted = if pts.len() >= 3 { fit_circle(&pts) } else { None };
         if let Some(c) = fitted {
             if c.radius.is_finite() && c.radius > 0.0 && c.radius < 1e6 {
-                circles.push(PreviewCircle { cx: c.x0, cy: c.y0, r: c.radius, color: LIVE_STEP_COLOR.to_string(), marker: None });
-                circles.push(PreviewCircle { cx: c.x0, cy: c.y0, r: 9.0, color: LIVE_STEP_COLOR.to_string(), marker: Some(true) });
+                circles.push(PreviewCircle { cx: c.x0, cy: c.y0, r: c.radius, color: LIVE_STEP_COLOR.to_string(), marker: None, half_axes: None });
+                circles.push(PreviewCircle { cx: c.x0, cy: c.y0, r: 9.0, color: LIVE_STEP_COLOR.to_string(), marker: Some(true), half_axes: None });
             }
         }
     }
@@ -114,7 +116,19 @@ pub fn calibration_preview(
         if circle.radius <= 0.0 || circle.radius > 1e6 {
             continue;
         }
-        circles.push(PreviewCircle { cx: circle.x0, cy: circle.y0, r: circle.radius, color: color_of(c), marker: None });
+        circles.push(PreviewCircle { cx: circle.x0, cy: circle.y0, r: circle.radius, color: color_of(c), marker: None, half_axes: None });
     }
     CalibrationPreview { segments, circles }
+}
+
+/// The outline of a tilted pie and the place its slices meet, `meets` right and down of its middle as shares of its half
+/// width and half height. None below five points, which fix no ellipse.
+pub fn tilted_outline(points: &[Vec2], (right, down): (f64, f64)) -> Vec<PreviewCircle> {
+    let Some(e) = fit_ellipse(points) else { return Vec::new() };
+    let circle = |cx: f64, cy: f64, r: f64, marker: Option<bool>, half_axes: Option<[(f64, f64); 2]>| PreviewCircle { cx, cy, r, color: LIVE_STEP_COLOR.to_string(), marker, half_axes };
+    let (wide, high) = (e.ax.hypot(e.bx), e.ay.hypot(e.by));
+    vec![
+        circle(e.x0, e.y0, e.ax.hypot(e.ay), None, Some([(e.ax, e.ay), (e.bx, e.by)])),
+        circle(e.x0 + right * wide, e.y0 + down * high, 9.0, Some(true), None),
+    ]
 }

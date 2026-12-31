@@ -53,6 +53,11 @@ impl FigureReaders for ModelReader {
         Ok(seen)
     }
 
+    fn scatter(&self, img: &Raster) -> Result<f64, String> {
+        let Answer::GraphType(_, _, scatter) = self.wait(Question::GraphType, img)? else { return Err(OTHER.into()) };
+        Ok(scatter)
+    }
+
     fn words(&self, img: &Raster, part: &CropRect, whiten_color: bool) -> Result<Vec<OcrWord>, String> {
         let Answer::Words(words) = self.wait(Question::Words { part: *part, whiten: whiten_color }, img)? else { return Err(OTHER.into()) };
         Ok(words)

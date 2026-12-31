@@ -636,6 +636,9 @@ fn engine_marks(w: &Workspace, i: &Inputs) -> Vec<Mark> {
                 let line = |d: egui::Vec2| Shape::line_segment([q - d, q + d], Stroke::new(2.0, color));
                 vec![line(vec2(arm, 0.0)), line(vec2(0.0, arm)), crate::overlays::circle_line(q, r, Stroke::new(2.5, color))]
             })));
+        } else if let Some([a, b]) = c.half_axes {
+            let outline = (0..=180).map(|k| (f64::from(k) / 180.0 * std::f64::consts::TAU).sin_cos()).map(|(s, t)| (c.cx + a.0 * t + b.0 * s, c.cy + a.1 * t + b.1 * s));
+            o.push(Mark::Line(LineMark::new(outline.collect()).color(alpha(color, 0.75)).width(1.5).dashed()));
         } else {
             o.push(Mark::Circle { at, radius: Radius::Image(c.r), stroke: Stroke::new(1.5, alpha(color, 0.75)), dashed: true, fill: None });
         }
@@ -661,7 +664,7 @@ fn engine_marks(w: &Workspace, i: &Inputs) -> Vec<Mark> {
         let r = plottracer_core::model::plot_data_format::Rect { x: area.x, y: area.y, width: area.width, height: area.height };
         data_area_corner_markers(&r, DATA_AREA_COLOR, !i.boxing).into_iter().for_each(|m| o.push(own_grip(m)));
     }
-    let markers = s.canvas_markers(&OverlayUi {
+    let mut markers = s.canvas_markers(&OverlayUi {
         mode: i.mode.as_str(),
         calibration_card_open: i.card_open,
         active_handle_key: i.handle.as_deref(),
@@ -671,8 +674,21 @@ fn engine_marks(w: &Workspace, i: &Inputs) -> Vec<Mark> {
         pending_pixel_color: theme::PENDING_MARKER_FILL,
         fallback_color: "#333333",
     });
+    s.number_slices_once(&mut markers);
     let selected_cap: Vec<String> = markers.iter().filter(|m| m.selected == Some(true) && m.kind == Some(MarkerKind::Cap)).map(|m| m.id.clone()).collect();
     markers.into_iter().for_each(|m| o.push(own_grip(m)));
+    for (n, rim, c) in s.slice_numbers() {
+        o.push(Mark::Draw(Arc::new(move |p: &Place| {
+            let (q, c) = (p.at(rim), p.at(c));
+            let at = q + (c - q).normalized() * 13.0;
+            let g = p.painter.layout_no_wrap(n.to_string(), theme::font(11.0), theme::OVERLAY_STROKE);
+            let badge = Rect::from_center_size(at, vec2((g.size().x + 7.0).max(16.0), 16.0));
+            vec![
+                Shape::rect_filled(badge, 8.0, Color32::from_white_alpha(225)),
+                Shape::galley(Align2::CENTER_CENTER.anchor_size(at, g.size()).min, g, theme::OVERLAY_STROKE),
+            ]
+        })));
+    }
     for g in s.category_aid_glyphs() {
         o.push(Mark::Aid(g));
     }

@@ -2,7 +2,8 @@
 //!
 //! The reader returns words with boxes in the straightened band's frame; each word is carried back to figure
 //! pixels and filed under the category its ANCHOR lands in. The anchor is the corner nearest the axis line, not
-//! the center: a rotated label extends away from its tick, and its center drifts further off the longer it is.
+//! the center: a rotated label extends away from its tick, and its center drifts further off the longer it is. A word
+//! further along such a label is followed back along the text to where the labels end (3.8).
 
 use plottracer_core::algorithms::find_lines::geom::js;
 use plottracer_core::model::math_functions::js::trim;
@@ -93,6 +94,9 @@ fn has_letter_or_digit(s: &str) -> bool {
     s.chars().any(|c| c.is_alphabetic() || c.is_numeric())
 }
 
+/// Text that rises this much for each px along the axis is printed at a slant, about 10 degrees.
+const SLANTED: f64 = 0.18;
+
 const STRONG_ENOUGH: f64 = 50.0;
 /// Bounded by two measured cases: bar-ink junk at 0.22 of its category's best, a genuine weaker second line at
 /// 0.43. 0.3 sits between with room on both sides.
@@ -130,23 +134,24 @@ pub fn words_to_ticks(words: &[OcrWord], to_source: impl Fn(f64, f64) -> (f64, f
         .collect();
     // categories in first-seen order, as the TypeScript's Map; sorted by index below
     let mut per_category: Vec<(usize, Vec<Placed>)> = Vec::new();
-    for word in words {
-        let clean = trim(&word.text);
-        if clean.is_empty() || !has_letter_or_digit(clean) {
-            continue;
-        }
-        let b = &word.bbox;
+    let read = || words.iter().map(|w| (w, trim(&w.text))).filter(|(_, t)| !t.is_empty() && has_letter_or_digit(t));
+    // a word's corner nearest the axis line, and how far off that is
+    let anchor_of = |b: &WordBox| {
         let corners = [to_source(b.x0, b.y0), to_source(b.x1, b.y0), to_source(b.x0, b.y1), to_source(b.x1, b.y1)];
-        let mut anchor = corners[0];
-        let mut best = f64::INFINITY;
-        for c in corners {
-            let d = (across(c) - axis_at).abs();
-            if d < best {
-                best = d;
-                anchor = c;
-            }
+        corners.into_iter().map(|c| (c, (across(c) - axis_at).abs())).reduce(|a, c| if c.1 < a.1 { c } else { a }).unwrap()
+    };
+    let ends_at = js::min_of(read().map(|(w, _)| anchor_of(&w.bbox).1));
+    for (word, clean) in read() {
+        let b = &word.bbox;
+        let (anchor, off) = anchor_of(b);
+        let mut at = pick(anchor);
+        // text printed at a slant: back along it to the level the labels end at
+        let (from, to) = (to_source(b.x0, b.y0), to_source(b.x1, b.y0));
+        let (run, rise) = (pick(to) - pick(from), across(to) - across(from));
+        if rise.abs() > SLANTED * run.abs() {
+            at += run / rise.abs() * (off - ends_at) * if rise * (across(anchor) - axis_at) > 0.0 { -1.0 } else { 1.0 };
         }
-        let Some(index) = band_for_anchor(pick(anchor), &bands) else { continue };
+        let Some(index) = band_for_anchor(at, &bands) else { continue };
         let placed = Placed { text: clean.to_string(), conf: word.confidence, mid: (b.y0 + b.y1) / 2.0, height: b.y1 - b.y0, left: b.x0 };
         match per_category.iter_mut().find(|(i, _)| *i == index) {
             Some((_, list)) => list.push(placed),

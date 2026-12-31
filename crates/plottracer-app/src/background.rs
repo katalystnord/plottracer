@@ -4,6 +4,12 @@
 /// Start it. What it finds goes back through a channel of the caller's.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn start(name: &str, work: impl FnOnce() + Send + 'static) -> Result<(), String> {
+    // what it finds goes into the record of the reading it works for
+    let record = plottracer_core::reading_record::current();
+    let work = move || {
+        plottracer_core::reading_record::follow(record);
+        work()
+    };
     std::thread::Builder::new().name(name.into()).spawn(work).map(|_| ()).map_err(|e| e.to_string())
 }
 

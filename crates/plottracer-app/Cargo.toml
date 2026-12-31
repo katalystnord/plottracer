@@ -59,6 +59,7 @@ windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 smithay-clipboard = "0.7.3"
 
 [dev-dependencies]
+serde = "1"
 egui_kittest = { version = "0.38", features = ["eframe", "wgpu"] }
 
 # the program file's icon and version on Windows (MIT)

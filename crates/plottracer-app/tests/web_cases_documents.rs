@@ -96,7 +96,7 @@ fn a_crop_is_named_beside_the_figure_and_saved_with_it() {
     let at = folder("crop").join("p.zip");
     let mut a = App::web("XY");
     a.calibrate_standard();
-    a.press("Edit image (rotate / flip)");
+    a.press("Edit image (crop, rotate, flip, straighten)");
     a.press("Crop\u{2026}");
     a.pull((470.0, 60.0), (640.0, 300.0));
     a.press("Apply crop");
@@ -120,7 +120,7 @@ fn a_page_s_edits_are_recorded_in_order_and_undo_takes_the_last_away() {
     a.assert_says("p.2");
     a.capture();
     a.calibrate_only();
-    a.press("Edit image (rotate / flip)");
+    a.press("Edit image (crop, rotate, flip, straighten)");
     a.press("Rotate \u{21bb}");
     a.press("Flip H");
     let at = a.0.get_by_role_and_label(egui::accesskit::Role::Slider, "Straighten").rect().center();

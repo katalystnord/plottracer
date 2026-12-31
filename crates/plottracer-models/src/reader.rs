@@ -6,7 +6,10 @@ use crate::picture::Picture;
 use crate::runtime::{Gpu, Model, Place, Stop, CANCELLED, OUT_OF_TIME};
 use crate::{figdet, figtype, markers};
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
-use plottracer_engine::figure_type::{suggest_graph_type, OwnModel, OWN};
+use plottracer_core::algorithms::sample_pixel::PixelSource;
+use plottracer_engine::spider_read::{number_places, read_spider, rescale, SpiderRead};
+use plottracer_engine::bar_numbers::{scale_of_bars, NumberAt};
+use plottracer_engine::figure_type::{suggest_graph_type, GraphTypeSuggestion, OwnModel, OWN};
 use plottracer_engine::heatmap_axes::{key_crops, key_from_labels, with_key_labels};
 use plottracer_engine::image_edit::CropRect;
 use plottracer_engine::label_calibration::AxesFromLabels;
@@ -162,6 +165,15 @@ fn rect_of(b: &IBox) -> CropRect {
     CropRect { x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 }
 }
 
+/// A word read with at least this confidence says that the names were read at that angle.
+const SURE_WORD: f64 = 80.0;
+
+/// How many different characters a word has. At a wrong angle a row of names is a comb of strokes, read as "1111111":
+/// long, sure, and one character.
+fn unlike_characters(text: &str) -> f64 {
+    text.chars().filter(|c| !c.is_whitespace()).collect::<std::collections::BTreeSet<char>>().len() as f64
+}
+
 impl Reader {
     pub fn new(dirs: ModelDirs, gpu: Gpu) -> Reader {
         Reader::sharing(dirs, gpu, LastSeen::default())
@@ -239,10 +251,10 @@ impl Reader {
         figtype::classify(side, own, docling, img, stop)
     }
 
-    /// The graph type to suggest for a figure, or None: a figure may have none worth suggesting.
-    pub fn suggest_type(&mut self, img: &Picture, stop: &Stop) -> Result<Option<&'static str>, String> {
+    /// The graph type to suggest for a figure, if it has one worth suggesting.
+    pub fn suggest_type(&mut self, img: &Picture, stop: &Stop) -> Result<GraphTypeSuggestion, String> {
         let (own, docling) = self.classify(&OWN, img, stop)?;
-        Ok(suggest_graph_type(&OWN, &own, &docling).type_id)
+        Ok(suggest_graph_type(&OWN, &own, &docling))
     }
 
     /// The axes of a picture from its labels: the detector finds the plot area and the tick labels, each label's crop
@@ -270,7 +282,21 @@ impl Reader {
         let dets = &with_key_labels(dets, src);
         let crops = key_crops(dets, w, h);
         let key_reads = self.read_crops(img, &crops, stop)?;
-        Ok(AxesFromLabels { key: key_from_labels(dets, &crops, &key_reads, src), ..axes })
+        let mut axes = AxesFromLabels { key: key_from_labels(dets, &crops, &key_reads, src), ..axes };
+        if axes.bars.len() > 1 && !axes.x.ok() && !axes.y.ok() {
+            if let Some(scale) = scale_of_bars(&axes.bars, &self.numbers_on(img, stop)?) {
+                axes.take_bar_scale(&scale);
+            }
+        }
+        Ok(axes)
+    }
+
+    /// Every number printed anywhere on the figure.
+    fn numbers_on(&mut self, img: &Picture, stop: &Stop) -> Result<Vec<NumberAt>, String> {
+        let whole = IBox { x0: 0.0, y0: 0.0, x1: img.width as f64, y1: img.height as f64 };
+        let Some(crop) = crop_for_ocr(img.data, img.width, img.height, &rect_of(&whole), 0) else { return Ok(Vec::new()) };
+        let words = unless_ended(self.read_crop(&crop, true, stop), stop)?.map(|r| r.words).unwrap_or_default();
+        Ok(words.iter().filter_map(|w| NumberAt::read(&w.text, ibox(&w.bbox))).collect())
     }
 
     /// Each label's reads, one a turn.
@@ -322,6 +348,33 @@ impl Reader {
         Ok(read.words.into_iter().map(|w| plottracer_engine::legend_read::OcrWord { bbox: home(&w.bbox), text: w.text }).collect())
     }
 
+    /// The center and the axes of a spider chart: from all the words of the figure, and where those have no scale from
+    /// the number of each ring, looked for where it stands.
+    pub fn read_spider_axes(&mut self, img: &Picture, stop: &Stop) -> Result<Option<SpiderRead>, String> {
+        let whole = CropRect { x: 0.0, y: 0.0, width: img.width as f64, height: img.height as f64 };
+        let mut words = self.read_region_words(img, &whole, false, stop)?;
+        let src = PixelSource { data: img.data, width: img.width, height: img.height };
+        let Some(mut read) = read_spider(&src, &words) else { return Ok(None) };
+        if read.center.is_some() {
+            return Ok(Some(read));
+        }
+        for side in number_places(&src, &read, &words) {
+            let had = words.len();
+            for (place, crop) in side {
+                let crop = upscale_for_ocr(&crop, OCR_MIN_HEIGHT);
+                let Some(crop) = Picture::new(&crop.data, crop.width, crop.height) else { continue };
+                let text = self.read_text(&crop, true, stop)?.text;
+                words.extend(place.number(&text));
+            }
+            rescale(&src, &mut read, &words);
+            if read.center.is_some() {
+                break;
+            }
+            words.truncate(had);
+        }
+        Ok(Some(read))
+    }
+
     /// One contour label, already turned upright, isolated and margined. Confidence is 0 to 1.
     pub fn read_label_crop(&mut self, crop: &Picture, stop: &Stop) -> Result<(String, f64), String> {
         let r = self.read_text(crop, true, stop)?;
@@ -333,38 +386,54 @@ impl Reader {
     /// comparable, because the number of words changes with the angle.
     pub fn read_band(&mut self, img: &Picture, band: &Band, stop: &Stop) -> Result<BandReading, String> {
         let crop = crop_for_ocr(img.data, img.width, img.height, &band.rect, 0).ok_or("That box is not on the figure.")?;
-        let straightened = |radians: f64| {
+        let straightened = |radians: f64, larger: usize| {
             let s = deskew_band(&crop.data, crop.width, crop.height, radians);
             let up = upscale_for_ocr(&OcrCrop { data: s.data.clone(), width: s.width, height: s.height }, OCR_MIN_HEIGHT);
+            let up = if up.height == s.height { upscale_by(&up, larger) } else { up };
             (s, up)
         };
+        let mut larger = 1;
         let angle = match band.angle_radians {
             Some(a) => a,
             None => {
                 let mut ended = None;
-                let found = find_band_angle(
-                    |radians| {
-                        if ended.is_some() {
-                            return 0.0;
-                        }
-                        match unless_ended(self.read_crop(&straightened(radians).1, false, stop), stop) {
-                            Ok(r) => r.map_or(0.0, |r| r.words.iter().map(|w| w.confidence * js_len(&w.text)).sum()),
-                            Err(e) => {
-                                ended = Some(e);
-                                0.0
+                let mut look = |larger: usize, sure: &mut bool| {
+                    find_band_angle(
+                        |radians| {
+                            if ended.is_some() {
+                                return 0.0;
                             }
-                        }
-                    },
-                    15.0,
-                    5.0,
-                );
+                            match unless_ended(self.read_crop(&straightened(radians, larger).1, false, stop), stop) {
+                                Ok(r) => r.map_or(0.0, |r| {
+                                    *sure |= r.words.iter().any(|w| w.confidence >= SURE_WORD && unlike_characters(&w.text) >= 2.0);
+                                    r.words.iter().map(|w| w.confidence * unlike_characters(&w.text)).sum()
+                                }),
+                                Err(e) => {
+                                    ended = Some(e);
+                                    0.0
+                                }
+                            }
+                        },
+                        15.0,
+                        5.0,
+                    )
+                };
+                let mut sure = false;
+                let mut found = look(1, &mut sure);
+                // small print is overlooked at its own size, and strokes are read for it at a wrong angle
+                if !sure {
+                    if let Some(again) = look(2, &mut sure).filter(|_| sure) {
+                        found = Some(again);
+                        larger = 2;
+                    }
+                }
                 if let Some(e) = ended {
                     return Err(e);
                 }
                 found.ok_or(EMPTY_AT_ANY_ANGLE)?.radians
             }
         };
-        let (straight, scaled) = straightened(angle);
+        let (straight, scaled) = straightened(angle, larger);
         let factor = if straight.height == 0 { 1.0 } else { scaled.height as f64 / straight.height as f64 };
         let words: Vec<OcrWord> = self
             .read_crop(&scaled, false, stop)?
@@ -408,11 +477,6 @@ fn unless_ended<T>(r: Result<T, String>, stop: &Stop) -> Result<Option<T>, Strin
 
 fn ibox(b: &WordBox) -> IBox {
     IBox { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }
-}
-
-/// A trimmed string's length as JavaScript counts it.
-fn js_len(s: &str) -> f64 {
-    plottracer_core::model::math_functions::js::trim(s).encode_utf16().count() as f64
 }
 
 /// The recognizer's characters, held as code points; 0 is the blank between two of the same letter.

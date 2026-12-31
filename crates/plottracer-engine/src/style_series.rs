@@ -63,10 +63,13 @@ fn end_to_end(extents: &[(f64, f64)], mut mine: Vec<usize>) -> (Vec<usize>, Vec<
     (kept, alongside)
 }
 
+/// A piece at the end of a line this many times as long can be of something else.
+const SPECK: f64 = 10.0;
+
 /// The pieces, by their two ends, of the one line a legend entry with an ink of its own names, in order along x. A
 /// piece that stands upright is none: in a gap of the line it is an error bar or a rule in the same ink. Nor is one
 /// the line would leave its way for further, up and down, than the piece is long: that is of something else in this
-/// ink. New in the Rust app.
+/// ink; a speck at either end is that where it is further off than it is long. New in the Rust app.
 pub fn pieces_of_one_line(pieces: &[[[f64; 2]; 2]]) -> Vec<usize> {
     let ends: Vec<[[f64; 2]; 2]> = pieces.iter().map(|&[a, b]| if a[0] <= b[0] { [a, b] } else { [b, a] }).collect();
     let extents: Vec<(f64, f64)> = ends.iter().map(|[a, b]| (a[0], b[0])).collect();
@@ -75,8 +78,19 @@ pub fn pieces_of_one_line(pieces: &[[[f64; 2]; 2]]) -> Vec<usize> {
     let detour = |w: &[usize]| step(w[0], w[1]) + step(w[1], w[2]) - step(w[0], w[2]) - (extents[w[1]].1 - extents[w[1]].0);
     loop {
         let worst = line.windows(3).enumerate().map(|(k, w)| (detour(w), k + 1)).filter(|d| d.0 > 0.0).max_by(|a, b| a.0.total_cmp(&b.0));
-        let Some((_, k)) = worst else { return line };
-        line.remove(k);
+        if let Some((_, k)) = worst {
+            line.remove(k);
+            continue;
+        }
+        // and one at either end is none that is further from the line than it is long
+        let long = |i: usize| (extents[i].1 - extents[i].0).hypot(ends[i][1][1] - ends[i][0][1]);
+        let n = line.len();
+        let far = [(0, 1), (n.wrapping_sub(1), n.wrapping_sub(2))].into_iter().filter(|_| n >= 2).find(|&(e, next)| {
+            let i = line[e];
+            long(i) * SPECK < extents[line[n - 1]].1 - extents[line[0]].0 && step(line[e.min(next)], line[e.max(next)]) > long(i)
+        });
+        let Some((e, _)) = far else { return line };
+        line.remove(e);
     }
 }
 

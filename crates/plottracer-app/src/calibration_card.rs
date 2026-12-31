@@ -13,7 +13,7 @@ use plottracer_engine::category_tick_overlay::category_stage_line;
 use plottracer_engine::heatmap_run::heatmap_grid_summary;
 
 /// Said on hover of the greyed button.
-pub const AUTO_AXES_GREYED: &str = "Reads the axes of an XY, contour, heatmap, histogram or bar-family figure; this graph type is calibrated by hand.";
+pub const AUTO_AXES_GREYED: &str = "Reads the axes of an XY, contour, heatmap, histogram, bar-family or spider figure and the outline of a pie; this graph type is calibrated by hand.";
 
 /// The size of everything on the card but its headings.
 const TEXT: f32 = 12.0;
@@ -295,7 +295,7 @@ impl PlotTracerApp {
     fn auto_axes_button(&mut self, ui: &mut Ui, width: f32) {
         let applies = self.w.auto_axes_apply();
         let busy = self.auto_axes.busy();
-        let words = if busy { "Detecting the axes\u{2026}" } else { "Automatic axis detection" };
+        let words = if busy { "Detecting the axes\u{2026}" } else if self.w.is_pie() { "Automatic outline detection" } else { "Automatic axis detection" };
         let r = auto_button(ui, applies && !busy, vec2(width.max(160.0), 20.0), small(words));
         let r = if applies { r } else { r.on_disabled_hover_text(AUTO_AXES_GREYED) };
         if r.clicked() {
@@ -535,13 +535,14 @@ impl PlotTracerApp {
 
     /// What the whole figure has one of: a pie's total, a recorder's start time.
     fn global_fields(&mut self, ui: &mut Ui) {
-        let fields = self.w.session.get_config().global_fields.clone();
+        let mut fields = self.w.session.get_config().global_fields.clone();
+        fields.retain(|f| f.only_when.is_none_or(|k| option_bool(self.w.session.get_options(), k)));
         ui.horizontal_wrapped(|ui| {
             for f in fields {
                 let mut text = self.w.session.get_global_field_values().get(f.key).cloned().unwrap_or_default();
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.label(secondary(format!("{}:", f.label)));
-                let r = ui.add(TextEdit::singleline(&mut text).font(theme::font(TEXT)).desired_width(130.0).margin(vec2(3.0, 2.0)));
+                let r = ui.add(TextEdit::singleline(&mut text).font(theme::font(TEXT)).desired_width(if f.default_value.is_some() { 56.0 } else { 130.0 }).margin(vec2(3.0, 2.0)));
                 name(ui, &r, f.label);
                 if r.changed() {
                     self.w.set_global_field(f.key, &text);

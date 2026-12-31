@@ -45,7 +45,7 @@ figure is read from its drawing, exactly, by the tools that can (Find lines,
 markers, bars, the axes' labels), and past 100% zoom it is redrawn sharp.
 
 **Edit image** (`1`) turns and trims the figure: **Rotate ↺ / ↻** and **Flip
-H / V** in quarter turns, **Crop** to a dragged rectangle (the area to keep), and
+H / V** in quarter turns, **Crop...** to a dragged rectangle (the area to keep; then **Apply crop**), and
 **Straighten** a scan by up to 15 degrees with the slider and **Apply**.
 **Auto-straighten** sets the angle from the X axis's calibration points once an XY
 chart is calibrated. Calibration points, data points and measurements move with the
@@ -138,6 +138,9 @@ bar says no calibration points could be fixed, with the warning triangle. A
 message with the warning triangle stays until you pick another tool, open another
 figure or change the graph type.
 
+Where the numbers along an axis do not fit the scale read from them, or where it rests on two numbers only, that is said:
+compare the scale with the figure before you use the data.
+
 **A broken axis** leaves out a stretch, marked by two slashes or a gap. Tick **Broken X**
 or **Broken Y** (**Broken axis** where there is one value axis) and three steps join the
 walk: the **break** itself, and two labeled ticks **past** it. Each side is then read by
@@ -171,7 +174,16 @@ printed, such as `12°30'W`, and are recorded as decimal degrees. Log and date a
 are options on the card.
 When every reference is placed, press **Calibrate**. The card shows **Calibrated ✓**.
 
-**Pie and donut charts** are calibrated from the **outline**, not from the center.
+**Pie and donut charts** are read by two buttons. **Automatic outline detection** places points on the rim; press
+**Calibrate**, and **Auto-extract all slices** finds the edges of every slice, names the slices from the legend or from
+what is printed beside them. A number printed on a slice is its value where it is what is drawn. Where it is not, it is
+listed under **Places to check** with both numbers, and so is a sum that is not 100. One slice pulled out of the pie is
+measured between the edges of its two neighbors. Tilted pies, half pies, gauges and pies whose slices all stand apart are
+read the same way: the options and numbers below are filled in from what was measured. Where a figure has several pies, add
+a graph for each; the button takes the next one that has none. A donut of several rings is read by hand, as follows, and so
+is anything you want to correct.
+
+By hand a pie is calibrated from the **outline**, not from the center.
 Click three or more points around the rim - three fit a circle exactly, five or more
 fit an ellipse and let the app tell you how well the rim really is one - and the
 center is worked out from them. Nothing asks you to click the middle, because a
@@ -192,7 +204,10 @@ Then two numbers, both prefilled with the answer for an ordinary pie:
 Tick **Tilted / 3D pie** for a chart drawn in perspective. The top face of a 3D pie
 is a complete ellipse - the extrusion hides none of it - so it is fully recoverable,
 and it matters: read flat, a tilted 7% slice can read 13%, *and the slices still sum
-to 100*, so nothing looks wrong.
+to 100*, so nothing looks wrong. In true perspective the slices meet a little above
+the middle of that ellipse. **Slices meet above the middle (%)** says how far, in
+percent of its half height; it is measured for you, and `0` is a pie drawn without
+perspective.
 
 Capture one click per boundary. Slices share their edges, so the click that closes
 one sector opens the next - a ten-slice pie is ten clicks, not twenty, and no line
@@ -276,7 +291,8 @@ the graph type is grayed).
   be two entries', or is none's, is a place to check. Scatter series
   in one ink, and lines in one ink where the legend shows each with a marker of its
   own, are told apart by their **markers**: each marker goes to the entry
-  whose legend marker it looks like, and the markers are the series' points. An
+  whose legend marker it looks like, and the markers are the series' points. A line that was found in pieces is followed
+  along its own ink from one to the next; where nothing is drawn between them, the gap is marked **bridged**. An
   entry whose markers look nearly as much like another entry's has one place to check
   saying how many (move any that are wrong with **Move selected to**), and so has one
   with markers like none in the legend. A short report
@@ -293,6 +309,11 @@ the graph type is grayed).
   legend inside the plot, an annotation) is not a series. Series drawn in one ink
   come out as one series; mark the legend to have them told apart. On a **Spider**
   chart the figure's own web is searched, with no legend needed.
+  On a **bar chart** a number printed on a bar, or at its end, is the bar's value where it is what is drawn. Where one is
+  not, the bar keeps what was measured and **Places to check** has both numbers. Where the value axis has no numbers, those
+  on the bars give its scale. A category where no bar is seen is listed too.
+  On a line or scatter chart, words recognized in the plot are left out. One that is still read as data can be deleted, or
+  masked with **Mask an area** before you extract.
   On a **Heatmap** it reads the grid, the names beside it and every cell off the color
   key, as one Undo step; a name you already wrote is kept.
 - **Find individual series**: the **Series** row picks the series to read into
@@ -344,8 +365,15 @@ its row shows a dash until you place the other.
 **Color trace also works on Bar, Histogram and Span chart**, for the
 same reason: the blob's own *bounding box* is its two ends, so nothing is
 averaged or centroided away. It is grayed out for **Heatmap**, **Line**
-(categorical X) and **Pie / Donut** - a matrix, a categorical point and a slice
-are none of them a bounding box - so those are placed by hand with the loupe.
+(categorical X) and **Pie / Donut**: a matrix, a categorical point and a slice
+are none of them a bounding box. A pie and a heatmap have readers of their own, and a
+Line is read whole:
+
+**A line over names is read at each name.** On a **Line** figure, whose bottom axis
+carries names instead of numbers, **Auto-extract all series** follows each line and
+records its height at every name, one point to a name. Lines may cross, and names
+may be printed at a slant; each keeps its own words. One point by itself is placed
+with one click, as before.
 
 **The rows of a forest plot are read whole.** On a **Forest plot**, Auto-extract and
 Color trace find the marker of every row and both ends of its interval. The marker is
@@ -1116,6 +1144,9 @@ plottracer read figures/*.png --out read --to xlsx   read each picture, save a p
 plottracer --help                                    every option
 ```
 
+Error bars and bands are recorded with the values. A picture does not say whether they are a standard deviation or
+something else, so their columns are called Error; `--errors SD` gives them the name the caption uses.
+
 **export** writes the same file as the Export menu set to every series, with the digits and the decimal point the menu has
 from the start, one for each figure of a project. The formats are
 csv, tsv, json, ods, xlsx, latex, matlab, python and r. `--out` names a folder, or the file when there is one; `--out -`
@@ -1126,7 +1157,8 @@ such as `--x-values 0.5`, gives one table at common X values.
 **read** does what the automatic buttons do: it recognizes the graph type (or takes yours from `--type`; bubbles, mosaics,
 stacked bars, candlesticks and forest plots are told by their marks), detects the axes
 and the legend, takes the names printed along a category axis, and extracts the series. It saves a project for each picture, to open and check, and prints what is
-worth checking in it, such as a second Y axis whose series it read on the first one. With `--out -` or a file for `--out`
+worth checking in it, such as a second Y axis whose series it read on the first one. After several pictures it names
+those that have something to check, which are the ones to open first. With `--out -` or a file for `--out`
 you get the data alone. A picture whose axes it cannot read is named, with the reason, and gets no file.
 
 On Windows, `start /wait plottracer ...` makes the command prompt wait until it is done.

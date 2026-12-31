@@ -1,6 +1,7 @@
 //! `plottracer export` and `plottracer read`: the window's own work without a window
 //! (`docs/v3.2-command-line-cases.md`). What is written comes from the same code as the Export menu and Save Project.
 
+use plottracer_core::reading_record;
 use crate::app::PlotTracerApp;
 use crate::dialogs::write_whole;
 use crate::documents::{read_file, stem, Door};
@@ -30,8 +31,12 @@ pub const HELP: &str = "PlotTracer reads the data out of the figures of papers.
                     Otherwise each file is written beside the one it comes from. With read, a file or - gets
                     what --to names and no project is saved
   --overwrite       replace files that are there already
+  --record          for read: also save how the figure was read, step by step, as NAME.reading.json, to see where a
+                    reading went wrong
   --type TYPE       for read: the graph type, instead of the one recognized. One of
                     TYPES
+  --errors NAME     for read: what the caption calls the error bars or the band, such as SD. Without it their
+                    columns are called Error
   --x-values every  one table with every series' Y at the X values of all of them
   --x-values STEP   one table at even steps of X; on a log axis so many a decade, on a date axis every so many days
   --full-precision  every digit, not those the figure's pixels support
@@ -83,7 +88,9 @@ struct Wish {
     to: Option<To>,
     out: Option<String>,
     overwrite: bool,
+    record: bool,
     kind: Option<String>,
+    errors: Option<String>,
     x_values: XValues,
     full_precision: bool,
     decimal_comma: bool,
@@ -122,6 +129,7 @@ fn understood(args: &[String]) -> Result<Wish, String> {
                 w.to = Some(To::from_text(&v).ok_or(format!("There is no format \"{v}\". The formats are csv, tsv, json, ods, xlsx, latex, matlab, python, r and project."))?);
             }
             "--out" => w.out = Some(value("a file or a folder")?),
+            "--errors" => w.errors = Some(value("a name, such as SD")?.trim().to_string()).filter(|n| !n.is_empty()),
             "--type" => {
                 let v = value("a graph type")?;
                 // as the window calls it; projects keep the name the type had before it held areas
@@ -140,6 +148,7 @@ fn understood(args: &[String]) -> Result<Wish, String> {
                 };
             }
             "--overwrite" => w.overwrite = true,
+            "--record" => w.record = true,
             "--full-precision" => w.full_precision = true,
             "--decimal-comma" => w.decimal_comma = true,
             _ => return Err(format!("There is no option {name}.")),
@@ -153,6 +162,9 @@ fn understood(args: &[String]) -> Result<Wish, String> {
     }
     if w.kind.is_some() && !w.read {
         return Err("--type is for read: a project knows its graph type.".into());
+    }
+    if w.record && !w.read {
+        return Err("--record is for read: it says how a figure was read.".into());
     }
     if let Some(out) = w.out.as_deref().filter(|o| *o != "-") {
         // the name says the format, where it names a file
@@ -207,6 +219,8 @@ struct Run<'a> {
     out: &'a mut dyn Write,
     err: &'a mut dyn Write,
     written: HashSet<PathBuf>,
+    /// The figures read with something to check.
+    to_check: Vec<PathBuf>,
 }
 
 /// Do as the arguments say. `models` is asked for only when a picture is to be read. Gives the exit code.
@@ -236,7 +250,7 @@ pub fn run(args: &[String], models: impl FnOnce() -> Models, out: &mut dyn Write
     }
     let models = wish.read.then(models);
     let wish = Wish { files: files.clone(), ..wish };
-    let mut run = Run { wish, out, err, written: HashSet::new() };
+    let mut run = Run { wish, out, err, written: HashSet::new(), to_check: Vec::new() };
     let mut failed = 0;
     for f in &files {
         let done = match &models {
@@ -250,8 +264,35 @@ pub fn run(args: &[String], models: impl FnOnce() -> Models, out: &mut dyn Write
     }
     if files.len() > 1 {
         let _ = writeln!(run.err, "{} of {} done.", files.len() - failed, files.len());
+        // of 145 published figures, 78% of those with nothing to check were read right, and 32% of the others
+        if models.is_some() {
+            let sure = files.len() - failed - run.to_check.len();
+            let look = match run.to_check.len() { 0 => ".".into(), 1 => ". Look first at this one:".into(), n => format!(". Look first at these {n}:") };
+            let _ = writeln!(run.err, "Read with nothing to check: {sure}{look}");
+            for f in &run.to_check {
+                let _ = writeln!(run.err, "  {}", f.display());
+            }
+        }
     }
     i32::from(failed > 0)
+}
+
+const RIGHT_UNREAD: &str = "check: there is a second Y axis at the right, and its series were read on the numbers of the left one. Open the project, add a graph for that axis and read them on it.";
+
+/// What came of the axis at the right.
+enum Right {
+    /// Its series, and the places to check about them.
+    Read(Vec<String>, Vec<String>),
+    /// It has the numbers of the left one: the same axis, drawn twice.
+    SameNumbers,
+    /// The figure says by color whose it is, but the axis or its series could not be read.
+    NotRead,
+    /// No color says whose it is.
+    NotTold,
+}
+
+fn place_texts(app: &PlotTracerApp) -> Vec<String> {
+    app.w.extraction.places.iter().map(|p| format!("check: {}", app.w.place_text(p))).collect()
 }
 
 impl Run<'_> {
@@ -277,6 +318,35 @@ impl Run<'_> {
     }
 
     fn read(&mut self, file: &Path, models: &Models) -> Result<(), String> {
+        if !self.wish.record {
+            return self.read_in(file, models);
+        }
+        reading_record::start();
+        let read = self.read_in(file, models);
+        let steps = reading_record::take();
+        // a figure that could not be read is the one whose record is wanted most
+        let said = serde_json::json!({ "figure": file.file_name().map(|n| n.to_string_lossy()), "refused": read.as_ref().err(), "steps": steps });
+        let recorded = self.put_record(file, said.to_string().as_bytes());
+        read.and(recorded)
+    }
+
+    /// The record goes beside what is written of the figure.
+    fn put_record(&mut self, file: &Path, bytes: &[u8]) -> Result<(), String> {
+        let folder = match self.wish.out.as_deref().filter(|o| *o != "-") {
+            Some(_) if self.wish.one_place().is_some() => Path::new(self.wish.out.as_deref().unwrap_or("")).parent().unwrap_or(Path::new("")).to_path_buf(),
+            Some(o) => PathBuf::from(o),
+            None => file.parent().unwrap_or(Path::new("")).to_path_buf(),
+        };
+        let path = folder.join(format!("{}.reading.json", file.file_stem().unwrap_or_default().to_string_lossy()));
+        if path.exists() && !self.wish.overwrite {
+            return Err(format!("{} is there already. --overwrite replaces it.", path.display()));
+        }
+        std::fs::create_dir_all(&folder).and_then(|()| write_whole(&path, bytes)).map_err(|e| format!("{} could not be written: {e}", path.display()))?;
+        let _ = writeln!(self.err, "{}", path.display());
+        Ok(())
+    }
+
+    fn read_in(&mut self, file: &Path, models: &Models) -> Result<(), String> {
         let mut app = PlotTracerApp::default();
         app.use_models(models.clone());
         app.open_picture(file)?;
@@ -320,7 +390,7 @@ impl Run<'_> {
             return Err(format!("not read, as {kind}. {why}"));
         }
         // the window says there what to press; here it is one of the places to check
-        let second_axis = std::mem::take(&mut app.w.second_axis);
+        let second_axis = app.w.second_axis;
         for said in refused.into_iter().chain(app.w.notice.take().filter(|_| !second_axis)) {
             self.say(file, &said);
         }
@@ -330,20 +400,54 @@ impl Run<'_> {
         if let Some(names) = app.w.calib.name_offer.clone() {
             app.w.use_names(&names);
         }
-        if !app.w.is_heatmap() {
-            // a figure without a legend is an ordinary one: that none was found is no news here
-            app.w.run_now(RunKind::DetectLegend);
-            app.w.extraction.said.refusal = None;
+        let axis_doubted = app.w.axis_doubted;
+        let picked = self.wish.kind.is_some() || app.w.suggestion.shown.is_some();
+        let mut said = self.series_of(&mut app);
+        let mut places = place_texts(&app);
+        if second_axis {
+            match self.at_the_right(&mut app) {
+                Right::Read(more, their_places) => {
+                    said.extend(more);
+                    places.extend(their_places);
+                }
+                Right::SameNumbers => (said, places) = self.all_on_the_left(&mut app),
+                Right::NotRead => {
+                    (said, places) = self.all_on_the_left(&mut app);
+                    said.push(RIGHT_UNREAD.into());
+                }
+                Right::NotTold => said.push(RIGHT_UNREAD.into()),
+            }
         }
-        app.w.run_now(RunKind::AutoExtract);
-        let found = &app.w.extraction;
-        // its last words are about the window: where the places are listed, and Undo
-        let mut said: Vec<String> = found.said.auto.iter().flatten().filter(|s| !s.contains("Undo ")).cloned().collect();
-        // where they disagree is in the places below
-        said.extend(found.said.check.iter().map(|t| t.replace(", listed under Places to check", "")));
-        said.extend(found.said.refusal.clone().or_else(|| app.w.calib.refusal.clone()));
-        said.extend(second_axis.then(|| "check: there is a second Y axis at the right, and its series were read on the numbers of the left one. Open the project, add a graph for that axis and read them on it.".to_string()));
-        said.extend(found.places.iter().map(|p| format!("check: {}", app.w.place_text(p))));
+        // each pie of a figure in a graph of its own
+        let pies = if app.w.is_pie() { app.w.image.clone().and_then(|i| app.w.pies_on(&i).ok()).map_or(1, |p| p.len()) } else { 1 };
+        if pies > 1 {
+            said.retain(|s| !s.starts_with("This is pie "));
+            said.insert(0, format!("Pie 1 of {pies}, each in a graph of its own:"));
+        }
+        for i in 1..pies {
+            let new = crate::graphs::NewGraph { kind: "pie".into(), shared: plottracer_engine::graphs::SharedAxes::None };
+            app.w.add_graph(&new)?;
+            let refused = axes(&mut app);
+            said.push(format!("Pie {} of {pies}:", i + 1));
+            said.extend(refused);
+            if app.w.session.is_calibrated() {
+                app.w.commit();
+                said.extend(self.series_of(&mut app).into_iter().filter(|s| !s.starts_with("This is pie ")));
+                places.extend(place_texts(&app));
+                app.w.commit();
+            }
+        }
+        app.w.switch_to_graph(0);
+        said.extend(places);
+        let doubt = |s: &String| s.starts_with("check: ") || s.contains(", see Places to check") || s.contains("they disagree at");
+        if said.iter().any(doubt) || !picked || axis_doubted {
+            self.to_check.push(file.to_path_buf());
+        }
+        reading_record::note("recorded", || {
+            let of = |s: &plottracer_core::model::dataset::Dataset| serde_json::json!({ "name": s.name, "points": s.all_points().iter().map(|p| [p.x, p.y]).collect::<Vec<_>>() });
+            serde_json::json!(app.w.session.all_series().iter().map(of).collect::<Vec<_>>())
+        });
+        reading_record::note("read", || serde_json::json!({ "as": kind, "said": said }));
         self.say(file, &format!("read as {kind}"));
         for s in said {
             let _ = writeln!(self.err, "  {s}");
@@ -357,6 +461,84 @@ impl Run<'_> {
             made.extend(self.make(&mut app, file, to)?);
         }
         self.put(file, made)
+    }
+
+    /// The series the axis at the right has the color of, read on it in a graph of their own.
+    fn at_the_right(&self, app: &mut PlotTracerApp) -> Right {
+        let told = |w: &crate::workspace::Workspace| w.extraction.said.auto.iter().flatten().any(|s| s.contains("read on the axis at the right"));
+        if !told(&app.w) {
+            return Right::NotTold;
+        }
+        // over bars, what is on the other axis is a line
+        let kind = if app.w.config_id == "bar" { "categorical".to_string() } else { app.w.config_id.clone() };
+        let new = crate::graphs::NewGraph { kind, shared: plottracer_engine::graphs::SharedAxes::Along };
+        if app.w.add_graph(&new).is_err() {
+            return Right::NotRead;
+        }
+        app.detect_axes(&egui::Context::default());
+        app.wait_for_the_readers();
+        let refused = app.w.calib.refusal.take();
+        app.w.notice = None;
+        app.w.run_calibration();
+        let last = app.w.graphs.list.len() - 1;
+        let mut said = Vec::new();
+        if refused.is_none() && app.w.session.is_calibrated() {
+            app.w.commit();
+            said = self.series_of(app);
+        }
+        if app.w.graph_points(last) == 0 {
+            app.w.delete_graph(last);
+            // the axis at the right with the numbers of the left one is the same axis drawn twice
+            return if refused.is_some_and(|r| r.starts_with("The axes found are those of")) { Right::SameNumbers } else { Right::NotRead };
+        }
+        let places = place_texts(app);
+        app.w.commit();
+        app.w.switch_to_graph(0);
+        // what the first said of these series is done
+        said.retain(|s| !s.contains("read on the axis at the left"));
+        said.insert(0, "On the axis at the right, in a graph of their own:".into());
+        Right::Read(said, places)
+    }
+
+    /// Every series on the axis at the left, whatever its color says.
+    fn all_on_the_left(&self, app: &mut PlotTracerApp) -> (Vec<String>, Vec<String>) {
+        app.w.second_axis = false;
+        let said = self.series_of(app);
+        (said, place_texts(app))
+    }
+
+    /// The series of the graph in hand, by its legend, and what was said of them.
+    fn series_of(&self, app: &mut PlotTracerApp) -> Vec<String> {
+        if !app.w.is_heatmap() {
+            // a figure without a legend is an ordinary one: that none was found is no news here
+            app.w.run_now(RunKind::DetectLegend);
+            app.w.extraction.said.refusal = None;
+        }
+        app.w.run_now(RunKind::AutoExtract);
+        let errors = self.error_bars_seen(app);
+        let found = &app.w.extraction;
+        // its last words are about the window: where the places are listed, and Undo
+        let mut said: Vec<String> = found.said.auto.iter().flatten().filter(|s| !s.contains("Undo ")).cloned().collect();
+        // where they disagree is in the places below
+        said.extend(found.said.check.iter().map(|t| t.replace(", listed under Places to check", "")));
+        said.extend(errors);
+        said.extend(found.said.refusal.clone().or_else(|| app.w.calib.refusal.clone()));
+        said
+    }
+
+    /// The error bars and bands the figure has are recorded too; the window asks for their name first. What was
+    /// said of them.
+    fn error_bars_seen(&self, app: &mut PlotTracerApp) -> Vec<String> {
+        app.w.error_bars.base_name = self.wish.errors.clone().unwrap_or_else(|| "Error".into());
+        if !app.w.record_error_bars_seen() {
+            return Vec::new();
+        }
+        let mut said: Vec<String> = app.w.error_bars.found.iter().flatten().map(|(t, _)| t.replace(", listed in Places to check", "")).collect();
+        said.extend(app.w.error_bars.notice.take());
+        if self.wish.errors.is_none() && !said.is_empty() {
+            said.push("The picture does not say what the error bars are, so their columns are called Error. --errors SD, or what the caption calls them, names them.".into());
+        }
+        said
     }
 
     fn make(&mut self, app: &mut PlotTracerApp, file: &Path, to: To) -> Result<Vec<Made>, String> {

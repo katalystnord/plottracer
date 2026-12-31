@@ -222,11 +222,15 @@ fn case_8_rows_at_common_x_values() {
 fn case_9_10_and_11_pictures_are_read_into_projects_to_check() {
     let d = folder("read");
     let of = |n: &str| repo().join(format!("samples/{n}.png"));
-    let (lines, pie, bars) = (of("xy-multiseries-modulus"), of("pie-filler-composition"), of("bar-grouped-viability"));
+    let (lines, pie, bars) = (of("xy-multiseries-modulus"), of("pie-tilted-market-segments"), of("bar-grouped-viability"));
     let r = run(&["read", at(&lines), at(&pie), at(&bars), "--to", "csv", "--out", at(&d)]);
     assert_eq!(r.code, 1);
-    assert!(r.err.contains("pie-filler-composition.png: not read, as Pie") && r.err.contains("2 of 3 done"), "{}", r.err);
-    assert!(!d.join("pie-filler-composition.zip").exists());
+    assert!(r.err.contains("pie-tilted-market-segments.png: not read, as Pie") && r.err.contains("2 of 3 done"), "{}", r.err);
+    // the figure whose lines have markers is one to look at, the bars are not, and the pie was not read
+    let last = r.err.split("2 of 3 done.").nth(1).unwrap();
+    assert!(last.contains("Read with nothing to check: 1. Look first at this one:\n  ") && last.contains("xy-multiseries-modulus.png"), "{last}");
+    assert!(!last.contains("bar-grouped") && !last.contains("pie-tilted"), "{last}");
+    assert!(!d.join("pie-tilted-market-segments.zip").exists());
     assert!(!r.err.contains("capturing"), "nothing is said of a window there is not: {}", r.err);
     assert!(r.err.contains("check: Blend A has 9 markers") && !r.err.contains("Undo"), "{}", r.err);
     let mut app = opened(&d.join("xy-multiseries-modulus.zip"));
@@ -234,6 +238,27 @@ fn case_9_10_and_11_pictures_are_read_into_projects_to_check() {
     assert_eq!(names, ["Blend A", "Blend B", "Blend C", "Blend D"]);
     assert_eq!(read(&d.join("xy-multiseries-modulus.csv")), text(&mut app, CSV));
     assert_eq!(opened(&d.join("bar-grouped-viability.zip")).w.config_id, "bar");
+}
+
+#[test]
+fn case_17_a_record_says_how_a_figure_was_read_and_changes_nothing() {
+    let (with, without) = (folder("record"), folder("no-record"));
+    let (lines, pie) = (repo().join("samples/xy-multiseries-modulus.png"), repo().join("samples/pie-tilted-market-segments.png"));
+    run(&["read", at(&lines), "--to", "csv", "--out", at(&without)]);
+    assert!(!without.join("xy-multiseries-modulus.reading.json").exists(), "only where it is asked for");
+    run(&["read", at(&lines), at(&pie), "--to", "csv", "--out", at(&with), "--record"]);
+    assert_eq!(read(&with.join("xy-multiseries-modulus.csv")), read(&without.join("xy-multiseries-modulus.csv")));
+    let record = |n: &str| serde_json::from_str::<Value>(&read(&with.join(format!("{n}.reading.json")))).unwrap();
+    let r = record("xy-multiseries-modulus");
+    let step = |n: &str| r["steps"].as_array().unwrap().iter().filter(|s| s["step"] == n).map(|s| s["what"].clone()).collect::<Vec<_>>();
+    assert!(step("axes")[0]["x"]["pairs"].as_array().unwrap().len() >= 2);
+    let named: Vec<Value> = step("series to read")[0]["entries"].as_array().unwrap().iter().map(|e| e["name"].clone()).collect();
+    assert_eq!(named, ["Blend A", "Blend B", "Blend C", "Blend D"]);
+    assert!(step("pieces").len() >= 4 && step("line").iter().any(|l| l["said"] == "kept"));
+    assert_eq!(step("recorded")[0].as_array().unwrap().len(), 4);
+    // the figure that could not be read is the one whose record is wanted most
+    assert!(record("pie-tilted-market-segments")["refused"].as_str().unwrap().contains("not read, as Pie"));
+    assert_eq!(run(&["export", at(&lines), "--to", "csv", "--record"]).code, 2);
 }
 
 /// The shell of Windows hands the star on as it is.
@@ -410,6 +435,7 @@ fn a_figure_s_marks_say_what_type_it_is() {
         ("bar-hatched-extraction-yield", "Bar"),
         ("bar-box-plot-lap-shear", "Box Plot"),
         ("forest-curing-additive", "Forest plot"),
+        ("categorical-fiber-modulus", "Line"),
     ] {
         let said = run(&["read", at(&repo().join(format!("samples/{figure}.png"))), "--to", "json", "--out", at(&d.join(format!("{figure}.json")))]);
         assert!(said.err.contains(&format!("read as {want}\n")), "{figure}: {}", said.err);
@@ -419,9 +445,444 @@ fn a_figure_s_marks_say_what_type_it_is() {
     let labor = got["series"].as_array().unwrap().iter().find(|s| s["name"] == "Labor").unwrap();
     let first = labor["tuples"][0]["Value"].as_f64().unwrap();
     assert!((first - 90.0).abs() < 2.0, "{labor}");
+    // told to be a stack only after its axes were read, it still has the names printed along them
+    let names: Vec<_> = labor["tuples"].as_array().unwrap().iter().map(|r| r["category"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Q1", "Q2", "Q3", "Q4"]);
     // and a type that is named is taken
     let said = run(&["read", at(&repo().join("samples/bubble-catalyst-screening.png")), "--type", "xy", "--to", "json", "--out", at(&d.join("named.json"))]);
     assert!(said.err.contains("read as XY\n"), "{}", said.err);
+}
+
+/// 3.8: names along the bottom, printed at a slant so that they lie over each other. A line over them is recorded at each
+/// name, and each bar in its own category.
+#[test]
+fn lines_and_bars_over_slanted_names_are_read_whole_with_nobody_helping() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/names/names.json"))).unwrap();
+    for (figure, kind, points, category) in [("lines-crossing", "Line", "points", "Category"), ("bars-slanted-names", "Bar", "tuples", "category")] {
+        let out = folder("names").join(format!("{figure}.json"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/names/{figure}.png"))), "--to", "json", "--out", at(&out)]);
+        assert!(said.err.contains(&format!("read as {kind}\n")), "{figure}: {}", said.err);
+        let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+        let (names, want) = (truth[figure]["names"].as_array().unwrap(), truth[figure]["series"].as_object().unwrap());
+        assert_eq!(got["series"].as_array().unwrap().len(), want.len(), "{figure}");
+        for s in got["series"].as_array().unwrap() {
+            let (values, rows) = (want[s["name"].as_str().unwrap()].as_array().unwrap(), s[points].as_array().unwrap());
+            assert_eq!(rows.len(), names.len(), "{s}");
+            for (i, r) in rows.iter().enumerate() {
+                assert_eq!(r[category], names[i], "{r}");
+                assert!((r["Value"].as_f64().unwrap() - values[i].as_f64().unwrap()).abs() < 0.8, "{figure} {}: {r}, not {}", s["name"], values[i]);
+            }
+        }
+    }
+}
+
+/// 3.8: a scatter plot with no legend: the names beside its points, their underlines and the outline round some of them
+/// are no series, and are said to be left out. A line across the plot is one.
+#[test]
+fn names_and_outlines_on_a_scatter_plot_are_no_series() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/names/names.json"))).unwrap();
+    for (figure, series, left_out) in [("scatter-names", 1, "2 more colors are drawn in the plot"), ("scatter-names-trend", 2, "2 more colors are drawn in the plot")] {
+        let out = folder("scatter-names").join(format!("{figure}.json"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/names/{figure}.png"))), "--to", "json", "--out", at(&out)]);
+        assert!(said.err.contains(left_out), "{figure}: {}", said.err);
+        let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+        let got = got["series"].as_array().unwrap();
+        assert_eq!(got.len(), series, "{figure}: {}", said.err);
+        let want = truth[figure]["points"].as_array().unwrap();
+        let points = got.iter().map(|s| s["points"].as_array().unwrap()).find(|p| p.len() == want.len()).unwrap_or_else(|| panic!("{figure}: {}", said.err));
+        for w in want {
+            let near = |p: &serde_json::Value| (p["X"].as_f64().unwrap() - w[0].as_f64().unwrap()).abs() < 0.1 && (p["Y"].as_f64().unwrap() - w[1].as_f64().unwrap()).abs() < 0.8;
+            assert!(points.iter().any(near), "{figure}: {w} in {points:?}");
+        }
+    }
+}
+
+/// 3.8: the gridlines of a figure are no series of it, and a hairline in a compressed picture is a line.
+#[test]
+fn gridlines_are_no_series_and_a_hairline_is_one() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/lines/lines.json"))).unwrap();
+    for (figure, ext) in [("grid", "png"), ("grid-dotted", "png"), ("hairline", "jpg"), ("faint", "jpg")] {
+        let out = folder("lines").join(format!("{figure}.json"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/lines/{figure}.{ext}"))), "--to", "json", "--out", at(&out)]);
+        let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+        for (name, want) in truth[figure].as_object().unwrap() {
+            let mine = got["series"].as_array().unwrap().iter().filter(|s| s["name"].as_str().unwrap().starts_with(name.as_str()));
+            let points: Vec<(f64, f64)> = mine.flat_map(|s| s["points"].as_array().unwrap()).map(|p| (p["X"].as_f64().unwrap(), p["Y"].as_f64().unwrap())).collect();
+            assert!((100..400).contains(&points.len()), "{figure}, {name}: {} points. {}", points.len(), said.err);
+            for w in want.as_array().unwrap() {
+                let (x, y) = (w[0].as_f64().unwrap(), w[1].as_f64().unwrap());
+                assert!(points.iter().any(|p| (p.0 - x).abs() < 0.15 && (p.1 - y).abs() < 1.5), "{figure}, {name}: nothing at {x}, {y}");
+            }
+        }
+    }
+}
+
+/// 3.8: error bars are recorded without being asked for, under a neutral name or the one the caption gives.
+#[test]
+fn error_bars_are_recorded_with_nobody_asking() {
+    for (figure, name) in [("errorbar-failure-time-asymmetric", None), ("errorbar-tensile-cure", Some("SD"))] {
+        let truth: serde_json::Value = serde_json::from_str(&read(&repo().join(format!("samples/{figure}.truth.json")))).unwrap();
+        let out = folder("error-bars").join(format!("{figure}.csv"));
+        let picture = repo().join(format!("samples/{figure}.png"));
+        let mut args = vec!["read", at(&picture), "--to", "csv", "--out", at(&out)];
+        args.extend(name.iter().flat_map(|n| ["--errors", n]));
+        let said = run(&args);
+        let csv = read(&out);
+        let rows: Vec<Vec<&str>> = csv.lines().map(|l| l.split(',').collect()).collect();
+        let called = name.unwrap_or("Error");
+        let column = |side: &str| rows[0].iter().position(|h| h.contains(called) && h.contains(side)).unwrap_or_else(|| panic!("{figure}: no {side} {called} in {}. {}", rows[0].join(","), said.err));
+        let (upper, lower) = (column("upper"), column("lower"));
+        let want = truth["series"][0]["points"].as_array().unwrap();
+        assert_eq!(rows.len() - 1, want.len(), "{csv}");
+        let range = want.iter().map(|p| p["yUpper"].as_f64().unwrap()).fold(0.0, f64::max);
+        for (row, p) in rows[1..].iter().zip(want) {
+            let n = |k: usize| row[k].parse::<f64>().unwrap_or_else(|_| panic!("{csv}"));
+            for (got, want) in [(n(upper), p["yUpper"].as_f64().unwrap()), (n(lower), p["yLower"].as_f64().unwrap())] {
+                assert!((got - want).abs() < 0.012 * range, "{figure}: {got}, not {want}. {csv}");
+            }
+        }
+        assert!(!said.err.contains("not read as data"), "{}", said.err);
+        assert_eq!(said.err.contains("--errors"), name.is_none(), "{}", said.err);
+    }
+}
+
+/// 3.8: on bar charts too, and none where the figure has none: outlined bars beside each other draw lines like stems.
+#[test]
+fn error_bars_on_bars_are_recorded_and_outlines_are_none() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/error-bars/error-bars.json"))).unwrap();
+    for figure in ["bars", "bars-grouped", "bars-outlined"] {
+        let out = folder("error-bars-on-bars").join(format!("{figure}.csv"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/error-bars/{figure}.png"))), "--to", "csv", "--out", at(&out)]);
+        let csv = read(&out);
+        let tables: Vec<Vec<Vec<&str>>> = csv.split("\n\n").map(|t| t.lines().map(|l| l.split(',').collect::<Vec<_>>()).filter(|l| l.len() > 1).collect()).collect();
+        for (table, (name, want)) in tables.iter().zip(truth[figure].as_object().unwrap()) {
+            let column = |h: &str| table[0].iter().position(|c| *c == h);
+            assert_eq!(table.len(), 5, "{figure} {name}: {csv} {}", said.err);
+            for side in ["upper", "lower"] {
+                let Some(ends) = want[side].as_array() else {
+                    assert_eq!(column(&format!("Error {side}")), None, "{figure}: {csv}");
+                    continue;
+                };
+                let c = column(&format!("Error {side}")).unwrap_or_else(|| panic!("{figure} {name}: no {side}. {csv} {}", said.err));
+                for (row, end) in table[1..].iter().zip(ends) {
+                    let got: f64 = row[c].parse().unwrap_or_else(|_| panic!("{figure} {name}: {csv}"));
+                    assert!((got - end.as_f64().unwrap()).abs() < 0.8, "{figure} {name}: {got}, not {end}. {csv}");
+                }
+            }
+        }
+        assert_eq!(tables.len(), truth[figure].as_object().unwrap().len(), "{csv}");
+    }
+}
+
+/// 3.8: a spider chart with nobody helping: center, axes, their names and numbers, and every series.
+#[test]
+fn a_spider_chart_is_read_from_start_to_finish() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/spiders/spiders.json"))).unwrap();
+    for (figure, t) in truth.as_object().unwrap() {
+        let out = folder("spiders").join(format!("{figure}.json"));
+        let said = run(&["read", at(&repo().join("fixtures/spiders").join(figure)), "--to", "json", "--out", at(&out)]);
+        let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+        let (names, want) = (t["names"].as_array().unwrap(), t["series"].as_object().unwrap());
+        let range = t["hi"].as_f64().unwrap() - t["lo"].as_f64().unwrap();
+        let series = got["series"].as_array().unwrap();
+        assert_eq!(series.len(), want.len(), "{figure}: the web is no series. {}", said.err);
+        let (mut right, mut named) = (0, 0);
+        for (name, values) in want {
+            let s = if want.len() == 1 { &series[0] } else { series.iter().find(|s| s["name"] == name.as_str()).unwrap_or_else(|| panic!("{figure}: no {name}. {}", said.err)) };
+            for (axis, v) in names.iter().zip(values.as_array().unwrap()) {
+                let point = s["points"].as_array().unwrap().iter().find(|p| p["Name"].as_str().is_some_and(|n| n.starts_with(&axis.as_str().unwrap()[..4])));
+                named += usize::from(point.is_some_and(|p| p["Name"] == *axis));
+                right += usize::from(point.and_then(|p| p["Value"].as_f64()).is_some_and(|got| (got - v.as_f64().unwrap()).abs() < 0.03 * range));
+            }
+        }
+        let all = names.len() * want.len();
+        assert!(right * 10 >= all * 9, "{figure}: {right} of {all}. {}", said.err);
+        // a ring that touches a name can cost it a letter
+        assert!(named * 10 >= all * 8, "{figure}: {named} of {all} by their whole name. {}", said.err);
+    }
+}
+
+/// 3.8: with three axes the classifiers are unsure of a spider chart, and its web and its names settle it.
+#[test]
+fn a_spider_with_three_axes_is_recognized() {
+    let out = folder("three").join("three.json");
+    let said = run(&["read", at(&repo().join("fixtures/spiders/three.png")), "--to", "json", "--out", at(&out)]);
+    assert!(said.err.contains("read as Spider") && !said.err.contains("not recognized"), "{}", said.err);
+}
+
+/// 3.8: numbers in a slanted row (slanted.png), numbers that lost their point and read 15, 2, 25 (halves.png), and rings
+/// closer than the numbers are high (close.jpg). What is read is right; no scale is a ring or ten times off.
+#[test]
+fn the_numbers_of_a_spider_are_looked_for_ring_by_ring() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/spiders/numbers.json"))).unwrap();
+    for (figure, t) in truth.as_object().unwrap() {
+        let out = folder("numbers").join(format!("{figure}.json"));
+        let said = run(&["read", at(&repo().join("fixtures/spiders").join(figure)), "--to", "json", "--out", at(&out)]);
+        assert!(out.exists(), "{figure}: {}", said.err);
+        let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+        let range = t["hi"].as_f64().unwrap() - t["lo"].as_f64().unwrap();
+        // the values of each axis, whatever the series are called
+        let (mut values, mut all) = (0, 0);
+        for (i, _) in t["names"].as_array().unwrap().iter().enumerate() {
+            let want: Vec<f64> = t["series"].as_object().unwrap().values().map(|v| v[i].as_f64().unwrap()).collect();
+            all += want.len();
+            for p in got["series"].as_array().unwrap().iter().flat_map(|s| s["points"].as_array().unwrap()).filter(|p| p["Axis"] == i as u64 + 1) {
+                let Some(v) = p["Value"].as_f64() else { continue };
+                values += 1;
+                assert!(want.iter().any(|w| (w - v).abs() < 0.05 * range), "{figure}, axis {i}: {v} is none of {want:?}");
+            }
+        }
+        assert!(values * 10 >= all * 8, "{figure}: {values} of {all}. {}", said.err);
+    }
+}
+
+/// 3.8: the rim of a filled marker is no piece of a line, and pieces that were joined are not said to be apart.
+#[test]
+fn a_thick_line_through_round_markers_is_one_line() {
+    let out = folder("rims").join("rims.json");
+    let said = run(&["read", at(&repo().join("samples/xy-two-y-axes-fermentation.png")), "--to", "json", "--out", at(&out)]);
+    let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    let names: Vec<&str> = got["graphs"].as_array().unwrap().iter().flat_map(|g| g["data"]["series"].as_array().unwrap()).map(|s| s["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Biomass", "Dissolved oxygen"], "{}", said.err);
+    assert!(!said.err.contains("left apart") && !said.out.contains("left apart"), "{}{}", said.out, said.err);
+}
+
+/// 3.8: the colors of the axes say which series is on which, and each is read on its own.
+#[test]
+fn a_series_in_the_color_of_the_right_axis_is_read_on_it() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("samples/xy-two-y-axes-fermentation.truth.json"))).unwrap();
+    let out = folder("right").join("right.json");
+    let said = run(&["read", at(&repo().join("samples/xy-two-y-axes-fermentation.png")), "--to", "json", "--out", at(&out)]);
+    let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    let graphs = got["graphs"].as_array().unwrap_or_else(|| panic!("one graph only. {}", said.err));
+    assert_eq!(graphs.len(), 2);
+    for ((g, t), near) in graphs.iter().zip(truth["series"].as_array().unwrap()).zip([0.25, 2.0]) {
+        let series = g["data"]["series"].as_array().unwrap();
+        assert_eq!((series.len(), &series[0]["name"]), (1, &t["name"]), "{}", said.err);
+        for w in t["points"].as_array().unwrap() {
+            let (x, y) = (w["x"].as_f64().unwrap(), w["y"].as_f64().unwrap());
+            let p = series[0]["points"].as_array().unwrap().iter().min_by(|a, b| (a["X"].as_f64().unwrap() - x).abs().total_cmp(&(b["X"].as_f64().unwrap() - x).abs())).unwrap();
+            assert!((p["Y"].as_f64().unwrap() - y).abs() < near, "{} at {x}: {p}", t["name"]);
+        }
+    }
+    assert!(!said.err.contains("were read on the numbers of the left one"), "{}", said.err);
+}
+
+/// Both axes carry the same numbers: every series is read on the left one, and none is lost.
+#[test]
+fn an_axis_drawn_again_at_the_right_loses_no_series() {
+    let out = folder("twice").join("twice.json");
+    let said = run(&["read", at(&repo().join("fixtures/two-axes/same-numbers.png")), "--to", "json", "--out", at(&out)]);
+    let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    let names: Vec<&str> = got["series"].as_array().unwrap_or_else(|| panic!("{}", said.err)).iter().map(|s| s["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Yield", "Purity"], "{}", said.err);
+    assert!(!said.err.contains("second Y axis"), "{}", said.err);
+}
+
+/// A purple line across a black one, with no legend: their mix where they cross is no ink the purple is the edge of.
+#[test]
+fn a_line_across_a_darker_one_is_a_series() {
+    let out = folder("across").join("across.json");
+    let said = run(&["read", at(&repo().join("fixtures/two-axes/across.png")), "--to", "json", "--out", at(&out)]);
+    let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    assert_eq!(got["graphs"].as_array().map(Vec::len), Some(2), "{}", said.err);
+}
+
+/// Of a legend in one row the detector saw one entry only: the other is read all the same.
+#[test]
+fn a_legend_entry_the_detector_missed_is_read() {
+    let out = folder("missed").join("missed.json");
+    let said = run(&["read", at(&repo().join("fixtures/two-axes/one-row.png")), "--to", "json", "--out", at(&out)]);
+    assert!(said.err.contains("eld: 1 line") && said.err.contains("Purity: "), "{}", said.err);
+}
+
+/// Every axis of the sample has a scale of its own, and one of its numbers lies under a line.
+#[test]
+fn a_spider_with_its_own_scale_on_every_axis_is_read() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("samples/spider-material-profile.truth.json"))).unwrap();
+    let out = folder("spider-own").join("own.json");
+    let said = run(&["read", at(&repo().join("samples/spider-material-profile.png")), "--to", "json", "--out", at(&out)]);
+    let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    let ends = [120.0, 60.0, 25.0, 100.0, 80.0, 5.0];
+    for (s, t) in got["series"].as_array().unwrap().iter().zip(truth["series"].as_array().unwrap()) {
+        assert_eq!(s["name"], t["name"]);
+        for ((p, w), end) in s["points"].as_array().unwrap().iter().zip(t["points"].as_array().unwrap()).zip(ends) {
+            assert_eq!(p["Name"], w["name"]);
+            assert!((p["Value"].as_f64().unwrap() - w["value"].as_f64().unwrap()).abs() < 0.02 * end, "{p} {w} {}", said.err);
+        }
+        assert_eq!(s["points"].as_array().unwrap().len(), 6);
+    }
+}
+
+/// 3.8: with no legend, the shades of bands and of where they overlap are no series, nor is a grid seen through them.
+#[test]
+fn bands_over_each_other_are_no_series() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/bands/bands.json"))).unwrap();
+    for (figure, ext) in [("one", "png"), ("two", "png"), ("three", "png"), ("soft", "png")] {
+        let out = folder("bands").join(format!("{figure}.json"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/bands/{figure}.{ext}"))), "--to", "json", "--out", at(&out)]);
+        let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+        let anchors = &truth[figure]["calibration"]["anchors"];
+        let on = |axis: [&str; 2], pixel: &str, v: f64| {
+            let of = |k: &str, w: &str| anchors[k][w].as_f64().unwrap();
+            of(axis[0], "value") + (v - of(axis[0], pixel)) * (of(axis[1], "value") - of(axis[0], "value")) / (of(axis[1], pixel) - of(axis[0], pixel))
+        };
+        let lines: Vec<Vec<(f64, f64)>> = got["series"].as_array().unwrap().iter().filter_map(|s| s["points"].as_array()).map(|p| p.iter().filter_map(|p| Some((p["X"].as_f64()?, p["Y"].as_f64()?))).collect()).collect();
+        let want = truth[figure]["series"].as_object().unwrap();
+        // "Series 1 2" is a second piece in the ink of "Series 1"
+        let inks: std::collections::BTreeSet<String> = got["series"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap().split(' ').take(2).collect::<Vec<_>>().join(" ")).filter(|n| n.starts_with("Series")).collect();
+        assert_eq!(inks.len(), want.len(), "{figure}: {}", said.err);
+        let mut every: Vec<(f64, f64)> = Vec::new();
+        for (name, s) in want {
+            let line: Vec<(f64, f64)> = s["line"].as_array().unwrap().iter().map(|p| (on(["x1", "x2"], "px", p[0].as_f64().unwrap()), on(["y1", "y2"], "py", p[1].as_f64().unwrap()))).collect();
+            let missed = |l: &Vec<(f64, f64)>| line.iter().filter(|w| !l.iter().any(|p| (p.0 - w.0).abs() < 0.15 && (p.1 - w.1).abs() < 0.8)).count();
+            let fewest = lines.iter().map(missed).min().unwrap();
+            assert!(fewest * 20 <= line.len(), "{figure} {name}: {fewest} of {} are missing. {}", line.len(), said.err);
+            every.extend(line);
+        }
+        // a few bits of gridline may stay where a band ends
+        let all: Vec<&(f64, f64)> = lines.iter().flatten().collect();
+        let stray = all.iter().filter(|p| !every.iter().any(|w| (p.0 - w.0).abs() < 0.2 && (p.1 - w.1).abs() < 1.5)).count();
+        assert!(stray * 8 <= all.len(), "{figure}: {stray} of {} points are on no line. {}", all.len(), said.err);
+    }
+}
+
+/// 3.8: every slice of a pie or a donut with its share and its name, from beside it or from the legend.
+#[test]
+fn pies_are_read_with_the_names_of_their_slices() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/pies/pies.json"))).unwrap();
+    for figure in ["plain", "legend", "donut", "pulled-out", "one-half", "all-pulled-out"] {
+        let out = folder("pies").join(format!("{figure}.csv"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/pies/{figure}.png"))), "--to", "csv", "--out", at(&out)]);
+        let csv = read(&out);
+        let got: Vec<(String, f64)> = csv.lines().skip(1).map(|l| (l.split(',').next().unwrap().to_string(), l.rsplit(',').next().unwrap().parse().unwrap())).collect();
+        let want = truth[figure]["slices"].as_array().unwrap();
+        assert_eq!(got.len(), want.len(), "{figure}: {csv} {}", said.err);
+        for (g, w) in got.iter().zip(want) {
+            assert_eq!(g.0, w[0].as_str().unwrap(), "{figure}");
+            assert!((g.1 - w[1].as_f64().unwrap()).abs() < 0.3, "{figure}: {g:?}, not {w}");
+        }
+    }
+}
+
+/// 3.8: the number printed on a slice is its value where it is what is drawn, in every way a figure prints it.
+#[test]
+fn the_numbers_printed_on_a_pie_are_its_values() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/pies/pies.json"))).unwrap();
+    let whole = |v: &[f64]| v.iter().map(|v| v.to_string()).collect::<Vec<_>>();
+    for (figure, values, said_of_it) in [
+        ("other-way", vec![41.0, 7.0, 2.0, 20.0, 30.0], None),
+        ("many", vec![], None),
+        ("numbers-in-legend", vec![25.0, 34.0, 25.0, 8.0, 8.0], None),
+        ("bar-of-pie", vec![12.0, 26.0, 41.0, 21.0], None),
+        ("counts", vec![48.0, 30.0, 24.0, 18.0], None),
+        ("one-wrong", vec![12.0, 33.0, 40.0, 15.0], Some("45% is printed on it. The other slices leave 40%, which is its value.")),
+        ("sum-is-104", vec![13.0, 34.0, 41.0, 16.0], Some("add up to 104, not 100")),
+        ("one-color", vec![25.0, 22.0, 20.0, 17.0, 16.0, 25.0, 22.0, 20.0, 17.0, 16.0], None),
+    ] {
+        let out = folder("pies-printed").join(format!("{figure}.csv"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/pies/{figure}.png"))), "--type", "pie", "--to", "csv", "--out", at(&out)]);
+        let csv = read(&out);
+        let rows: Vec<&str> = csv.lines().filter(|l| l.contains(',') && !l.starts_with("category")).collect();
+        let got: Vec<String> = rows.iter().map(|l| l.rsplit(',').next().unwrap().to_string()).collect();
+        if !values.is_empty() {
+            assert_eq!(got, whole(&values), "{figure}: {}", said.err);
+        }
+        if figure != "other-way" {
+            let names: Vec<String> = rows.iter().map(|l| l.split(',').next().unwrap().replace(' ', "")).collect();
+            let want = truth[figure]["pies"].as_array().cloned().unwrap_or_else(|| vec![truth[figure]["slices"].clone()]);
+            let want: Vec<String> = want.iter().flat_map(|p| p.as_array().unwrap().iter().map(|s| s[0].as_str().unwrap().replace(' ', "")).collect::<Vec<_>>()).map(|n| n.split('(').next().unwrap().to_string()).collect();
+            assert_eq!(names, want, "{figure}: {}", said.err);
+        }
+        match said_of_it {
+            Some(s) => assert!(said.err.contains(s), "{figure}: {}", said.err),
+            None => assert!(!said.err.contains("check:"), "{figure}: {}", said.err),
+        }
+    }
+}
+
+/// 3.8: the numbers printed on bars are their values to the last digit, and their scale where the axis has none. White bars
+/// are read as any other.
+#[test]
+fn the_numbers_printed_on_bars_are_read() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/bars/bars.json"))).unwrap();
+    for (figure, exact, said_of_it) in [("numbers-above", true, None), ("numbers-only", true, Some("its scale is that of the numbers printed on the bars")), ("white-bars", false, None)] {
+        let out = folder("bars-printed").join(format!("{figure}.json"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/bars/{figure}.png"))), "--to", "json", "--out", at(&out)]);
+        let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap_or_else(|_| panic!("{figure}: {}", said.err));
+        let bars = got["series"][0]["tuples"].as_array().unwrap();
+        let of = |k: &str| truth[figure][k].as_array().unwrap().clone();
+        assert_eq!(bars.iter().map(|b| b["category"].clone()).collect::<Vec<_>>(), of("names"), "{figure}: {}", said.err);
+        let (values, want): (Vec<f64>, Vec<f64>) = (bars.iter().map(|b| b["Value"].as_f64().unwrap()).collect(), of("values").iter().map(|v| v.as_f64().unwrap()).collect());
+        let top = want.iter().copied().fold(0.0, f64::max);
+        assert!(values.iter().zip(&want).all(|(v, w)| if exact { v == w } else { (v - w).abs() < 0.01 * top }), "{figure}: {values:?}, {want:?}: {}", said.err);
+        assert!(!said.err.contains("check:"), "{figure}: {}", said.err);
+        if let Some(s) = said_of_it {
+            assert!(said.err.contains(s), "{figure}: {}", said.err);
+        }
+    }
+}
+
+/// 3.8: tilted pies, half ones and gauges, by their shares, through the axes that are saved with the project.
+#[test]
+fn tilted_and_half_pies_are_read() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/pies/pies.json"))).unwrap();
+    for figure in ["tilted", "perspective", "half", "gauge"] {
+        let out = folder("pies-tilted");
+        let project = out.join(format!("{figure}.plottracer"));
+        let csv = out.join(format!("{figure}.csv"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/pies/{figure}.png"))), "--type", "pie", "--to", "project", "--out", at(&project)]);
+        assert!(project.exists(), "{figure}: {}", said.err);
+        let said = run(&["export", at(&project), "--to", "csv", "--out", at(&csv)]);
+        let got: Vec<f64> = read(&csv).lines().skip(1).map(|l| l.rsplit(',').next().unwrap().parse().unwrap()).collect();
+        let want = truth[figure]["slices"].as_array().unwrap();
+        assert_eq!(got.len(), want.len(), "{figure}: {got:?} {}", said.err);
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w[1].as_f64().unwrap()).abs() < 0.5, "{figure}: {got:?}, not {want:?}");
+        }
+    }
+}
+
+/// 3.8, docs/v3.8-broken-line-cases.md: compression gave the edge of one line the color of the other. The name in the legend
+/// is that of the line, and not of two specks.
+#[test]
+fn a_speck_on_another_line_does_not_take_a_name() {
+    let out = folder("speck").join("speck.json");
+    let said = run(&["read", at(&repo().join("fixtures/broken-lines/speck-of-another.jpg")), "--to", "json", "--out", at(&out)]);
+    let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    let got: Vec<(&str, usize)> = got["series"].as_array().unwrap().iter().map(|s| (s["name"].as_str().unwrap(), s["points"].as_array().unwrap().len())).collect();
+    assert_eq!(got.iter().map(|s| s.0).collect::<Vec<_>>(), ["Industrial", "Sample"], "{}", said.err);
+    assert!(got[1].1 > 100, "{got:?}");
+}
+
+/// 3.8: each pie of a figure in a graph of its own.
+#[test]
+fn several_pies_are_each_a_graph() {
+    let out = folder("pies-several").join("several.csv");
+    let said = run(&["read", at(&repo().join("fixtures/pies/several.png")), "--type", "pie", "--to", "csv", "--out", at(&out)]);
+    let csv = read(&out);
+    let of = |graph: &str| csv.split("Graph ").find(|g| g.starts_with(graph)).map_or(0, |g| g.lines().filter(|l| l.starts_with(',')).count());
+    assert_eq!((of("1"), of("2")), (4, 5), "{csv} {}", said.err);
+}
+
+/// 3.8: a point is recorded once and only once: where each has a color of its own, and where one has two shades.
+#[test]
+fn every_point_of_a_scatter_plot_is_recorded_once() {
+    let truth: serde_json::Value = serde_json::from_str(&read(&repo().join("fixtures/names/names.json"))).unwrap();
+    for (figure, series) in [("scatter-own-colors", 8), ("scatter-two-shades", 1)] {
+        let out = folder("scatter-once").join(format!("{figure}.json"));
+        let said = run(&["read", at(&repo().join(format!("fixtures/names/{figure}.png"))), "--to", "json", "--out", at(&out)]);
+        let got: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+        let got = got["series"].as_array().unwrap();
+        assert_eq!(got.len(), series, "{figure}: {}", said.err);
+        let points: Vec<&serde_json::Value> = got.iter().flat_map(|s| s["points"].as_array().unwrap()).collect();
+        let want = truth[figure]["points"].as_array().unwrap();
+        assert_eq!(points.len(), want.len(), "{figure}: {}", said.err);
+        for w in want {
+            let near = |p: &&serde_json::Value| (p["X"].as_f64().unwrap() - w[0].as_f64().unwrap()).abs() < 0.1 && (p["Y"].as_f64().unwrap() - w[1].as_f64().unwrap()).abs() < 0.8;
+            assert!(points.iter().any(near), "{figure}: {w} in {points:?}");
+        }
+    }
 }
 
 /// 3.6: a forest plot, whose rows end in a year that is no number of an axis.

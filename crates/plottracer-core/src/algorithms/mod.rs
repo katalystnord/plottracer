@@ -1,5 +1,6 @@
 //! Rust port of `algorithms/`.
 
+pub mod axis_ink;
 pub mod axis_ticks;
 pub mod band_find;
 pub mod bar_fill;
@@ -37,7 +38,13 @@ pub mod marker_fit;
 pub mod marker_shape;
 pub mod mosaic_read;
 pub mod nonlinear_fit;
+pub mod pie_outline;
+pub mod pie_read;
+pub mod plot_grid;
+pub mod ink_path;
+pub mod printed_words;
 pub mod rule_join;
 pub mod sample_pixel;
 pub mod segment_fill;
+pub mod spider_grid;
 pub mod spider_trace;

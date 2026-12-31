@@ -6,6 +6,7 @@ use crate::card::{self, small, CardLook};
 use crate::overlays::{Gesture, GestureKind, Px};
 use crate::places::{append_places, LinePlace, ListedBy, PlaceSort};
 use crate::rail::RailTool;
+use crate::raster::Raster;
 use crate::theme;
 use crate::widgets::{auto_button, name, warning_line};
 use crate::workspace::Workspace;
@@ -224,7 +225,72 @@ impl Workspace {
             self.commit();
         }
     }
+
+    /// Error bars found with nobody asking are kept only on a figure that has them: where Auto-extract has seen some, or
+    /// on a bar chart, where a stem stands free on a quarter of the bars or more. Whether they were.
+    pub(crate) fn record_error_bars_seen(&mut self) -> bool {
+        let seen = self.extraction.places.iter().any(|p| matches!(p.from, Some(ListedBy::ErrorBarsSeen(_))));
+        if !seen && self.config_id != "bar" {
+            return false;
+        }
+        let Some(img) = self.image.clone() else { return false };
+        self.commit();
+        let places = self.extraction.places.clone();
+        self.find_error_bars();
+        let any = self.error_bars.found.is_some() && !self.session.get_error_whiskers().is_empty();
+        if any && (seen || self.bars_with_a_free_stem(&img) >= ENOUGH) {
+            return true;
+        }
+        if any {
+            self.undo();
+        }
+        self.extraction.places = places;
+        self.error_bars.found = None;
+        self.error_bars.notice = None;
+        seen
+    }
+
+    /// The share of the bars from whose end a stem goes out that is unlike what lies beside it, which is the same on both
+    /// sides: the edge of a bar has its bar on one side.
+    fn bars_with_a_free_stem(&self, img: &Raster) -> f64 {
+        let at = |x: f64, y: f64| {
+            let (x, y) = (x.round().clamp(0.0, img.width as f64 - 1.0) as usize, y.round().clamp(0.0, img.height as f64 - 1.0) as usize);
+            let i = (y * img.width + x) * 4;
+            [0, 1, 2].map(|k| f64::from(img.rgba[i + k]))
+        };
+        let apart = |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| (a[k] - b[k]).abs()).fold(0.0, f64::max);
+        let mut free = std::collections::HashSet::new();
+        for w in self.session.get_error_whiskers() {
+            let (a, b) = (w.shape.bar.from, w.shape.bar.to);
+            let long = (b.x - a.x).hypot(b.y - a.y);
+            if long < 4.0 {
+                continue;
+            }
+            let (ux, uy) = ((b.x - a.x) / long, (b.y - a.y) / long);
+            // clear of the bar's own edge and of the cap
+            let steps: Vec<f64> = (0..).map(|k| 2.0 + f64::from(k)).take_while(|t| *t <= long - 2.0).collect();
+            let alone = steps.iter().filter(|&&t| {
+                let (x, y) = (a.x + ux * t, a.y + uy * t);
+                let beside = [-BESIDE, BESIDE].map(|d| at(x - uy * d, y + ux * d));
+                // the stem may lie a pixel off the middle of its bar
+                let stem = [-1.0, 0.0, 1.0].map(|d| at(x - uy * d, y + ux * d)).into_iter().fold(0.0, |m, c| f64::max(m, apart(c, beside[0]).min(apart(c, beside[1]))));
+                apart(beside[0], beside[1]) <= ALIKE && stem > ALIKE
+            });
+            if alone.count() * 10 >= steps.len() * 7 {
+                free.insert((a.x.round() as i64, a.y.round() as i64));
+            }
+        }
+        let bars: usize = self.session.all_series().iter().map(|d| d.tuples_snapshot().iter().flatten().count()).sum();
+        free.len() as f64 / bars.max(1) as f64
+    }
 }
+
+/// Error bars on this share of the bars are the figure's own. Of 38 published bar charts with an end found, those without
+/// error bars had them on at most 1 bar in 18, and those with them on 4 in 9 or more.
+const ENOUGH: f64 = 0.25;
+/// What lies beside a stem is looked at this far from its middle; colors closer than `ALIKE` are the same.
+const BESIDE: f64 = 4.0;
+const ALIKE: f64 = 40.0;
 
 /// A small grey sentence whose `**words**` are bold.
 fn hint(ui: &mut Ui, text: &str) {

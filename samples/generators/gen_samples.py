@@ -76,7 +76,7 @@ def _xy_calibration(fig, ax, xmin, xmax, ymin, ymax):
     pixels (origin bottom-left, y UP) at the figure's dpi, which equals the saved
     900x700 PNG, so we y-flip to canvas coords. x1/y1 share the (xmin,ymin) corner
     pixel, matching the app's standard shared-origin calibration handle."""
-    fig.canvas.draw()  # finalise the layout (post tight_layout) so transData is exact
+    fig.canvas.draw()  # finalize the layout (post tight_layout) so transData is exact
     h = fig.get_figheight() * fig.dpi
     w = fig.get_figwidth() * fig.dpi
 
@@ -234,7 +234,7 @@ def gen_multiseries():
 
 
 def gen_bar():
-    """Tensile strength across fibre types - categorical bars. Truth = per-bar
+    """Tensile strength across fiber types - categorical bars. Truth = per-bar
     value."""
     name = "bar-tensile-strength"
     cats = ["Flax", "Hemp", "Jute", "Kenaf", "Sisal", "Ramie"]
@@ -247,7 +247,7 @@ def gen_bar():
     ax.set_axisbelow(True)
     ax.set_ylim(0, 450)
     ax.set_ylabel("Tensile strength (MPa)", fontsize=13)
-    ax.set_title("Tensile strength by fibre type", fontsize=15)
+    ax.set_title("Tensile strength by fiber type", fontsize=15)
     ax.grid(True, axis="y", color="#dddddd", linewidth=0.8)
     ax.tick_params(labelsize=11)
     fig.tight_layout()
@@ -264,10 +264,10 @@ def gen_bar():
 
 def gen_bar_hatched():
     """Extraction yield by solvent - bars filled with a DIAGONAL HATCH, which is
-    what a figure does when it cannot rely on colour.
+    what a figure does when it cannot rely on color.
 
-    ⚑⚑ WHY THIS EXAMPLE EXISTS. A hatch is drawn in a colour the trace drops, so
-    a colour fill returns the bar as a pile of fragments rather than one shape -
+    ⚑⚑ WHY THIS EXAMPLE EXISTS. A hatch is drawn in a color the trace drops, so
+    a color fill returns the bar as a pile of fragments rather than one shape -
     measured on the ICPR/Adobe benchmark corpus at ~34 pieces per bar, where a
     perfectly drawn bar scored ZERO and the corpus read 35.3% against 76.1% on
     unhatched published figures. `algorithms/hatchJoin.ts` puts them back
@@ -295,7 +295,7 @@ def gen_bar_hatched():
     calib["anchors"].update(_category_calibration(fig, ax, len(cats)))
     _save(fig, name)
     _write_truth(name, {
-        "source": {"imagePath": name + ".png", "note": "Synthetic ground truth - per-bar value. The bars are HATCHED, so a colour trace returns each one in pieces until they are rejoined."},
+        "source": {"imagePath": name + ".png", "note": "Synthetic ground truth - per-bar value. The bars are HATCHED, so a color trace returns each one in pieces until they are rejoined."},
         "graphType": "bar",
         "axes": {"y": {"label": "Extraction yield (%)", "min": 0, "max": 50}},
         "calibration": calib,
@@ -352,7 +352,7 @@ def gen_bar_grouped_missing():
     series donated its name. That works when a LATER series skips a category. It
     fabricates when the first-captured series is the incomplete one -- the missing
     category never comes into being, so the later series' bar there attaches to a
-    neighbour and exports a wrong name indistinguishable from a transcribed one.
+    neighbor and exports a wrong name indistinguishable from a transcribed one.
     Verified against the live session, and order-dependent: capturing
     left-to-right, the natural direction, is the one that lies.
 
@@ -396,7 +396,7 @@ def gen_bar_grouped_missing():
                 "Synthetic ground truth. The FIRST series has no Lactose bar -- the "
                 "absence is part of the record, not a zero. Capturing this without "
                 "declared category ticks makes the second series' Lactose bar take a "
-                "neighbour's name."
+                "neighbor's name."
             ),
         },
         "graphType": "bar",
@@ -518,10 +518,10 @@ def gen_histogram():
 
 
 def gen_categorical():
-    """Young's modulus across discrete fibre categories, drawn as a LINE over a
+    """Young's modulus across discrete fiber categories, drawn as a LINE over a
     categorical X (the type ckpt 101 added). Truth = per-category value; X has no
     numeric meaning, only order."""
-    name = "categorical-fibre-modulus"
+    name = "categorical-fiber-modulus"
     cats = ["Untreated", "Alkali", "Silane", "Acetyl", "Enzyme"]
     vals = [18.5, 24.2, 29.8, 27.1, 22.6]
     fig, ax = plt.subplots(figsize=(9, 7), dpi=100)
@@ -529,7 +529,7 @@ def gen_categorical():
     ax.plot(cats, vals, "-o", color=NAVY, markersize=7, linewidth=2)
     ax.set_ylim(0, 35)
     ax.set_ylabel("Young's modulus (GPa)", fontsize=13)
-    ax.set_title("Fibre modulus by surface treatment", fontsize=15)
+    ax.set_title("Fiber modulus by surface treatment", fontsize=15)
     ax.grid(True, axis="y", color="#dddddd", linewidth=0.8)
     ax.tick_params(labelsize=11)
     fig.tight_layout()
@@ -549,7 +549,7 @@ def gen_stress_strain():
     2026-09-23) it left the frame at x = 9.2 and 24 truth points were never on
     the figure. The quadratic term only slows the hardening inside 0-15%; it
     never turns the curve down, so there is no post-peak decline. Navy so
-    the colour-trace e2e (target #1f4e79) still matches; drawn thick so the
+    the color-trace e2e (target #1f4e79) still matches; drawn thick so the
     segment-fill flood has a solid line to follow. Truth = a dense sampling of the
     curve (a continuous curve's ground truth is the curve itself)."""
     name = "xy-stress-strain"
@@ -676,7 +676,7 @@ def gen_errorbar_asymmetric():
     name = "errorbar-failure-time-asymmetric"
     # ⚑ The decay is deliberately gentle. A true failure-time curve drops by two
     # orders of magnitude, which would leave the last three intervals a few
-    # pixels tall -- unplaceable, so the example could not be USED to practise
+    # pixels tall -- unplaceable, so the example could not be USED to practice
     # the thing it exists to teach. Every interval here is wide enough to put a
     # cap on, and the log-normal asymmetry (lower ~0.74y, upper ~1.44y) is
     # preserved at every point.
@@ -713,7 +713,7 @@ def gen_errorbar_asymmetric():
 
 
 def gen_boxplot():
-    """Tensile strength distribution by fibre type, as box plots drawn from
+    """Tensile strength distribution by fiber type, as box plots drawn from
     KNOWN five-number summaries (ax.bxp takes precomputed stats -> the truth is
     exact). Truth = per-box min/Q1/median/Q3/max."""
     name = "bar-box-plot-tensile-strength"
@@ -736,7 +736,7 @@ def gen_boxplot():
         w.set(color=NAVY)
     ax.set_ylim(0, 450)
     ax.set_ylabel("Tensile strength (MPa)", fontsize=13)
-    ax.set_title("Tensile strength distribution by fibre type", fontsize=15)
+    ax.set_title("Tensile strength distribution by fiber type", fontsize=15)
     ax.grid(True, axis="y", color="#dddddd", linewidth=0.8)
     ax.tick_params(labelsize=11)
     fig.tight_layout()
@@ -904,6 +904,50 @@ def gen_bar_broken():
     })
 
 
+def gen_two_y_axes():
+    """A batch fermentation: biomass on the left axis, dissolved oxygen on the right one,
+    over the same hours. Each axis is in the color of its line, as such figures are made,
+    so the figure itself says which series is read on which axis."""
+    name = "xy-two-y-axes-fermentation"
+    hours = np.arange(0, 25, 2)
+    mass = [0.4, 0.5, 0.8, 1.3, 2.2, 3.6, 5.3, 7.0, 8.3, 9.1, 9.5, 9.6, 9.5]
+    oxygen = [96, 95, 92, 86, 76, 61, 43, 29, 21, 18, 24, 38, 52]
+    left, right = "#1b7a5a", "#b4472e"
+    fig, ax = plt.subplots(figsize=(9, 7), dpi=100)
+    fig.patch.set_facecolor("white")
+    two = ax.twinx()
+    a, = ax.plot(hours, mass, "o-", color=left, lw=2, ms=8, clip_on=False, label="Biomass")
+    b, = two.plot(hours, oxygen, "s-", color=right, lw=2, ms=7, clip_on=False, label="Dissolved oxygen")
+    ax.set_xlim(0, 25)
+    ax.set_ylim(0, 12)
+    two.set_ylim(0, 100)
+    ax.set_xlabel("Time (h)", fontsize=13)
+    ax.set_ylabel("Biomass (g/L)", fontsize=13, color=left)
+    two.set_ylabel("Dissolved oxygen (%)", fontsize=13, color=right)
+    ax.tick_params(labelsize=12)
+    ax.tick_params(axis="y", colors=left)
+    two.tick_params(axis="y", labelsize=12, colors=right)
+    ax.set_title("Growth and oxygen in a batch fermentation", fontsize=15)
+    ax.legend(handles=[a, b], loc="center left", bbox_to_anchor=(0.02, 0.5), fontsize=12)
+    fig.tight_layout()
+    calib = _xy_calibration(fig, ax, 0, 25, 0, 12)
+    h = fig.get_figheight() * fig.dpi
+    for key, v in (("y1", 0), ("y2", 100)):
+        px, py = two.transData.transform((25, v))
+        calib.setdefault("right", {})[key] = {"px": round(float(px), 2), "py": round(float(h - py), 2), "value": v}
+    _save(fig, name)
+    points = lambda ys: [{"x": float(x), "y": float(y)} for x, y in zip(hours, ys)]
+    _write_truth(name, {
+        "source": {"imagePath": name + ".png", "note": "Synthetic ground truth - two series over one X axis, each on a Y axis of its own. `axis` says which."},
+        "graphType": "xy",
+        "axes": {"x": {"label": "Time (h)", "min": 0, "max": 25}, "y": {"label": "Biomass (g/L)", "min": 0, "max": 12},
+                 "right": {"label": "Dissolved oxygen (%)", "min": 0, "max": 100}},
+        "calibration": calib,
+        "series": [{"name": "Biomass", "axis": "y", "points": points(mass)},
+                   {"name": "Dissolved oxygen", "axis": "right", "points": points(oxygen)}],
+    })
+
+
 def gen_candlestick():
     """Eight trading days as candlesticks, with the dates at 45 degrees.
 
@@ -917,7 +961,7 @@ def gen_candlestick():
          corpus was blind to rotated text by construction. A real 45 degree axis
          read back as `he' "0 3 9` at confidence 32 and no test could see it.
 
-    ⚑ The colours are the modern convention (green rises, red falls) because
+    ⚑ The colors are the modern convention (green rises, red falls) because
     that is what the direction reader ranks; the print convention (hollow rises)
     is the other live one and is covered by unit tests rather than by a second
     figure.
@@ -938,11 +982,11 @@ def gen_candlestick():
     fig.patch.set_facecolor("white")
     for i, (_, o, h, lo, c) in enumerate(days):
         rising = c >= o
-        colour = "#1b7a34" if rising else "#d62728"
+        color = "#1b7a34" if rising else "#d62728"
         # The wick, then the body drawn over it.
-        ax.plot([i, i], [lo, h], color=colour, linewidth=2, zorder=2)
+        ax.plot([i, i], [lo, h], color=color, linewidth=2, zorder=2)
         ax.add_patch(plt.Rectangle((i - 0.28, min(o, c)), 0.56, abs(c - o) or 0.15,
-                                   facecolor=colour, edgecolor=colour, zorder=3))
+                                   facecolor=color, edgecolor=color, zorder=3))
     ax.set_xlim(-0.5, len(days) - 0.5)
     ax.set_ylim(10, 40)
     ax.set_xticks(range(len(days)))
@@ -1034,7 +1078,7 @@ def gen_dashstyles():
     """A black-and-white technical drawing whose curves are distinguished ONLY by
     DASH STYLE - solid / dashed / dash-dot / dotted - all drawn in the SAME black
     (v0.8, David). This is the motivating case for Interpolation-assist: you can't
-    colour-separate same-colour curves (Auto-trace by colour is useless here), and
+    color-separate same-color curves (Auto-trace by color is useless here), and
     a dashed line has no unbroken path for Segment Fill's flood to follow - so the
     intended workflow is drop a few guide points on the dashed curve you're
     following and let the spline fill between them. Four cumulative-release curves
@@ -1209,7 +1253,7 @@ def gen_multipage_pdf():
     """A 3-page PDF, one figure per page - the multi-figure showcase (checkpoint
     114). Each page's data was MEASURED off the previous throwaway PDF and
     replotted (David, 2026-07-20): (1) a PLA/flax tensile stress-strain curve
-    (XY), (2) tensile strength by fibre (bar), (3) flexural modulus by fibre (a
+    (XY), (2) tensile strength by fiber (bar), (3) flexural modulus by fiber (a
     line over a categorical X). Truth = one entry per page/figure, each in its own
     graph type's schema."""
     from matplotlib.backends.backend_pdf import PdfPages
@@ -1241,10 +1285,10 @@ def gen_multipage_pdf():
         ax.bar(bar_cats, bar_vals, color=NAVY, width=0.6)
         ax.set_axisbelow(True)
         ax.set_ylim(0, 70)
-        ax.set_xlabel("Fibre type"); ax.set_ylabel("Tensile strength (MPa)")
-        ax.set_title("Tensile Strength by Fibre", fontweight="bold")
+        ax.set_xlabel("Fiber type"); ax.set_ylabel("Tensile strength (MPa)")
+        ax.set_title("Tensile Strength by Fiber", fontweight="bold")
         ax.grid(True, axis="y", color="#dddddd", linewidth=0.8)
-        fig.text(0.13, 0.45, "Figure 2.  Ultimate tensile strength of composites reinforced with different natural\nfibres. Error bars omitted for clarity.", fontsize=11)
+        fig.text(0.13, 0.45, "Figure 2.  Ultimate tensile strength of composites reinforced with different natural\nfibers. Error bars omitted for clarity.", fontsize=11)
         pdf.savefig(fig); plt.close(fig)
 
         # Page 3 - categorical line.
@@ -1252,10 +1296,10 @@ def gen_multipage_pdf():
         ax = fig.add_axes([0.13, 0.56, 0.78, 0.35])
         ax.plot(flex_cats, flex_vals, "-o", color=NAVY, markersize=5, linewidth=1.6)
         ax.set_ylim(0, 10)
-        ax.set_xlabel("Fibre type"); ax.set_ylabel("Flexural modulus (GPa)")
-        ax.set_title("Flexural Modulus by Fibre", fontweight="bold")
+        ax.set_xlabel("Fiber type"); ax.set_ylabel("Flexural modulus (GPa)")
+        ax.set_title("Flexural Modulus by Fiber", fontweight="bold")
         ax.grid(True, color="#dddddd", linewidth=0.8)
-        fig.text(0.13, 0.45, "Figure 3.  Flexural modulus across fibre types, plotted as a line to emphasise the\nmonotonic trend (the x axis is categorical, not numeric).", fontsize=11)
+        fig.text(0.13, 0.45, "Figure 3.  Flexural modulus across fiber types, plotted as a line to emphasize the\nmonotonic trend (the x axis is categorical, not numeric).", fontsize=11)
         pdf.savefig(fig); plt.close(fig)
 
     _write_truth(name, {
@@ -1287,10 +1331,10 @@ def gen_spider():
        0-5. This is the case the only prior art (ChartSense, CHI 2017) excludes by
        assuming all axes share a scale, and it is what placing a known point on
        every spoke buys. A figure with one shared range would not test anything.
-    2. **A COMMON CENTRE OF 0**, which is the rule in real spider charts and what
+    2. **A COMMON CENTER OF 0**, which is the rule in real spider charts and what
        the app asks for once and stores per axis.
-    3. **LINE-ONLY POLYGONS, three distinct colours.** Filled overlapping radar
-       polygons BLEND into new colours where they cross, which is the hard-won
+    3. **LINE-ONLY POLYGONS, three distinct colors.** Filled overlapping radar
+       polygons BLEND into new colors where they cross, which is the hard-won
        detail ChartSense reports breaking their hue clustering; an unfilled figure
        avoids it entirely and keeps every vertex clickable, which is what a
        digitizer's example should show. Vertices are marked because the vertex --
@@ -1300,11 +1344,11 @@ def gen_spider():
     `Axis, Name, Value` export.
     """
     name = "spider-material-profile"
-    # (axis name, max at the outer end of the spoke). Centre is 0 on every axis.
+    # (axis name, max at the outer end of the spoke). Center is 0 on every axis.
     axes_def = [
         ("Tensile strength (MPa)", 120),
         ("Elongation at break (%)", 60),
-        ("Water-vapour barrier (a.u.)", 25),
+        ("Water-vapor barrier (a.u.)", 25),
         ("Transparency (%)", 100),
         ("Biodegradation (%/30 d)", 80),
         ("Cost index", 5),
@@ -1315,16 +1359,16 @@ def gen_spider():
         ("Cellulose film", "#3a9d5d", [110, 9, 19, 41, 28, 4.3], "^"),
     ]
     n = len(axes_def)
-    centre = 0.0
+    center = 0.0
     # Equal angles: unequal spacing is supported by the model (each ray's
-    # direction is measured, never inferred from a neighbour) but is NOT what real
+    # direction is measured, never inferred from a neighbor) but is NOT what real
     # figures look like, and an example should look like the thing it stands for.
     # Clockwise from 12 o'clock, which is how the app asks for the spokes.
     angles = [2.0 * np.pi * i / n for i in range(n)]
     R = 1.0  # unit radius; every axis is drawn to the same LENGTH, not the same scale
 
     def spoke_xy(i, value):
-        frac = (value - centre) / (axes_def[i][1] - centre)
+        frac = (value - center) / (axes_def[i][1] - center)
         return np.array([R * frac * np.sin(angles[i]), R * frac * np.cos(angles[i])])
 
     fig, ax = plt.subplots(figsize=(9, 7), dpi=100)
@@ -1359,11 +1403,11 @@ def gen_spider():
         ax.text(lab[0], lab[1], label, ha="center", va="center",
                 fontsize=10.5, color="#5a3a2a", fontweight="bold", zorder=4)
 
-    for sname, colour, values, marker in series:
+    for sname, color, values, marker in series:
         pts = [spoke_xy(i, v) for i, v in enumerate(values)]
         pts.append(pts[0])
         arr = np.array(pts)
-        ax.plot(arr[:, 0], arr[:, 1], color=colour, lw=2.0, zorder=3, label=sname)
+        ax.plot(arr[:, 0], arr[:, 1], color=color, lw=2.0, zorder=3, label=sname)
         # ⚑ NO WHITE MARKER RIM (David, 2026-07-27). A white edge is a styling
         # choice, not what radar charts normally look like: real ones draw a
         # continuous line, or markers laid OVER it - not markers that cut it. And
@@ -1372,11 +1416,11 @@ def gen_spider():
         # number: reading outward along the ray gives line, white gap, marker,
         # i.e. one crossing that looks like two. An example should be the thing it
         # stands for, and this one was quietly the hardest case in the set.
-        ax.plot(arr[:-1, 0], arr[:-1, 1], marker, color=colour, markersize=7,
-                markeredgecolor=colour, markeredgewidth=1.0, zorder=4)
+        ax.plot(arr[:-1, 0], arr[:-1, 1], marker, color=color, markersize=7,
+                markeredgecolor=color, markeredgewidth=1.0, zorder=4)
 
     ax.plot(0, 0, "o", color="#444444", markersize=4, zorder=5)
-    # The centre's value, stated on the figure. The app asks for it once during
+    # The center's value, stated on the figure. The app asks for it once during
     # calibration (0 preselected), so an example that never shows it would be
     # asking the user for a number the figure had not told them.
     ax.text(-0.055, -0.055, "0", ha="right", va="top", fontsize=8.5, color="#444444", zorder=5)
@@ -1389,7 +1433,7 @@ def gen_spider():
     fig.tight_layout()
 
     # Calibration anchors in IMAGE pixel space (origin top-left, y DOWN), same
-    # conventions as _xy_calibration: the centre, then one known point per spoke at
+    # conventions as _xy_calibration: the center, then one known point per spoke at
     # that axis's maximum. Keys match the app's own step keys (origin, spoke1..N).
     fig.canvas.draw()
     h = fig.get_figheight() * fig.dpi
@@ -1399,7 +1443,7 @@ def gen_spider():
         sx, sy = ax.transData.transform((dx, dy))
         return {"px": round(float(sx), 2), "py": round(float(h - sy), 2)}
 
-    anchors = {"origin": {**anchor(0.0, 0.0), "value": centre}}
+    anchors = {"origin": {**anchor(0.0, 0.0), "value": center}}
     for i, (label, vmax) in enumerate(axes_def):
         end = spoke_xy(i, vmax)
         anchors[f"spoke{i + 1}"] = {**anchor(end[0], end[1]), "value": vmax, "name": label}
@@ -1407,15 +1451,15 @@ def gen_spider():
     _save(fig, name)
     _write_truth(name, {
         "source": {"imagePath": name + ".png",
-                   "note": "Synthetic ground truth. Each axis has its OWN range and a shared centre of 0 - the per-axis-scale case the only prior art (ChartSense) excludes."},
+                   "note": "Synthetic ground truth. Each axis has its OWN range and a shared center of 0 - the per-axis-scale case the only prior art (ChartSense) excludes."},
         "graphType": "spider",
-        "axes": [{"axis": i + 1, "name": label, "centre": centre, "max": vmax}
+        "axes": [{"axis": i + 1, "name": label, "centre": center, "max": vmax}
                  for i, (label, vmax) in enumerate(axes_def)],
         "calibration": {"imageWidth": round(w), "imageHeight": round(h), "anchors": anchors},
         "series": [
             {"name": sname,
              "points": [{"axis": i + 1, "name": axes_def[i][0], "value": v} for i, v in enumerate(values)]}
-            for sname, _colour, values, _marker in series
+            for sname, _color, values, _marker in series
         ],
     })
 
@@ -1440,18 +1484,18 @@ def gen_spider():
 # click the real figure rather than geometry it invented for itself.
 
 def _pie_truth_geometry(fig, ax, values, *, radius=1.0, explode=None, start=90.0):
-    """Centre, rim and every slice boundary in IMAGE pixel space (origin top-left,
+    """Center, rim and every slice boundary in IMAGE pixel space (origin top-left,
     y DOWN) -- the space PlotTracer calibrates in.
 
     A boundary is emitted at the radius of the slice it bounds, and an EXPLODED
     slice's boundaries are measured about its own translated apex: pulling a slice
-    out is a translation, so its arc keeps `radius` while the centre of that arc
-    moves. Measuring it against the shared centre is what would misread it."""
+    out is a translation, so its arc keeps `radius` while the center of that arc
+    moves. Measuring it against the shared center is what would misread it."""
     # ⚑ DRAW FIRST. `set_aspect("equal")` does not adjust the axes box until draw
     # time, so reading transData before then yields an ANISOTROPIC transform: the
     # figure renders as a circle while every anchor is computed on an ellipse. The
     # symptom was subtle and would have poisoned the ground truth -- distances from
-    # centre to the recorded edges came out 258/282/320/329 px where all should be
+    # center to the recorded edges came out 258/282/320/329 px where all should be
     # 348, and the boundary angles drifted several degrees from the ones intended.
     # No other generator hits this because none of them constrain aspect.
     fig.canvas.draw()
@@ -1470,13 +1514,13 @@ def _pie_truth_geometry(fig, ax, values, *, radius=1.0, explode=None, start=90.0
     for i, v in enumerate(values):
         edges.append((start - 360.0 * (cum / total), i))
         cum += v
-    # ⚑ OUTLINE points are what the app actually calibrates from (v1.6): the centre is
-    # FITTED through them rather than clicked, because a donut has no visible centre.
+    # ⚑ OUTLINE points are what the app actually calibrates from (v1.6): the center is
+    # FITTED through them rather than clicked, because a donut has no visible center.
     # Four spread around the rim, so the truth exercises the least-squares path rather
     # than only the exact three-point case.
     outline = [px(radius * math.cos(math.radians(a)), radius * math.sin(math.radians(a)))
                for a in (90.0, 0.0, -90.0, 180.0)]
-    # centre/rim are kept for reference and for the residual check; the app derives
+    # center/rim are kept for reference and for the residual check; the app derives
     # both from `outline`.
     anchors = {"centre": px(0.0, 0.0), "rim": px(radius, 0.0), "outline": outline}
     slices = []
@@ -1498,10 +1542,10 @@ def _pie_truth_geometry(fig, ax, values, *, radius=1.0, explode=None, start=90.0
     return {"imageWidth": round(w), "imageHeight": round(h), "anchors": anchors, "slices": slices}
 
 
-PIE_COLOURS = ["#1f4e79", "#c0504d", "#4f9d3a", "#e0a458", "#7a5ba6", "#3aa8a0"]
+PIE_COLORS = ["#1f4e79", "#c0504d", "#4f9d3a", "#e0a458", "#7a5ba6", "#3aa8a0"]
 
 
-def _pie_figure(title, labels, values, *, explode=None, donut=False, centre_text=None, fmt=None):
+def _pie_figure(title, labels, values, *, explode=None, donut=False, center_text=None, fmt=None):
     fig = plt.figure(figsize=(9, 7), dpi=100)
     fig.patch.set_facecolor("white")
     ax = fig.add_subplot()
@@ -1510,7 +1554,7 @@ def _pie_figure(title, labels, values, *, explode=None, donut=False, centre_text
         values,
         labels=labels,
         explode=explode,
-        colors=PIE_COLOURS[: len(values)],
+        colors=PIE_COLORS[: len(values)],
         startangle=90,
         counterclock=False,
         autopct=fmt,
@@ -1518,8 +1562,8 @@ def _pie_figure(title, labels, values, *, explode=None, donut=False, centre_text
         wedgeprops=wedgeprops,
         textprops=dict(fontsize=11),
     )
-    if centre_text:
-        ax.text(0, 0, centre_text, ha="center", va="center", fontsize=14, fontweight="bold")
+    if center_text:
+        ax.text(0, 0, center_text, ha="center", va="center", fontsize=14, fontweight="bold")
     ax.set_aspect("equal")
     ax.set_title(title, fontsize=15)
     fig.tight_layout()
@@ -1553,7 +1597,7 @@ def gen_pie_exploded():
     """A pie with ONE slice pulled out - the own-apex capture.
 
     ⚑ The exploded slice is TRANSLATED, so its arc keeps the pie's radius while that
-    arc's centre moves out to the slice's own tip. Measured against the shared centre
+    arc's center moves out to the slice's own tip. Measured against the shared center
     it misreads by roughly (d/r)·sin(half-angle) on EACH edge, and the two edges err
     in opposite directions, so a 90° slice pulled out by 10% of the radius reads about
     8° wrong. That is what this example exists to catch."""
@@ -1567,7 +1611,7 @@ def gen_pie_exploded():
     _save(fig, name)
     _write_truth(name, {
         "source": {"imagePath": name + ".png",
-                   "note": "Synthetic ground truth. ONE slice (PHA) is pulled out by 0.18 of the radius; its boundaries must be measured about its own translated apex, not the shared centre."},
+                   "note": "Synthetic ground truth. ONE slice (PHA) is pulled out by 0.18 of the radius; its boundaries must be measured about its own translated apex, not the shared center."},
         "graphType": "pie",
         "total": 100.0,
         "unit": "%",
@@ -1588,12 +1632,12 @@ def gen_donut():
     the calibration's prefilled default has to actually be changed to read the figure.
     The total is printed in the hole, which is where real donut charts put it (the
     Tableau example David found does the same with $2,297,201)."""
-    name = "donut-donut-flavours"
+    name = "donut-donut-flavors"
     labels = ["Glazed", "Chocolate", "Boston cream", "Jelly", "Old-fashioned", "Maple bar"]
     values = [820.0, 610.0, 430.0, 290.0, 210.0, 140.0]  # sums to 2500
     total = float(sum(values))
-    fig, ax = _pie_figure("Most popular donut flavours (thousands sold)", labels, values, donut=True,
-                          centre_text=f"{total:,.0f}".replace(",", " ") + "\nthousand",
+    fig, ax = _pie_figure("Most popular donut flavors (thousands sold)", labels, values, donut=True,
+                          center_text=f"{total:,.0f}".replace(",", " ") + "\nthousand",
                           fmt=lambda p: f"{p * total / 100:,.0f}".replace(",", " "))
     geom = _pie_truth_geometry(fig, ax, values)
     _save(fig, name)
@@ -1606,7 +1650,7 @@ def gen_donut():
         "sweep": 360,
         "innerRadius": 0.55,
         "calibration": geom,
-        "series": [{"name": "Donut flavours",
+        "series": [{"name": "Donut flavors",
                     "points": [{"category": c, "value": v} for c, v in zip(labels, values)]}],
     })
 
@@ -1645,12 +1689,12 @@ def gen_pie_tilted():
 
     total = float(sum(values))
     cum = 0.0
-    for v, colour in zip(values, PIE_COLOURS):
+    for v, color in zip(values, PIE_COLORS):
         a0 = 90.0 - 360.0 * (cum / total)
         a1 = 90.0 - 360.0 * ((cum + v) / total)
         ts = np.linspace(math.radians(a0), math.radians(a1), 200)
         xy = [project(0.0, 0.0)] + [project(math.cos(t), math.sin(t)) for t in ts]
-        ax.add_patch(plt.Polygon(xy, closed=True, facecolor=colour, edgecolor="white", linewidth=1.5))
+        ax.add_patch(plt.Polygon(xy, closed=True, facecolor=color, edgecolor="white", linewidth=1.5))
         mid = math.radians((a0 + a1) / 2)
         lx, ly = project(0.62 * math.cos(mid), 0.62 * math.sin(mid))
         ax.text(lx, ly, f"{v:.0f}%", ha="center", va="center", color="white", fontsize=12, fontweight="bold")
@@ -1710,13 +1754,13 @@ def gen_pie_tilted():
 def _heatmap_truth(name, note, xlabel, ylabel, vlabel, x_edges, y_edges, values, fig, ax, cbar, log=False,
                    x_categories=None, y_categories=None):
     """A heatmap's ground truth: the CELLS, and the calibration a reader needs to
-    find them - the four x/y anchors plus the colour key's own four clicks.
+    find them - the four x/y anchors plus the color key's own four clicks.
 
-    ⚑ The record is one row per cell with its BOUNDS and its centre, because
-    edges -> centres is derivable and centres -> edges is not once cells are
+    ⚑ The record is one row per cell with its BOUNDS and its center, because
+    edges -> centers is derivable and centers -> edges is not once cells are
     unequal (matplotlib's own `shading='flat'` requires n+1 edges and refuses
-    centres). The truth file therefore carries the edges, and anything that
-    wants centres computes them.
+    centers). The truth file therefore carries the edges, and anything that
+    wants centers computes them.
 
     ⚑ The key's two labelled TICKS are recorded separately from the strip's two
     ENDS. They are two different measurements: the ramp starts where the ink
@@ -1779,9 +1823,9 @@ def _heatmap_truth(name, note, xlabel, ylabel, vlabel, x_edges, y_edges, values,
                 "x2": {**at(x_edges[-1], y_edges[0]), "value": x_edges[-1]},
                 "y1": {**at(x_edges[0], y_edges[0]), "value": y_edges[0]},
                 "y2": {**at(x_edges[0], y_edges[-1]), "value": y_edges[-1]},
-                # ⚑ TWO OPPOSITE CORNERS of the coloured bar (v2.2), which is
+                # ⚑ TWO OPPOSITE CORNERS of the colored bar (v2.2), which is
                 # what the app now asks for: a corner is printed and either hit
-                # or missed, where a point on the centreline gave the user
+                # or missed, where a point on the centerline gave the user
                 # nothing to aim at. Inset 2px so they sit inside the frame the
                 # colorbar draws, which is where a careful click lands too - and
                 # the rectangle then MEASURES the strip's thickness instead of
@@ -1800,7 +1844,7 @@ def _heatmap_truth(name, note, xlabel, ylabel, vlabel, x_edges, y_edges, values,
 def gen_heatmap_weld():
     """A continuous field with UNEQUAL cells and no drawn borders (v2.2).
 
-    ⚑ The hard half of boundary detection: every boundary here is a bare colour
+    ⚑ The hard half of boundary detection: every boundary here is a bare color
     discontinuity, with no printed rule to follow. And the columns and rows are
     all different widths, so nothing about the answer can come from assuming a
     pitch -- which is exactly the case the record was designed for and the one a
@@ -1816,24 +1860,24 @@ def gen_heatmap_weld():
     fig, ax = plt.subplots(figsize=(9, 7), dpi=100)
     mesh = ax.pcolormesh(x_edges, y_edges, values, cmap="viridis", vmin=60, vmax=780,
                          shading="flat", edgecolors="none")
-    ax.set_xlabel("Distance from weld centre (mm)")
+    ax.set_xlabel("Distance from weld center (mm)")
     ax.set_ylabel("Depth (mm)")
     ax.set_title("Peak temperature across a weld cross-section")
     cbar = fig.colorbar(mesh, ax=ax, orientation="horizontal", pad=0.14)
     cbar.set_label("Peak temperature (°C)")
     fig.tight_layout()
     _heatmap_truth(name, "Synthetic ground truth - the value of every cell, and its bounds.",
-                   "Distance from weld centre (mm)", "Depth (mm)", "Peak temperature (°C)",
+                   "Distance from weld center (mm)", "Depth (mm)", "Peak temperature (°C)",
                    x_edges, y_edges, values, fig, ax, cbar)
     _save(fig, name)
 
 
 def gen_heatmap_assay():
-    """Regular cells WITH drawn white borders, a LOG colour key, and TWO CATEGORY
+    """Regular cells WITH drawn white borders, a LOG color key, and TWO CATEGORY
     AXES (v2.2).
 
     ⚑ Everything the weld figure is not, on purpose. A printed border changes
-    colour TWICE -- once at each edge -- so a naive detector reports one rule as
+    color TWICE -- once at each edge -- so a naive detector reports one rule as
     two boundaries with an empty cell between them; and a log key is ordinary in
     any figure spanning decades, where reading it as linear is wrong by a factor
     rather than by a rounding.
@@ -1854,7 +1898,7 @@ def gen_heatmap_assay():
     rng = np.random.default_rng(7)
     # ⚑ INSIDE the key's own range, and the first version was not. Values ran to
     # 1580 nM against a key stopping at 600, so matplotlib CLIPPED five cells to
-    # the key's top colour - and a clipped cell reads back exact, uniform and
+    # the key's top color - and a clipped cell reads back exact, uniform and
     # wrong, because the figure genuinely no longer contains the number. That is
     # a defect in the FIGURE, not in the reader, and a bundled example must not
     # ship one. (It is also what prompted the reader's `atKeyLimit` warning.)
@@ -1864,7 +1908,7 @@ def gen_heatmap_assay():
     mesh = ax.pcolormesh(x_edges, y_edges, values, cmap="magma",
                          norm=LogNorm(vmin=3, vmax=600), shading="flat",
                          edgecolors="white", linewidth=2.5)
-    # ⚑ Names at the band CENTRES, which is where a figure prints them and what
+    # ⚑ Names at the band CENTERS, which is where a figure prints them and what
     # makes the axis categorical to a reader: there is no coordinate to read off
     # this axis at all, only an ordered list of names.
     ax.set_xticks([i + 0.5 for i in range(cols)])
@@ -1877,7 +1921,7 @@ def gen_heatmap_assay():
     cbar = fig.colorbar(mesh, ax=ax, orientation="horizontal", pad=0.14)
     cbar.set_label("IC50 (nM, log scale)")
     fig.tight_layout()
-    _heatmap_truth(name, "Synthetic ground truth - a LOG colour key, drawn cell borders, and TWO CATEGORY AXES.",
+    _heatmap_truth(name, "Synthetic ground truth - a LOG color key, drawn cell borders, and TWO CATEGORY AXES.",
                    "Compound", "Cell line", "IC50 (nM, log scale)",
                    x_edges, y_edges, values, fig, ax, cbar, log=True,
                    x_categories=compounds, y_categories=cell_lines)
@@ -2086,6 +2130,7 @@ if __name__ == "__main__":
     gen_histogram()
     gen_categorical()
     gen_stress_strain()
+    gen_two_y_axes()
     gen_errorbar()
     gen_errorbar_asymmetric()
     gen_band()

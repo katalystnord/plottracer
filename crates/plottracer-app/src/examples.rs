@@ -27,11 +27,12 @@ macro_rules! sample {
     };
 }
 
-pub static EXAMPLES: [Example; 36] = [
+pub static EXAMPLES: [Example; 37] = [
     image("xy", "Stress-strain curve", "xy", sample!("xy-stress-strain.png")),
     image("xy-multi", "Multiseries - 4 curves", "xy", sample!("xy-multiseries-modulus.png")),
     image("scatter", "Scatter - modulus vs. crosslinker", "xy", sample!("scatter-crosslink-modulus.png")),
     image("dashed", "Dashed curves - dash-coded release", "xy", sample!("xy-dashed-release.png")),
+    image("xy-two-y", "Fermentation - two Y axes", "xy", sample!("xy-two-y-axes-fermentation.png")),
     image("errorbar", "Error bars - tensile strength ± SD", "xy", sample!("errorbar-tensile-cure.png")),
     image("errorbar-asym", "Error bars - asymmetric 95% CI", "xy", sample!("errorbar-failure-time-asymmetric.png")),
     image("band", "Lines with a band - stress relaxation, 95% CI", "xy", sample!("band-stress-relaxation.png")),
@@ -49,7 +50,7 @@ pub static EXAMPLES: [Example; 36] = [
     image("mosaic", "Packaging market - column widths count", "mosaic", sample!("mosaic-packaging-market.png")),
     image("bar-floating", "Monthly temperature range", "span", sample!("bar-floating-temperature.png")),
     image("candlestick", "Trading week", "candlestick", sample!("candlestick-trading-week.png")),
-    image("categorical", "Fibre modulus", "categorical", sample!("categorical-fibre-modulus.png")),
+    image("categorical", "Fiber modulus", "categorical", sample!("categorical-fiber-modulus.png")),
     image("forest", "Cracking after curing - forest plot", "forest", sample!("forest-curing-additive.png")),
     image("boxplot", "Tensile strength (box plot)", "boxplot", sample!("bar-box-plot-tensile-strength.png")),
     image("boxplot-grouped", "Lap shear strength - two boxes to a category", "boxplot", sample!("bar-box-plot-lap-shear.png")),
@@ -57,7 +58,7 @@ pub static EXAMPLES: [Example; 36] = [
     image("spider", "Material performance profile", "spider", sample!("spider-material-profile.png")),
     image("pie", "Filler composition", "pie", sample!("pie-filler-composition.png")),
     image("pie-exploded", "One slice pulled out", "pie", sample!("pie-exploded-market-share.png")),
-    image("donut", "Donut flavours", "pie", sample!("donut-donut-flavours.png")),
+    image("donut", "Donut flavors", "pie", sample!("donut-donut-flavors.png")),
     image("pie-tilted", "Tilted / 3D top face", "pie", sample!("pie-tilted-market-segments.png")),
     image("ternary", "Blend composition", "ternary", sample!("ternary-blend-composition.png")),
     image("map", "Collection sites", "map", sample!("map-collection-sites.png")),

@@ -45,7 +45,7 @@ fn axis_of(v: &Value) -> AxisFromLabels {
     }
 }
 fn read_of(v: &Value) -> AxesFromLabels {
-    AxesFromLabels { x: axis_of(&v["x"]), y: axis_of(&v["y"]), points: None, data_area: None, tick_labels: None, key: None, right: None }
+    AxesFromLabels { x: axis_of(&v["x"]), y: axis_of(&v["y"]), points: None, data_area: None, tick_labels: None, bars: vec![], key: None, right: None, by_bars: false }
 }
 fn rect(v: &Value) -> DataArea {
     DataArea { x: num(&v["x"]), y: num(&v["y"]), width: num(&v["width"]), height: num(&v["height"]) }
@@ -87,7 +87,7 @@ fn matches_the_typescript() {
                         m.insert("value".into(), Value::Array(b.value.iter().map(|v| json!({ "px": enc(v.0), "py": enc(v.1), "value": enc(v.2) })).collect()));
                         m.insert(
                             "categories".into(),
-                            b.categories.map_or(Value::Null, |c| json!({ "first": pxy(c.first), "last": pxy(c.last), "count": c.count, "labelRow": rj(&c.label_row) })),
+                            b.categories.map_or(Value::Null, |c| json!({ "first": pxy(c.first), "last": pxy(c.last), "count": c.count, "labelRow": c.names.as_ref().map(rj) })),
                         );
                         m.insert("log".into(), json!(b.log));
                         if b.other_way_round {

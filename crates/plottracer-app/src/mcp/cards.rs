@@ -161,7 +161,7 @@ impl PlotTracerApp {
                     text(format!("The size key, masked for every reader:\n{}{more}", rows.join("\n"))).into()
                 })
             }
-            Card::AutoExtract => self.agent_run(|app| app.w.set_mode(ToolMode::Extract), RunKind::AutoExtract, if self.w.is_heatmap() { "Auto-extracted all cells" } else { "Auto-extracted all series" }.into(), |app, _| {
+            Card::AutoExtract => self.agent_run(|app| app.w.set_mode(ToolMode::Extract), RunKind::AutoExtract, if self.w.is_heatmap() { "Auto-extracted all cells" } else if self.w.is_pie() { "Auto-extracted all slices" } else { "Auto-extracted all series" }.into(), |app, _| {
                 let Some(said) = app.w.extraction.said.auto.clone() else { return app.said_or("Auto-extract read nothing.") };
                 let places = match app.w.extraction.places.len() {
                     0 => String::new(),

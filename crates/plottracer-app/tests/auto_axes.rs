@@ -11,6 +11,8 @@ use plottracer_app::auto_axes::{Answer, FigureReader, LabelBand, Wake};
 use plottracer_app::raster::Raster;
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
 use plottracer_core::model::banded_axis::TickConvention;
+use plottracer_core::model::plot_data_axes::AnyAxes;
+use plottracer_engine::spider_read::{SpiderAxis, SpiderRead};
 use plottracer_engine::data_area::DataArea;
 use plottracer_engine::label_calibration::{AxesFromLabels, AxisFromLabels, AxisRead, LabelPair, PastBreak, Side};
 use plottracer_engine::ocr_words_to_ticks::TickReading;
@@ -45,13 +47,14 @@ fn with_models(kind: &str, sample: &str) -> App {
 struct Fake {
     ready: Arc<AtomicBool>,
     axes: Result<AxesFromLabels, String>,
+    spider: Option<SpiderRead>,
     names: Arc<Mutex<Result<Vec<&'static str>, String>>>,
     asked: Arc<Mutex<Vec<LabelBand>>>,
 }
 
 impl Fake {
     fn new() -> Fake {
-        Fake { ready: Arc::new(AtomicBool::new(true)), axes: Err("Could not find the chart's axes: a test.".into()), names: Arc::new(Mutex::new(Ok(vec![]))), asked: Arc::default() }
+        Fake { ready: Arc::new(AtomicBool::new(true)), axes: Err("Could not find the chart's axes: a test.".into()), spider: None, names: Arc::new(Mutex::new(Ok(vec![]))), asked: Arc::default() }
     }
 
     fn give(&self, a: &mut App) {
@@ -63,6 +66,11 @@ impl FigureReader for Fake {
     fn axes(&self, _: Arc<Raster>, _: Wake) -> Answer<AxesFromLabels> {
         let (ready, axes) = (self.ready.clone(), self.axes.clone());
         Box::new(move || ready.load(Ordering::Relaxed).then(|| axes.clone()))
+    }
+
+    fn spider(&self, _: Arc<Raster>, _: Wake) -> Answer<Option<SpiderRead>> {
+        let read = self.spider.clone();
+        Box::new(move || Some(Ok(read.clone())))
     }
 
     fn names(&self, _: Arc<Raster>, band: LabelBand, _: Wake) -> Answer<(Vec<TickReading>, f64)> {
@@ -293,7 +301,7 @@ fn where_no_axis_is_found_the_graph_type_is_asked_about() {
     wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());
     assert!(a.has("If the figure is not of type XY, pick its own under Graph type in the top bar."), "{:?}", a.w().calib.refusal);
     a.shot("auto-other-type");
-    let nothing = || AxesFromLabels { x: no_axis('x'), y: no_axis('y'), points: None, data_area: None, tick_labels: None, key: None, right: None };
+    let nothing = || AxesFromLabels { x: no_axis('x'), y: no_axis('y'), points: None, data_area: None, tick_labels: None, bars: vec![], key: None, right: None, by_bars: false };
     let w = &mut a.0.state_mut().w;
     w.suggestion.shown = Some("pie".into());
     w.place_axes(&nothing());
@@ -321,10 +329,30 @@ fn an_answer_about_another_figure_is_dropped() {
     assert_eq!(a.w().calib.refusal, None);
 }
 
+/// 3.8, docs/v3.8-axis-doubt-cases.md: an axis that rests on two numbers is placed, and that is said; of bars, only of the
+/// axis of the values.
+#[test]
+fn an_axis_that_rests_on_two_numbers_is_placed_and_said() {
+    let (two, three) = ([(60.0, 660.0, 0.0), (60.0, 39.0, 70.0)], [(60.0, 660.0, 0.0), (60.0, 349.5, 35.0), (60.0, 39.0, 70.0)]);
+    for (kind, figure, y, x, said) in [("XY", "xy-dashed-release", &two[..], 3, Some("The Y axis rests on two numbers only, 0 and 70.")), ("XY", "xy-dashed-release", &three[..], 3, None), ("Bar", "bar-tensile-strength", &three[..], 2, None)] {
+        let along: Vec<_> = (0..x).map(|k| (100.0 + 200.0 * k as f64, 660.0, 10.0 * k as f64)).collect();
+        let fake = Fake { axes: Ok(AxesFromLabels { x: axis('x', false, &along), y: axis('y', false, y), points: None, data_area: None, tick_labels: None, bars: vec![], key: None, right: None, by_bars: false }), ..Fake::new() };
+        let mut a = App::over(kind, figure);
+        fake.give(&mut a);
+        a.press(DETECT);
+        a.0.run_steps(4);
+        assert_eq!(a.w().axis_doubted, said.is_some(), "{kind}: {:?} {:?}", a.w().notice, a.w().calib.refusal);
+        if let Some(said) = said {
+            assert!(a.w().notice.as_ref().is_some_and(|n| n.contains(said)), "{:?}", a.w().notice);
+            assert_eq!(a.w().session.get_placed_points().get("y2").unwrap().values[0], "70", "it is placed all the same");
+        }
+    }
+}
+
 /// The graph type suggested for a figure can come while its axes are being read: they are placed on the new type.
 #[test]
 fn a_suggested_type_that_comes_while_the_axes_are_read_gets_them() {
-    let fake = Fake { axes: Ok(AxesFromLabels { x: no_axis('x'), y: axis('y', false, &[(60.0, 660.0, 0.0), (60.0, 39.0, 70.0)]), points: None, data_area: None, tick_labels: None, key: None, right: None }), ..Fake::new() };
+    let fake = Fake { axes: Ok(AxesFromLabels { x: no_axis('x'), y: axis('y', false, &[(60.0, 660.0, 0.0), (60.0, 39.0, 70.0)]), points: None, data_area: None, tick_labels: None, bars: vec![], key: None, right: None, by_bars: false }), ..Fake::new() };
     fake.ready.store(false, Ordering::Relaxed);
     let mut a = with_models("XY", "bar-grouped-viability");
     fake.give(&mut a);
@@ -347,6 +375,45 @@ fn a_type_that_cannot_be_read_so_greys_the_button_and_says_why() {
     fake.give(&mut a);
     a.press(DETECT);
     assert!(!a.0.state().auto_axes.busy() && a.w().calib.refusal.is_none());
+}
+
+fn a_spider(center: Option<f64>) -> SpiderRead {
+    let axis = |i: usize| SpiderAxis { turn: std::f64::consts::TAU * i as f64 / 5.0, name: (i != 3).then(|| format!("Axis named {i}")), at: 150.0, value: center.map(|_| 10.0) };
+    SpiderRead { x: 400.0, y: 300.0, center, axes: (0..5).map(axis).collect(), web: 30.0, at_ends: 1.0 }
+}
+
+fn detect_spider(read: Option<SpiderRead>) -> App {
+    let mut a = App::over("Spider / Radar", "spider-material-profile");
+    Fake { spider: read, ..Fake::new() }.give(&mut a);
+    a.press(DETECT);
+    wait(&mut a, "the spider's axes", |a| !a.0.state().auto_axes.busy());
+    a
+}
+
+/// 3.8: the center and each axis with its name; what was not read is said.
+#[test]
+fn a_spider_s_center_and_axes_are_placed() {
+    let mut a = detect_spider(Some(a_spider(Some(0.0))));
+    assert_eq!((a.w().calib.refusal.clone(), a.w().session.get_repeat_count()), (None, 5));
+    assert!(a.has("5 axes. Check the center, the values and the names, 4 of 5 read, against the figure."));
+    a.calibrate();
+    let Some(AnyAxes::Spider(s)) = a.w().session.get_axes() else { panic!("not calibrated") };
+    assert_eq!((s.get_origin(), s.get_spokes().len(), s.get_spoke_label(2)), ((400.0, 300.0), 5, "Axis named 2".to_string()));
+    assert!((s.project_on_spoke(0, 400.0, 225.0).unwrap().value - 5.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_spider_with_unread_numbers_gets_its_number_of_axes_and_says_so() {
+    let a = detect_spider(Some(a_spider(None)));
+    assert_eq!(a.w().session.get_repeat_count(), 5);
+    assert_eq!(a.w().calib.refusal.as_deref(), Some("5 axes were found, but not their numbers. Click the center, then a point of known value on each axis."));
+    assert!(a.w().session.get_placed_points().0.is_empty());
+}
+
+#[test]
+fn where_no_spider_is_found_it_says_what_to_click() {
+    let a = detect_spider(None);
+    assert!(a.w().calib.refusal.as_deref().unwrap().starts_with("No spider chart was found"));
 }
 
 /// A bar figure at its Categories stage.
@@ -452,8 +519,9 @@ fn a_bar_figure_s_scale_and_ticks_are_as_they_were_read() {
         points: None,
         data_area: Some(DataArea { x: 77.5, y: 39.3, width: 807.5, height: 621.0 }),
         tick_labels: Some(labels.to_vec()),
-        key: None,
+        bars: vec![], key: None,
         right: None,
+        by_bars: false,
     });
     *fake.names.lock().unwrap() = Ok(vec!["Flax", "Hemp", "Jute"]);
     let mut a = App::over("Bar", "bar-tensile-strength");
@@ -481,7 +549,7 @@ fn bars_that_lie_tick_their_box_by_themselves() {
     let area = Some(DataArea { x: 77.5, y: 39.3, width: 807.5, height: 621.0 });
     let beside = [150.0, 300.0, 450.0].map(|y| IBox { x0: 20.0, y0: y - 7.0, x1: 70.0, y1: y + 7.0 });
     let below = [150.0, 300.0, 450.0].map(|x| IBox { x0: x - 20.0, y0: 668.0, x1: x + 20.0, y1: 682.0 });
-    let along = AxesFromLabels { x: axis('x', false, &[(100.0, 660.0, 0.0), (800.0, 660.0, 70.0)]), y: no_axis('y'), points: None, data_area: area, tick_labels: Some(beside.to_vec()), key: None, right: None };
+    let along = AxesFromLabels { x: axis('x', false, &[(100.0, 660.0, 0.0), (800.0, 660.0, 70.0)]), y: no_axis('y'), points: None, data_area: area, tick_labels: Some(beside.to_vec()), bars: vec![], key: None, right: None, by_bars: false };
     let up = AxesFromLabels { x: no_axis('x'), y: axis('y', false, &[(77.5, 600.0, 0.0), (77.5, 100.0, 50.0)]), tick_labels: Some(below.to_vec()), ..along.clone() };
     for (read, ticked, at, value) in [(along, "false", (450.0, 300.0), 35.0), (up, "true", (300.0, 350.0), 25.0)] {
         let mut fake = Fake::new();
@@ -506,7 +574,7 @@ fn a_break_the_numbers_show_is_placed_with_the_axis() {
     let mut y = axis('y', false, &[(68.0, 637.0, 0.0), (68.0, 437.0, 20.0)]);
     let plain = y.clone();
     y.past = Some(PastBreak { at: [68.0, 337.0], pairs: axis('y', false, &[(68.0, 237.0, 200.0), (68.0, 39.0, 299.0)]).pairs });
-    let of = |y| AxesFromLabels { x: axis('x', false, &[(68.0, 637.0, 0.0), (885.0, 637.0, 15.0)]), y, points: None, data_area: None, tick_labels: None, key: None, right: None };
+    let of = |y| AxesFromLabels { x: axis('x', false, &[(68.0, 637.0, 0.0), (885.0, 637.0, 15.0)]), y, points: None, data_area: None, tick_labels: None, bars: vec![], key: None, right: None, by_bars: false };
     let detected = |kind: &str, y| {
         let mut fake = Fake::new();
         fake.axes = Ok(of(y));
@@ -540,7 +608,7 @@ fn a_break_the_numbers_show_is_placed_with_the_axis() {
 #[test]
 fn axes_read_apart_give_up_the_shared_corner() {
     let mut fake = Fake::new();
-    fake.axes = Ok(AxesFromLabels { x: axis('x', false, &[(200.0, 640.0, 5.0), (600.0, 640.0, 10.0)]), y: no_axis('y'), points: None, data_area: None, tick_labels: None, key: None, right: None });
+    fake.axes = Ok(AxesFromLabels { x: axis('x', false, &[(200.0, 640.0, 5.0), (600.0, 640.0, 10.0)]), y: no_axis('y'), points: None, data_area: None, tick_labels: None, bars: vec![], key: None, right: None, by_bars: false });
     let mut a = App::over("XY", "xy-stress-strain");
     fake.give(&mut a);
     a.mark((68.0, 39.0), (885.0, 637.0));
@@ -730,7 +798,7 @@ fn the_right_axis_is_taken_also_where_the_first_graph_has_other_units() {
 #[test]
 fn an_answer_about_another_graph_is_dropped() {
     let mut fake = Fake::new();
-    fake.axes = Ok(AxesFromLabels { x: axis('x', false, &[(200.0, 640.0, 5.0), (600.0, 640.0, 10.0)]), y: axis('y', false, &[(60.0, 660.0, 0.0), (60.0, 39.0, 70.0)]), points: None, data_area: None, tick_labels: None, key: None, right: None });
+    fake.axes = Ok(AxesFromLabels { x: axis('x', false, &[(200.0, 640.0, 5.0), (600.0, 640.0, 10.0)]), y: axis('y', false, &[(60.0, 660.0, 0.0), (60.0, 39.0, 70.0)]), points: None, data_area: None, tick_labels: None, bars: vec![], key: None, right: None, by_bars: false });
     let mut a = App::over("XY", "xy-stress-strain");
     a.0.state_mut().auto_axes.reader = Some(Box::new(fake.clone()));
     a.press(DETECT);
@@ -766,4 +834,88 @@ fn a_minus_sign_drawn_as_a_shape_is_read() {
     };
     assert_eq!(placed("all-negative.pdf"), [-60.0, -10.0, -0.6, -0.2]);
     assert_eq!(placed("both-signs-right.pdf"), [-20.0, 20.0, -1.0, 1.0]);
+}
+
+/// A line over names, taken for an XY graph: its X axis has no numbers to read, and what to pick instead is said.
+#[test]
+fn names_along_the_bottom_of_an_xy_graph_say_to_pick_line() {
+    let mut a = with_models("XY", "categorical-fiber-modulus");
+    a.press(DETECT);
+    a.0.run_steps(2);
+    wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());
+    let said = a.w().calib.refusal.clone().unwrap_or_default();
+    assert!(said.contains("Pick Line as the graph type and press Automatic axis detection again."), "{said}");
+    assert!(a.has(&said));
+    // and what it says to do reads them
+    let mut a = with_models("Line", "categorical-fiber-modulus");
+    a.press(DETECT);
+    a.0.run_steps(2);
+    wait(&mut a, "the axes", |a| !a.0.state().auto_axes.busy());
+    assert_eq!(a.w().calib.refusal, None);
+    a.calibrate();
+}
+
+/// 3.8: the two buttons on a pie: its outline, then every slice, each one step to undo.
+#[test]
+fn a_pie_is_read_by_two_buttons() {
+    let mut a = with_models("Pie / Donut", "pie-filler-composition");
+    a.press("Automatic outline detection");
+    a.calibrate();
+    assert!(a.w().session.is_calibrated());
+    a.press("Data extraction");
+    a.press("Auto-extract all slices");
+    wait(&mut a, "the slices", |a| !a.w().extraction.busy());
+    a.shot("auto-extract-pie");
+    let names: Vec<String> = a.w().session.get_tuple_rows(None).iter().map(|r| r.label.clone()).collect();
+    assert_eq!(names, ["Cellulose", "Lignin", "Hemicellulose", "Ash", "Extractives"]);
+    let read: Vec<f64> = a.w().session.get_tuple_rows(None).iter().filter_map(|r| r.derived).collect();
+    assert_eq!(read.len(), 5, "{read:?}");
+    for (got, want) in read.iter().zip([42.0, 23.0, 18.0, 9.0, 8.0]) {
+        assert!((got - want).abs() < 0.2, "{read:?}");
+    }
+}
+
+/// The example of Help from start to finish: each series on its own Y axis, as its truth has it.
+#[test]
+fn the_example_with_two_y_axes_is_read_on_both() {
+    let t = truth("xy-two-y-axes-fermentation");
+    let mut a = with_models("XY", "xy-two-y-axes-fermentation");
+    let ends = |c: &serde_json::Value| serde_json::json!([[c["y1"]["py"], c["y1"]["value"]], [c["y2"]["py"], c["y2"]["value"]]]);
+    let anchors = &t["calibration"];
+    detect(&mut a);
+    assert!(a.w().second_axis, "the axis at the right is told of");
+    stands_on(&mut a, &ends(&anchors["anchors"]), false);
+    a.press("+ Add a graph");
+    a.press("Add graph");
+    detect(&mut a);
+    assert_eq!(a.w().calib.refusal, None);
+    stands_on(&mut a, &ends(&anchors["right"]), false);
+    for p in t["series"][1]["points"].as_array().unwrap() {
+        let (x1, x2) = (&anchors["anchors"]["x1"], &anchors["anchors"]["x2"]);
+        let (y1, y2) = (&anchors["right"]["y1"], &anchors["right"]["y2"]);
+        let on = |a: &serde_json::Value, b: &serde_json::Value, k: &str, v: f64| {
+            let n = |j: &serde_json::Value| j.as_f64().unwrap();
+            n(&a[k]) + (v - n(&a["value"])) / (n(&b["value"]) - n(&a["value"])) * (n(&b[k]) - n(&a[k]))
+        };
+        let (x, y) = (p["x"].as_f64().unwrap(), p["y"].as_f64().unwrap());
+        let read = a.reads(on(x1, x2, "px", x), on(y1, y2, "py", y));
+        close(read[0], x, 0.15);
+        close(read[1], y, 0.7);
+    }
+}
+
+/// 3.8, docs/v3.8-flat-box-cases.md: the numbers are read and no name under the boxes is: the boxes say where the
+/// categories are.
+#[test]
+fn boxes_without_names_are_categories_where_they_stand() {
+    let mut fake = Fake::new();
+    fake.axes = Ok(AxesFromLabels { x: no_axis('x'), y: axis('y', false, &[(77.5, 600.0, 0.0), (77.5, 350.0, 10.0), (77.5, 100.0, 20.0)]), points: None, data_area: Some(DataArea { x: 77.5, y: 39.3, width: 807.5, height: 621.0 }), tick_labels: None, bars: vec![], key: None, right: None, by_bars: false });
+    let mut a = App::over("Box Plot", "bar-box-plot-lap-shear");
+    fake.give(&mut a);
+    a.press(DETECT);
+    a.0.run_steps(4);
+    assert_eq!(a.w().calib.refusal, None);
+    assert!(a.w().notice.as_ref().is_some_and(|n| n.contains("where the boxes themselves stand")), "{:?}", a.w().notice);
+    a.calibrate();
+    assert_eq!(a.w().session.get_category_axis().get_category_count(), 4);
 }

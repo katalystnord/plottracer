@@ -3,7 +3,10 @@
 //! axes are read. Cases: docs/v3.5-recognized-cases.md.
 
 use crate::workspace::Workspace;
+use plottracer_core::algorithms::box_find::FoundBox;
 use plottracer_core::algorithms::detected_bars::{with_detected_bars, BarBox};
+use plottracer_engine::auto_extract::{entries_from_inks, AreaRect};
+use plottracer_engine::legend_read::SampleKind;
 
 /// Bubbles are told from markers by their sizes: the large ones are this many times as wide as the small.
 const SIZES_APART: f64 = 1.5;
@@ -29,6 +32,18 @@ fn piled(bars: &[((f64, f64), (f64, f64))]) -> (usize, usize) {
     (columns.len(), high)
 }
 
+/// Where only one whisker is seen it is longer than this, and its box is wider, px: wider than the dash of a line.
+const ONE_WHISKER: f64 = 10.0;
+
+/// A stroke by itself, or the paper caught between two lines that cross, can pass for a box; neither has a whisker. One is
+/// enough, as the other can be no longer than its cap is thick, unless all of it is as small as a dash.
+fn has_whiskers(b: &FoundBox) -> bool {
+    let across = b.across.1 - b.across.0;
+    let [Some(lo), Some(a), _, Some(b), Some(hi)] = b.marks else { return false };
+    let (one, other) = ((lo - a).abs(), (hi - b).abs());
+    one.min(other) > 2.0 || (one.max(other) > ONE_WHISKER && across > ONE_WHISKER)
+}
+
 impl Workspace {
     /// The type the marks show, where it is another than the one the figure is read as and one of the four above.
     pub(crate) fn type_by_marks(&mut self) -> Option<&'static str> {
@@ -39,7 +54,11 @@ impl Workspace {
         if !self.session.is_calibrated() {
             // numbers along the bottom and none up the side: rows with a name, and an interval on each
             let rows = matches!(self.config_id.as_str(), "xy" | "boxplot") && self.rows_on(&img) >= 3;
-            return rows.then_some("forest");
+            if rows {
+                return Some("forest");
+            }
+            // names along the bottom: boxes stand over them, or lines run
+            return self.calib.names_along_the_bottom.then(|| if self.found_boxes(&img).iter().filter(|b| has_whiskers(b)).count() >= 3 { "boxplot" } else { "categorical" });
         }
         match self.config_id.as_str() {
             "xy" => {
@@ -67,11 +86,21 @@ impl Workspace {
             }
             "boxplot" => {
                 let boxes = self.found_boxes(&img);
+                if !boxes.iter().any(has_whiskers) && !self.session.is_rotated_bar() && self.lines_run(&img) {
+                    return Some("categorical");
+                }
                 let bare = boxes.iter().filter(|b| b.marks[2].is_none()).count();
                 (boxes.len() >= 3 && bare * 5 >= boxes.len() * 4).then_some("candlestick")
             }
             _ => None,
         }
+    }
+
+    /// Whether an ink in the plot runs on as a line does.
+    fn lines_run(&self, img: &crate::raster::Raster) -> bool {
+        let Some(area) = self.session.get_data_area() else { return false };
+        let inks = entries_from_inks(&img.rgba, img.width, img.height, AreaRect { x: area.x, y: area.y, width: area.width, height: area.height });
+        inks.iter().any(|i| i.entry.sample == Some(SampleKind::Line))
     }
 
     /// Columns of several tiles, of different widths, that fill the plot.
@@ -104,7 +133,19 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::piled;
+    use super::{has_whiskers, piled};
+    use plottracer_core::algorithms::box_find::FoundBox;
+
+    #[test]
+    fn a_box_has_whiskers_where_a_stroke_and_a_sliver_between_lines_have_none() {
+        let wide = |by: f64, m: [f64; 5]| has_whiskers(&FoundBox { across: (186.0, 186.0 + by), marks: m.map(Some), fill: [255.0; 3], line: [0.0; 3] });
+        let marked = |m| wide(10.0, m);
+        assert!(marked([100.0, 120.0, 130.0, 150.0, 170.0]));
+        assert!(wide(130.0, [41.5, 41.5, 47.6, 64.4, 352.5]), "one of them is hardly there");
+        assert!(!wide(7.0, [349.0, 364.0, 370.0, 370.0, 370.0]), "the dash of a line");
+        assert!(!marked([160.0; 5]));
+        assert!(!marked([160.2, 160.2, 163.7, 167.3, 167.3]));
+    }
 
     #[test]
     fn bars_side_by_side_are_not_piled_and_bars_on_bars_are() {

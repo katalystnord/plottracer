@@ -108,7 +108,7 @@ fn rotate_crop_and_straighten_the_picture() {
     place_points(&mut h, &[(300.0, 420.0)]);
     let read = |h: &App| h.state().w.session.get_data_points()[0].data.clone().unwrap().iter().map(|v| (v * 1e4).round()).collect::<Vec<_>>();
     let before = read(&h);
-    press(&mut h, "Edit image (rotate / flip)");
+    press(&mut h, "Edit image (crop, rotate, flip, straighten)");
     press(&mut h, "Rotate \u{21bb}");
     let size = |h: &App| h.state().w.image.as_ref().map(|i| (i.width, i.height)).unwrap();
     assert_eq!((size(&h), read(&h)), ((700, 900), before.clone()));
@@ -138,7 +138,7 @@ fn rotate_crop_and_straighten_the_picture() {
 #[test]
 fn a_crop_can_start_under_the_card() {
     let mut h = scatter();
-    press(&mut h, "Edit image (rotate / flip)");
+    press(&mut h, "Edit image (crop, rotate, flip, straighten)");
     press(&mut h, "Crop\u{2026}");
     let under = h.get_by_role_and_label(Role::Label, "Straighten").rect().center();
     assert!(under.x > h.state().canvas_origin().x);
@@ -253,7 +253,7 @@ fn a_straightened_picture_carries_its_readings() {
     place_points(&mut h, &[(300.0, 420.0)]);
     let read = |h: &App| h.state().w.session.get_data_points()[0].data.clone().unwrap();
     let before = read(&h);
-    press(&mut h, "Edit image (rotate / flip)");
+    press(&mut h, "Edit image (crop, rotate, flip, straighten)");
     let track = h.get_by_role_and_label(Role::Slider, "Straighten").rect();
     let to = track.left() + track.width() * 0.7;
     for (x, down) in [(track.center().x, true), (to, false)] {

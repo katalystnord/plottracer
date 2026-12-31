@@ -9,6 +9,7 @@ use plottracer_engine::label_calibration::AxesFromLabels;
 use plottracer_engine::legend_read::OcrWord;
 use plottracer_engine::picture_axes::Detection;
 use plottracer_engine::seen_markers::SeenMarker;
+use plottracer_engine::spider_read::SpiderRead;
 use serde::{Deserialize, Serialize};
 
 const NO_PIXELS: &str = "The figure has no pixels to read.";
@@ -17,6 +18,8 @@ const NO_PIXELS: &str = "The figure has no pixels to read.";
 pub enum Question {
     GraphType,
     Axes,
+    /// The center and the axes of a spider chart.
+    Spider,
     Names(Band),
     Elements,
     /// The markers on the figure, the legend's among them.
@@ -27,8 +30,10 @@ pub enum Question {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Answer {
-    GraphType(Option<String>),
+    /// The type to suggest, and how likely a spider is.
+    GraphType(Option<String>, f64, f64),
     Axes(Box<AxesFromLabels>),
+    Spider(Option<SpiderRead>),
     Names(BandReading),
     Elements(Vec<Detection>),
     Markers(Vec<SeenMarker>),
@@ -41,7 +46,7 @@ impl Question {
     pub fn about(&self) -> About {
         match self {
             Question::GraphType => About::GraphType,
-            Question::Axes | Question::Elements | Question::Markers => About::Axes,
+            Question::Axes | Question::Spider | Question::Elements | Question::Markers => About::Axes,
             Question::Names(_) | Question::Words { .. } | Question::Label => About::Text,
         }
     }
@@ -55,15 +60,19 @@ impl Question {
             Question::Elements => vec![DETECTOR],
             Question::Markers => vec!["marker-model/markers.onnx"],
             Question::Axes => [&TEXT[..], &[DETECTOR]].concat(),
-            Question::Names(_) | Question::Words { .. } | Question::Label => TEXT.to_vec(),
+            Question::Spider | Question::Names(_) | Question::Words { .. } | Question::Label => TEXT.to_vec(),
         }
     }
 
     pub fn put(&self, reader: &mut Reader, rgba: &[u8], width: usize, height: usize, stop: &Stop) -> Result<Answer, String> {
         let img = &Picture::new(rgba, width, height).ok_or(NO_PIXELS)?;
         Ok(match self {
-            Question::GraphType => Answer::GraphType(reader.suggest_type(img, stop)?.map(str::to_string)),
+            Question::GraphType => {
+                let s = reader.suggest_type(img, stop)?;
+                Answer::GraphType(s.type_id.map(str::to_string), s.spider, s.scatter)
+            }
             Question::Axes => Answer::Axes(Box::new(reader.read_picture_axes(img, stop)?)),
+            Question::Spider => Answer::Spider(reader.read_spider_axes(img, stop)?),
             Question::Names(band) => Answer::Names(reader.read_band(img, band, stop)?),
             Question::Elements => Answer::Elements(reader.detect_elements(img, stop)?),
             Question::Markers => Answer::Markers(reader.see_markers(img, stop)?),

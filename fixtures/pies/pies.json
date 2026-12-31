@@ -1,0 +1,687 @@
+{
+ "plain": {
+  "start": 90,
+  "slices": [
+   [
+    "Hydro",
+    41.0
+   ],
+   [
+    "Nuclear",
+    30.0
+   ],
+   [
+    "Wind",
+    20.0
+   ],
+   [
+    "Solar",
+    2.0
+   ],
+   [
+    "Biomass",
+    7.0
+   ]
+  ]
+ },
+ "other-way": {
+  "start": 0,
+  "slices": [
+   [
+    "Hydro",
+    41.0
+   ],
+   [
+    "Nuclear",
+    30.0
+   ],
+   [
+    "Wind",
+    20.0
+   ],
+   [
+    "Solar",
+    2.0
+   ],
+   [
+    "Biomass",
+    7.0
+   ]
+  ]
+ },
+ "legend": {
+  "start": 90,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "donut": {
+  "start": 90,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "thin-donut": {
+  "start": 90,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "outlined": {
+  "start": 90,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "grays": {
+  "start": 90,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "pulled-out": {
+  "start": 90,
+  "slices": [
+   [
+    "Hydro",
+    41.0
+   ],
+   [
+    "Nuclear",
+    30.0
+   ],
+   [
+    "Wind",
+    20.0
+   ],
+   [
+    "Solar",
+    2.0
+   ],
+   [
+    "Biomass",
+    7.0
+   ]
+  ]
+ },
+ "small": {
+  "start": 90,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "many": {
+  "start": 90,
+  "slices": [
+   [
+    "Site A",
+    18.0
+   ],
+   [
+    "Site B",
+    15.0
+   ],
+   [
+    "Site C",
+    13.0
+   ],
+   [
+    "Site D",
+    12.0
+   ],
+   [
+    "Site E",
+    10.0
+   ],
+   [
+    "Site F",
+    9.0
+   ],
+   [
+    "Site G",
+    8.0
+   ],
+   [
+    "Site H",
+    7.0
+   ],
+   [
+    "Site I",
+    5.0
+   ],
+   [
+    "Site J",
+    3.0
+   ]
+  ]
+ },
+ "one-half": {
+  "start": 90,
+  "slices": [
+   [
+    "Yes",
+    50.0
+   ],
+   [
+    "No",
+    50.0
+   ]
+  ]
+ },
+ "all-pulled-out": {
+  "start": 90,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "tilted": {
+  "sweep": 360,
+  "meets": 0,
+  "slices": [
+   [
+    "Hydro",
+    41.0
+   ],
+   [
+    "Nuclear",
+    30.0
+   ],
+   [
+    "Wind",
+    20.0
+   ],
+   [
+    "Solar",
+    2.0
+   ],
+   [
+    "Biomass",
+    7.0
+   ]
+  ]
+ },
+ "perspective": {
+  "sweep": 360,
+  "meets": 20.0,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "half": {
+  "sweep": 180,
+  "meets": 0,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "gauge": {
+  "sweep": 240,
+  "meets": 0,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "several": {
+  "sweep": 360,
+  "meets": 0,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ],
+  "pies": [
+   [
+    [
+     "Clay",
+     12.0
+    ],
+    [
+     "Silt",
+     33.0
+    ],
+    [
+     "Sand",
+     40.0
+    ],
+    [
+     "Gravel",
+     15.0
+    ]
+   ],
+   [
+    [
+     "Hydro",
+     41.0
+    ],
+    [
+     "Nuclear",
+     30.0
+    ],
+    [
+     "Wind",
+     20.0
+    ],
+    [
+     "Solar",
+     2.0
+    ],
+    [
+     "Biomass",
+     7.0
+    ]
+   ]
+  ]
+ },
+ "legend-in-rows": {
+  "start": 90,
+  "slices": [
+   [
+    "school",
+    25.0
+   ],
+   [
+    "sleeping",
+    34.0
+   ],
+   [
+    "music",
+    25.0
+   ],
+   [
+    "playing",
+    8.0
+   ],
+   [
+    "tv",
+    8.0
+   ]
+  ]
+ },
+ "drawn-wrong": {
+  "start": 90,
+  "slices": [
+   [
+    "Singing",
+    17.1
+   ],
+   [
+    "Painting",
+    37.7
+   ],
+   [
+    "Dancing",
+    6.2
+   ],
+   [
+    "Reading Books",
+    13.9
+   ],
+   [
+    "Others",
+    25.1
+   ]
+  ]
+ },
+ "bar-of-pie": {
+  "start": 90,
+  "slices": [
+   [
+    "Certificate",
+    12.0
+   ],
+   [
+    "Non-First-Time Graduates",
+    26.0
+   ],
+   [
+    "Bachelor's Degree",
+    41.0
+   ],
+   [
+    "Associate Degree",
+    21.0
+   ]
+  ]
+ },
+ "counts": {
+  "start": 90,
+  "slices": [
+   [
+    "Oak",
+    40.0
+   ],
+   [
+    "Pine",
+    25.0
+   ],
+   [
+    "Birch",
+    20.0
+   ],
+   [
+    "Ash",
+    15.0
+   ]
+  ]
+ },
+ "one-wrong": {
+  "start": 90,
+  "slices": [
+   [
+    "Clay",
+    12.0
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    40.0
+   ],
+   [
+    "Gravel",
+    15.0
+   ]
+  ]
+ },
+ "sum-is-104": {
+  "start": 90,
+  "slices": [
+   [
+    "Clay",
+    12.2
+   ],
+   [
+    "Silt",
+    33.0
+   ],
+   [
+    "Sand",
+    39.6
+   ],
+   [
+    "Gravel",
+    15.2
+   ]
+  ]
+ },
+ "one-color": {
+  "slices": [
+   [
+    "Northeast",
+    25.0
+   ],
+   [
+    "Southeast",
+    22.0
+   ],
+   [
+    "Midwest",
+    20.0
+   ],
+   [
+    "Northwest",
+    17.0
+   ],
+   [
+    "Southwest",
+    16.0
+   ]
+  ],
+  "pies": [
+   [
+    [
+     "Northeast",
+     25.0
+    ],
+    [
+     "Southeast",
+     22.0
+    ],
+    [
+     "Midwest",
+     20.0
+    ],
+    [
+     "Northwest",
+     17.0
+    ],
+    [
+     "Southwest",
+     16.0
+    ]
+   ],
+   [
+    [
+     "Northeast",
+     25.0
+    ],
+    [
+     "Southeast",
+     22.0
+    ],
+    [
+     "Midwest",
+     20.0
+    ],
+    [
+     "Northwest",
+     17.0
+    ],
+    [
+     "Southwest",
+     16.0
+    ]
+   ]
+  ]
+ },
+ "numbers-in-legend": {
+  "start": 90,
+  "slices": [
+   [
+    "school",
+    25.0
+   ],
+   [
+    "sleeping",
+    34.0
+   ],
+   [
+    "music",
+    25.0
+   ],
+   [
+    "playing",
+    8.0
+   ],
+   [
+    "tv",
+    8.0
+   ]
+  ]
+ },
+ "title-in-its-color": {
+  "slices": [
+   [
+    "Login",
+    50
+   ],
+   [
+    "Billing",
+    30
+   ],
+   [
+    "Access",
+    14
+   ],
+   [
+    "Other",
+    6
+   ]
+  ]
+ }
+}

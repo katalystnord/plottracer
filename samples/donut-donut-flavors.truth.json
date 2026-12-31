@@ -1,6 +1,6 @@
 {
   "source": {
-    "imagePath": "donut-donut-flavours.png",
+    "imagePath": "donut-donut-flavors.png",
     "note": "Synthetic ground truth. A donut chart about donuts. Absolute units with the total printed in the hole - the total is 2500, NOT 100, so the calibration default must be changed to read it."
   },
   "graphType": "pie",
@@ -152,7 +152,7 @@
   },
   "series": [
     {
-      "name": "Donut flavours",
+      "name": "Donut flavors",
       "points": [
         {
           "category": "Glazed",

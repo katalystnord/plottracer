@@ -1,0 +1,64 @@
+{
+ "numbers-only": {
+  "names": [
+   "Brain",
+   "Saline",
+   "Bone",
+   "Low",
+   "Skin",
+   "Liver",
+   "Vehicle"
+  ],
+  "values": [
+   0.87,
+   0.899,
+   0.347,
+   0.947,
+   0.506,
+   0.859,
+   0.547
+  ]
+ },
+ "white-bars": {
+  "names": [
+   "Skin",
+   "Liver",
+   "Lung",
+   "Low",
+   "Brain",
+   "Muscle",
+   "High"
+  ],
+  "values": [
+   0.931,
+   0.155,
+   0.223,
+   0.298,
+   0.261,
+   0.64,
+   0.873
+  ]
+ },
+ "numbers-above": {
+  "names": [
+   "Sham",
+   "Muscle",
+   "Wild",
+   "Mutant",
+   "Heart",
+   "Spleen",
+   "Bone",
+   "High"
+  ],
+  "values": [
+   0.662,
+   0.894,
+   0.281,
+   0.716,
+   0.83,
+   0.382,
+   0.269,
+   0.159
+  ]
+ }
+}

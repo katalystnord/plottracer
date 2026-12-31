@@ -18,6 +18,8 @@
 //! interpolation and recorded as one line, but only with confidence. Where the pairing is unsure, SPLIT: the
 //! pieces stay separate lines and the place is reported (`places`). Nothing is guessed silently.
 
+use crate::reading_record::note;
+use serde_json::json;
 use super::dots::{chain_dots, chain_to_line, find_dots};
 use super::geom::{
     centroid, cross, dot, hermite, hermite_default, js, nearest_distances, net_turn, norm, path_length, polyfit, polyval, prefix_within,
@@ -392,6 +394,7 @@ pub fn find_lines(rgba: &[u8], w: usize, h: usize, colour: Rgb, b: Box, opts: &F
     }
     let (cw, ch) = ((x1 - x0 + 1.0) as usize, (y1 - y0 + 1.0) as usize);
     let (x0u, y0u, x1u) = (x0 as usize, y0 as usize, x1 as usize);
+    note("lines looked for", || json!({ "color": colour, "from": [x0, y0] }));
     let mut crop = vec![0u8; cw * ch * 4];
     for y in 0..ch {
         let src = &rgba[((y0u + y) * w + x0u) * 4..((y0u + y) * w + x1u + 1) * 4];
@@ -412,6 +415,43 @@ pub fn find_lines(rgba: &[u8], w: usize, h: usize, colour: Rgb, b: Box, opts: &F
         places: res.places.into_iter().map(|p| Place { at: back(p.at), ..p }).collect(),
         line_width: res.line_width,
     }
+}
+
+/// The lines without the rims of the markers on them. A dot wider than the paper is looked for in is found hollow: the
+/// line goes along one side of its rim, and the other side is left as a short piece. Such a piece is wholly on one
+/// solid mark, which a longer line reaches too.
+pub fn without_marker_rims(mut res: FindLinesResult, rgba: &[u8], w: usize, h: usize, colour: Rgb) -> FindLinesResult {
+    let extent: Vec<f64> = res.lines.iter().map(|l| bbox_ext(&l.points)).collect();
+    let solid = |x: usize, y: usize| (0..3).all(|k| (f64::from(rgba[(y * w + x) * 4 + k]) - colour[k]).abs() < 60.0);
+    // how far the ink reaches round a pixel, as a square: enough to tell a mark from a line
+    let reach = |x: usize, y: usize| {
+        (0..20).take_while(|r| x >= *r && y >= *r && x + r < w && y + r < h && (0..=2 * r).all(|t| solid(x - r + t, y - r) && solid(x - r + t, y + r) && solid(x - r, y - r + t) && solid(x + r, y - r + t))).count()
+    };
+    let rim = |i: usize| {
+        let points = &res.lines[i].points;
+        if extent[i] > 40.0 || points.is_empty() {
+            return false;
+        }
+        let side = |k: usize, of: usize| {
+            let (low, high) = points.iter().fold((f64::INFINITY, 0.0f64), |s, p| (s.0.min(p[k]), s.1.max(p[k])));
+            (low - 6.0).max(0.0) as usize..((high + 7.0).max(0.0) as usize).min(of)
+        };
+        let Some((r, at)) = side(1, h).flat_map(|y| side(0, w).map(move |x| (x, y))).map(|(x, y)| (reach(x, y), [x as f64, y as f64])).max_by_key(|m| m.0) else { return false };
+        let on = |p: &Pt| norm(sub(*p, at)) <= 1.5 * r as f64 + 2.0;
+        r >= 4 && points.iter().all(on) && (0..res.lines.len()).any(|j| extent[j] > 2.0 * extent[i] && res.lines[j].points.iter().any(on))
+    };
+    let left: Vec<bool> = (0..res.lines.len()).map(|i| !rim(i)).collect();
+    if left.iter().all(|l| *l) {
+        return res;
+    }
+    let now: Vec<usize> = left.iter().scan(0, |n, l| Some(std::mem::replace(n, *n + usize::from(*l)))).collect();
+    res.places.retain(|p| p.lines.iter().all(|l| left[*l]));
+    for p in &mut res.places {
+        p.lines.iter_mut().for_each(|l| *l = now[*l]);
+    }
+    let mut keep = left.iter();
+    res.lines.retain(|_| *keep.next().unwrap_or(&true));
+    res
 }
 
 /// Does a dot stand on paper? A dot of a dotted line is drawn on the plot's background; a fleck of this ink's
@@ -501,6 +541,36 @@ fn bbox_ext(pts: &[Pt]) -> f64 {
     js::hypot2(mxx - mnx, mxy - mny)
 }
 
+/// How far outside the plot a line along its edge can have its ink.
+const BESIDE_EDGE: f64 = 3.0;
+/// The share of a side its frame covers in its own ink.
+const FRAMED: f64 = 0.7;
+/// Ink along a side for longer than this is no tick on it.
+const NO_TICK: usize = 8;
+
+/// The frame and its ticks are kept out of a mask by staying clear of the plot's edges. A line can run along an edge
+/// too: where no frame is drawn there in the line's own ink, the ink along that side is part of the line.
+fn add_along_the_edges(mask: &mut [u8], near: &[u8], w: usize, h: usize, b: &Box) {
+    let reach = 3.0 + BESIDE_EDGE;
+    for (level, edge, outward) in [(true, b.y0, -1.0), (true, b.y1, 1.0), (false, b.x0, -1.0), (false, b.x1, 1.0)] {
+        let (from, to, across) = if level { (b.x0, b.x1, h) } else { (b.y0, b.y1, w) };
+        let (from, to) = (js::max(0.0, from.ceil()) as usize, (to.floor() as usize + 1).min(if level { w } else { h }));
+        let strip: Vec<usize> = (0..=reach as usize).map(|k| edge.round() + outward * (BESIDE_EDGE - k as f64)).filter(|c| *c >= 0.0 && (*c as usize) < across).map(|c| c as usize).collect();
+        let at = |a: usize, c: usize| if level { c * w + a } else { a * w + c };
+        if to <= from || strip.iter().any(|&c| (from..to).filter(|&a| near[at(a, c)] != 0).count() as f64 >= FRAMED * (to - from) as f64) {
+            continue;
+        }
+        let mut a = from;
+        while a < to {
+            let end = (a..to).find(|&q| strip.iter().all(|&c| near[at(q, c)] == 0)).unwrap_or(to);
+            if end - a >= NO_TICK {
+                (a..end).for_each(|q| strip.iter().for_each(|&c| mask[at(q, c)] |= near[at(q, c)]));
+            }
+            a = end + 1;
+        }
+    }
+}
+
 fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opts: &FindLinesOptions) -> FindLinesResult {
     let contour = opts.contour;
     let masks = &opts.masks;
@@ -511,6 +581,10 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
     // MEASURED from the figure: how much the picked ink's own solid pixels stray from a pure mix.
     let res_tol = opts.residual_tolerance.unwrap_or_else(|| if opts.colours_are_levels { own_ink_residual(rgba, w, colour, &cov, &bx) } else { 70.0 });
     let mut mask = line_mask(&cov, w, h, &bx, masks, 0.3, res_tol, 3.0);
+    if !contour {
+        let near = line_mask(&cov, w, h, &bx, masks, 0.3, res_tol, -BESIDE_EDGE);
+        add_along_the_edges(&mut mask, &near, w, h, &bx);
+    }
     // Another series' anti-aliased edge can sit as close to a mix of this ink as the per-coverage tolerance
     // allows; where the other inks are known, the nearer mix decides whose pixel it is.
     for &other in &opts.other_inks {
@@ -743,6 +817,7 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
         let c_swap = turn(0, 1) + turn(1, 0);
         // Some(true) keep, Some(false) swap
         let mut choice: Option<bool> = None;
+        let mut foretold: Option<[f64; 2]> = None;
         if contour {
             let d = unit(sub(pc.pts[pc.pts.len() - 1], pc.pts[0]));
             let side = |b: End| -> f64 {
@@ -768,6 +843,7 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
             let (pkp, psp) = ([pe(0, 0), pe(1, 1)], [pe(0, 1), pe(1, 0)]);
             if pkp.iter().chain(psp.iter()).all(|v| v.is_some()) {
                 let (kk, ss) = (pkp[0].unwrap() + pkp[1].unwrap(), psp[0].unwrap() + psp[1].unwrap());
+                foretold = Some([kk, ss]);
                 if js::min(kk, ss) < Opts::PREDICT_RATIO * js::max(kk, ss) {
                     choice = Some(kk < ss);
                 }
@@ -843,6 +919,7 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
                 }
             }
         }
+        note("shared stretch", || json!({ "at": [pc.end(0), pc.end(1)], "piece": ei, "one side": o1, "other side": o2, "turns": [c_keep, c_swap], "foretold": foretold, "as listed": choice }));
         let Some(keep) = choice else { continue };
         let pairs: [(usize, usize); 2] = if keep { [(0, 0), (1, 1)] } else { [(0, 1), (1, 0)] };
         let mut twin = Piece::new(pc.pts.clone());
@@ -988,6 +1065,7 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
             continue;
         }
         if br.len() > Opts::MAX_BRANCHES {
+            note("meeting", || json!({ "at": centroid(&br.iter().map(|&(i, k)| pcs[i].end(k)).collect::<Vec<_>>()), "ends": br, "said": "too many ends" }));
             places.push((PlaceKind::Split, centroid(&br.iter().map(|&(i, k)| pcs[i].end(k)).collect::<Vec<_>>())));
             continue;
         }
@@ -1018,6 +1096,10 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
             cost.push(row);
         }
         let (pairs, best, runner) = best_matching(n, &cost, contour, &ang);
+        note("meeting", || {
+            let joined: Vec<_> = pairs.iter().map(|&(i, j)| json!({ "ends": [br[i], br[j]], "cost": cost[i][j], "too sharp": cost[i][j] > Opts::MAX_TURN })).collect();
+            json!({ "at": c, "ends": br, "pairs": joined, "best": best, "next best": runner.is_finite().then_some(runner), "said": if runner - best < Opts::MARGIN { "unsure" } else { "joined" } })
+        });
         if runner - best < Opts::MARGIN {
             // unsure: every branch stays its own line, and the place is reported
             places.push((PlaceKind::Split, c));
@@ -1245,6 +1327,7 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
         }
     }
     for c in &cand {
+        note("gap", || json!({ "from": c.pe, "to": c.pf, "ends": [c.a, c.b], "cost": c.cost, "said": if lk.has(c.a) || lk.has(c.b) { "taken by a nearer end" } else { "joined" } }));
         if lk.has(c.a) || lk.has(c.b) {
             continue;
         }
@@ -1260,6 +1343,7 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
     // pixels, the first version SPLITS and reports the stretch.
 
     // --- assemble lines by walking partners
+    note("pieces", || json!({ "line width": lw, "pieces": pcs.iter().map(|p| json!({ "points": p.pts, "shared": p.shared })).collect::<Vec<_>>() }));
     let mut used: HashSet<usize> = HashSet::new();
     let mut lines: Vec<FoundLine> = Vec::new();
     let mut label_ink: Vec<Vec<Pt>> = Vec::new();
@@ -1323,7 +1407,9 @@ fn find_lines_in_crop(rgba: &[u8], w: usize, h: usize, colour: Rgb, bx: Box, opt
         let l = path_length(&pts);
         let ext = bbox_ext(&pts);
         let isolated = ids.len() == 1 && !(on_frame(pts[0]) || on_frame(pts[pts.len() - 1]));
-        if l < js::max(Opts::MIN_LEN, 4.0 * lw) || (isolated && ext < Opts::LABEL_EXT) {
+        let small = l < js::max(Opts::MIN_LEN, 4.0 * lw) || (isolated && ext < Opts::LABEL_EXT);
+        note("line", || json!({ "pieces": ids, "length": l, "said": if small { "too small" } else { "kept" } }));
+        if small {
             label_ink.push(pts); // too small and alone to be a line: shown as label ink, never dropped
             continue;
         }

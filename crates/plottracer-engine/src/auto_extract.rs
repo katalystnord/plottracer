@@ -4,6 +4,8 @@
 //! Where no legend is marked, the entries come from the figure itself: a bar chart's bar colors
 //! (`entries_from_bars`), a line or scatter chart's inks (`entries_from_inks`).
 
+use plottracer_core::reading_record::note;
+use serde_json::json;
 use plottracer_core::algorithms::detected_bars::DETECTED_BAR_SCORE;
 use plottracer_core::algorithms::find_lines::geom::js as v8;
 use plottracer_core::algorithms::find_lines::ink::Box as IBox;
@@ -68,6 +70,11 @@ pub fn auto_extract_tools(config: &AutoExtractConfig) -> Vec<AutoExtractTool> {
     use AutoExtractTool::*;
     if config.id == "heatmap" {
         return Vec::new();
+    }
+    // no tool of the card reads one, as each category is one click; read whole, a line is traced and its height is
+    // recorded at each name (new in 3.8)
+    if config.id == "categorical" {
+        return vec![Lines, Points];
     }
     let kind = config.auto_extract_kind.unwrap_or(AutoExtractKind::Curve);
     if kind == AutoExtractKind::None {
@@ -334,6 +341,35 @@ impl KeyCounts {
     }
 }
 
+/// The commonest color of a box's middle half: a hatch or an outline leaves the fill the commonest. None for a box with no
+/// pixel there.
+pub(crate) fn commonest_inside(b: &IBox, data: &[u8], width: usize, height: usize) -> Option<Rgb> {
+    let (w, h) = (b.x1 - b.x0, b.y1 - b.y0);
+    let x0 = v8::max(0.0, v8::round(b.x0 + w / 4.0));
+    let x1 = v8::min(width as f64, v8::round(b.x1 - w / 4.0));
+    let y0 = v8::max(0.0, v8::round(b.y0 + h / 4.0));
+    let y1 = v8::min(height as f64, v8::round(b.y1 - h / 4.0));
+    let mut counts = KeyCounts::new();
+    let mut y = y0;
+    while y < y1 {
+        let mut x = x0;
+        while x < x1 {
+            let i = (y as usize * width + x as usize) * 4;
+            counts.add(key_of(data[i], data[i + 1], data[i + 2]));
+            x += 1.0;
+        }
+        y += 1.0;
+    }
+    let (mut best, mut n) = (None, 0u32);
+    for &k in &counts.order {
+        if counts.count[k] > n {
+            n = counts.count[k];
+            best = Some(k);
+        }
+    }
+    best.map(centre_of)
+}
+
 /// A bar chart's series where no legend is marked: one entry per bar color the detector's sure bars show
 /// (`DETECTED_BAR_SCORE`, center in the data area), in the order the bars stand, each with no name, for
 /// `plan_auto_extract`. The color is the commonest of each box's middle half (a hatch or an outline leaves the fill
@@ -343,38 +379,7 @@ impl KeyCounts {
 /// only the box is carried here).
 pub fn entries_from_bars(bars: &[ScoredBox], data: &[u8], width: usize, height: usize, data_area: Option<AreaRect>) -> Vec<LegendEntry> {
     let paper = paper_colour(data, width, height);
-    let (wf, hf) = (width as f64, height as f64);
-    let fill_of = |b: &ScoredBox| -> Option<Rgb> {
-        let (w, h) = (b.x1 - b.x0, b.y1 - b.y0);
-        let x0 = v8::max(0.0, v8::round(b.x0 + w / 4.0));
-        let x1 = v8::min(wf, v8::round(b.x1 - w / 4.0));
-        let y0 = v8::max(0.0, v8::round(b.y0 + h / 4.0));
-        let y1 = v8::min(hf, v8::round(b.y1 - h / 4.0));
-        let mut counts = KeyCounts::new();
-        let mut y = y0;
-        while y < y1 {
-            let mut x = x0;
-            while x < x1 {
-                let i = (y as usize * width + x as usize) * 4;
-                counts.add(key_of(data[i], data[i + 1], data[i + 2]));
-                x += 1.0;
-            }
-            y += 1.0;
-        }
-        let (mut best, mut n) = (None, 0u32);
-        for &k in &counts.order {
-            if counts.count[k] > n {
-                n = counts.count[k];
-                best = Some(k);
-            }
-        }
-        let rgb = centre_of(best?);
-        if dist(&rgb, &paper) < SAME_INK {
-            None
-        } else {
-            Some(rgb)
-        }
-    };
+    let fill_of = |b: &ScoredBox| commonest_inside(&IBox { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }, data, width, height).filter(|c| dist(c, &paper) >= SAME_INK);
     let in_area = |b: &ScoredBox| match data_area {
         None => true,
         Some(a) => {
@@ -472,13 +477,38 @@ fn marker_on_bar(own: &[usize], w: usize, across: usize, tall: usize, px0: usize
 ///
 /// - An ink is a color within SAME_INK of the commonest color of its pixels. A color on the way from the paper to a
 ///   stronger ink is that ink's anti-aliased edge, and no series.
+/// - An ink that fills an area is the shade of a band, or of bands over each other, and no series where there is another.
+/// - A color between two inks that each have ten times its pixels, and in short pieces on one of them, is where they cross.
 /// - A series spreads across the data area: its ink spans at least a fifth of its width or height (ink in one small
 ///   part is a legend's text inside the plot, or an annotation).
 /// - A marker and its error bar are one piece: an ink of pieces that are a narrow stem with one compact wide part,
 ///   and no other long piece, is markers, and its bars are counted to be said, not read.
 /// - Otherwise an ink with one long piece (a fifth of the larger side) is a line; one in small compact pieces at least
 ///   4 px across is markers; anything else (dashes, dots) a line.
+///
+/// A thin line may leave no ink by that: its shades are each the edge of a darker one, and the darkest is a few pixels
+/// that spread nowhere. Then only an ink that spreads itself counts as the darker one.
 pub fn entries_from_inks(data: &[u8], width: usize, height: usize, data_area: AreaRect) -> Vec<InkEntry> {
+    let found = inks_in(data, width, height, data_area, false);
+    if found.is_empty() { inks_in(data, width, height, data_area, true) } else { found }
+}
+
+/// An edge is this near its ink.
+const BESIDE: usize = 2;
+/// A line is no more than twice this thick.
+const THICK_LINE: usize = 4;
+/// This much of a shaded area lies deeper than that inside it.
+const SHADED: f64 = 0.4;
+
+/// A color this near the way between two inks, of which each has this many times its pixels, is where they cross.
+const MIX: f64 = 16.0;
+const CROSSED: u32 = 10;
+/// Lines cross on no more than this many pixels.
+const CROSSING: usize = 16;
+/// And no more often: a thin line in a compressed picture falls into many more pieces.
+const CROSSINGS: usize = 8;
+
+fn inks_in(data: &[u8], width: usize, height: usize, data_area: AreaRect, spread_alone: bool) -> Vec<InkEntry> {
     let paper = paper_colour(data, width, height);
     let x0 = v8::max(0.0, v8::round(data_area.x) + 3.0);
     let y0 = v8::max(0.0, v8::round(data_area.y) + 3.0);
@@ -525,11 +555,89 @@ pub fn entries_from_inks(data: &[u8], width: usize, height: usize, data_area: Ar
         let t = v8::max(0.0, v8::min(1.0, ((c[0] - paper[0]) * d[0] + (c[1] - paper[1]) * d[1] + (c[2] - paper[2]) * d[2]) / len2));
         dist(c, &[paper[0] + t * d[0], paper[1] + t * d[1], paper[2] + t * d[2]])
     };
+    let spreads: Vec<bool> = inks
+        .iter()
+        .map(|ink| {
+            if !spread_alone {
+                return true;
+            }
+            let (mut bx0, mut by0, mut bx1, mut by1, mut n) = (usize::MAX, usize::MAX, 0usize, 0usize, 0usize);
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    if dist(&rgb_at(x, y), &ink.colour) < SAME_INK {
+                        (bx0, bx1, by0, by1, n) = (bx0.min(x), bx1.max(x), by0.min(y), by1.max(y), n + 1);
+                    }
+                }
+            }
+            n * 5 >= w.min(h) && ((bx1 - bx0) as f64 >= w as f64 / 5.0 || (by1 - by0) as f64 >= h as f64 / 5.0)
+        })
+        .collect();
+    // where two lines cross their colors mix
+    let between = |c: &Rgb, a: &Rgb, b: &Rgb| -> bool {
+        let d: Rgb = std::array::from_fn(|k| b[k] - a[k]);
+        let t = (0..3).map(|k| (c[k] - a[k]) * d[k]).sum::<f64>() / d.iter().map(|q| q * q).sum::<f64>().max(1e-9);
+        (0.0..=1.0).contains(&t) && dist(c, &[0, 1, 2].map(|k| a[k] + t * d[k])) < MIX
+    };
+    // a few dark pixels where a line crosses a darker one of another ink, too few to run across the plot, are no ink that the line could be the edge of
+    let crossed = |c: &Ink, k: &Ink| (k.n as usize) * 5 < w.min(h) && c.n as usize * 5 >= w.min(h) && c.n >= CROSSED * k.n && inks.iter().any(|j| j.n >= CROSSED * k.n && dist(&j.colour, &paper) > dist(&k.colour, &paper) && towards(&c.colour, &j.colour) >= SAME_INK && between(&k.colour, &c.colour, &j.colour));
+    // a color that fills an area is the shade of a band, or of two where they overlap: no line is this thick
+    let fills = |mine: &[u8]| {
+        let (mut all, mut inner) = (0usize, 0usize);
+        for (p, _) in mine.iter().enumerate().filter(|(_, m)| **m != 0) {
+            let (x, y) = (p % w, p / w);
+            all += 1;
+            let deep = x >= THICK_LINE && y >= THICK_LINE && x + THICK_LINE < w && y + THICK_LINE < h;
+            inner += usize::from(deep && [p - THICK_LINE, p + THICK_LINE, p - THICK_LINE * w, p + THICK_LINE * w].iter().all(|&q| mine[q] != 0));
+        }
+        inner as f64 >= SHADED * all as f64
+    };
+    let edge_by_color = |c: &Ink, k: &Ink| dist(&k.colour, &paper) > dist(&c.colour, &paper) + 30.0 && towards(&c.colour, &k.colour) < SAME_INK;
+    // an edge lies against its ink: this much of the first ink's pixels does, to one of the others
+    let against = |c: &Rgb, others: &[Rgb]| -> f64 {
+        let (mut all, mut near) = (0usize, 0usize);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                if dist(&rgb_at(x, y), c) >= SAME_INK {
+                    continue;
+                }
+                all += 1;
+                let around = |r: usize| (y.saturating_sub(r).max(y0)..=(y + r).min(y1)).flat_map(move |v| (x.saturating_sub(r).max(x0)..=(x + r).min(x1)).map(move |u| (u, v)));
+                near += usize::from(around(BESIDE).any(|(u, v)| {
+                    let q = rgb_at(u, v);
+                    others.iter().any(|o| dist(&q, o) < SAME_INK && dist(&q, o) < dist(&q, c))
+                }));
+            }
+        }
+        near as f64 / all.max(1) as f64
+    };
+    // An ink that could be the edge of a darker one, yet is no paler shade of the most of them, has more pixels, lies mostly
+    // by itself and fills no area, is one of its own.
+    let own: Vec<bool> = inks
+        .iter()
+        .map(|c| {
+            let over: Vec<&Ink> = inks.iter().filter(|k| edge_by_color(c, k)).collect();
+            let main = over.iter().max_by_key(|k| k.n);
+            // nothing is the edge of an ink with so few pixels
+            let colors: Vec<Rgb> = over.iter().filter(|k| k.n * CROSSED > c.n).map(|k| k.colour).collect();
+            let pixels = || -> Vec<u8> { (0..w * h).map(|p| u8::from(dist(&rgb_at(x0 + p % w, y0 + p / w), &c.colour) < SAME_INK)).collect() };
+            c.n as usize * 2 >= w.min(h) && main.is_some_and(|k| c.n >= k.n && towards(&c.colour, &k.colour) >= MIX) && against(&c.colour, &colors) < 0.5 && !fills(&pixels())
+        })
+        .collect();
+    note("inks", || {
+        let of = |(ci, c): (usize, &Ink)| {
+            let edge_of = inks.iter().enumerate().find(|(ki, k)| *ki != ci && spreads[*ki] && !own[ci] && edge_by_color(c, k) && !crossed(c, k)).map(|(_, k)| k.colour);
+            json!({ "color": c.colour, "pixels": c.n, "edge of": edge_of })
+        };
+        json!({ "paper": paper, "inks": inks.iter().enumerate().take(40).map(of).collect::<Vec<_>>() })
+    });
     let strong: Vec<&Ink> = inks
         .iter()
         .enumerate()
         .filter(|(ci, c)| {
-            !inks.iter().enumerate().any(|(ki, k)| ki != *ci && dist(&k.colour, &paper) > dist(&c.colour, &paper) + 30.0 && towards(&c.colour, &k.colour) < SAME_INK)
+            let edge = !own[*ci] && inks.iter().enumerate().any(|(ki, k)| ki != *ci && spreads[ki] && edge_by_color(c, k) && !crossed(c, k));
+            // and the few darkest pixels of such an ink are no other
+            let core = inks.iter().enumerate().any(|(ki, k)| own[ki] && k.n >= CROSSED * c.n && edge_by_color(k, c) && against(&c.colour, &[k.colour]) >= 0.5);
+            !edge && !core
         })
         .map(|(_, c)| c)
         .collect();
@@ -537,12 +645,15 @@ pub fn entries_from_inks(data: &[u8], width: usize, height: usize, data_area: Ar
         across: usize,
         tall: usize,
         on_bar: Option<[f64; 2]>,
+        /// Its first pixel across and down, in the picture.
+        at: (usize, usize),
     }
     let mut out: Vec<(InkEntry, u32)> = Vec::new();
+    let mut shades = 0;
     let long_side = w.max(h) as f64;
     let mut seen = vec![0u8; w * h];
     let mut stack: Vec<usize> = Vec::new();
-    for ink in strong {
+    for &ink in &strong {
         // its pixels, as pieces (8-connected)
         let mut mine = vec![0u8; w * h];
         let (mut bx0, mut by0, mut bx1, mut by1) = (usize::MAX, usize::MAX, 0usize, 0usize);
@@ -561,6 +672,7 @@ pub fn entries_from_inks(data: &[u8], width: usize, height: usize, data_area: Ar
             }
         }
         if !any || (((bx1 - bx0) as f64) < w as f64 / 5.0 && ((by1 - by0) as f64) < h as f64 / 5.0) {
+            note("ink left out", || json!({ "color": ink.colour, "why": "reaches across less than a fifth of the plot" }));
             continue;
         }
         seen.fill(0);
@@ -602,7 +714,7 @@ pub fn entries_from_inks(data: &[u8], width: usize, height: usize, data_area: Ar
                 } else {
                     None
                 };
-                pieces.push(Piece { across, tall, on_bar });
+                pieces.push(Piece { across, tall, on_bar, at: (x0 + px0, y0 + py0) });
             }
         }
         if pieces.is_empty() {
@@ -619,6 +731,17 @@ pub fn entries_from_inks(data: &[u8], width: usize, height: usize, data_area: Ar
             continue;
         }
         let longest = pieces.iter().map(extent).max().unwrap();
+        let more: Vec<&&Ink> = strong.iter().filter(|k| k.n >= CROSSED * ink.n).collect();
+        // a crossing lies on one of its lines; a marker of a color like it stands by itself
+        let touches = |q: &Piece, c: &Rgb| {
+            let (x, y) = q.at;
+            (y.saturating_sub(2).max(y0)..=(y + q.tall + 1).min(y1)).any(|y| (x.saturating_sub(2).max(x0)..=(x + q.across + 1).min(x1)).any(|x| dist(&rgb_at(x, y), c) < SAME_INK))
+        };
+        let crossing = |a: &Rgb, b: &Rgb| between(&ink.colour, a, b) && pieces.iter().filter(|q| touches(q, a) || touches(q, b)).count() * 2 > pieces.len();
+        if longest <= CROSSING && pieces.len() <= CROSSINGS && more.iter().enumerate().any(|(i, a)| more[i + 1..].iter().any(|b| crossing(&a.colour, &b.colour))) {
+            note("ink left out", || json!({ "color": ink.colour, "why": "where two others cross" }));
+            continue;
+        }
         let mut sizes: Vec<usize> = pieces.iter().map(extent).collect();
         sizes.sort_unstable();
         // stable, so equal pieces keep the order they were found in
@@ -626,6 +749,8 @@ pub fn entries_from_inks(data: &[u8], width: usize, height: usize, data_area: Ar
         by_size.sort_by_key(|q| extent(q));
         let median = by_size[pieces.len() / 2];
         let compact = median.across.min(median.tall) as f64 / median.across.max(median.tall) as f64 >= 0.5;
+        // a band runs across the plot, a bar or a big marker does not; the shades go to the end, and stay only where the figure has nothing else
+        let shade = pieces.iter().any(|q| q.across as f64 >= w as f64 / 5.0) && fills(&mine);
         let sample = if longest as f64 >= long_side / 5.0 {
             SampleKind::Line
         } else if compact && sizes[sizes.len() / 2] >= 4 {
@@ -634,8 +759,39 @@ pub fn entries_from_inks(data: &[u8], width: usize, height: usize, data_area: Ar
             SampleKind::Line
         };
         let entry = LegendEntry { name: String::new(), colour: Some(ink.colour), sample: Some(sample), text_box: box_, sample_box: None };
-        out.push((InkEntry { entry, error_bars: None }, ink.n));
+        if shade {
+            shades += 1;
+        }
+        out.push((InkEntry { entry, error_bars: None }, if shade { 0 } else { ink.n }));
+    }
+    note("inks kept", || json!(out.iter().map(|(e, n)| json!({ "color": e.entry.colour, "as": e.entry.sample.map(|s| s.as_str()), "fills an area": *n == 0 })).collect::<Vec<_>>()));
+    if shades < out.len() {
+        out.retain(|e| e.1 > 0);
     }
     out.sort_by(|a, b| b.1.cmp(&a.1));
-    out.into_iter().map(|(e, _)| e).collect()
+    // two shades of one hue that lie against each other all the way are one line: its color is the one there is most of
+    // the markers of a scatter plot stay apart: which of them are one series is asked where they are read
+    let found: Vec<(Rgb, bool)> = out.iter().filter_map(|e| Some((e.0.entry.colour?, e.0.entry.sample == Some(SampleKind::Line)))).collect();
+    let mut shade_of_another = found.iter().enumerate().map(|(i, (c, _))| found[..i].iter().any(|(k, line)| *line && one_hue(c, k) && against(c, &[*k]) >= ALONG));
+    let (kept, shade): (Vec<_>, Vec<_>) = out.into_iter().partition(|_| !shade_of_another.next().unwrap_or(false));
+    for (e, _) in &shade {
+        note("ink left out", || json!({ "color": e.entry.colour, "why": "another shade of a line" }));
+    }
+    kept.into_iter().map(|(e, _)| e).collect()
+}
+
+/// This much of a shade lies against the line it is a shade of. On published figures the two kinds are well apart.
+const ALONG: f64 = 0.75;
+
+/// Whether two colors differ in how light or strong they are and not in hue; grays are of one hue.
+fn one_hue(a: &Rgb, b: &Rgb) -> bool {
+    const GRAY: f64 = 25.0;
+    let of = |c: &Rgb| -> Rgb { std::array::from_fn(|k| c[k] - (c[0] + c[1] + c[2]) / 3.0) };
+    let (a, b) = (of(a), of(b));
+    let (p, q) = (dist(&a, &[0.0; 3]), dist(&b, &[0.0; 3]));
+    if p.min(q) <= GRAY {
+        return p.max(q) <= GRAY;
+    }
+    // within 25 degrees
+    (0..3).map(|k| a[k] * b[k]).sum::<f64>() >= 0.906 * p * q
 }

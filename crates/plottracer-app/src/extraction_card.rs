@@ -258,7 +258,10 @@ impl PlotTracerApp {
         let cells = self.w.is_heatmap();
         let half = (ui.available_width() - 4.0) / 2.0;
         let reading = self.w.extraction.run.as_ref().is_some_and(|r| r.kind == RunKind::AutoExtract);
+        let slices = self.w.is_pie();
         let label = match (reading, cells) {
+            (true, _) if slices => "Reading the slices\u{2026}",
+            (false, _) if slices => "Auto-extract all slices",
             (true, true) => "Reading the cells\u{2026}",
             (true, false) => "Reading the series\u{2026}",
             (false, true) => "Auto-extract all cells",
@@ -275,7 +278,7 @@ impl PlotTracerApp {
                 self.w.ask_run(RunKind::AutoExtract);
             }
         });
-        wrapped(ui, if cells { "Reads the grid, the names beside it, and every cell off the color key." } else { "Reads every series the legend names, each with the tool that suits it." });
+        wrapped(ui, if slices { "Finds the edges of every slice, and its name in the legend or beside it." } else if cells { "Reads the grid, the names beside it, and every cell off the color key." } else { "Reads every series the legend names, each with the tool that suits it." });
         if let Some(said) = &self.w.extraction.said.auto {
             ui.scope(|ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;

@@ -24,9 +24,9 @@ fn help_opens_from_its_button_and_from_f1_and_an_example_from_it() {
     press(&mut h, "Close help");
     assert!(h.query_by_label_contains("THE WORKFLOW").is_none());
 
-    open_example(&mut h, "Donut flavours");
+    open_example(&mut h, "Donut flavors");
     let w = &h.state().w;
-    assert_eq!((w.config_id.as_str(), w.image_name.as_str(), w.is_dirty()), ("pie", "Donut flavours", false));
+    assert_eq!((w.config_id.as_str(), w.image_name.as_str(), w.is_dirty()), ("pie", "Donut flavors", false));
     h.get_by_role_and_label(Role::Button, "Capture figure");
     shot(&mut h, "help-example");
 }

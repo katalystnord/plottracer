@@ -1,6 +1,6 @@
 {
   "source": {
-    "imagePath": "categorical-fibre-modulus.png",
+    "imagePath": "categorical-fiber-modulus.png",
     "note": "Synthetic ground truth - per-category value; X is ordered, not numeric."
   },
   "graphType": "categorical",

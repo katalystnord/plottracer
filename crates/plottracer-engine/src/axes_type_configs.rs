@@ -25,7 +25,7 @@ use plottracer_core::algorithms::color_bar::Point2D;
 use plottracer_core::model::axes::bar::BarAxes;
 use plottracer_core::model::axes::circular_chart_recorder::{CircularChartRecorderAxes, RotationDirection, RotationTime};
 use plottracer_core::model::axes::map::MapAxes;
-use plottracer_core::model::axes::pie::PieAxes;
+use plottracer_core::model::axes::pie::{meeting_from_text, PieAxes};
 use plottracer_core::model::axes::polar::PolarAxes;
 use plottracer_core::model::axes::spider::SpiderAxes;
 use plottracer_core::model::axes::ternary::TernaryAxes;
@@ -123,6 +123,8 @@ pub struct GlobalFieldInfo {
     pub key: &'static str,
     pub label: &'static str,
     pub default_value: Option<&'static str>,
+    /// Asked for only while this option is ticked.
+    pub only_when: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1153,7 +1155,7 @@ pub fn bar_axes_config() -> AxesTypeConfig {
 pub fn categorical_line_config() -> AxesTypeConfig {
     AxesTypeConfig {
         auto_extract_kind: Some(AutoExtractKind::None),
-        auto_extract_refusal: Some("Auto-extract has nothing to trace here - each category is one click, not a curve or a blob. Place points by hand."),
+        auto_extract_refusal: Some("A line over categories is one value at each name, not a curve. Auto-extract all series reads the lines there; or place points by hand."),
         value_labels: vec!["Value"],
         distinct_pixel_steps: Some(vec![vec!["v1", "v2"], vec!["c1", "c2"]]),
         parallel_axis_guard: Some(ParallelAxisGuard {
@@ -1317,7 +1319,7 @@ pub fn circular_chart_recorder_axes_config() -> AxesTypeConfig {
     AxesTypeConfig {
         data_dim: 2,
         value_labels: vec!["t", "value"],
-        global_fields: vec![GlobalFieldInfo { key: "startTime", label: "Chart Start Time", default_value: None }],
+        global_fields: vec![GlobalFieldInfo { key: "startTime", label: "Chart Start Time", default_value: None, only_when: None }],
         distinct_pixel_steps: Some(vec![vec!["t0r0", "t0r1", "t0r2", "t1r2", "t2r2"]]),
         radial_distinct_guard: Some(RadialDistinctGuard {
             skip_when: None,
@@ -1372,12 +1374,13 @@ pub fn spider_axes_config() -> AxesTypeConfig {
 pub fn pie_axes_config() -> AxesTypeConfig {
     AxesTypeConfig {
         auto_extract_kind: Some(AutoExtractKind::None),
-        auto_extract_refusal: Some("Auto-extract finds a filled shape\u{2019}s middle; a slice is measured by its two edges. Click each boundary in turn."),
+        auto_extract_refusal: Some("Auto-extract finds a filled shape\u{2019}s middle; a slice is measured by its two edges. Auto-extract all slices finds them, or click each in turn."),
         data_dim: 1,
         value_labels: vec!["Value"],
         global_fields: vec![
-            GlobalFieldInfo { key: "total", label: "Total", default_value: Some("100") },
-            GlobalFieldInfo { key: "sweep", label: "Sweep (degrees)", default_value: Some("360") },
+            GlobalFieldInfo { key: "total", label: "Total", default_value: Some("100"), only_when: None },
+            GlobalFieldInfo { key: "sweep", label: "Sweep (degrees)", default_value: Some("360"), only_when: None },
+            GlobalFieldInfo { key: "meets", label: "Slices meet above the middle (%)", default_value: Some("0"), only_when: Some("isTilted") },
         ],
         default_slots: Some(PIE_SECTOR_SLOTS.to_vec()),
         tuple_noun: Some("sector"),
@@ -1698,6 +1701,9 @@ fn pie_check_values(cal: &Calibration, options: &StrMap, global_values: &StrMap)
     }
     if !sweep.is_finite() || sweep <= 0.0 || sweep > 360.0 {
         return Some("The sweep must be between 0 and 360 degrees (360 for a whole circle, 180 for a half pie).".to_string());
+    }
+    if option_bool(options, "isTilted") && meeting_from_text(global_values.get("meets").map_or("0", String::as_str)).is_none() {
+        return Some("Where the slices meet must be a number from -90 to 90: percent of the half height above the middle of the outline, 0 for a pie drawn without perspective.".to_string());
     }
     None
 }
@@ -2149,10 +2155,13 @@ impl AxesTypeConfig {
                     .to_string());
                 }
                 let tilted_text = bool_str(tilted);
-                set_graph_type(
-                    &mut axes,
-                    &[(GRAPH_TYPE_METADATA_KEY, "pie"), ("pieTotal", &total_text), ("pieSweep", &sweep_text), ("pieTilted", &tilted_text)],
-                );
+                let mut kept = vec![(GRAPH_TYPE_METADATA_KEY, "pie"), ("pieTotal", total_text.as_str()), ("pieSweep", &sweep_text), ("pieTilted", &tilted_text)];
+                let meets = ctx.global_values.get("meets").cloned().unwrap_or_default();
+                if let Some(tip) = meeting_from_text(&meets).filter(|t| tilted && *t != (0.0, 0.0)) {
+                    axes.set_meeting(tip);
+                    kept.push(("pieMeets", &meets));
+                }
+                set_graph_type(&mut axes, &kept);
                 Ok(AnyAxes::Pie(axes))
             }
         }
@@ -2242,7 +2251,7 @@ impl AxesTypeConfig {
             (GraphType::Ccr, AnyAxes::CircularChartRecorder(a)) => Some(opts(&[("startTime", a.start_text().unwrap_or("").to_string())])),
             (GraphType::Pie, AnyAxes::Pie(a)) => {
                 let meta = a.get_metadata();
-                Some(opts(&[("total", meta_string(&meta, "pieTotal", "100")), ("sweep", meta_string(&meta, "pieSweep", "360"))]))
+                Some(opts(&[("total", meta_string(&meta, "pieTotal", "100")), ("sweep", meta_string(&meta, "pieSweep", "360")), ("meets", meta_string(&meta, "pieMeets", "0"))]))
             }
             _ => None,
         }
@@ -2381,6 +2390,9 @@ impl AxesTypeConfig {
                         let mut o = json!({"key": g.key, "label": g.label});
                         if let Some(d) = g.default_value {
                             o["defaultValue"] = json!(d);
+                        }
+                        if let Some(k) = g.only_when {
+                            o["onlyWhen"] = json!(k);
                         }
                         o
                     })

@@ -55,7 +55,7 @@ fn axis_of(v: &Value) -> AxisFromLabels {
     }
 }
 fn read_of(v: &Value) -> AxesFromLabels {
-    AxesFromLabels { x: axis_of(&v["x"]), y: axis_of(&v["y"]), points: None, data_area: None, tick_labels: None, key: None, right: None }
+    AxesFromLabels { x: axis_of(&v["x"]), y: axis_of(&v["y"]), points: None, data_area: None, tick_labels: None, bars: vec![], key: None, right: None, by_bars: false }
 }
 fn rj(r: &DataArea) -> Value {
     json!({ "x": enc(r.x), "y": enc(r.y), "width": enc(r.width), "height": enc(r.height) })

@@ -9,6 +9,7 @@ use crate::places::LinePlace;
 use crate::raster::Raster;
 use crate::status_ring::Share;
 use crate::workspace::Workspace;
+use plottracer_core::algorithms::axis_ink::AxisSide;
 use plottracer_core::algorithms::color_filter::FilterRegion;
 use plottracer_core::algorithms::detected_bars::BarBox;
 use plottracer_core::algorithms::find_lines::from_drawing::PlacedDrawing;
@@ -52,6 +53,10 @@ pub trait FigureReaders: Send + Sync {
     fn markers(&self, _img: &Raster) -> Result<Vec<SeenMarker>, String> {
         Ok(Vec::new())
     }
+    /// How likely a figure with an X and a Y axis is a scatter plot and no line chart, 0 to 1.
+    fn scatter(&self, _img: &Raster) -> Result<f64, String> {
+        Err(String::new())
+    }
     /// The words in a part of the picture, in the picture's own pixels. `whiten_color` takes colored ink away first.
     fn words(&self, img: &Raster, part: &CropRect, whiten_color: bool) -> Result<Vec<OcrWord>, String>;
     /// The names in a row of printed labels, each with the band it stands at.
@@ -87,6 +92,8 @@ pub struct ExtractionInputs {
     pub readers: Option<Arc<dyn FigureReaders>>,
     /// The detector's bars and the picture they were asked for.
     pub(crate) parts_seen: PartsSeen,
+    /// The side the value axis of the graph in hand stands on, where the figure has one on either side.
+    pub(crate) value_side: Option<AxisSide>,
 }
 
 impl Default for ExtractionInputs {
@@ -103,6 +110,7 @@ impl Default for ExtractionInputs {
             drawing: None,
             readers: None,
             parts_seen: None,
+            value_side: None,
         }
     }
 }
@@ -195,6 +203,10 @@ pub struct Extraction {
     pub(crate) other_bubbles: Vec<plottracer_core::algorithms::find_lines::ink::Rgb>,
     /// The run in hand takes every bubble, whatever its color.
     pub every_bubble: bool,
+    /// Whether the figure looks like a scatter plot, asked at each Auto-extract.
+    pub scattered: Option<bool>,
+    /// The markers seen in the picture while its words were in it, for the run that begins.
+    pub(crate) seen_with_words: Option<Vec<plottracer_engine::seen_markers::SeenMarker>>,
     asked: Option<RunKind>,
     pub run: Option<Running>,
     /// The state of the document the last run left, when it changed it (`Workspace::stamp`).
@@ -302,6 +314,16 @@ fn go_until_known(go: impl Fn() -> Finished + 'static, back: Line, given_up: Arc
 }
 
 impl Workspace {
+    /// Of a figure with a value axis at the left and one at the right, the side of the graph in hand's.
+    fn value_side(&self) -> Option<AxisSide> {
+        if !(self.second_axis || self.graphs.several()) {
+            return None;
+        }
+        let plot = self.session.get_data_area()?;
+        let at = self.session.get_placed_points().get(crate::graphs::first_value_step(&self.session)?)?.px;
+        Some(if at > plot.x + plot.width / 2.0 { AxisSide::Right } else { AxisSide::Left })
+    }
+
     // ---------------------------------------------------------------- a run and its thread
 
     /// Start a run at the next frame. One at a time: a second is not taken.
@@ -320,6 +342,7 @@ impl Workspace {
         }
         self.extraction.said.check = None;
         self.calib.refusal = None;
+        self.extraction.inputs.value_side = self.value_side();
         self.extraction.asked = Some(kind);
     }
 
@@ -427,6 +450,7 @@ impl Workspace {
             RunKind::FindLines => self.find_lines(None, &Default::default()).found.is_some(),
             RunKind::FindOne(at) => self.find_lines(None, &crate::extraction_runs::FindOptions { at: Some(*at), ..Default::default() }).found.is_some(),
             RunKind::AutoExtract if self.is_heatmap() => self.auto_extract_cells(),
+            RunKind::AutoExtract if self.is_pie() => self.auto_extract_slices(),
             RunKind::AutoExtract => self.auto_extract(),
             RunKind::DetectLegend => self.detect_legend(),
             RunKind::Check => {
@@ -472,7 +496,7 @@ impl Workspace {
     /// Why Auto-extract is grayed on this figure, or None when it applies.
     pub fn auto_extract_greyed(&self) -> Option<&'static str> {
         let by_hand = self.challenge.by_hand();
-        if self.is_heatmap() && !by_hand {
+        if (self.is_heatmap() || self.is_pie()) && !by_hand {
             return None;
         }
         auto_extract_all_greyed(&self.session.auto_extract_config(), by_hand)

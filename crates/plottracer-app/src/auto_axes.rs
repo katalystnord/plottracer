@@ -14,10 +14,12 @@ use plottracer_engine::data_area::{drawn_frame, DataArea};
 use plottracer_engine::drawing_placement::PlacedText;
 use plottracer_engine::heatmap_axes::{heatmap_from_labels, HeatmapAxis};
 use plottracer_engine::image_edit::CropRect;
-use plottracer_engine::label_calibration::{read_axes_from_labels, AxesFromLabels, AxisFromLabels};
+use plottracer_core::algorithms::find_lines::ink::Box as IBox;
+use plottracer_engine::label_calibration::{axis_doubt, read_axes_from_labels, AxesFromLabels, AxisFromLabels};
 use plottracer_engine::ocr_region::axis_runs_along_x;
 use plottracer_engine::ocr_words_to_ticks::{Along, TickReading};
 use plottracer_engine::picture_axes::Picture;
+use plottracer_engine::spider_read::SpiderRead;
 use std::sync::Arc;
 
 const NONE_FIXED: &str = "No calibration points could be fixed on this figure - place them by hand: click a point\u{2019}s chip, then the figure.";
@@ -42,6 +44,8 @@ pub struct LabelBand {
 /// What reads a picture's labels. It answers off the drawing thread, and says in a sentence what it could not do.
 pub trait FigureReader {
     fn axes(&self, img: Arc<Raster>, wake: Wake) -> Answer<AxesFromLabels>;
+    /// The center and the axes of a spider chart; None where none was found.
+    fn spider(&self, img: Arc<Raster>, wake: Wake) -> Answer<Option<SpiderRead>>;
     /// The names along a row, and the angle they were read at, in radians.
     fn names(&self, img: Arc<Raster>, band: LabelBand, wake: Wake) -> Answer<(Vec<TickReading>, f64)>;
 }
@@ -71,17 +75,18 @@ struct AskedNames {
 pub struct AutoAxes {
     pub reader: Option<Box<dyn FigureReader>>,
     axes: Option<(Asked, Answer<AxesFromLabels>)>,
+    spider: Option<(Asked, Answer<Option<SpiderRead>>)>,
     names: Option<AskedNames>,
 }
 
 impl AutoAxes {
     pub fn busy(&self) -> bool {
-        self.axes.is_some()
+        self.axes.is_some() || self.spider.is_some()
     }
 
     /// A reader is at work on the axes or on the names.
     pub fn reading(&self) -> bool {
-        self.axes.is_some() || self.names.is_some()
+        self.busy() || self.names.is_some()
     }
 
     pub fn reading_again(&self) -> bool {
@@ -114,6 +119,19 @@ impl PlotTracerApp {
     pub fn detect_axes(&mut self, ctx: &egui::Context) {
         let Some(img) = self.w.reading_image() else { return };
         if self.auto_axes.busy() || !self.w.auto_axes_apply() {
+            return;
+        }
+        if self.w.is_pie() {
+            self.w.place_outline(&img);
+            return;
+        }
+        if self.w.is_spider() {
+            let Some(reader) = &self.auto_axes.reader else {
+                self.w.calib.refusal = Some(READER_MISSING.into());
+                return;
+            };
+            let answer = reader.spider(img, Self::wake(ctx));
+            self.auto_axes.spider = Some((self.asked(), answer));
             return;
         }
         // a drawn figure whose labels are shapes has no text to read: the picture reader reads it instead, and it
@@ -197,6 +215,17 @@ impl PlotTracerApp {
                 }
             }
         }
+        if let Some((of, answer)) = &mut self.auto_axes.spider {
+            if *of != here {
+                self.auto_axes.spider = None;
+            } else if let Some(read) = answer() {
+                self.auto_axes.spider = None;
+                match read {
+                    Ok(read) => self.w.place_spider(read.as_ref()),
+                    Err(why) => self.w.calib.refusal = Some(why),
+                }
+            }
+        }
         let Some(asked) = &mut self.auto_axes.names else { return };
         if asked.of != here {
             self.auto_axes.names = None;
@@ -264,7 +293,7 @@ impl Workspace {
         self.place_values(key, px, py, value.as_slice());
     }
 
-    fn place_values(&mut self, key: &str, px: f64, py: f64, values: &[String]) {
+    pub(crate) fn place_values(&mut self, key: &str, px: f64, py: f64, values: &[String]) {
         if self.session.choose_step(key) && self.session.handle_calibration_click(px, py) == CalibrationClickResult::AwaitingValue && !values.is_empty() {
             self.session.confirm_calibration_values(values);
         }
@@ -288,6 +317,7 @@ impl Workspace {
     /// Place what was read: the data area whatever the labels gave, then every point that could be fixed. One press
     /// is one undo step.
     pub fn place_axes(&mut self, read: &AxesFromLabels) {
+        plottracer_core::reading_record::note("axes", || serde_json::to_value(read).unwrap_or_default());
         let another = match self.axes_left(read) {
             Ok(r) => r,
             Err(why) => {
@@ -314,6 +344,13 @@ impl Workspace {
             Some(_) if self.config_id == "xy" && read.x.ok() && !read.y.ok() && rows() => Some("The numbers run along the bottom, and each row has a name, with a marker and an interval: this looks like a forest plot. Pick Forest plot as the graph type and press Automatic axis detection again.".into()),
             r => r,
         };
+        // the first and the last alone would be two words of anything
+        self.calib.names_along_the_bottom = self.config_id == "xy" && !read.x.ok() && read.y.ok() && names_beside_axes(read)[0].is_some_and(|n| n.count >= 3);
+        let refusal = match refusal {
+            // Y may be placed without a word about X
+            _ if self.calib.names_along_the_bottom => Some("The numbers run up the side, and names along the bottom: this looks like a line over categories. Pick Line as the graph type and press Automatic axis detection again.".into()),
+            r => r,
+        };
         let refusal = match (refusal, read.x.ok() || read.y.ok()) {
             (Some(why), false) => joined([Some(why), self.other_type()]),
             (r, _) => r,
@@ -326,7 +363,27 @@ impl Workspace {
         if self.second_axis {
             self.notice = Some("There is a second Y axis at the right. Its series go in a graph of their own: calibrate this one, then press + Add a graph.".into());
         }
+        self.say_doubts(read);
         self.prefill_values();
+    }
+
+    /// Where the numbers along an axis do not all bear its scale out, that is said: nothing else on the screen tells.
+    fn say_doubts(&mut self, read: &AxesFromLabels) {
+        self.axis_doubted = false;
+        if self.calib.refusal.is_some() || self.is_heatmap() || self.is_pie() {
+            return;
+        }
+        // of bars and rows, the axis of the values
+        let axes = match self.session.get_config().axes_kind.as_str() {
+            "bar" if self.session.is_rotated_bar() || self.config_id == "forest" => vec![&read.x],
+            "bar" => vec![&read.y],
+            _ => vec![&read.x, &read.y],
+        };
+        let doubts: Vec<String> = axes.into_iter().filter(|_| !read.by_bars).filter_map(axis_doubt).collect();
+        if !doubts.is_empty() {
+            self.axis_doubted = true;
+            self.notice = joined([self.notice.take(), Some(doubts.join(" "))]);
+        }
     }
 
     /// Does this graph read a value up the figure's side?
@@ -488,10 +545,18 @@ impl Workspace {
                     bars = turned;
                 }
             }
-            self.calib.label_row = bars.as_ref().and_then(|b| b.categories.as_ref()).map(|c| {
-                let r = &c.label_row;
-                CropRect { x: r.x, y: r.y, width: r.width, height: r.height }
-            });
+            // no names, and no bars: the boxes themselves say where the categories are
+            if self.reads_boxes() && !forest && bars.as_ref().is_some_and(|b| !b.value.is_empty() && b.categories.is_none()) {
+                let of = |b: &plottracer_core::algorithms::box_find::FoundBox| {
+                    let ((a, z), (from, to)) = (b.across, (b.marks[1].unwrap_or(0.0), b.marks[3].unwrap_or(0.0)));
+                    if lying { IBox { x0: from, y0: a, x1: to, y1: z } } else { IBox { x0: a, y0: from, x1: z, y1: to } }
+                };
+                if let Some(img) = self.reading_image() {
+                    let boxes = self.found_boxes(&img).iter().map(of).collect();
+                    bars = bar_calibration_from_labels(&AxesFromLabels { bars: boxes, ..read.clone() }, &labels, read.data_area.as_ref(), lying);
+                }
+            }
+            self.calib.label_row = bars.as_ref().and_then(|b| b.categories.as_ref()?.names).map(|r| CropRect { x: r.x, y: r.y, width: r.width, height: r.height });
             let Some(bars) = bars else { return Some(NONE_FIXED.into()) };
             if bars.other_way_round {
                 return Some(
@@ -512,7 +577,14 @@ impl Workspace {
                 self.place_read(k, *px, *py, number(*v));
             }
             self.place_break("isBroken", "b", if lying { &read.x } else { &read.y });
+            if read.by_bars {
+                self.notice = Some("No numbers stand along the value axis, so its scale is that of the numbers printed on the bars.".into());
+            }
             if let Some(c) = &bars.categories {
+                if c.names.is_none() {
+                    let these = if self.reads_boxes() && !forest { "boxes" } else { "bars" };
+                    self.notice = Some(format!("No names were found along the {these}, so the categories are placed where the {these} themselves stand. Check that they are right."));
+                }
                 // the first row of a forest plot is the one at the top, as it is read
                 let (first, last) = if forest && c.first.1 > c.last.1 { (c.last, c.first) } else { (c.first, c.last) };
                 // the labels are centered on their categories, so the ticks are too

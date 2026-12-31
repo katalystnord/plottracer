@@ -34,7 +34,22 @@ impl AsRef<[u8]> for Raster {
 }
 
 impl Raster {
+    /// The picture in a file. One with a clear background lies on white paper from here on: its hidden pixels are often
+    /// black, and black print on them could not be read.
     pub fn decode(bytes: &[u8]) -> Result<Raster, String> {
+        let mut r = Raster::unpack(bytes)?;
+        for p in r.rgba.chunks_exact_mut(4).filter(|p| p[3] != 255) {
+            let a = u32::from(p[3]);
+            for c in &mut p[..3] {
+                *c = ((u32::from(*c) * a + 255 * (255 - a) + 127) / 255) as u8;
+            }
+            p[3] = 255;
+        }
+        Ok(r)
+    }
+
+    /// Its pixels as the file has them.
+    fn unpack(bytes: &[u8]) -> Result<Raster, String> {
         if looks_like_svg(bytes) {
             return Raster::from_svg(bytes);
         }
@@ -247,6 +262,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_clear_background_is_white_paper() {
+        let clear = Raster { rgba: vec![0, 0, 0, 0, 0, 0, 0, 255, 200, 0, 0, 128, 9, 8, 7, 255], width: 2, height: 2 };
+        let r = Raster::decode(&clear.to_png().unwrap()).unwrap();
+        assert_eq!(r.rgba, [255, 255, 255, 255, 0, 0, 0, 255, 227, 127, 127, 255, 9, 8, 7, 255]);
+    }
+
+    #[test]
     fn a_crop_keeps_the_pixels_it_covers() {
         let r = Raster { rgba: (0..3 * 2 * 4).map(|i| i as u8).collect(), width: 3, height: 2 };
         let c = r.crop(1, 1, 9, 9).unwrap();
@@ -269,7 +291,7 @@ mod tests {
         let grey = |p: &[u8]| (0.299 * f64::from(p[0]) + 0.587 * f64::from(p[1]) + 0.114 * f64::from(p[2])).round() as u8;
         assert!(off(&open("grey.j2k"), &grey) < 0.6);
         assert!(off(&open("lossy.jp2"), &|p| p[0]) < 3.0);
-        let clear = open("alpha.jp2");
+        let clear = Raster::unpack(&std::fs::read(at.join("alpha.jp2")).unwrap()).unwrap();
         assert!(clear.rgba.chunks(4).any(|p| p[3] == 0) && clear.rgba.chunks(4).zip(png.rgba.chunks(4)).all(|(a, b)| a[..3] == b[..3]));
     }
 
@@ -313,7 +335,7 @@ mod tests {
         assert!(r.as_ref().is_err_and(|e| e.contains("layers")), "{r:?}");
         let r = Raster::decode(svg(900, "<g id='a'>", 4).as_bytes()).unwrap();
         assert_eq!(&r.rgba[..4], &[255u8, 0, 0, 255][..]);
-        let r = Raster::decode(svg(3, "<g opacity='0.5'>", 400).as_bytes()).unwrap();
+        let r = Raster::unpack(svg(3, "<g opacity='0.5'>", 400).as_bytes()).unwrap();
         assert!((30..34).contains(&r.rgba[3]), "faded three times: {}", r.rgba[3]);
     }
 
@@ -321,7 +343,7 @@ mod tests {
     fn a_packed_svg_inside_an_svg_is_left_out() {
         // a red rectangle of 4 by 2, packed
         let packed = "H4sIAAAAAAAC/23MSQ6AIAxA0as0cdEdJerKAJdRpgSHQGM9vrh3/X+eaXeEZy9Hs5iYr4VIRJRM6qyRRq019QNB8sbJ4oyQfI6JLY7oTPUr/yYIuRSLQwhd0EjOfIx7AUJlph9uAAAA";
-        let r = Raster::decode(format!("<svg xmlns='http://www.w3.org/2000/svg' width='4' height='2'><image width='4' height='2' href='data:image/svg+xml;base64,{packed}'/></svg>").as_bytes()).unwrap();
+        let r = Raster::unpack(format!("<svg xmlns='http://www.w3.org/2000/svg' width='4' height='2'><image width='4' height='2' href='data:image/svg+xml;base64,{packed}'/></svg>").as_bytes()).unwrap();
         assert_eq!(r.rgba[3], 0);
     }
 

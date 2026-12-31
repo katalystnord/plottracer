@@ -33,3 +33,16 @@ fn a_join_along_x_draws_a_straight_step_and_says_so() {
     }
     assert_eq!(join_along_x(&left, &[]).len(), 3);
 }
+
+#[test]
+fn a_speck_far_above_the_end_of_the_line_is_no_part_of_it() {
+    // the line, a letter up to the left of it and a tick down to the right
+    let pieces = [[[100.0, 200.0], [300.0, 190.0]], [[320.0, 188.0], [500.0, 150.0]], [[60.0, 40.0], [70.0, 44.0]], [[520.0, 300.0], [526.0, 330.0]]];
+    assert_eq!(pieces_of_one_line(&pieces), [0, 1]);
+}
+
+#[test]
+fn a_steep_first_stretch_stays() {
+    let pieces = [[[100.0, 100.0], [300.0, 90.0]], [[84.0, 220.0], [92.0, 118.0]]];
+    assert_eq!(pieces_of_one_line(&pieces), [1, 0]);
+}
